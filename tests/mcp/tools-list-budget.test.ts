@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -356,6 +357,17 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(largest.length).toBeLessThanOrEqual(LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET);
     for (const operationId of Object.values(EXPECTED_OPERATIONS).flat()) expect(index).toContain(`- ${operationId}: `);
     await expect(readText(client, `${CONTRACT_INDEX_URI}/work_unknown_operation`)).rejects.toThrow();
+  });
+
+  it("states the same dispatcher and operation counts in the architecture and MCP docs", () => {
+    const dispatchers = Object.keys(EXPECTED_OPERATIONS).length;
+    const operations = Object.values(EXPECTED_OPERATIONS).flat().length;
+    const architecture = readFileSync(new URL("../../docs/architecture.md", import.meta.url), "utf8");
+    const mcpTools = readFileSync(new URL("../../docs/mcp-tools.md", import.meta.url), "utf8");
+
+    expect(architecture).toContain(`${dispatchers} 個依安全語義分類的 dispatcher 對應 ${operations} 個 operation`);
+    expect(mcpTools).toContain(`\`tools/list\` 公告 ${dispatchers} 個 MCP tools`);
+    expect(mcpTools).toContain(`${operations} 個 operation id 可呼叫`);
   });
 
   it("rejects unknown argument keys at every level instead of silently dropping them", async () => {
