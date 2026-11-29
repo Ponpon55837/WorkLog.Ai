@@ -559,7 +559,11 @@ test.describe("Work Intelligence browser regression", () => {
     await page.getByRole("menuitemradio", { name: tt("common.pending"), exact: true }).click();
 
     await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
-    await page.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
+    const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
+    const toastBox = await page.locator(".ui-toast-host").boundingBox();
+    const nextPageBox = await nextPage.boundingBox();
+    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(nextPageBox!.y);
+    await nextPage.click({ timeout: 2_000 });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
     await undo.click();
     await expect(page.getByText(tt("outstanding.undone", { count: 100 }), { exact: true })).toBeVisible();
