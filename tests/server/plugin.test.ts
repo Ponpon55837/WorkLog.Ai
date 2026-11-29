@@ -411,7 +411,8 @@ function cachedPluginLauncher(home: string): string {
 
 async function waitForFile(path: string): Promise<string> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (existsSync(path)) return readFileSync(path, "utf8");
+    const content = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (content) return content;
     await new Promise((resolveWait) => setTimeout(resolveWait, 50));
   }
   throw new Error(`${path} did not appear`);
