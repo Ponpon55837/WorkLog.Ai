@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
+import { useSessionEditor } from "../../../apps/web/src/composables/useSessionEditor.js";
+import { t } from "../../../apps/web/src/i18n/index.js";
+import { useSessionEditorStore, toForm } from "../../../apps/web/src/stores/session-editor.js";
+import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import {
+  hasVerificationGaps,
+  sessionVerificationVisual,
+  verificationStatus,
+} from "../../../apps/web/src/utils/status.js";
+import { sessionMarkdown } from "../../../apps/web/src/utils/session-markdown.js";
+import { createStoreHarness } from "../helpers/store-harness.js";
+
+const baseSession = {
+  id: "s1",
+  title: "Add the widget",
+  summary: "Built the widget.",
+  completedAt: "2026-03-04T09:30:00.000Z",
+  changedFiles: [],
+} as unknown as WorkSessionRecord;
+
+function sessionWith(verification: WorkSessionRecord["verification"]): WorkSessionRecord {
+  return { ...baseSession, verification };
+}
+
+describe("partial verification display", () => {
+  it("is passed with at least one gap and nothing else", () => {
+    expect(hasVerificationGaps(sessionWith({ status: "passed", gaps: ["Windows"] }))).toBe(true);
+    expect(hasVerificationGaps(sessionWith({ status: "passed", gaps: [] }))).toBe(false);
+    expect(hasVerificationGaps(sessionWith({ status: "passed" }))).toBe(false);
+    expect(hasVerificationGaps(sessionWith({ status: "failed", gaps: ["Windows"] }))).toBe(false);
+    expect(hasVerificationGaps(baseSession)).toBe(false);
+  });
+
+  it("swaps only the passed visual for the partially verified one", () => {
+    expect(sessionVerificationVisual(sessionWith({ status: "passed", gaps: ["x"] }))).toMatchObject({
+      tone: "attention",
+      label: t("common.partiallyVerified"),
+    });
+    expect(sessionVerificationVisual(sessionWith({ status: "passed" }))).toBe(verificationStatus.passed);
+    expect(sessionVerificationVisual(sessionWith({ status: "failed", gaps: ["x"] }))).toBe(verificationStatus.failed);
+    expect(sessionVerificationVisual(baseSession)).toBe(verificationStatus.not_supplied);
+  });
+});
+
+describe("Session Markdown with gaps", () => {
+  const detail = (verification: WorkSessionRecord["verification"]): SessionDetail =>
+    ({ session: sessionWith(verification), project: { name: "Sample" } }) as SessionDetail;
+
+  it("labels the Session partially verified and lists each gap in its own section", () => {
+    const markdown = sessionMarkdown(
+      detail({ status: "passed", summary: "Unit tests", gaps: ["iOS 未測", "Safari 未測"] }),
+    );
+
+    expect(markdown).toContain(`- ${t("common.verification")}: ${t("common.partiallyVerified")} — Unit tests`);
+    expect(markdown).toContain(`## ${t("session.verificationGaps")}\n- iOS 未測\n- Safari 未測`);
+  });
+
+  it("keeps the plain passed label and no section without gaps", () => {
+    for (const verification of [{ status: "passed" as const }, { status: "passed" as const, gaps: [] }]) {
+      const markdown = sessionMarkdown(detail(verification));
+      expect(markdown).toContain(`- ${t("common.verification")}: ${t("common.passed")}`);
+      expect(markdown).not.toContain(t("session.verificationGaps"));
+    }
+  });
+});
+
+describe("Session editor gaps", () => {
+  let harness: ReturnType<typeof createStoreHarness>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", { setTimeout, clearTimeout });
+    harness = createStoreHarness();
+  });
+
+  afterEach(async () => {
+    await harness.cleanup();
+    vi.useRealTimers();
+  });
+
+  async function save(session: WorkSessionRecord, edit: (form: ReturnType<typeof toForm>) => void) {
+    const saveSessionEdits = vi.spyOn(useSessionsStore(), "saveSessionEdits").mockResolvedValue(undefined as never);
+    const editor = useSessionEditor();
+    editor.openSessionEditor(session);
+    edit(editor.sessionEditorForm.value);
+    await editor.saveSessionEditor();
+    return { saveSessionEdits, error: editor.sessionEditorError.value };
+  }
+
+  it("fills the form with one gap per line", () => {
+    expect(toForm(sessionWith({ status: "passed", gaps: ["a", "b"] })).verificationGaps).toBe("a\nb");
+    expect(toForm(sessionWith({ status: "passed", gaps: [] })).verificationGaps).toBe("");
+  });
+
+  it("sends trimmed gaps with passed and ignores blank lines", async () => {
+    const { saveSessionEdits } = await save(sessionWith({ status: "passed" }), (form) => {
+      form.verificationGaps = "  實機未測 \n\n Safari 未測";
+    });
+
+    expect(saveSessionEdits).toHaveBeenCalledWith(
+      expect.objectContaining({ verification: { status: "passed", gaps: ["實機未測", "Safari 未測"] } }),
+    );
+  });
+
+  it("does not save when the gaps are unchanged", async () => {
+    const { saveSessionEdits } = await save(sessionWith({ status: "passed", gaps: ["a"] }), () => undefined);
+    expect(saveSessionEdits).not.toHaveBeenCalled();
+  });
+
+  it("keeps an emptied list as [] when gaps were declared, and omits it when they never were", async () => {
+    const declared = await save(sessionWith({ status: "passed", gaps: ["a"] }), (form) => {
+      form.verificationGaps = "";
+    });
+    expect(declared.saveSessionEdits).toHaveBeenCalledWith(
+      expect.objectContaining({ verification: { status: "passed", gaps: [] } }),
+    );
+
+    const never = await save(sessionWith({ status: "passed" }), (form) => {
+      form.verificationSummary = "Checked.";
+    });
+    expect(never.saveSessionEdits).toHaveBeenCalledWith(
+      expect.objectContaining({ verification: { status: "passed", summary: "Checked." } }),
+    );
+  });
+
+  it("drops gaps when the status moves away from passed or failed", async () => {
+    const { saveSessionEdits } = await save(sessionWith({ status: "passed", gaps: ["a"] }), (form) => {
+      form.verificationStatus = "in_progress";
+    });
+
+    const verification = saveSessionEdits.mock.calls[0]?.[0].verification;
+    expect(verification).toEqual({ status: "in_progress" });
+  });
+
+  it("refuses more than 10 gaps or a gap over 300 characters without saving", async () => {
+    const many = await save(sessionWith({ status: "passed" }), (form) => {
+      form.verificationGaps = Array.from({ length: 11 }, (_, index) => `gap ${index}`).join("\n");
+    });
+    expect(many.saveSessionEdits).not.toHaveBeenCalled();
+    expect(many.error).toBe(t("session.verificationGapsLimits", { items: 10, length: 300 }));
+    expect(useSessionEditorStore().sessionEditorSaving).toBe(false);
+
+    const long = await save(sessionWith({ status: "passed" }), (form) => {
+      form.verificationGaps = "a".repeat(301);
+    });
+    expect(long.saveSessionEdits).not.toHaveBeenCalled();
+    expect(long.error).toBe(t("session.verificationGapsLimits", { items: 10, length: 300 }));
+  });
+});

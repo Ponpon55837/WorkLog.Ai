@@ -64,6 +64,7 @@ interface ReportPeriodMetrics {
   changedFiles: number;
   changedFilesOversizedSessions: number;
   verification: Record<ReportVerificationStatus, number>;
+  passedWithGaps: number;
   projects: Array<{ projectId: string; projectName: string; sessionCount: number; eventCount: number }>;
 }
 
@@ -74,6 +75,7 @@ type ReportProjectMetricsRow = {
   changed_files: number;
   oversized: number;
   passed: number;
+  passed_with_gaps: number;
   failed: number;
   in_progress: number;
   not_run: number;
@@ -262,12 +264,14 @@ export class ReportReadService {
       ["not_run", []],
       ["not_supplied", []],
     ]);
+    const partiallyVerifiedIds: string[] = [];
     const missingHandoffIds: string[] = [];
     const missingChangedFileIds: string[] = [];
     for (const session of sessions) {
       const status = session.verification?.status ?? "not_supplied";
       const ids = verificationIds.get(status) ?? verificationIds.get("not_supplied")!;
       ids.push(session.id);
+      if (status === "passed" && session.verification?.gaps?.length) partiallyVerifiedIds.push(session.id);
       if (!snapshotsBySession.has(session.id)) missingHandoffIds.push(session.id);
       if (session.changedFiles.length === 0) missingChangedFileIds.push(session.id);
     }
@@ -298,6 +302,14 @@ export class ReportReadService {
           detail: `${ids.length} 個 Session ${risk.detail}`,
           sourceSessionIds: ids,
         });
+    }
+    if (partiallyVerifiedIds.length) {
+      risks.push({
+        kind: "verification",
+        label: "Verification 部分驗證",
+        detail: `${partiallyVerifiedIds.length} 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。`,
+        sourceSessionIds: partiallyVerifiedIds,
+      });
     }
     if (missingHandoffIds.length) {
       risks.push({
@@ -395,6 +407,7 @@ export class ReportReadService {
         changedFiles: currentMetrics.changedFiles,
         changedFilesOversizedSessions: currentMetrics.changedFilesOversizedSessions,
         verification: currentMetrics.verification,
+        passedWithGaps: currentMetrics.passedWithGaps,
       },
       comparison,
       risks,
@@ -422,13 +435,14 @@ export class ReportReadService {
         `SELECT project_id, project_name, COUNT(*) AS sessions,
                 SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
                 SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
-                SUM(status = 'passed') AS passed, SUM(status = 'failed') AS failed,
+                SUM(status = 'passed') AS passed, SUM(status = 'passed' AND gaps > 0) AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
          FROM (
            SELECT s.project_id, p.name AS project_name,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
+                  COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
+                  COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
            FROM sessions s
            JOIN projects p ON p.id = s.project_id
            WHERE ${sessionFilter}
@@ -457,6 +471,7 @@ export class ReportReadService {
       changedFiles: 0,
       changedFilesOversizedSessions: 0,
       verification: { passed: 0, failed: 0, in_progress: 0, not_run: 0, not_supplied: 0 },
+      passedWithGaps: 0,
       projects: [],
     };
     for (const row of rows) {
@@ -470,6 +485,7 @@ export class ReportReadService {
       metrics.verification.in_progress += row.in_progress;
       metrics.verification.not_run += row.not_run;
       metrics.verification.not_supplied += row.not_supplied;
+      metrics.passedWithGaps += row.passed_with_gaps;
       metrics.projects.push({
         projectId: row.project_id,
         projectName: row.project_name,

@@ -11,7 +11,7 @@ import {
 } from "../../utils/format";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { findSessionMatch, type MatchedField } from "../../utils/session-match";
-import { verificationOf, verificationStatus } from "../../utils/status";
+import { sessionVerificationVisual } from "../../utils/status";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiHighlightedText from "../ui/UiHighlightedText.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -30,7 +30,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ open: [session: WorkSessionRecord] }>();
 
-const verification = computed(() => verificationStatus[verificationOf(props.session)]);
+const verification = computed(() => sessionVerificationVisual(props.session));
 const firstOutcome = computed(
   () => props.session.workSummary?.outcomes[0] ?? formatReadableSummary(props.session.summary).split("\n")[0],
 );

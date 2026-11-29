@@ -17,6 +17,10 @@ Never create a replacement Session just to fix its text or metadata.
 
 If the user explicitly asks for a record at task start, save the same task as verification.in_progress with a verifiable startedAt from the conversation or hook. Complete that record at closing by calling work_finalize_session again with the same idempotencyKey and the actual verification, outcomes, and observed Git metadata (omit completedAt). Do not guess timestamps or create a replacement record merely to change its status. When a Session continued after it was finalized has now finished, call `work_update_session_metadata` with `completedAtNow: true` (server time), not a `completedAt`.
 
+## Verification gaps
+
+`verification.gaps` lists what a passed or failed run did not verify, each item the scope and why. `[]` says there are no gaps; omitting it says nothing. A passed Session with gaps shows as 部分驗證 in the Web UI, which describes coverage when the Session finished, so do not edit gaps because a later Session verified them. To add or correct gaps, call `work_update_session_metadata` with the full `verification` object, repeating the status and summary. The server never turns gaps into outstanding items; put a gap in `nextSteps` only when it needs later action.
+
 ## Backfill metadata
 
 For metadata-backfill requests, inspect the tracked project's actual diff/worktree or available handoff evidence before applying changes. Update only confirmed changed files, verification, provenance, or Git metadata. If no files were intentionally changed, explicitly use an empty replacement list; do not infer file changes from a commit or summary. Keep missing verification distinct from `not_run`. When the user asks to fill metadata gaps and no request is pending, create one yourself (same scope rules as the Projects page); if nothing needs backfilling, say so.

@@ -36,7 +36,8 @@ export class TimelineRepository {
     const sessionRows = this.db
       .prepare(
         `SELECT id, project_id, title, started_at, completed_at,
-                COALESCE(json_extract(verification_json, '$.status'), 'not_supplied') AS status
+                COALESCE(json_extract(verification_json, '$.status'), 'not_supplied') AS status,
+                COALESCE(json_array_length(verification_json, '$.gaps'), 0) AS gaps
          FROM sessions
          WHERE voided_at IS NULL AND project_id IN (SELECT value FROM json_each(?))
            AND completed_at >= ? AND COALESCE(started_at, completed_at) < ?
@@ -50,6 +51,7 @@ export class TimelineRepository {
       started_at: string | null;
       completed_at: string;
       status: ReportVerificationStatus;
+      gaps: number;
     }>;
     const truncated = sessionRows.length > SESSION_LIMIT;
     const sessions = sessionRows.slice(0, SESSION_LIMIT).map((row): TimelineSession => ({
@@ -59,6 +61,7 @@ export class TimelineRepository {
       ...(row.started_at && row.started_at < row.completed_at ? { startedAt: row.started_at } : {}),
       completedAt: row.completed_at,
       verificationStatus: row.status,
+      ...(row.status === "passed" && row.gaps > 0 ? { partiallyVerified: true as const } : {}),
     }));
 
     const sessionIds = JSON.stringify(sessions.map((session) => session.id));

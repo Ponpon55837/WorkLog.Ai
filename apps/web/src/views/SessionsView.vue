@@ -250,11 +250,12 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
   if (summary.failed > 0) {
     return t("sessions.daySummaryFailed", { total: summary.total, failed: summary.failed });
   }
-  if (summary.passed === summary.total) {
+  if (summary.passed === summary.total && summary.partial === 0) {
     return t("sessions.daySummaryAllPassed", { total: summary.total });
   }
-  return summary.passed > 0
-    ? t("sessions.daySummaryPassed", { total: summary.total, passed: summary.passed })
+  const fullyPassed = summary.passed - summary.partial;
+  return fullyPassed > 0
+    ? t("sessions.daySummaryPassed", { total: summary.total, passed: fullyPassed })
     : t("sessions.daySummaryTotal", { total: summary.total });
 }
 

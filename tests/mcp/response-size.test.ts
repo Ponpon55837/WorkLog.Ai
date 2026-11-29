@@ -36,6 +36,7 @@ const RESPONSE_BUDGETS = {
   startedAtFollowUp: 500,
   unreportedKnowledge: 650,
   changedFileChangesFollowUp: 400,
+  verificationGapsHint: 400,
   sessionUpdateReceipt: 1_200,
   outstandingItemsPage: 30_000,
   outstandingCleanupContext: 24_000,
@@ -972,6 +973,39 @@ describe("synthetic MCP response-size baseline", () => {
     expect(unstatedText.length).toBeLessThanOrEqual(
       RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.changedFileChangesFollowUp,
     );
+
+    const gap = "Fictional console panel on a second platform was not exercised.";
+    const gapsArgs = {
+      ...args,
+      idempotencyKey: "response-size-receipt-gaps",
+      workSummary: { ...workSummary, nextSteps: [] },
+      verification: { status: "passed", gaps: [gap] },
+    };
+    const gapsResult = await client.callTool({
+      name: "work_write_idempotent",
+      arguments: { operation: "work_finalize_session", arguments: gapsArgs },
+    });
+    const gapsText = (gapsResult.content as Array<{ type: string; text?: string }>).find(
+      (item) => item.type === "text",
+    )!.text!;
+    expect(JSON.parse(gapsText)).toHaveProperty("verificationGapsHint");
+    expect(gapsText).not.toContain(gap);
+    expect(gapsText.length).toBeLessThanOrEqual(
+      RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.verificationGapsHint,
+    );
+
+    const rejected = await client.callTool({
+      name: "work_write_idempotent",
+      arguments: {
+        operation: "work_finalize_session",
+        arguments: {
+          ...gapsArgs,
+          idempotencyKey: "response-size-receipt-gaps-not-run",
+          verification: { status: "not_run", gaps: [gap] },
+        },
+      },
+    });
+    expect(rejected.isError).toBe(true);
   });
 
   it("bounds the unreported Knowledge reminder of a finalize receipt by count and title length", async () => {

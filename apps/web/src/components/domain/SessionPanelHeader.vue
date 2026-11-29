@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { Ban, ChevronDown, ChevronUp, ClipboardCopy, FileDiff, FolderGit2, Link, Pencil } from "lucide-vue-next";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
-import { verificationOf, verificationStatus } from "../../utils/status";
+import { sessionVerificationVisual } from "../../utils/status";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
@@ -26,7 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const session = computed(() => props.detail.session);
-const verification = computed(() => verificationStatus[verificationOf(session.value)]);
+const verification = computed(() => sessionVerificationVisual(session.value));
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,

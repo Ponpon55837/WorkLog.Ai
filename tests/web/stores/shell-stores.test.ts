@@ -163,6 +163,7 @@ describe("shell stores", () => {
       inProgress: 0,
       notRun: 0,
       notSupplied: 0,
+      passedWithGaps: 0,
     });
   });
 

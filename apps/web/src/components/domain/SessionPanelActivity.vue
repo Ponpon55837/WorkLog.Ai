@@ -16,12 +16,18 @@ import {
   Unlink,
   Workflow,
 } from "lucide-vue-next";
-import type { EvidenceRecord, SessionDetail, SessionDiagramRecord, WorkSessionRecord } from "@work-intelligence/core";
+import type {
+  EvidenceRecord,
+  SessionDetail,
+  SessionDiagramRecord,
+  VerificationSummary,
+  WorkSessionRecord,
+} from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { commitUrl } from "../../utils/code-links";
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/labels";
-import { verificationStatus } from "../../utils/status";
+import { sessionVerificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -63,8 +69,8 @@ function evidenceTarget(item: EvidenceRecord): VoidTarget {
   return { type: "evidence", id: item.id, sessionId: item.sessionId, title: `${item.kind} · ${item.reference}` };
 }
 
-function verificationLabel(verification: { status: keyof typeof verificationStatus } | undefined): string {
-  return verificationStatus[verification?.status ?? "not_supplied"].label;
+function verificationLabel(verification: VerificationSummary | undefined): string {
+  return sessionVerificationVisual({ verification }).label;
 }
 
 function voidHistoryLabel(entry: { targetType: string; action: string }): string {

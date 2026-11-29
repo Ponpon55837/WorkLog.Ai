@@ -9,6 +9,7 @@ export interface DashboardInsights {
   count: number;
   notSupplied: number;
   notRun: number;
+  passedWithGaps: number;
 }
 
 /** Uses full-period SQL aggregates, never the bounded source list or daily trends. */
@@ -47,5 +48,6 @@ export function dashboardInsights(report: Pick<WorkReport, "totals" | "compariso
     count: verification === "failed" ? v.failed : verification === "in_progress" ? v.in_progress : v.passed,
     notSupplied: v.not_supplied,
     notRun: v.not_run,
+    passedWithGaps: report.totals.passedWithGaps,
   };
 }

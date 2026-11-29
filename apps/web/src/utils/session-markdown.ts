@@ -2,7 +2,7 @@ import type { SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
 import { workSummarySectionLabels } from "./labels";
-import { verificationOf, verificationStatus } from "./status";
+import { sessionVerificationVisual } from "./status";
 
 const MAX_LISTED_FILES = 20;
 const SHORT_SHA_LENGTH = 7;
@@ -11,7 +11,7 @@ export function sessionMarkdown(detail: SessionDetail): string {
   const { session, project } = detail;
   const blocks: string[] = [`# ${session.title}`];
 
-  const verification = verificationStatus[verificationOf(session)].label;
+  const verification = sessionVerificationVisual(session).label;
   const verificationSummary = session.verification?.summary?.trim();
   const git = [session.gitBranch, session.commitSha?.slice(0, SHORT_SHA_LENGTH)].filter(Boolean).join(" @ ");
   const agent = [session.agentClient, session.agentModel].filter(Boolean).join(" · ");
@@ -32,6 +32,9 @@ export function sessionMarkdown(detail: SessionDetail): string {
     const items = session.workSummary?.[key] ?? [];
     if (items.length > 0) blocks.push(`## ${label}\n${items.map((item) => `- ${item}`).join("\n")}`);
   }
+
+  const gaps = session.verification?.gaps ?? [];
+  if (gaps.length > 0) blocks.push(`## ${t("session.verificationGaps")}\n${gaps.map((gap) => `- ${gap}`).join("\n")}`);
 
   const files = session.changedFiles;
   if (files.length > 0) {

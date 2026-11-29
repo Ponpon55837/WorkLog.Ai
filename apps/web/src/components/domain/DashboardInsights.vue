@@ -47,6 +47,7 @@ const verificationText = computed(() => {
   if (i.verification === "in_progress") return t("insights.inProgress", { count: i.count });
   if (i.verification === "incomplete")
     return t("insights.incomplete", { notSupplied: i.notSupplied, notRun: i.notRun });
+  if (i.passedWithGaps > 0) return t("insights.passedWithGaps", { count: i.count, partial: i.passedWithGaps });
   return t("insights.passed", { count: i.count });
 });
 </script>

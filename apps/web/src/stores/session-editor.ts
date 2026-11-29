@@ -12,6 +12,7 @@ export type SessionEditorForm = {
   /** not_supplied means "leave unreported": the API only accepts passed, failed, in_progress, or not_run. */
   verificationStatus: ReportVerificationStatus;
   verificationSummary: string;
+  verificationGaps: string;
 };
 
 function sectionText(items: readonly string[] | undefined): string {
@@ -28,6 +29,7 @@ export function toForm(session?: WorkSessionRecord): SessionEditorForm {
     sections,
     verificationStatus: session?.verification?.status ?? "not_supplied",
     verificationSummary: session?.verification?.summary ?? "",
+    verificationGaps: sectionText(session?.verification?.gaps),
   };
 }
 

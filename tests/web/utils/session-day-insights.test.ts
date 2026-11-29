@@ -38,7 +38,14 @@ describe("session day insights", () => {
   it("counts whole days and created Knowledge per Session", () => {
     const result = timeline({
       sessions: [
-        { id: "a", projectId: "p", title: "A", completedAt: at(10, 8, 9), verificationStatus: "passed" },
+        {
+          id: "a",
+          projectId: "p",
+          title: "A",
+          completedAt: at(10, 8, 9),
+          verificationStatus: "passed",
+          partiallyVerified: true,
+        },
         { id: "b", projectId: "p", title: "B", completedAt: at(10, 8, 11), verificationStatus: "failed" },
         { id: "c", projectId: "p", title: "C", completedAt: at(10, 7, 11), verificationStatus: "not_supplied" },
       ],
@@ -50,8 +57,8 @@ describe("session day insights", () => {
       ],
     });
     const insights = buildSessionDayInsights(result)!;
-    expect(insights.days.get(localDayOf(at(10, 8, 9)))).toEqual({ total: 2, passed: 1, failed: 1 });
-    expect(insights.days.get(localDayOf(at(10, 7, 11)))).toEqual({ total: 1, passed: 0, failed: 0 });
+    expect(insights.days.get(localDayOf(at(10, 8, 9)))).toEqual({ total: 2, passed: 1, failed: 1, partial: 1 });
+    expect(insights.days.get(localDayOf(at(10, 7, 11)))).toEqual({ total: 1, passed: 0, failed: 0, partial: 0 });
     expect([...insights.createdBySession]).toEqual([["a", 2]]);
   });
 
