@@ -142,6 +142,8 @@ async function expectPanelToFillViewport(list: Locator): Promise<void> {
   // At its 180px minimum the list overflows the page on purpose instead of filling it.
   await expect.poll(() => list.evaluate((element) => element.clientHeight)).toBeGreaterThan(0);
   if ((await list.evaluate((element) => element.clientHeight)) <= 181) return;
+  // Content above the list can push it below the viewport, where it keeps its default height.
+  if (!(await list.evaluate((element) => element.classList.contains("virtual-list-fit-viewport-to-panel")))) return;
   await expect
     .poll(() =>
       list.evaluate((element) => {
@@ -158,9 +160,20 @@ async function expectPanelToFillViewport(list: Locator): Promise<void> {
   if (await list.evaluate((element) => element.classList.contains("virtual-list-fit-viewport-to-panel-shared-fill"))) {
     await expect
       .poll(() =>
-        list.evaluate(() => {
+        list.evaluate((element) => {
           const main = document.querySelector<HTMLElement>("#main");
-          return main ? main.scrollHeight - main.clientHeight : NaN;
+          if (!main) return NaN;
+          const panel = element.closest<HTMLElement>(".ui-box");
+          const bottomInset =
+            Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+          const siblingBottom = Math.max(
+            0,
+            ...[...main.querySelectorAll<HTMLElement>(".ui-box")]
+              .filter((box) => box !== panel && !box.contains(panel) && !panel?.contains(box))
+              .map((box) => box.getBoundingClientRect().bottom),
+          );
+          const siblingOverflow = Math.max(0, siblingBottom + bottomInset - main.getBoundingClientRect().bottom);
+          return main.scrollHeight - main.clientHeight - siblingOverflow;
         }),
       )
       .toBeLessThanOrEqual(1);

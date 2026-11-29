@@ -253,12 +253,8 @@ function updateFitViewportPanelHeight(): void {
   const footerHeight = panel?.querySelector<HTMLElement>(".ui-box__footer")?.getBoundingClientRect().height ?? 0;
   const borderBottom = panel ? Number.parseFloat(window.getComputedStyle(panel).borderBottomWidth) || 0 : 0;
   const fillsAvailableSpace = props.fillAvailableSpace && !window.matchMedia("(max-width: 639px)").matches;
-  const content = main.querySelector<HTMLElement>(".app-shell__content");
-  const bottomInset = fillsAvailableSpace
-    ? content
-      ? Number.parseFloat(window.getComputedStyle(content).paddingBottom) || 0
-      : 0
-    : Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+  const bottomInset =
+    Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
 
   let trailingHeight = 0;
   if (body) {
