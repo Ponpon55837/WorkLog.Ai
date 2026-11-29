@@ -256,7 +256,7 @@ pnpm db:restore <匯出檔.sqlite> --remap-root <舊專案上層路徑>=<新專�
 pnpm start
 ```
 
-若專案路徑沒有改變，省略 `--remap-root`。可以重複指定多組路徑轉換。還原會檢查 SQLite 完整性與 schema 版本，並在取代目前資料前先備份目前資料庫；若偵測到資料庫仍被 server 或 Agent 開啟，會停止還原。完整選項見[REST API 文件](rest-api.md)與 README 的「備份與換電腦」。
+若專案路徑沒有改變，省略 `--remap-root`。可以重複指定多組路徑轉換。還原會檢查 SQLite 完整性與 schema 版本，並在取代目前資料前先備份目前資料庫；若偵測到資料庫仍被 server 或 Agent 開啟，會停止還原。完整選項見[REST API 文件](rest-api.md)與 README 的「[資料與備份](../README.zh-TW.md#資料與備份)」。
 
 ### 在桌面 App 內還原、整理與更換備份位置
 

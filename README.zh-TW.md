@@ -6,28 +6,75 @@
 
 Developer Work Intelligence，適用於 Codex 和 Claude Code。WorkLog.Ai 在本機保存專案改了什麼、為什麼這樣改，以及哪些檢查通過或失敗。下次再改同一個檔案，或換另一個 Agent 接手時，你可以直接問當時的決定和依據。
 
+[下載](#下載與安裝) · [第一筆 Session](#三步驟保存第一筆-session) · [如何運作](#如何運作) · [日常使用](#日常使用) · [資料與備份](#資料與備份) · [文件](#文件)
+
 ## 下載與安裝
 
-Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple Silicon 或 Intel）**。Windows 請選 x64 安裝檔，Apple Silicon Mac 請選 arm64 磁碟映像檔，Intel Mac 請選 x64 磁碟映像檔。[到 GitHub Releases 下載](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest)
+Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS。請到 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載對應的檔案。
+
+| 你的電腦 | 檔名結尾 |
+| --- | --- |
+| Windows 11（x64） | `win-x64-setup.exe` |
+| Apple Silicon Mac | `mac-arm64.dmg` |
+| Intel Mac | `mac-x64.dmg` |
 
 安裝檔沒有發行者簽章，Windows SmartScreen 或 macOS Gatekeeper 可能會顯示提示。可用同一個發行頁面的 `SHA256SUMS.txt` 核對檔案。[安裝提示與檔案驗證步驟](docs/user-guide.md#桌面-app-檢查更新)
 
+之後要更新時，到 App 的「設定」分頁按「檢查更新」。App 只有在你按下按鈕時才會連線到 GitHub。
+
+## 三步驟保存第一筆 Session
+
+1. **選擇要記錄的專案。** 開啟 App，按「使用預設設定開始」。若找到既有資料庫，也可以選「沿用這份資料」。設定完成後 Dashboard 會自動開啟，之後可以從工作列選單按「開啟 Dashboard」。到「專案 → 加入專案」選擇資料夾，將狀態設為「記錄中」。只有你能開啟專案記錄。
+2. **連接 Agent。** 在桌面 App 的「Agent」分頁選 Codex 或 Claude Code，按「預覽變更」，核對要修改的檔案後按「套用變更」，再按「測試連線」。在記錄中的專案開一個新的 Agent 對話。
+3. **保存並確認結果。** 完成一項工作後，告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」到 Dashboard 的「工作歷程」點開新存的 Session。
+
+**應該看到的結果。** Session 列出這次的成果、決策、驗證過的項目和未結項。Agent 用過 Work Intelligence 的工具後，「Agent」分頁的卡片會變成「已連線」。
+
+[設定 Agent 與卡片狀態](docs/agent-setup.md) · [疑難排解](docs/troubleshooting.md)
+
 ## 如何運作
 
-修改檔案前，可以請 Agent 查它過去改過什麼。每筆 Session 會記下這次工作的成果、範圍、決策、驗證結果與未結項。下次任務碰到同一個檔案時，Agent 可以回到來源 Session，查清楚哪些情況已經測過、哪些還需要確認。
+Work Intelligence 為每個記錄中的專案保存四種紀錄。
+
+| 紀錄 | 內容 |
+| --- | --- |
+| Session | 一次工作的成果、範圍、決策、驗證結果與未結項。你請 Agent 保存時寫入。 |
+| Knowledge 候選 | Agent 從某筆 Session 提出的做法，並附上來源 Session。 |
+| Knowledge | 已接受的候選。Agent 在之後的工作可以查到。 |
+| 知識頁 | 每個專案的說明頁，例如「架構與慣例」「常見陷阱」。Agent 依已保存的 Session 改寫，每段標示來源。 |
+
+### 下一次工作能從 Session 得到什麼？
+
+修改檔案前，可以請 Agent 查它過去改過什麼。下次任務碰到同一個檔案時，Agent 可以回到來源 Session，查清楚哪些情況已經測過、哪些還需要確認。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/experience-loop-dark.svg">
   <img src="docs/images/zh-TW/experience-loop-light.svg" alt="保存 Session、審查可重用的 Knowledge、按需查閱來源，再記錄後續工作是否驗證了這項做法。">
 </picture>
 
-## 三步驟保存第一筆 Session
+### 換另一個 Agent 時，工作怎麼接下去？
 
-1. **選擇要記錄的專案。** 開啟 App，按「使用預設設定開始」。若找到既有資料庫，也可以選「沿用這份資料」。從工作列選單「開啟 Dashboard」，到「專案 → 加入專案」選擇資料夾，將狀態設為「記錄中」。只有你能開啟專案記錄。
-2. **連接 Agent。** 在桌面 App 的「Agent」分頁選 Codex 或 Claude Code，按「預覽變更」，核對要修改的檔案後按「套用變更」，再按「測試連線」。在記錄中的專案開一個新的 Agent 對話。
-3. **保存並確認結果。** 完成一項工作後，告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」到 Dashboard 的「工作歷程」點開新存的 Session，就能核對內容。
+Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例還沒測。你可以在同一個記錄中的專案開啟 Claude Code，請它透過 MCP 讀取這筆 Session，接著驗證剩下的案例並保存結果。
 
-## 實際使用情境
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/agent-handoff-dark.svg">
+  <img src="docs/images/zh-TW/agent-handoff-light.svg" alt="Codex 保存專案 Session，Claude Code 從同一份本機紀錄查到決策、驗證結果與未結項。">
+</picture>
+
+### 做法怎麼變成 Knowledge，之後又怎麼維護？
+
+一筆 Session 記下單次改動。若這次的做法也適用於其他工作，Agent 可以提出 Knowledge 候選，並附上來源 Session。在「工作知識」核對證據後，按「接受」「修改後接受」或「拒絕」。也可以明確請 Agent 審查待確認項目。
+
+後續 Session 改了某筆 Knowledge 適用的檔案，或回報內容已不成立時，它會標示為「可能過時」或「需要檢視」。你可以按「確認仍有效」、編輯內容或封存。請 Agent 審查時，它也可以改寫出一筆新的 Knowledge 來取代，舊的那筆會封存。封存不會刪除資料，每筆 Knowledge 都保留變更紀錄。[工作知識操作說明](docs/user-guide.md#工作知識)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/knowledge-lifecycle-dark.svg">
+  <img src="docs/images/zh-TW/knowledge-lifecycle-light.svg" alt="候選附有來源 Session，接受後成為 Knowledge。標示為可能過時或需要檢視時，可以確認仍有效、改寫後取代或封存。">
+</picture>
+
+## 日常使用
+
+### 可以這樣問 Agent
 
 | 使用時機 | 可以這樣問 Agent |
 | --- | --- |
@@ -36,14 +83,18 @@ Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple 
 | 整理本週工作報告 | 「這週完成了哪些工作？請整理成報告並附上來源 Session。」 |
 | 換另一個 Agent 接手 | 「找出 Codex 保存的報表修正紀錄，還有哪個情況沒測？」 |
 
-例如，Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例還沒測。你可以在同一個記錄中的專案開啟 Claude Code，請它透過 MCP 讀取這筆 Session，接著驗證剩下的案例並保存結果。
+### Dashboard 的頁面
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/agent-handoff-dark.svg">
-  <img src="docs/images/zh-TW/agent-handoff-light.svg" alt="Codex 保存專案 Session，Claude Code 從同一份本機紀錄查到決策、驗證結果與未結項。">
-</picture>
-
-## 產品預覽
+| 頁面 | 用途 |
+| --- | --- |
+| 工作總覽 | 查看近期工作與「需要處理」清單。 |
+| 工作歷程 | 依關鍵字、專案與完成日期搜尋 Session，點開後可以閱讀或編輯。未結項另有一份清單。 |
+| 工作知識 | 處理「待確認決策」與「候選」，查閱已接受的 Knowledge 與知識頁。 |
+| 工作報告 | 依日、週、月、季、年或自訂區間，從已保存的 Session 產生報告，可下載 Markdown 或 JSON。 |
+| 工作圖譜 | 「關係圖」呈現 Session、Knowledge 與檔案的關聯，「時間軸」依專案排列，「熱點」列出被最多 Session 修改的檔案。 |
+| 用量 | 讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
+| 專案 | 加入專案、設定狀態。備份、匯出與匯入在「資料備份」。 |
+| 系統狀態 | MCP 連線、資料庫的可回收空間，以及主題、語言、編輯器等個人偏好。 |
 
 **工作總覽**列出近期工作，以及需要留意的項目。
 
@@ -57,18 +108,17 @@ Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple 
 
 ![Dashboard 的工作知識頁面](docs/images/zh-TW/work-knowledge.png)
 
-## 專案知識如何審查與更新
+### App 視窗的分頁
 
-一筆 Session 記下單次改動。若這次的做法也適用於其他工作，Agent 可以提出 Knowledge 候選，並附上來源 Session。你可以先核對證據、修改文字，再決定接受或拒絕，也可以明確請 Agent 審查待確認項目。
+| 分頁 | 用途 |
+| --- | --- |
+| 「狀態」 | 確認服務與資料庫是否正常。 |
+| 「Agent」 | 連接 Codex 或 Claude Code。「復原上次變更」會把 Agent 的設定檔還原。 |
+| 「設定」 | 語言、連接埠、「登入時自動啟動」「檢查更新」與「更換備份位置…」。 |
+| 「資料」 | 「從備份還原」「整理資料庫…」與「檢查完整性」。 |
+| 「診斷」 | 先看預覽，再按「匯出診斷資訊…」。個人路徑、授權碼與電子郵件會被遮蔽，App 不會上傳這個檔案。 |
 
-後續工作可能證實或推翻已接受的 Knowledge。相關檔案有變動時，可以重新核對原本的做法是否仍然適用，再決定保留、改寫或封存，並查看變更紀錄。[工作知識操作說明](docs/user-guide.md#工作知識)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/knowledge-lifecycle-dark.svg">
-  <img src="docs/images/zh-TW/knowledge-lifecycle-light.svg" alt="候選附有來源 Session，經審查接受才成為 Knowledge，後續有新的證據時可以重新核對。">
-</picture>
-
-## 本機架構與隱私
+## 資料與備份
 
 只有你明確設為「記錄中」的專案才會被讀取與保存。Dashboard 連到只監聽 `127.0.0.1` 的本機服務。Codex 和 Claude Code 透過本機 MCP 伺服器查詢同一份 SQLite 資料庫。
 
@@ -79,17 +129,68 @@ Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple 
 
 Agent host 可能依自身政策將工具結果傳給遠端模型。備份與匯出檔案**沒有加密**，請留意保存位置與分享對象。[安全設計與漏洞通報](SECURITY.md) · [備份與還原](docs/user-guide.md#換電腦與還原)
 
-## 文件與開發
-
-**給從原始碼啟動的開發者。** 在專案目錄執行 `pnpm bootstrap`，完成後以 `pnpm start` 啟動本機 Dashboard。環境需求與測試指令見下方的開發文件。
-
-| 主題 | 文件 |
+| 想做的事 | 做法 |
 | --- | --- |
-| 桌面 App | [使用手冊](docs/user-guide.md) · [設定 Agent](docs/agent-setup.md) · [疑難排解](docs/troubleshooting.md) |
-| Dashboard 頁面 | [用量](docs/user-guide.md#用量) · [工作報告](docs/user-guide.md#報告與-knowledge) · [工作圖譜](docs/user-guide.md#工作圖譜) |
-| 開發與命令列 | [開發環境與測試](CONTRIBUTING.md) · [獨立套件](docs/standalone.md) · [登入自動啟動](docs/service.md) |
-| 工具與整合 | [架構與資料契約](docs/architecture.md) · [MCP 工具](docs/mcp-tools.md) · [REST API](docs/rest-api.md) |
-| 發行紀錄 | [版本紀錄](CHANGELOG.md) · [各版說明](docs/releases/) · [發行流程](docs/release.md) · [專案現況](docs/status.md) |
+| 立刻備份 | 在 Dashboard 到「專案 → 資料備份」按「立即備份」。另外每天會自動備份一次，預設保留最近 3 份。 |
+| 還原備份 | 在 App 視窗的「資料」分頁按「從備份還原」。App 會先備份目前的資料。 |
+| 換新電腦 | 在新電腦還原備份。備份記錄的專案資料夾不在這台電腦上時，App 會問你它們現在在哪裡。 |
+| 合併兩台電腦的紀錄 | 在一台按「匯出專案資料（JSON）」，另一台按「匯入專案資料（JSON）」。寫入前會先顯示預覽。 |
+| 把備份放到別的資料夾 | 在「設定」分頁按「更換備份位置…」。已有的備份留在原來的資料夾。 |
+
+## 常見問題
+
+<details>
+<summary>工作紀錄會離開這台電腦嗎？</summary>
+
+Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `127.0.0.1`。Agent host 是另一回事：它可能依自身政策，把工具結果（包含讀到的紀錄）傳給遠端模型。
+
+</details>
+
+<details>
+<summary>Agent 可以自己開始記錄某個專案嗎？</summary>
+
+不行。專案要由你在「專案」頁設為「記錄中」才會開始記錄，Agent 不能更改這個狀態。
+
+</details>
+
+<details>
+<summary>每段對話都會自動保存嗎？</summary>
+
+不會。Session 由 Agent 保存，通常是因為你開口要求。設定 Agent 時也會加入保存提醒。Agent 的 hook 有啟用時，它在記錄中的專案改了檔案、這一輪結束時還沒保存，會收到一次提醒。
+
+</details>
+
+<details>
+<summary>支援哪些 Agent？</summary>
+
+「Agent」分頁可以設定 Codex 與 Claude Code。Claude Desktop 需要另外設定，見[設定 Agent](docs/agent-setup.md)。
+
+</details>
+
+<details>
+<summary>有 Linux 安裝檔嗎？</summary>
+
+沒有。發行頁面只提供 Windows 與 macOS 的安裝檔。命令列使用者可以改用[獨立套件](docs/standalone.md)，需要 Node.js。
+
+</details>
+
+遇到問題時，請看[疑難排解](docs/troubleshooting.md)。
+
+## 給開發者與命令列使用者
+
+從原始碼啟動：在專案目錄執行 `pnpm bootstrap`，完成後以 `pnpm start` 啟動本機 Dashboard。環境需求與測試指令見 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 文件
+
+| 文件 | 什麼時候讀 |
+| --- | --- |
+| [使用手冊](docs/user-guide.md) | 想了解 Dashboard 每一頁與 App 每個分頁，包含[用量](docs/user-guide.md#用量)、[工作報告](docs/user-guide.md#報告與-knowledge)與[工作圖譜](docs/user-guide.md#工作圖譜)。 |
+| [設定 Agent](docs/agent-setup.md) | Agent 卡片不是「已連線」，或想知道 App 寫入了什麼。 |
+| [疑難排解](docs/troubleshooting.md) | App、連線或匯入出現錯誤。 |
+| [獨立套件](docs/standalone.md) · [登入自動啟動](docs/service.md) | 用命令列執行 Work Intelligence。 |
+| [架構與資料契約](docs/architecture.md) · [MCP 工具](docs/mcp-tools.md) · [REST API](docs/rest-api.md) | 要在它上面開發，或想確認 Agent 能呼叫什麼。 |
+| [版本紀錄](CHANGELOG.md) · [各版說明](docs/releases/) · [專案現況](docs/status.md) | 想知道某一版改了什麼。 |
+| [安全設計與漏洞通報](SECURITY.md) · [開發環境與測試](CONTRIBUTING.md) · [發行流程](docs/release.md) | 要通報漏洞或參與開發。 |
 
 ## 授權
 

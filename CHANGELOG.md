@@ -14,6 +14,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 - Work reports count partially verified Sessions under passed (`totals.passedWithGaps`) and list them as a verification risk.
 - The finalize receipt adds `verificationGapsHint` when gaps are recorded without next steps, or when a passed Session's verification text mentions unrun or unverified work but lists no gaps.
 
+### Documentation
+
+- Both READMEs are reorganized: the three-step first Session now follows the download section, "How it works" answers one question per diagram, and new tables cover the Dashboard pages, the App window tabs, backup tasks and common questions. `docs/user-guide.md` links to the README's data and backups section.
+
 ### Notes
 
 - Gaps live inside the existing verification data: no schema change, and exports keep omitted and empty gaps apart. Editing a Session's verification from an older Web build drops its gaps.
