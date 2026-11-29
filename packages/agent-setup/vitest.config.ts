@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 
 export const skipFsyncSetup = fileURLToPath(new URL("../../tests/helpers/skip-fsync.ts", import.meta.url));
 

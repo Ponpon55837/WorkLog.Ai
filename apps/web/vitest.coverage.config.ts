@@ -1,7 +1,7 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
-import { webAliases } from "./vitest.config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
+import { webAliases } from "./vitest.config.ts";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 
 export default defineConfig({
   plugins: [vue()],

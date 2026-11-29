@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
-import { desktopCoreTestOptions } from "./vitest.config";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { desktopCoreTestOptions } from "./vitest.config.ts";
 
 const sharedSource = (file: string): string => fileURLToPath(new URL(`../shared/src/${file}.ts`, import.meta.url));
 

@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
-import { serverAliases, serverTestTimeout } from "./vitest.config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
-import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup";
+import { serverAliases, serverTestTimeout } from "./vitest.config.ts";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
 export default defineConfig({
   resolve: { alias: serverAliases },

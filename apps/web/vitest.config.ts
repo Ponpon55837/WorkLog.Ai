@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 
 export const webAliases = {
   "@pinia/colada": fileURLToPath(new URL("./node_modules/@pinia/colada/dist/index.mjs", import.meta.url)),

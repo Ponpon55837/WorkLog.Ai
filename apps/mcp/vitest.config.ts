@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
-import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
 const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqlite-timing-setup.ts", import.meta.url));
 
