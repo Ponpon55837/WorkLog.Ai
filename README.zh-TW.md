@@ -49,7 +49,7 @@ Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple 
 
 ![本機 Dashboard 的工作總覽](docs/images/zh-TW/overview.png)
 
-在 **Session 詳情**可以對照一次修改的成果、驗證結果與證據。
+在 **Session 詳情**可以對照一次修改的成果、驗證結果與證據。測試通過、但有部分範圍沒有驗證時，Session 會標示為「部分驗證」，並列出未驗證範圍。
 
 ![Session 詳情中的工作紀錄](docs/images/zh-TW/session-detail.png)
 

@@ -49,7 +49,7 @@ For example, Codex can save that a report fix passed the UTC test and that the d
 
 ![Work overview in the local dashboard](docs/images/en-US/overview.png)
 
-**Session details** shows the outcome of a change alongside its verification and supporting evidence.
+**Session details** shows the outcome of a change alongside its verification and supporting evidence. When tests passed but part of the work was not checked, the Session is marked **Partially verified** and lists what was not verified.
 
 ![A saved work record in Session details](docs/images/en-US/session-detail.png)
 
