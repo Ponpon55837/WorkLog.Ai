@@ -47,19 +47,13 @@ Work Intelligence 為每個記錄中的專案保存四種紀錄。
 
 修改檔案前，可以請 Agent 查它過去改過什麼。下次任務碰到同一個檔案時，Agent 可以回到來源 Session，查清楚哪些情況已經測過、哪些還需要確認。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/experience-loop-dark.svg">
-  <img src="docs/images/zh-TW/experience-loop-light.svg" alt="保存 Session、審查可重用的 Knowledge、按需查閱來源，再記錄後續工作是否驗證了這項做法。">
-</picture>
+![保存 Session、審查可重用的 Knowledge、按需查閱來源，再記錄後續工作是否驗證了這項做法。](docs/images/zh-TW/experience-loop.svg)
 
 ### 換另一個 Agent 時，工作怎麼接下去？
 
 Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例還沒測。你可以在同一個記錄中的專案開啟 Claude Code，請它透過 MCP 讀取這筆 Session，接著驗證剩下的案例並保存結果。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/agent-handoff-dark.svg">
-  <img src="docs/images/zh-TW/agent-handoff-light.svg" alt="Codex 保存專案 Session，Claude Code 從同一份本機紀錄查到決策、驗證結果與未結項。">
-</picture>
+![Codex 保存專案 Session，Claude Code 從同一份本機紀錄查到決策、驗證結果與未結項。](docs/images/zh-TW/agent-handoff.svg)
 
 ### 做法怎麼變成 Knowledge，之後又怎麼維護？
 
@@ -67,10 +61,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 
 後續 Session 改了某筆 Knowledge 適用的檔案，或回報內容已不成立時，它會標示為「可能過時」或「需要檢視」。你可以按「確認仍有效」、編輯內容或封存。請 Agent 審查時，它也可以改寫出一筆新的 Knowledge 來取代，舊的那筆會封存。封存不會刪除資料，每筆 Knowledge 都保留變更紀錄。[工作知識操作說明](docs/user-guide.md#工作知識)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/knowledge-lifecycle-dark.svg">
-  <img src="docs/images/zh-TW/knowledge-lifecycle-light.svg" alt="候選附有來源 Session，接受後成為 Knowledge。標示為可能過時或需要檢視時，可以確認仍有效、改寫後取代或封存。">
-</picture>
+![候選附有來源 Session，接受後成為 Knowledge。標示為可能過時或需要檢視時，可以確認仍有效、改寫後取代或封存。](docs/images/zh-TW/knowledge-lifecycle.svg)
 
 ## 日常使用
 
@@ -122,10 +113,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 
 只有你明確設為「記錄中」的專案才會被讀取與保存。Dashboard 連到只監聽 `127.0.0.1` 的本機服務。Codex 和 Claude Code 透過本機 MCP 伺服器查詢同一份 SQLite 資料庫。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/local-privacy-dark.svg">
-  <img src="docs/images/zh-TW/local-privacy-light.svg" alt="Dashboard、MCP 伺服器與 SQLite 工作紀錄都在本機。Agent host 可能把工具結果傳給遠端模型。">
-</picture>
+![Dashboard、MCP 伺服器與 SQLite 工作紀錄都在本機。Agent host 可能把工具結果傳給遠端模型。](docs/images/zh-TW/local-privacy.svg)
 
 Agent host 可能依自身政策將工具結果傳給遠端模型。備份與匯出檔案**沒有加密**，請留意保存位置與分享對象。[安全設計與漏洞通報](SECURITY.md) · [備份與還原](docs/user-guide.md#換電腦與還原)
 
