@@ -139,20 +139,32 @@ async function expectBoundedVirtualList(page: Page, name: string): Promise<Locat
 }
 
 async function expectPanelToFillViewport(list: Locator): Promise<void> {
+  // At its 180px minimum the list overflows the page on purpose instead of filling it.
+  await expect.poll(() => list.evaluate((element) => element.clientHeight)).toBeGreaterThan(0);
+  if ((await list.evaluate((element) => element.clientHeight)) <= 181) return;
   await expect
     .poll(() =>
       list.evaluate((element) => {
         const main = document.querySelector<HTMLElement>("#main");
         const panel = element.closest<HTMLElement>(".ui-box");
-        const bottomInset = element.classList.contains("virtual-list-fit-viewport-to-panel-shared-fill")
-          ? 0
-          : Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+        const bottomInset =
+          Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
         return main && panel
           ? Math.abs(main.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom - bottomInset)
           : NaN;
       }),
     )
     .toBeLessThanOrEqual(2);
+  if (await list.evaluate((element) => element.classList.contains("virtual-list-fit-viewport-to-panel-shared-fill"))) {
+    await expect
+      .poll(() =>
+        list.evaluate(() => {
+          const main = document.querySelector<HTMLElement>("#main");
+          return main ? main.scrollHeight - main.clientHeight : NaN;
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  }
 }
 
 async function expectListToMeetPagination(list: Locator): Promise<void> {
@@ -3981,7 +3993,10 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/candidates");
-      await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
+      const candidateList = await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
+      if (expectPanelFill) {
+        await expectPanelToFillViewport(candidateList);
+      }
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects");

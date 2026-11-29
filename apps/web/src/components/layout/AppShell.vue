@@ -113,6 +113,10 @@ watch(
   padding: var(--space-6) var(--space-8) var(--space-16);
 }
 
+.app-shell__content:has(.virtual-list-fit-viewport-to-panel-shared-fill) {
+  padding-bottom: var(--space-6);
+}
+
 @media (max-width: 959px) {
   .app-shell__content {
     padding: var(--space-6) var(--space-6) var(--space-12);
