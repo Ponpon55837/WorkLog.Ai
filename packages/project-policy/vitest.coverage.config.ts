@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 
 export default defineConfig({
   test: {
