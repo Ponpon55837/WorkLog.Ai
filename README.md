@@ -47,19 +47,13 @@ Work Intelligence keeps four kinds of record for each tracked project.
 
 Before editing a file, ask your Agent to look up earlier changes to it. When the next task touches the same file, the Agent can read the source Session to see what was tested and what still needs checking.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en-US/experience-loop-dark.svg">
-  <img src="docs/images/en-US/experience-loop-light.svg" alt="Save a Session, review a lesson as Knowledge, recall its source, and record what held up in later work.">
-</picture>
+![Save a Session, review a lesson as Knowledge, recall its source, and record what held up in later work.](docs/images/en-US/experience-loop.svg)
 
 ### How does work pass from one Agent to another?
 
 Codex can save that a report fix passed the UTC test and that the daylight-saving case is still open. Open Claude Code in the same tracked project and it can retrieve that Session through MCP, check the outstanding case and record the result.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en-US/agent-handoff-dark.svg">
-  <img src="docs/images/en-US/agent-handoff-light.svg" alt="Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.">
-</picture>
+![Codex saves a project Session. Claude Code reads its decisions, verification and open items from the same local records.](docs/images/en-US/agent-handoff.svg)
 
 ### How does a lesson become Knowledge, and how is it kept correct?
 
@@ -67,10 +61,7 @@ A Session describes one change. If its lesson applies more broadly, an Agent can
 
 When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. You can mark it **Still valid**, edit it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#工作知識)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en-US/knowledge-lifecycle-dark.svg">
-  <img src="docs/images/en-US/knowledge-lifecycle-light.svg" alt="A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.">
-</picture>
+![A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.](docs/images/en-US/knowledge-lifecycle.svg)
 
 ## Daily use
 
@@ -122,10 +113,7 @@ When a later Session changes the files an entry applies to, or reports that it n
 
 Only projects you explicitly set to **Tracked** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en-US/local-privacy-dark.svg">
-  <img src="docs/images/en-US/local-privacy-light.svg" alt="The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.">
-</picture>
+![The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.](docs/images/en-US/local-privacy.svg)
 
 Your Agent host may send tool results to a remote model under its own policy. Backups and exports are **unencrypted**, so choose where you store and share them. [Security and vulnerability reporting](SECURITY.md) · [Backup and restore (Traditional Chinese)](docs/user-guide.md#換電腦與還原)
 

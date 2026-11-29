@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="266" viewBox="0 0 640 266" role="img" aria-labelledby="title desc" xml:lang="zh-TW">
+  <style>@media (prefers-color-scheme: dark){[stroke="#4f5862"]{stroke:#9198a1}[fill="#eef0f3"]{fill:#0d1117}[stroke="#c9d0d8"]{stroke:#30363d}[fill="#fbfcfd"]{fill:#151b23}[stroke="#0754ae"]{stroke:#4493f8}[fill="#24292f"]{fill:#e6edf3}[fill="#4f5862"]{fill:#9198a1}[stroke="#0a5f6b"]{stroke:#39c5cf}}</style>
   <title id="title">從這次工作到下次任務</title>
   <desc id="desc">沿箭頭從工作記錄、審查與取回，到使用後回報。</desc>
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4" fill="none" stroke="#4f5862" stroke-width="1.5"/></marker></defs>
