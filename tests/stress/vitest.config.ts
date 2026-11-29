@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
-import { sqliteTimingSetup, storageAliases } from "../../packages/storage/vitest.config";
-import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup";
+import { sqliteTimingSetup, storageAliases } from "../../packages/storage/vitest.config.ts";
+import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.ts";
 
 // Own config so the multi-process stress suite never runs inside `pnpm test`; the suite sets its own larger per-test time box.
 export default defineConfig({

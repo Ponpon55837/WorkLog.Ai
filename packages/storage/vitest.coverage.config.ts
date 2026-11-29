@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
-import { storageAliases, storageTestTimeout } from "./vitest.config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
-import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup";
+import { storageAliases, storageTestTimeout } from "./vitest.config.ts";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
 type Threshold = { statements: number; branches: number; functions: number; lines: number };
 

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup";
-import { agentSetupAliases, skipFsyncSetup } from "./vitest.config";
+import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { agentSetupAliases, skipFsyncSetup } from "./vitest.config.ts";
 
 export default defineConfig({
   resolve: { alias: agentSetupAliases },

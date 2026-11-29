@@ -67,15 +67,15 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.64.1",
     "@types/node": "^26.6.10",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-plugin-vue": "^10.12.1",
-    "knip": "5.61.3",
+    "knip": "6.48.0",
     "prettier": "^3.10.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.72.2",
-    "vitest": "^4.1.11",
+    "vitest": "^5.1.2",
     "vue-eslint-parser": "^10.4.2"
   }
 }
