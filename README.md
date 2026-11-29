@@ -65,7 +65,7 @@ Later work can confirm or contradict accepted Knowledge. If a related file chang
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en-US/knowledge-lifecycle-dark.svg">
-  <img src="docs/images/en-US/knowledge-lifecycle-light.svg" alt="A candidate cites a source Session. Review determines whether it becomes Knowledge, and later evidence can prompt another review.">
+  <img src="docs/images/en-US/knowledge-lifecycle-light.svg" alt="A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.">
 </picture>
 
 ## Local architecture and privacy
