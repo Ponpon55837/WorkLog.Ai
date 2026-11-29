@@ -8,6 +8,7 @@ import type { SelectOption } from "../ui/types";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useAgentReviewActions } from "../../composables/useAgentReviewActions";
 import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgeStore } from "../../stores/knowledge";
@@ -52,6 +53,7 @@ const { overturn } = useAgentReviewActions();
 const sessionsStore = useSessionsStore();
 const { openSessionDetail } = sessionsStore;
 const { showToast } = useToast();
+const narrow = useMediaQuery("(max-width: 639px)");
 
 // A finished request leaves the open list, so a missing request means the Agent submitted its candidates, unless the user stopped it here.
 useActiveRequestWatch({
@@ -237,13 +239,16 @@ function onRequest(projectId: string): void {
     </p>
     <VirtualList
       :items="shownCandidates"
-      :enabled="shownCandidates.length > 2"
+      :enabled="shownCandidates.length > 0 && (!narrow || shownCandidates.length > 2)"
+      :fit-viewport="!narrow"
+      :fit-viewport-to-panel="!narrow"
+      :fill-available-space="!narrow"
       :estimate-item-height="220"
       max-height="min(56vh, 560px)"
       :label="isAgentView ? t('knowledge.agentProcessedCandidatesList') : t('knowledge.knowledgeCandidateList')"
     >
       <template #default="{ item: candidate }">
-        <UiBoxRow tag="article" data-testid="knowledge-candidate">
+        <UiBoxRow tag="article" wrap-trailing data-testid="knowledge-candidate">
           <template #leading>
             <component
               :is="knowledgeKindVisual[candidate.kind].icon"
@@ -332,10 +337,6 @@ function onRequest(projectId: string): void {
 </template>
 
 <style scoped>
-.knowledge-candidates {
-  margin-bottom: var(--space-4);
-}
-
 .knowledge-candidates__handoff {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-muted);

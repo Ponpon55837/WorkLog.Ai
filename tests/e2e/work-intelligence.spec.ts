@@ -139,20 +139,45 @@ async function expectBoundedVirtualList(page: Page, name: string): Promise<Locat
 }
 
 async function expectPanelToFillViewport(list: Locator): Promise<void> {
+  // At its 180px minimum the list overflows the page on purpose instead of filling it.
+  await expect.poll(() => list.evaluate((element) => element.clientHeight)).toBeGreaterThan(0);
+  if ((await list.evaluate((element) => element.clientHeight)) <= 181) return;
+  // Content above the list can push it below the viewport, where it keeps its default height.
+  if (!(await list.evaluate((element) => element.classList.contains("virtual-list-fit-viewport-to-panel")))) return;
   await expect
     .poll(() =>
       list.evaluate((element) => {
         const main = document.querySelector<HTMLElement>("#main");
         const panel = element.closest<HTMLElement>(".ui-box");
-        const bottomInset = element.classList.contains("virtual-list-fit-viewport-to-panel-shared-fill")
-          ? 0
-          : Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+        const bottomInset =
+          Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
         return main && panel
           ? Math.abs(main.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom - bottomInset)
           : NaN;
       }),
     )
     .toBeLessThanOrEqual(2);
+  if (await list.evaluate((element) => element.classList.contains("virtual-list-fit-viewport-to-panel-shared-fill"))) {
+    await expect
+      .poll(() =>
+        list.evaluate((element) => {
+          const main = document.querySelector<HTMLElement>("#main");
+          if (!main) return NaN;
+          const panel = element.closest<HTMLElement>(".ui-box");
+          const bottomInset =
+            Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+          const siblingBottom = Math.max(
+            0,
+            ...[...main.querySelectorAll<HTMLElement>(".ui-box")]
+              .filter((box) => box !== panel && !box.contains(panel) && !panel?.contains(box))
+              .map((box) => box.getBoundingClientRect().bottom),
+          );
+          const siblingOverflow = Math.max(0, siblingBottom + bottomInset - main.getBoundingClientRect().bottom);
+          return main.scrollHeight - main.clientHeight - siblingOverflow;
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  }
 }
 
 async function expectListToMeetPagination(list: Locator): Promise<void> {
@@ -547,7 +572,11 @@ test.describe("Work Intelligence browser regression", () => {
     await page.getByRole("menuitemradio", { name: tt("common.pending"), exact: true }).click();
 
     await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
-    await page.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
+    const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
+    const toastBox = await page.locator(".ui-toast-host").boundingBox();
+    const nextPageBox = await nextPage.boundingBox();
+    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(nextPageBox!.y);
+    await nextPage.click({ timeout: 2_000 });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
     await undo.click();
     await expect(page.getByText(tt("outstanding.undone", { count: 100 }), { exact: true })).toBeVisible();
@@ -3981,7 +4010,10 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/candidates");
-      await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
+      const candidateList = await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
+      if (expectPanelFill) {
+        await expectPanelToFillViewport(candidateList);
+      }
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects");
