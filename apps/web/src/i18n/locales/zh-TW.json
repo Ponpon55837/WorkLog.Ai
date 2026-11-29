@@ -114,7 +114,8 @@
     "searchSkippedRecords": "有 {count} 筆記錄超過單筆搜尋上限而未搜尋，結果可能不完整；請縮小搜尋範圍。",
     "filteredCount": "{shown} / {total}",
     "handoffSayToAgent": "在 Claude Code 或 Codex 對你的 Agent 說",
-    "undo": "復原"
+    "undo": "復原",
+    "partiallyVerified": "部分驗證"
   },
   "dashboard": {
     "activityBusiest": "最忙的一天：{date}，{count} 個 Session",
@@ -1440,7 +1441,8 @@
     "sourceCoverage": "來源涵蓋範圍",
     "sourceCoverageDetail": "整理於 {date}，引用 {used} 個 Session；目前期間有 {total} 個 Session。兩者代表不同範圍。",
     "expandSummary": "閱讀完整摘要",
-    "collapseSummary": "收合摘要"
+    "collapseSummary": "收合摘要",
+    "partiallyVerifiedCount": "{count} 部分驗證"
   },
   "session": {
     "addLink": "新增關聯",
@@ -1610,7 +1612,11 @@
     "copyDiagramSource": "複製原始碼",
     "downloadDiagramSource": "下載原始碼",
     "diagramSourceCopied": "已複製圖表原始碼。",
-    "diagramSource": "{title} 原始碼"
+    "diagramSource": "{title} 原始碼",
+    "verificationGaps": "未驗證範圍",
+    "verificationGapsHint": "選填，只適用通過或失敗。每行一項，寫沒驗證的範圍與原因。",
+    "verificationGapsLimits": "未驗證範圍最多 {items} 項，每項最多 {length} 字。",
+    "partiallyVerifiedNote": "這是完成當時的驗證涵蓋範圍；之後可能已由其他 Session 補驗。"
   },
   "sessions": {
     "daySummaryAllPassed": "{total} 筆 · 全部通過",
@@ -2186,6 +2192,7 @@
     "inProgress": "其中 {count} 筆 verification 仍在進行中。",
     "incomplete": "verification 有 {notSupplied} 筆未回報、{notRun} 筆未執行。",
     "passed": "本週 {count} 筆 verification 通過。",
+    "passedWithGaps": "本週 {count} 筆 verification 通過，其中 {partial} 筆為部分驗證。",
     "failedToLoad": "無法載入本週洞察。",
     "loading": "載入本週洞察",
     "empty": "本週尚無完成的工作記錄",

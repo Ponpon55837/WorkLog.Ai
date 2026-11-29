@@ -296,6 +296,8 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
   not_supplied: visual("attention", CircleDashed, "common.notReported"),
 };
 
+const partiallyVerifiedStatus: StatusVisual = visual("attention", CircleAlert, "common.partiallyVerified");
+
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
   tracked: visual("success", FolderGit2, "status.tracked"),
   paused: visual("attention", Folder, "status.paused"),
@@ -409,7 +411,21 @@ export const knowledgeTrustVisual = {
 
 export const executionStatusVisual: StatusVisual = visual("neutral", undefined, "common.completedStatus");
 
-/** Missing verification is historical `not_supplied`, never `not_run`. */
+export function hasVerificationGaps(session: { verification?: { status: string; gaps?: readonly string[] } }): boolean {
+  return session.verification?.status === "passed" && (session.verification.gaps?.length ?? 0) > 0;
+}
+
+/** Partial verification is a display judgement on passed plus gaps; it is never stored as a status. */
+export function sessionVerificationVisual(session: {
+  verification?: { status: ReportVerificationStatus; gaps?: readonly string[] };
+}): StatusVisual {
+  return hasVerificationGaps(session) ? partiallyVerifiedStatus : verificationStatus[verificationOf(session)];
+}
+
+/**
+ * Missing verification is historical `not_supplied`, never `not_run`.
+ * @internal test-only
+ */
 export function verificationOf(session: {
   verification?: { status: ReportVerificationStatus };
 }): ReportVerificationStatus {

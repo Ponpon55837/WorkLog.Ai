@@ -61,6 +61,8 @@ export const WORK_EVENT_TYPES = ["planning", "execution", "verification", "closi
 export type WorkEventType = (typeof WORK_EVENT_TYPES)[number];
 export const VERIFICATION_STATUSES = ["passed", "failed", "in_progress", "not_run"] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+export const VERIFICATION_GAPS_MAX_ITEMS = 10;
+export const VERIFICATION_GAP_MAX_LENGTH = 300;
 export type ReportVerificationStatus = VerificationStatus | "not_supplied";
 export const CHANGED_FILE_SOURCES = ["agent", "handoff", "git", "worktree"] as const;
 export type ChangedFileSource = (typeof CHANGED_FILE_SOURCES)[number];
@@ -237,6 +239,8 @@ export interface ProjectDeletionAuditRecord {
 export interface VerificationSummary {
   status: VerificationStatus;
   summary?: string;
+  /** Coverage left unverified; omitted means not declared, [] means no gaps. */
+  gaps?: string[];
 }
 
 export interface GitSummary {
@@ -1294,6 +1298,8 @@ export interface WorkReport {
     changedFiles: number;
     changedFilesOversizedSessions: number;
     verification: Record<ReportVerificationStatus, number>;
+    /** Sessions counted under passed that list verification gaps. */
+    passedWithGaps: number;
   };
   comparison: ReportComparison;
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
@@ -1697,6 +1703,7 @@ export interface FinalizedSessionResult {
   };
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
+  verificationGapsHint?: string;
 }
 
 export interface KnowledgeFeedbackCounts {
@@ -3433,6 +3440,8 @@ export interface TimelineSession {
   startedAt?: string;
   completedAt: string;
   verificationStatus: ReportVerificationStatus;
+  /** Passed with at least one verification gap. */
+  partiallyVerified?: true;
 }
 
 export const TIMELINE_KNOWLEDGE_EVENTS = ["created", "confirmed", "contradicted", "superseded"] as const;

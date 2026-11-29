@@ -1395,6 +1395,35 @@ describe("portable project data transfer", () => {
     expect(imported?.agentModel).toBeUndefined();
   });
 
+  it("round-trips verification gaps, including an empty list, and imports exports made before gaps existed", () => {
+    const source = createSource();
+    const [withGaps, withoutGaps] = source.sessionIds;
+    source.store.updateSessionVerification(withGaps, { status: "passed", gaps: ["實機未測"] }, "web");
+    source.store.updateSessionVerification(withoutGaps, { status: "passed", gaps: [] }, "web");
+    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
+
+    const current = new WorkIntelligenceStore(join(source.root, "gaps-current.sqlite"));
+    stores.push(current);
+    current.importProjectData({ bundle, remap: [] });
+    expect(current.getSessionById(withGaps)?.verification).toEqual({ status: "passed", gaps: ["實機未測"] });
+    expect(current.getSessionById(withoutGaps)?.verification).toEqual({ status: "passed", gaps: [] });
+    expect(
+      readRows(current, "SELECT resulting_json FROM session_verification_updates WHERE session_id = ?", withGaps),
+    ).toContainEqual({ resulting_json: JSON.stringify({ status: "passed", gaps: ["實機未測"] }) });
+
+    const legacy = structuredClone(bundle);
+    for (const session of legacy.tables.sessions) {
+      session.verification_json = JSON.stringify({ status: "passed", summary: "Legacy export." });
+    }
+    legacy.tables.session_verification_updates = [];
+    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
+    const older = new WorkIntelligenceStore(join(source.root, "gaps-legacy.sqlite"));
+    stores.push(older);
+    older.importProjectData({ bundle: legacy, remap: [] });
+    expect(older.getSessionById(withGaps)?.verification).toEqual({ status: "passed", summary: "Legacy export." });
+  });
+
   it("masks legacy secrets in portable exports and sanitizes secrets before import", () => {
     const source = createSource();
     const exportToken = `gho_${"A".repeat(36)}`;

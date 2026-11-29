@@ -10,7 +10,7 @@ const MAX_RANGE_DAYS = 366;
 export const TIMELINE_ROW_LIMIT = 2_000;
 const DAY_MS = 86_400_000;
 
-export type SessionDaySummary = { total: number; passed: number; failed: number };
+export type SessionDaySummary = { total: number; passed: number; failed: number; partial: number };
 export type SessionDayInsights = {
   days: ReadonlyMap<string, SessionDaySummary>;
   createdBySession: ReadonlyMap<string, number>;
@@ -44,9 +44,10 @@ export function buildSessionDayInsights(result: TimelineResult | undefined): Ses
   const days = new Map<string, SessionDaySummary>();
   for (const session of result.sessions) {
     const day = localDayOf(session.completedAt);
-    const summary = days.get(day) ?? { total: 0, passed: 0, failed: 0 };
+    const summary = days.get(day) ?? { total: 0, passed: 0, failed: 0, partial: 0 };
     summary.total += 1;
     if (session.verificationStatus === "passed") summary.passed += 1;
+    if (session.partiallyVerified) summary.partial += 1;
     if (session.verificationStatus === "failed") summary.failed += 1;
     days.set(day, summary);
   }

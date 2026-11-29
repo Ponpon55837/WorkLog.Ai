@@ -39,6 +39,17 @@ function finalized(overrides: Partial<Finalized> = {}): Finalized {
 }
 
 describe("finalize receipt", () => {
+  it("passes the verification gaps hint through to the receipt without echoing the gaps", () => {
+    const session = { ...SESSION, verification: { status: "passed" as const, gaps: ["Fictional gap."] } };
+    const receipt = toFinalizeReceipt(
+      { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt, git: { branch: "feature/fictional" } },
+      finalized({ session, verificationGapsHint: "Fictional gaps hint." }),
+    ) as { verificationGapsHint?: string; session: Record<string, unknown> };
+
+    expect(receipt.verificationGapsHint).toBe("Fictional gaps hint.");
+    expect(JSON.stringify(receipt)).not.toContain("Fictional gap.");
+  });
+
   it("reports identity, times, and counts without echoing the submitted record", () => {
     const receipt = toFinalizeReceipt(
       { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt, git: { branch: "feature/fictional" } },

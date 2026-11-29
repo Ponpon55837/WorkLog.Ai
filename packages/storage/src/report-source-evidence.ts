@@ -76,7 +76,10 @@ export function buildSourceReportEvidence(
         projectName: session.projectName,
         kind: "verification",
         label: `Verification ${verificationStatusLabel(session.verification.status)}`,
-        detail: session.verification.summary ?? "Agent 提供了 verification 狀態。",
+        detail: [
+          session.verification.summary ?? "Agent 提供了 verification 狀態。",
+          ...(session.verification.gaps?.length ? [`未驗證範圍 ${session.verification.gaps.length} 項。`] : []),
+        ].join(" "),
       });
     }
     if (session.changedFiles.length) {

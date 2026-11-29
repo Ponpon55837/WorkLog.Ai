@@ -6,6 +6,7 @@ const report = {
     events: 0,
     changedFiles: 0,
     changedFilesOversizedSessions: 0,
+    passedWithGaps: 0,
     verification: { passed: 400, failed: 1, in_progress: 10, not_run: 40, not_supplied: 49 },
   },
   comparison: {
@@ -34,7 +35,9 @@ describe("weekly insights", () => {
     expect(dashboardInsights(next)).toMatchObject({ verification: "incomplete", notSupplied: 49, notRun: 40 });
     next.totals.verification.not_supplied = 0;
     next.totals.verification.not_run = 0;
-    expect(dashboardInsights(next)).toMatchObject({ verification: "passed", count: 400 });
+    expect(dashboardInsights(next)).toMatchObject({ verification: "passed", count: 400, passedWithGaps: 0 });
+    next.totals.passedWithGaps = 12;
+    expect(dashboardInsights(next)).toMatchObject({ verification: "passed", passedWithGaps: 12 });
   });
   it("chooses equal shares deterministically and does not divide an empty period", () => {
     const next = structuredClone(report);

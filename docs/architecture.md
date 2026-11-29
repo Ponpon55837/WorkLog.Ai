@@ -85,7 +85,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 以下需求來自實際用 MCP 回填既有 handoff 的使用經驗，作為目前版本的設計與驗收基準：
 
-1. **分離執行與驗證狀態**：Session 以 `executionStatus: "completed"` 表示 finalize 已完成；它與 verification 分開。changedFiles 非空代表工作曾產生檔案變動，不能因此把驗證誤標成 `not_run`；`not_run` 只表示沒有執行驗證。
+1. **分離執行與驗證狀態**：Session 以 `executionStatus: "completed"` 表示 finalize 已完成；它與 verification 分開。changedFiles 非空代表工作曾產生檔案變動，不能因此把驗證誤標成 `not_run`；`not_run` 只表示沒有執行驗證。「部分驗證」不是新的狀態值：它是 `passed` 加上非空的選填 `verification.gaps`（存於既有的 `verification_json`，不需 migration），只影響顯示、報表的 `passedWithGaps` 子計數與風險，不改變召回排序，也不會自動建立未結項。
 2. **保留證據來源**：MVP 已保存每筆 changedFiles 的 `changedFilesProvenance`，可追溯到 Agent、handoff、Git 或 worktree/diff；多 stage／多次 metadata 回報可用 `changedFilesMode: "merge"` 安全 union、dedupe，且不會把目前平行工作的未提交變更自動算進歷史 Session。
 3. **固定路徑語意**：MVP 寫入時會把檔案路徑正規化為 tracked project root 的相對 POSIX 路徑，拒絕越界路徑；`changedFileChanges` 另外保存 `added`、`modified`、`deleted` 與 `renamed` 語意，重新命名會保存 `previousPath`。
 4. **回填要可預覽**：批次 backfill 應先提供 preview／dry-run，顯示 session、來源、檔案數、狀態與排除原因，再以明確操作寫入；metadata 更新不可改變原本的 idempotencyKey、summary 或 events，也不可建立重複 Session。若 finalized Session 的主摘要需要修正，必須使用獨立且具 idempotency 的 `work_update_session_summary`。

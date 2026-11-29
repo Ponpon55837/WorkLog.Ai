@@ -1,6 +1,11 @@
 import { storeToRefs } from "pinia";
-import type { WorkSessionRecord, WorkSummarySections } from "@work-intelligence/core";
-import { toForm, useSessionEditorStore } from "../stores/session-editor";
+import {
+  VERIFICATION_GAP_MAX_LENGTH,
+  VERIFICATION_GAPS_MAX_ITEMS,
+  type WorkSessionRecord,
+  type WorkSummarySections,
+} from "@work-intelligence/core";
+import { toForm, useSessionEditorStore, type SessionEditorForm } from "../stores/session-editor";
 import { errorMessage } from "../utils/format";
 import { workSummarySectionLabels } from "../utils/labels";
 import { useSessionsStore, type SessionEditorSaveInput } from "../stores/sessions";
@@ -12,6 +17,18 @@ function sectionItems(text: string): string[] {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+}
+
+/** An emptied list stays [] (no gaps) when the Session already declared one, otherwise it stays undeclared. */
+function nextVerificationGaps(form: SessionEditorForm, session: WorkSessionRecord): string[] | undefined {
+  if (form.verificationStatus !== "passed" && form.verificationStatus !== "failed") return undefined;
+  const gaps = sectionItems(form.verificationGaps);
+  if (gaps.length > 0) return gaps;
+  return session.verification?.gaps === undefined ? undefined : [];
+}
+
+function sameGaps(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function openSessionEditor(session: WorkSessionRecord): void {
@@ -60,9 +77,21 @@ async function saveSessionEditor(): Promise<void> {
   const titleChanged = title !== session.title.trim();
   const summaryChanged = summary !== session.summary.trim();
   const verificationStatus = form.verificationStatus;
+  const gaps = nextVerificationGaps(form, session);
+  if (
+    gaps &&
+    (gaps.length > VERIFICATION_GAPS_MAX_ITEMS || gaps.some((gap) => gap.length > VERIFICATION_GAP_MAX_LENGTH))
+  ) {
+    useSessionEditorStore().sessionEditorError = t("session.verificationGapsLimits", {
+      items: VERIFICATION_GAPS_MAX_ITEMS,
+      length: VERIFICATION_GAP_MAX_LENGTH,
+    });
+    return;
+  }
   const verificationChanged =
     verificationStatus !== original.verificationStatus ||
-    form.verificationSummary.trim() !== original.verificationSummary.trim();
+    form.verificationSummary.trim() !== original.verificationSummary.trim() ||
+    !sameGaps(gaps, session.verification?.gaps);
   if (verificationChanged && verificationStatus === "not_supplied") {
     useSessionEditorStore().sessionEditorError = t("session.chooseAVerificationStatusPassed");
     return;
@@ -95,6 +124,7 @@ async function saveSessionEditor(): Promise<void> {
       edits.verification = {
         status: verificationStatus,
         ...(summaryText ? { summary: summaryText } : {}),
+        ...(gaps ? { gaps } : {}),
       };
     }
     await useSessionsStore().saveSessionEdits(edits);

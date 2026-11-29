@@ -16,6 +16,8 @@ import {
   createReportSynthesisRequestInputSchema,
   reportSynthesisRequestQuerySchema,
   finalizeSessionInputSchema,
+  updateSessionVerificationInputSchema,
+  verificationSchema,
   graphQuerySchema,
   insightAvailabilitySchema,
   insightEvaluationSchema,
@@ -83,6 +85,68 @@ describe("schema input boundaries", () => {
       ).toBe(false);
     }
   });
+  describe("verification gaps", () => {
+    const finalizeWith = (verification: unknown) =>
+      finalizeSessionInputSchema.safeParse({
+        ...validFinalizeInput,
+        workSummary: validStructuredWorkSummary,
+        verification,
+      });
+
+    it("accepts gaps with passed or failed and keeps omitted and empty lists distinct", () => {
+      for (const status of ["passed", "failed"]) {
+        expect(verificationSchema.parse({ status, gaps: ["  Windows 未測  "] })).toEqual({
+          status,
+          gaps: ["Windows 未測"],
+        });
+      }
+      expect(verificationSchema.parse({ status: "passed", gaps: [] })).toEqual({ status: "passed", gaps: [] });
+      expect(verificationSchema.parse({ status: "passed" })).not.toHaveProperty("gaps");
+      expect(finalizeWith({ status: "passed", summary: "ok", gaps: ["實機未測"] }).success).toBe(true);
+    });
+
+    it("rejects gaps with in_progress or not_run, naming the gaps field", () => {
+      for (const status of ["in_progress", "not_run"]) {
+        const result = finalizeWith({ status, gaps: ["x"] });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0]?.path).toContain("gaps");
+        expect(verificationSchema.safeParse({ status, gaps: [] }).success).toBe(false);
+      }
+    });
+
+    it("bounds the item count, item length, and blank items", () => {
+      const gaps = (count: number) => Array.from({ length: count }, (_, index) => `gap ${index}`);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: gaps(10) }).success).toBe(true);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: gaps(11) }).success).toBe(false);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: ["a".repeat(300)] }).success).toBe(true);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: ["a".repeat(301)] }).success).toBe(false);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: [""] }).success).toBe(false);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: ["   "] }).success).toBe(false);
+      expect(verificationSchema.safeParse({ status: "passed", gaps: [1] }).success).toBe(false);
+    });
+
+    it("applies the same rules to the verification update and metadata inputs", () => {
+      expect(
+        updateSessionVerificationInputSchema.safeParse({
+          sessionId: "s1",
+          verification: { status: "not_run", gaps: ["x"] },
+        }).success,
+      ).toBe(false);
+      expect(
+        updateSessionMetadataInputSchema.safeParse({
+          sessionId: "s1",
+          verification: { status: "passed", gaps: ["x"] },
+        }).success,
+      ).toBe(true);
+      expect(
+        updateSessionMetadataInputSchema.safeParse({
+          sessionId: "s1",
+          verification: { status: "not_run", gaps: ["x"] },
+        }).success,
+      ).toBe(false);
+    });
+  });
+
   it("validates root-relative static file request paths", () => {
     expect(staticFileRequestPathSchema.safeParse("/assets/app-12345678.js").success).toBe(true);
     expect(staticFileRequestPathSchema.safeParse("assets/app-12345678.js").success).toBe(false);

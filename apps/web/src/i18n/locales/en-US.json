@@ -114,7 +114,8 @@
     "searchSkippedRecords": "{count} record is too large to search and was skipped, so results may be incomplete; narrow the search.|{count} records are too large to search and were skipped, so results may be incomplete; narrow the search.",
     "filteredCount": "{shown} / {total}",
     "handoffSayToAgent": "Say this to your Agent in Claude Code or Codex",
-    "undo": "Undo"
+    "undo": "Undo",
+    "partiallyVerified": "Partially verified"
   },
   "dashboard": {
     "activityBusiest": "{count} Session on the busiest day, {date}|{count} Sessions on the busiest day, {date}",
@@ -1440,7 +1441,8 @@
     "sourceCoverage": "Source coverage",
     "sourceCoverageDetail": "Prepared {date}: {used} cited Sessions. Current period: {total} Sessions. These counts describe different scopes.",
     "expandSummary": "Read full summary",
-    "collapseSummary": "Collapse summary"
+    "collapseSummary": "Collapse summary",
+    "partiallyVerifiedCount": "{count} partially verified"
   },
   "session": {
     "addLink": "Add link",
@@ -1610,7 +1612,11 @@
     "copyDiagramSource": "Copy source",
     "downloadDiagramSource": "Download source",
     "diagramSourceCopied": "Diagram source copied.",
-    "diagramSource": "{title} source"
+    "diagramSource": "{title} source",
+    "verificationGaps": "Not verified",
+    "verificationGapsHint": "Optional, passed or failed only. One item per line: what was not verified and why.",
+    "verificationGapsLimits": "Up to {items} gaps, {length} characters each.",
+    "partiallyVerifiedNote": "Coverage when this Session finished; a later Session may have verified it."
   },
   "sessions": {
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
@@ -2186,6 +2192,7 @@
     "inProgress": "{count} verification result is still in progress.|{count} verification results are still in progress.",
     "incomplete": "Verification has {notSupplied} not supplied and {notRun} not run.",
     "passed": "{count} verification results passed this week.",
+    "passedWithGaps": "{count} verification results passed this week, {partial} of them partially verified.",
     "failedToLoad": "Could not load weekly insights.",
     "loading": "Loading weekly insights",
     "empty": "No completed work records this week",

@@ -11,7 +11,7 @@ import {
   formatRelative,
   wasUpdatedAfterFinalize,
 } from "../../utils/format";
-import { executionStatusVisual, verificationOf, verificationStatus } from "../../utils/status";
+import { executionStatusVisual, hasVerificationGaps, sessionVerificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -45,7 +45,7 @@ const tookText = computed(() =>
     ? t("session.took", { value: formatDuration(session.value.startedAt, session.value.completedAt) })
     : "",
 );
-const verification = computed(() => verificationStatus[verificationOf(session.value)]);
+const verification = computed(() => sessionVerificationVisual(session.value));
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
@@ -135,6 +135,15 @@ const sessionTarget = computed<VoidTarget>(() => ({
     <dd>
       <StatusLabel :status="verification" />
       <span v-if="session.verification?.summary" class="session-panel__muted">{{ session.verification.summary }}</span>
+      <div v-if="session.verification?.gaps?.length" class="session-panel__gaps" data-testid="verification-gaps">
+        <strong>{{ t("session.verificationGaps") }}</strong>
+        <ul>
+          <li v-for="(gap, index) in session.verification.gaps" :key="index">{{ gap }}</li>
+        </ul>
+        <span v-if="hasVerificationGaps(session)" class="session-panel__muted">{{
+          t("session.partiallyVerifiedNote")
+        }}</span>
+      </div>
     </dd>
   </dl>
 
@@ -187,6 +196,15 @@ const sessionTarget = computed<VoidTarget>(() => ({
 
 .session-panel__muted {
   color: var(--fg-muted);
+}
+
+.session-panel__gaps {
+  flex-basis: 100%;
+}
+
+.session-panel__gaps ul {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
 }
 
 .session-panel__times summary {

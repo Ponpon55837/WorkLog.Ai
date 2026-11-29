@@ -35,6 +35,10 @@ const verificationOptions = computed(() => [
     : [{ value: "not_supplied" as const, label: t("session.notReportedUnchanged") }]),
   ...VERIFICATION_STATUSES.map((value) => ({ value, label: verificationStatus[value].label })),
 ]);
+const gapsEditable = computed(
+  () =>
+    sessionEditorForm.value.verificationStatus === "passed" || sessionEditorForm.value.verificationStatus === "failed",
+);
 </script>
 
 <template>
@@ -70,6 +74,9 @@ const verificationOptions = computed(() => [
         /></UiField>
         <UiField :label="t('session.verificationNotes')" :hint="t('session.optionalWhatActuallyRanThe')"
           ><UiTextarea v-model="sessionEditorForm.verificationSummary" :rows="2" :maxlength="2000"
+        /></UiField>
+        <UiField v-if="gapsEditable" :label="t('session.verificationGaps')" :hint="t('session.verificationGapsHint')"
+          ><UiTextarea v-model="sessionEditorForm.verificationGaps" :rows="3"
         /></UiField>
       </div>
     </form>

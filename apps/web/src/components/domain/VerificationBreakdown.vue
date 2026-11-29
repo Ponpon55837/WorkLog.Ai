@@ -6,7 +6,14 @@ import { t } from "../../i18n";
 
 /** Deliberately no single pass-rate: missing verification (未回報) must never be folded into pass or fail. */
 const props = defineProps<{
-  counts: { passed: number; failed: number; inProgress: number; notRun: number; notSupplied: number };
+  counts: {
+    passed: number;
+    passedWithGaps: number;
+    failed: number;
+    inProgress: number;
+    notRun: number;
+    notSupplied: number;
+  };
 }>();
 
 const segments = computed(() => [
@@ -24,20 +31,27 @@ const segments = computed(() => [
     label: verificationStatus.not_supplied.label,
   },
 ]);
+const meterLabel = computed(() =>
+  [
+    ...segments.value.map((segment) => `${segment.label} ${segment.value}`),
+    ...(props.counts.passedWithGaps ? [`${t("common.partiallyVerified")} ${props.counts.passedWithGaps}`] : []),
+  ].join(t("session.comma")),
+);
 const summary = computed(() =>
-  segments.value
-    .slice(1)
-    .filter((segment) => segment.value > 0)
-    .map((segment) => `${segment.value} ${segment.label}`)
-    .join(" · "),
+  [
+    ...(props.counts.passedWithGaps
+      ? [t("reports.partiallyVerifiedCount", { count: props.counts.passedWithGaps })]
+      : []),
+    ...segments.value
+      .slice(1)
+      .filter((segment) => segment.value > 0)
+      .map((segment) => `${segment.value} ${segment.label}`),
+  ].join(" · "),
 );
 </script>
 
 <template>
-  <UiMeter
-    :segments="segments"
-    :label="segments.map((segment) => `${segment.label} ${segment.value}`).join(t('session.comma'))"
-  />
+  <UiMeter :segments="segments" :label="meterLabel" />
   <div class="verification-breakdown__foot">{{ summary || t("session.noFailuresOrGaps") }}</div>
 </template>
 

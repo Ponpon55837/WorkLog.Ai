@@ -337,6 +337,7 @@ import {
 } from "./changed-file-observation.js";
 import { replaceSessionDecisions, type SessionDecisionDraft } from "./session-decision-service.js";
 import { findTransientNextSteps } from "./transient-next-steps.js";
+import { findVerificationGapsHint } from "./verification-gaps-hint.js";
 import { findUnclosedPrivateTags } from "./private-tag-warnings.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
@@ -2115,6 +2116,8 @@ export class WorkIntelligenceStore {
       if (!result.duplicate) {
         const nextStepsWarnings = findTransientNextSteps(session.workSummary?.nextSteps ?? []);
         if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
+        const verificationGapsHint = findVerificationGapsHint(session);
+        if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
       }
       // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder.
       runAfterImmediateTransaction(this.db, () => {

@@ -106,6 +106,7 @@ export class ReportBuilder {
       "| 狀態 | 筆數 |",
       "| --- | ---: |",
       "| Passed | " + report.totals.verification.passed + " |",
+      ...(report.totals.passedWithGaps > 0 ? ["| Passed（部分驗證） | " + report.totals.passedWithGaps + " |"] : []),
       "| Failed | " + report.totals.verification.failed + " |",
       "| In progress | " + report.totals.verification.in_progress + " |",
       "| Not run | " + report.totals.verification.not_run + " |",

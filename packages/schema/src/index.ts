@@ -45,6 +45,8 @@ import {
   WORK_REPORT_PERIODS,
   WORK_SUMMARY_UPDATE_MODES,
   WORK_EVENT_TYPES,
+  VERIFICATION_GAP_MAX_LENGTH,
+  VERIFICATION_GAPS_MAX_ITEMS,
   VERIFICATION_STATUSES,
   INSIGHT_AVAILABILITIES,
   INSIGHT_PROVIDER_EXECUTIONS,
@@ -190,10 +192,25 @@ export const databaseBackupFileNameSchema = z
 export const deleteDatabaseBackupBodySchema = z.object({}).strict();
 export const discardStagedImportBodySchema = z.object({}).strict();
 
-export const verificationSchema = z.object({
-  status: z.enum(VERIFICATION_STATUSES),
-  summary: z.string().max(2_000).optional(),
-});
+export const verificationSchema = z
+  .object({
+    status: z.enum(VERIFICATION_STATUSES),
+    summary: z.string().max(2_000).optional(),
+    gaps: z
+      .array(z.string().trim().min(1).max(VERIFICATION_GAP_MAX_LENGTH))
+      .max(VERIFICATION_GAPS_MAX_ITEMS)
+      .optional()
+      .describe("Unverified scope and why; passed or failed only."),
+  })
+  .superRefine((value, context) => {
+    if (value.gaps !== undefined && value.status !== "passed" && value.status !== "failed") {
+      context.addIssue({
+        code: "custom",
+        path: ["gaps"],
+        message: "gaps are allowed only with status passed or failed.",
+      });
+    }
+  });
 
 export const changedFileSourceSchema = z.enum(CHANGED_FILE_SOURCES);
 export const changedFilesModeSchema = z.enum(CHANGED_FILES_MODES);

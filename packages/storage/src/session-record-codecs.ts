@@ -589,11 +589,25 @@ export function toVerificationUpdate(row: VerificationUpdateRow): VerificationUp
 
 export function normalizeVerification(verification: VerificationSummary): VerificationSummary {
   const summary = verification.summary?.trim();
-  return { status: verification.status, ...(summary ? { summary } : {}) };
+  const gaps = verification.gaps?.map((gap) => gap.trim()).filter(Boolean);
+  return {
+    status: verification.status,
+    ...(summary ? { summary } : {}),
+    ...(gaps ? { gaps } : {}),
+  };
 }
 
 export function sameVerification(left: VerificationSummary | undefined, right: VerificationSummary): boolean {
-  return left?.status === right.status && (left.summary?.trim() || undefined) === right.summary;
+  return (
+    left?.status === right.status &&
+    (left.summary?.trim() || undefined) === right.summary &&
+    sameGaps(left.gaps, right.gaps)
+  );
+}
+
+function sameGaps(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return left.length === right.length && left.every((gap, index) => gap.trim() === right[index]);
 }
 
 export type StartedAtSource = "reported" | "events" | "server_observed";
