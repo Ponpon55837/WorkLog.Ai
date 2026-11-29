@@ -4,6 +4,20 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-29
+
+[繁體中文更新說明](docs/releases/1.7.0.md).
+
+### Added
+
+- A Session's verification can list what was not verified (`verification.gaps`, up to 10 items of 300 characters), allowed only with status passed or failed. A passed Session with gaps is shown as Partially verified on Work history rows and Session details, which also list the gaps; the Session editor edits them one per line. The day summary on Work history no longer says all passed when some passed Sessions are partial.
+- Work reports count partially verified Sessions under passed (`totals.passedWithGaps`) and list them as a verification risk.
+- The finalize receipt adds `verificationGapsHint` when gaps are recorded without next steps, or when a passed Session's verification text mentions unrun or unverified work but lists no gaps.
+
+### Notes
+
+- Gaps live inside the existing verification data: no schema change, and exports keep omitted and empty gaps apart. Editing a Session's verification from an older Web build drops its gaps.
+
 ## [1.6.103] - 2026-11-28
 
 [繁體中文更新說明](docs/releases/1.6.103.md).
