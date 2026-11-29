@@ -172,7 +172,7 @@ const emit = defineEmits<{ select: [] }>();
 /* Chart card: text on the left, the slotted chart bottom-aligned on the right. */
 .ui-stat--featured {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(88px, 220px);
+  grid-template-columns: minmax(0, 1fr) clamp(88px, 35%, 220px);
   column-gap: var(--space-4);
   align-items: end;
 }

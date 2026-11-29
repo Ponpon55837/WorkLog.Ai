@@ -1,14 +1,21 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ clickable?: boolean; title?: string; meta?: string; tag?: string }>(), {
-  clickable: false,
-  tag: "div",
-});
+withDefaults(
+  defineProps<{ clickable?: boolean; title?: string; meta?: string; tag?: string; wrapTrailing?: boolean }>(),
+  {
+    clickable: false,
+    tag: "div",
+    wrapTrailing: false,
+  },
+);
 
 const emit = defineEmits<{ select: [] }>();
 </script>
 
 <template>
-  <component :is="tag" :class="['ui-box-row', { 'ui-box-row--clickable': clickable }]">
+  <component
+    :is="tag"
+    :class="['ui-box-row', { 'ui-box-row--clickable': clickable, 'ui-box-row--wrap-trailing': wrapTrailing }]"
+  >
     <div v-if="$slots.leading" class="ui-box-row__leading"><slot name="leading" /></div>
     <div class="ui-box-row__main">
       <div class="ui-box-row__title">
@@ -112,6 +119,19 @@ const emit = defineEmits<{ select: [] }>();
 .ui-box-row__meta :deep([title]) {
   position: relative;
   z-index: 1;
+}
+
+.ui-box-row--wrap-trailing {
+  flex-wrap: wrap;
+}
+
+.ui-box-row--wrap-trailing > .ui-box-row__main {
+  flex-basis: 12rem;
+}
+
+.ui-box-row--wrap-trailing > .ui-box-row__trailing {
+  max-width: 100%;
+  margin-left: auto;
 }
 
 .ui-box-row__trailing {

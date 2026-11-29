@@ -190,3 +190,40 @@ describe("KnowledgeCandidatesBox backlog", () => {
     expect(menuItems(await render())[1]).toEqual({ value: "harbor", label: "Harbor" });
   });
 });
+
+describe("KnowledgeCandidatesBox list", () => {
+  function candidate(index: number): KnowledgeCandidate {
+    return {
+      id: `candidate-${index}`,
+      requestId: "request-1",
+      projectId: "orchard",
+      kind: "gotcha",
+      title: `Candidate ${index}`,
+      body: "Body",
+      tags: [],
+      references: [],
+      appliesTo: [],
+      rationale: "Rationale",
+      status: "proposed",
+      createdAt: "2030-01-01T00:00:00.000Z",
+    };
+  }
+
+  it("uses the fit-viewport list", async () => {
+    candidates.value = [1, 2, 3].map(candidate);
+
+    const html = await render();
+
+    expect(html).toContain("virtual-list-fit-viewport");
+    expect(html).toContain('role="list"');
+  });
+
+  it("lists even a single candidate in the fit-viewport list, unmeasured and not shared-fill", async () => {
+    candidates.value = [candidate(1)];
+
+    const html = await render();
+
+    expect(html).toContain('role="list"');
+    expect(html).not.toContain("virtual-list-fit-viewport-to-panel-shared-fill");
+  });
+});

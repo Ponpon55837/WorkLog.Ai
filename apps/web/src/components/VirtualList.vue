@@ -10,6 +10,7 @@ import {
   type ComponentPublicInstance,
 } from "vue";
 import { t } from "../i18n";
+import { panelFillHeight } from "../utils/panel-fill";
 
 const props = withDefaults(
   defineProps<{
@@ -49,6 +50,7 @@ const viewport = ref<HTMLElement | null>(null);
 const viewportHeight = ref(480);
 const fitViewportPanelHeight = ref<number | null>(null);
 const fitViewportPanelFillsAvailableSpace = ref(false);
+const fitViewportPanelSharedFill = ref(false);
 const grownMaxHeight = ref<number | null>(null);
 const scrollTop = ref(0);
 const heights = reactive(new Map<number, number>());
@@ -238,8 +240,9 @@ function getDefaultFitViewportHeight(): number {
 function updateFitViewportPanelHeight(): void {
   const list = viewport.value;
   const main = fitViewportMain;
-  if (!props.fitViewport || !props.fitViewportToPanel || !list || !main) {
+  if (!props.enabled || !props.fitViewport || !props.fitViewportToPanel || !list || !main) {
     fitViewportPanelFillsAvailableSpace.value = false;
+    fitViewportPanelSharedFill.value = false;
     return;
   }
 
@@ -250,9 +253,8 @@ function updateFitViewportPanelHeight(): void {
   const footerHeight = panel?.querySelector<HTMLElement>(".ui-box__footer")?.getBoundingClientRect().height ?? 0;
   const borderBottom = panel ? Number.parseFloat(window.getComputedStyle(panel).borderBottomWidth) || 0 : 0;
   const fillsAvailableSpace = props.fillAvailableSpace && !window.matchMedia("(max-width: 639px)").matches;
-  const bottomInset = fillsAvailableSpace
-    ? 0
-    : Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
+  const bottomInset =
+    Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--space-6")) || 24;
 
   let trailingHeight = 0;
   if (body) {
@@ -269,33 +271,45 @@ function updateFitViewportPanelHeight(): void {
     }
   }
 
+  const nextHeight = panelFillHeight({
+    mainBottom,
+    bottomInset,
+    listTop,
+    trailingHeight,
+    footerHeight,
+    borderBottom,
+  });
+
   if (fillsAvailableSpace) {
-    const nextHeight = Math.floor(mainBottom - bottomInset - listTop - trailingHeight - footerHeight - borderBottom);
     if (nextHeight <= 0) {
       fitViewportPanelHeight.value = null;
       fitViewportPanelFillsAvailableSpace.value = false;
+      fitViewportPanelSharedFill.value = false;
       return;
     }
 
     fitViewportPanelHeight.value = Math.max(180, nextHeight);
     fitViewportPanelFillsAvailableSpace.value = true;
+    fitViewportPanelSharedFill.value = true;
     return;
   }
 
-  const nextHeight = Math.floor(mainBottom - bottomInset - listTop - trailingHeight - footerHeight - borderBottom);
   if (nextHeight <= 0) {
     fitViewportPanelHeight.value = null;
     fitViewportPanelFillsAvailableSpace.value = false;
+    fitViewportPanelSharedFill.value = false;
     return;
   }
 
   if (footerHeight > 0 && nextHeight < getDefaultFitViewportHeight()) {
     fitViewportPanelHeight.value = null;
     fitViewportPanelFillsAvailableSpace.value = false;
+    fitViewportPanelSharedFill.value = false;
     return;
   }
 
   fitViewportPanelFillsAvailableSpace.value = footerHeight === 0;
+  fitViewportPanelSharedFill.value = false;
   if (fitViewportPanelHeight.value === null || Math.abs(fitViewportPanelHeight.value - nextHeight) > 1) {
     fitViewportPanelHeight.value = nextHeight;
   }
@@ -458,8 +472,7 @@ onBeforeUnmount(() => {
       'virtual-list-fit-viewport': fitViewport,
       'virtual-list-fit-viewport-to-panel': fitViewport && fitViewportToPanel && fitViewportPanelHeight !== null,
       'virtual-list-fit-viewport-to-panel-fill': fitViewportPanelFillsAvailableSpace && fitViewportPanelHeight !== null,
-      'virtual-list-fit-viewport-to-panel-shared-fill':
-        fillAvailableSpace && fitViewport && fitViewportToPanel && fitViewportPanelFillsAvailableSpace,
+      'virtual-list-fit-viewport-to-panel-shared-fill': enabled && fitViewportPanelSharedFill,
     }"
     :style="
       enabled && fitViewport && fitViewportToPanel && fitViewportPanelHeight !== null

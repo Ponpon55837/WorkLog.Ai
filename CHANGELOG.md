@@ -4,6 +4,21 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.6.104] - 2026-11-29
+
+[繁體中文更新說明](docs/releases/1.6.104.md).
+
+### Fixed
+
+- The Work knowledge candidates list (both "To confirm" and "Processed by Agent") now fills the available viewport height like the other page-level lists, instead of stopping at about half the screen; with only a few candidates it no longer changes height when switching views.
+- Pages whose list fills the viewport (Work history, Open items, Work knowledge, Knowledge pages, Knowledge candidates, Projects) no longer let the whole page scroll by the content's bottom padding on desktop widths; only the list scrolls and the panel keeps a bottom gap matching the top. Phone widths keep normal page scrolling.
+- At mid widths with a side column, Knowledge candidate rows no longer squeeze their title to one character per line: the Accept / Edit and accept / Reject actions wrap below the content when there is not enough room. The featured stat card on Work overview and Usage no longer squeezes its footnote next to the chart around 1100px wide.
+- On desktop widths, notifications (including the Undo notification) move up when they would cover a list's pager, so Next page stays clickable while a notification is showing.
+
+### Documentation
+
+- The Knowledge lifecycle diagram in the README now uses the App's own labels (Possibly stale / Needs review, Still valid) and describes when an entry is flagged, matching current behavior.
+
 ## [1.6.103] - 2026-11-28
 
 [繁體中文更新說明](docs/releases/1.6.103.md).

@@ -1,15 +1,57 @@
 <script setup lang="ts">
 import { CircleAlert, CircleCheck, Info, X } from "lucide-vue-next";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { t } from "../../i18n";
+import { toastBottomOffset } from "../../utils/toast-offset";
+
+const icons = { default: Info, success: CircleCheck, danger: CircleAlert } as const;
 
 const { toasts, dismissToast, holdToast, releaseToast, runToastAction } = useToast();
-const icons = { default: Info, success: CircleCheck, danger: CircleAlert } as const;
+const desktop = useMediaQuery("(min-width: 640px)");
+
+const host = ref<HTMLElement | null>(null);
+const bottomOffset = ref<number | null>(null);
+
+function placeAbovePagers(): void {
+  const element = host.value;
+  if (!element || !desktop.value || toasts.value.length === 0) {
+    bottomOffset.value = null;
+    return;
+  }
+  const style = getComputedStyle(document.documentElement);
+  const baseOffset = parseFloat(style.getPropertyValue("--space-4")) || 16;
+  const gap = parseFloat(style.getPropertyValue("--space-2")) || 8;
+  const rect = element.getBoundingClientRect();
+  const obstacles = [...document.querySelectorAll<HTMLElement>(".ui-box__footer")].map((footer) =>
+    footer.getBoundingClientRect(),
+  );
+  const offset = toastBottomOffset({
+    obstacles,
+    host: { left: rect.left, right: rect.right, height: rect.height },
+    viewportHeight: window.innerHeight,
+    baseOffset,
+    gap,
+  });
+  bottomOffset.value = offset === baseOffset ? null : offset;
+}
+
+watch([() => toasts.value.length, desktop], () => nextTick(placeAbovePagers));
+
+onMounted(() => window.addEventListener("resize", placeAbovePagers));
+onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
 </script>
 
 <template>
-  <div class="ui-toast-host" aria-live="polite" aria-atomic="false">
+  <div
+    ref="host"
+    class="ui-toast-host"
+    :style="bottomOffset === null ? undefined : { bottom: `${bottomOffset}px` }"
+    aria-live="polite"
+    aria-atomic="false"
+  >
     <TransitionGroup name="ui-toast">
       <div
         v-for="toast in toasts"

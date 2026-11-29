@@ -65,7 +65,7 @@ Work Intelligence 桌面 App 支援 **Windows 11（x64）** 與 **macOS（Apple 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/knowledge-lifecycle-dark.svg">
-  <img src="docs/images/zh-TW/knowledge-lifecycle-light.svg" alt="候選附有來源 Session，經審查接受才成為 Knowledge，後續有新的證據時可以重新核對。">
+  <img src="docs/images/zh-TW/knowledge-lifecycle-light.svg" alt="候選附有來源 Session，接受後成為 Knowledge。標示為可能過時或需要檢視時，可以確認仍有效、改寫後取代或封存。">
 </picture>
 
 ## 本機架構與隱私
