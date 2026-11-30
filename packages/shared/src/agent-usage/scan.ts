@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { allocateSessions } from "./allocation.js";
 import { buildActiveBlocks } from "./blocks.js";
-import { endCodexFile, handleCodexLine, linkCodexCompactions } from "./codex.js";
+import { endCodexFile, handleCodexLine, linkCodexCompactions, linkCodexForks } from "./codex.js";
 import { reduceClaudeRecords } from "./claude.js";
 import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
 import { checkScanLimits } from "./errors.js";
@@ -178,6 +178,7 @@ export async function summarizeFiles(paths: string[], options: UsageScanOptions 
     await scanFile(state, file, group, options, counts);
   }
   linkCodexCompactions(state);
+  linkCodexForks(state);
   const { allocation, excluded } = allocateSessions(state);
   for (const key of excluded) state.sessions.delete(key);
   if (excluded.size > 0)

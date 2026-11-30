@@ -1,5 +1,5 @@
 import { prepareGroups, type PreparedGroup, type SessionEvidence } from "./allocation.js";
-import type { CodexContext, FirstCredit } from "./codex.js";
+import type { CodexContext, CodexFork, FirstCredit } from "./codex.js";
 import { emptyMetrics, type MetricsAcc } from "./metrics.js";
 import type { ToolInfo } from "./tools.js";
 import type { TokenCounts, UsageAgentId, UsageEvent, UsageScanOptions } from "./types.js";
@@ -29,7 +29,9 @@ export interface ScanState {
   messageUsage: Map<string, { model: string; input: number; output: number; cacheRead: number; cacheCreation: number }>;
   toolNames: Map<string, ToolInfo>;
   seenToolResults: Set<string>;
-  codexTokenTuples: Set<string>;
+  codexThreadTuples: Map<string, Map<string, number | null>>;
+  codexThreadResponseIds: Map<string, Set<string>>;
+  codexForks: CodexFork[];
   file: { path: string; codex: CodexContext | null; group: number | null; cwd: string };
   groups: PreparedGroup[];
   evidence: Map<string, SessionEvidence>;
@@ -63,7 +65,9 @@ export function createState(options: Pick<UsageScanOptions, "since" | "until" | 
     messageUsage: new Map(),
     toolNames: new Map(),
     seenToolResults: new Set(),
-    codexTokenTuples: new Set(),
+    codexThreadTuples: new Map(),
+    codexThreadResponseIds: new Map(),
+    codexForks: [],
     file: { path: "", codex: null, group: null, cwd: "" },
     groups: prepareGroups(options.allocation),
     evidence: new Map(),
