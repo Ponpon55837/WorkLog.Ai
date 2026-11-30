@@ -29,7 +29,7 @@ export interface FirstCredit {
   event: UsageEvent | null;
 }
 
-export interface ForkCandidate {
+interface ForkCandidate {
   tuple: string;
   responseIds: string[];
   credited: boolean;
@@ -129,11 +129,21 @@ function threadOf(state: ScanState, ctx: CodexContext): string {
   return ctx.metaId ?? ctx.fileId ?? state.file.path;
 }
 
+function tupleOf(total: Usage): string {
+  return CODEX_USAGE_FIELDS.map((field) => total[field]).join(",");
+}
+
 function rememberTuple(state: ScanState, thread: string, tuple: string, time: number | null): void {
   let tuples = state.codexThreadTuples.get(thread);
   if (!tuples) state.codexThreadTuples.set(thread, (tuples = new Map()));
   const seen = tuples.get(tuple);
   if (seen === undefined || (time !== null && (seen === null || time < seen))) tuples.set(tuple, time);
+}
+
+function rememberResponseId(state: ScanState, thread: string, id: string): void {
+  let ids = state.codexThreadResponseIds.get(thread);
+  if (!ids) state.codexThreadResponseIds.set(thread, (ids = new Set()));
+  ids.add(id);
 }
 
 function sameUsage(a: Usage, b: Usage): boolean {
@@ -149,7 +159,7 @@ function isSubagentSource(source: unknown): boolean {
 }
 
 function createCodexContext(state: ScanState): CodexContext {
-  const fileId = CODEX_FILE_ID.exec(basename(state.file.path))?.[1] ?? null;
+  const fileId = codexFileId(state.file.path);
   const metrics = emptyMetrics();
   metrics.tokens.reasoningOutput = 0;
   return {
@@ -357,7 +367,7 @@ function handleTokenCount(
     Object.assign(delta, last ?? total);
   }
   ctx.prev = total;
-  const tuple = CODEX_USAGE_FIELDS.map((field) => total[field]).join(",");
+  const tuple = tupleOf(total);
   const responseIds = ctx.pendingResponseIds;
   ctx.pendingResponseIds = [];
   rememberTuple(state, threadOf(state, ctx), tuple, time);
@@ -405,10 +415,7 @@ function handleTokenUsageRecord(
   if (!isRecord(payload.usage)) return;
   const id = typeof payload.response_id === "string" && payload.response_id !== "" ? payload.response_id : null;
   if (id !== null) {
-    const thread = threadOf(state, ctx);
-    let threadIds = state.codexThreadResponseIds.get(thread);
-    if (!threadIds) state.codexThreadResponseIds.set(thread, (threadIds = new Set()));
-    threadIds.add(id);
+    rememberResponseId(state, threadOf(state, ctx), id);
     ctx.pendingResponseIds.push(id);
     if (ctx.fallback.ids.has(id)) return;
     ctx.fallback.ids.add(id);
@@ -638,6 +645,29 @@ export function endCodexFile(state: ScanState): void {
   mergeMetrics(sessionFor(state, key), ctx.metrics);
 }
 
+interface Credit {
+  mapped: Mapped;
+  model: string;
+  time: number | null;
+  event: UsageEvent | null;
+}
+
+function subtractCredit(session: MetricsAcc, credit: Credit, amounts: Mapped): void {
+  const tokens = session.tokens as unknown as Usage;
+  const model = modelEntry(session, "codex", credit.model);
+  const day = credit.time === null ? undefined : session.byDay[localDate(credit.time)];
+  for (const field of Object.keys(amounts) as (keyof Mapped)[]) {
+    const amount = amounts[field] ?? 0;
+    tokens[field] = (tokens[field] ?? 0) - amount;
+    if (field === "reasoningOutput") continue;
+    model.tokens[field] -= amount;
+    if (day) day[field] -= amount;
+    if (credit.event) credit.event.tokens[field] -= amount;
+  }
+  model.responses = Math.max(0, model.responses - 1);
+  session.assistantMessages = Math.max(0, session.assistantMessages - 1);
+}
+
 export function linkCodexCompactions(state: ScanState): void {
   for (const { key, previous, first } of state.codexContinuations) {
     const credited = state.codexThreadCredited.get(previous);
@@ -647,19 +677,11 @@ export function linkCodexCompactions(state: ScanState): void {
     }
     const session = state.sessions.get(key);
     if (!session) continue;
-    const tokens = session.tokens as unknown as Usage;
-    const model = modelEntry(session, "codex", first.model);
-    const day = first.time === null ? undefined : session.byDay[localDate(first.time)];
-    for (const field of Object.keys(first.mapped) as (keyof Mapped)[]) {
-      const amount = Math.min(Math.max(0, credited[field] ?? 0), first.mapped[field] ?? 0);
-      tokens[field] = (tokens[field] ?? 0) - amount;
-      if (field === "reasoningOutput") continue;
-      model.tokens[field] -= amount;
-      if (day) day[field] -= amount;
-      if (first.event) first.event.tokens[field] -= amount;
+    const amounts = { ...first.mapped };
+    for (const field of Object.keys(amounts) as (keyof Mapped)[]) {
+      amounts[field] = Math.min(Math.max(0, credited[field] ?? 0), first.mapped[field] ?? 0);
     }
-    model.responses = Math.max(0, model.responses - 1);
-    session.assistantMessages = Math.max(0, session.assistantMessages - 1);
+    subtractCredit(session, first, amounts);
     state.codexCompactionLinked += 1;
   }
 }
@@ -682,20 +704,9 @@ function removeReplayedCopy(
   candidate: ForkCandidate,
   emptied: Set<UsageEvent>,
 ): void {
-  const tokens = session.tokens as unknown as Usage;
-  const model = modelEntry(session, "codex", candidate.model);
+  subtractCredit(session, candidate, candidate.mapped);
   const dayKey = candidate.time === null ? null : localDate(candidate.time);
   const day = dayKey === null ? undefined : session.byDay[dayKey];
-  for (const field of Object.keys(candidate.mapped) as (keyof Mapped)[]) {
-    const amount = candidate.mapped[field] ?? 0;
-    tokens[field] = (tokens[field] ?? 0) - amount;
-    if (field === "reasoningOutput") continue;
-    model.tokens[field] -= amount;
-    if (day) day[field] -= amount;
-    if (candidate.event) candidate.event.tokens[field] -= amount;
-  }
-  model.responses = Math.max(0, model.responses - 1);
-  session.assistantMessages = Math.max(0, session.assistantMessages - 1);
   if (dayKey !== null && day && TOKEN_FIELDS.every(([field]) => day[field] === 0)) delete session.byDay[dayKey];
   if (candidate.event && TOKEN_FIELDS.every(([field]) => candidate.event?.tokens[field] === 0)) {
     emptied.add(candidate.event);
@@ -716,4 +727,28 @@ export function linkCodexForks(state: ScanState): void {
     }
   }
   if (emptied.size > 0) state.events = state.events.filter((event) => !emptied.has(event));
+}
+
+export function codexFileId(path: string): string | null {
+  return CODEX_FILE_ID.exec(basename(path))?.[1] ?? null;
+}
+
+export function codexParentProbe(state: ScanState, thread: string): (line: Raw) => void {
+  let prev: Usage | null = null;
+  return (line) => {
+    const payload: Raw = line.payload;
+    const time = parseTimestamp(line.timestamp);
+    if (line.type === "token_usage_record" || payload.type === "token_usage_record") {
+      const id = payload.response_id;
+      if (isRecord(payload.usage) && typeof id === "string" && id !== "") rememberResponseId(state, thread, id);
+      return;
+    }
+    if (line.type !== "event_msg" || payload.type !== "token_count") return;
+    const info = payload.info;
+    if (!isRecord(info) || !isRecord(info.total_token_usage)) return;
+    const total = readCodexUsage(info.total_token_usage);
+    if (sameUsage(total, prev ?? readCodexUsage({}))) return;
+    prev = total;
+    rememberTuple(state, thread, tupleOf(total), time);
+  };
 }

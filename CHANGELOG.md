@@ -4,6 +4,20 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.1.md).
+
+### Fixed
+
+- Codex usage no longer changes with the order in which rollouts are scanned. A forked conversation replays its parent's history; the replayed totals are now removed after every file is read, so comparing two projects on the usage page or in `pnpm usage:report` gives the same totals, per-day split and 5-hour block whichever project comes first. Before, a child read before its parent counted the parent's history again.
+- A spawned child's own request is kept even when its cumulative totals match its parent's: only the leading stretch of the child whose totals the parent reached before the fork, and whose response ids (when present) are the parent's, counts as replay.
+- With a start time set, a parent rollout last written before it is still read for its totals, so a fork of an older conversation no longer counts the replayed history on the child's day.
+
+### Notes
+
+- Rollouts without response ids cannot tell a replayed total from an independent request with the same totals reached before the fork; such a request is treated as replay. No schema change.
+
 ## [1.7.0] - 2026-11-29
 
 [繁體中文更新說明](docs/releases/1.7.0.md).

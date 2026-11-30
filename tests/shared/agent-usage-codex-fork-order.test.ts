@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,7 +41,6 @@ const SPAWN = { ...FORK, source: { subagent: { thread_spawn: { parent_thread_id:
 let root = "";
 let caseNo = 0;
 
-/** Writes each file into its own project directory, in the given order, and returns the directories. */
 function projects(files: [string, unknown[]][]): string[] {
   caseNo += 1;
   return files.map(([name, lines], index) => {
@@ -160,6 +159,31 @@ describe("Codex forked usage does not depend on scan order", () => {
     expect(result.tokens).toMatchObject({ input: 50, output: 5 });
     expect(result.messages).toBe(1);
     expect(result.daily).toEqual([["2026-02-02", 50, 5]]);
+  });
+
+  it("still removes the copy when the parent file was last written before since", async () => {
+    const child = [
+      meta(at(DAY2, 0), CHILD, FORK),
+      tokenCount(at(DAY2, 1), usage(100, 10)),
+      tokenCount(at(DAY2, 5), usage(150, 15), usage(50, 5)),
+    ];
+    const options = { since: at(DAY2, -3600) };
+    const oldTime = new Date(DAY1);
+    const results = [];
+    for (const parentFirst of [true, false]) {
+      const files: [string, unknown[]][] = [
+        [rollout(PARENT), parentLines],
+        [rollout(CHILD), child],
+      ];
+      const dirs = projects(parentFirst ? files : [files[1]!, files[0]!]);
+      const parentDir = dirs[parentFirst ? 0 : 1]!;
+      utimesSync(join(parentDir, rollout(PARENT)), oldTime, oldTime);
+      results.push(shape(await summarizeFiles(dirs, options)));
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(results[0]!.tokens).toMatchObject({ input: 50, output: 5 });
+    expect(results[0]!.messages).toBe(1);
+    expect(results[0]!.daily).toEqual([["2026-02-02", 50, 5]]);
   });
 
   it("does not subtract a replay that falls outside the range", async () => {
