@@ -2906,6 +2906,18 @@ describe("knowledge page checked cursor across machines", () => {
   });
 });
 
+const reads = [
+  ["a parsed bundle", (bundle: ProjectDataExport, _root: string) => ({ bundle })],
+  [
+    "a streamed file",
+    (bundle: ProjectDataExport, root: string) =>
+      readProjectDataImportBytes(Buffer.from(JSON.stringify({ bundle })), {
+        envelope: "request",
+        spillPath: join(root, "import.spill"),
+      }),
+  ],
+] as const;
+
 describe("session link import planning", () => {
   function linkedSource() {
     const source = createSource();
@@ -2914,18 +2926,6 @@ describe("session link import planning", () => {
     if (!link) throw new Error("Expected the exported link.");
     return { source, bundle, link };
   }
-
-  const reads = [
-    ["a parsed bundle", (bundle: ProjectDataExport, _root: string) => ({ bundle })],
-    [
-      "a streamed file",
-      (bundle: ProjectDataExport, root: string) =>
-        readProjectDataImportBytes(Buffer.from(JSON.stringify({ bundle })), {
-          envelope: "request",
-          spillPath: join(root, "import.spill"),
-        }),
-    ],
-  ] as const;
 
   it.each(reads)("skips a link with a different id but the same pair and relation from %s", (_, read) => {
     const { source, bundle, link } = linkedSource();
@@ -2951,6 +2951,30 @@ describe("session link import planning", () => {
       reason: "唯一識別值已被另一筆資料使用。",
       category: "unique",
     });
+  });
+});
+
+describe("cleanup audit event import planning", () => {
+  it.each(reads)("adds an accepted proposal's audit event without a conflict from %s", (_, read) => {
+    const source = createSource();
+    seedCleanupReview(
+      source.store,
+      source.projectId,
+      source.sessionIds[0],
+      source.sessionIds[1],
+      "cleanup-audit",
+      true,
+    );
+    const bundle = source.store.exportProjectData({ type: "all" });
+    const destination = new WorkIntelligenceStore(":memory:");
+    stores.push(destination);
+
+    const preview = destination.previewProjectDataImport(read(bundle, source.root));
+
+    expect(preview.conflicts.outstanding_item_events ?? 0).toBe(0);
+    expect(preview.conflictDetails).not.toContainEqual(expect.objectContaining({ table: "outstanding_item_events" }));
+    expect(preview.additions.outstanding_item_events).toBe(bundle.tables.outstanding_item_events.length);
+    expect(preview).toEqual(destination.previewProjectDataImport({ bundle }));
   });
 });
 

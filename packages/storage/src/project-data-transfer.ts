@@ -221,6 +221,7 @@ const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "state",
   "snoozed_until",
   "redaction_count",
+  "source",
 ]);
 const plannerColumnCache = new Map<ProjectDataTable, ReadonlySet<string>>();
 const PAGE_VERSION_OFFSET = 1_000_000;
