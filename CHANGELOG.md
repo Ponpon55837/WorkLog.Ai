@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.10] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.10.md).
+
+### Fixed
+
+- Importing a project from another computer no longer reports a conflict for a Session's decisions when that Session was updated again on one computer and gained or lost decisions there (#554). 1.7.9 let decisions that differ only in content follow their Session only when both computers held the same decisions in the same places; a decision both computers hold now follows its Session (kept local or updated from the file) also when the other side has added or dropped decisions around it. A decision whose review is newer on one side still keeps the newer review. No schema change (schema stays 45).
+
 ## [1.7.9] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.9.md).
