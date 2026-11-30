@@ -109,6 +109,12 @@ const SOURCES = [
     commit: "3e321772224064f9bbe807750ad80995d38689f7",
     privateBlocks: true,
   },
+  {
+    schemaVersion: 44,
+    sourceVersion: "1.7.4",
+    commit: "b82c213d9c36cd8384fe7fa92c86ea89ed824031",
+    privateBlocks: true,
+  },
 ];
 
 function run(command, args, cwd, label = command) {

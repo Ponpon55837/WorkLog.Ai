@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -78,6 +78,17 @@ describe("search text", () => {
     expect(tokenize("檢索品質")).toEqual(["檢索", "索品", "品質"]);
     expect(tokenize("索引")).toEqual(["索引"]);
     expect(tokenize("HTTPServer 索引 v2")).toEqual(["httpserver", "http", "server", "索引", "v2"]);
+  });
+
+  it("keeps the verified symbol language names as distinct tokens and leaves other symbols alone", () => {
+    expect(tokenize("C++ compiler")).toEqual(["cplusplus", "compiler"]);
+    expect(tokenize("c# (F#) 用C#寫 C++17")).toEqual(["csharp", "fsharp", "用", "csharp", "寫", "cplusplus", "17"]);
+    expect(tokenize("abc# a+b c+++ ++ # x#")).toEqual(["abc"]);
+    expect(parseQueryWords("C# compiler")).toEqual([
+      { word: "C#", terms: ["csharp"] },
+      { word: "compiler", terms: ["compiler"] },
+    ]);
+    expect(parseQueryWords("++ #")).toEqual([]);
   });
 
   it("drops stopwords from query words but keeps every other word", () => {
@@ -757,5 +768,121 @@ describe("context focus and search", () => {
     }
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ session: { id: sessionId, changedFilesCount: 1 }, matchedIn: "summary" });
+  });
+});
+
+describe("symbol language names", () => {
+  const languages = [
+    { title: "C++ compiler", query: "C++" },
+    { title: "C# compiler", query: "C#" },
+    { title: "Rust compiler", query: "Rust" },
+    { title: "F# interactive", query: "F#" },
+  ];
+
+  function languageStore() {
+    const fixture = trackedStore();
+    const ids = new Map(
+      languages.map(({ title }) => [
+        title,
+        finalize(fixture.store, fixture.root, title, { title, summary: "Compiler front end notes." }),
+      ]),
+    );
+    return { ...fixture, ids };
+  }
+
+  it("finds only the Session of the language named, for single names and with a shared word", () => {
+    const { store, root, ids } = languageStore();
+    for (const { title, query } of languages) {
+      const result = recall(store, { projectRoot: root, q: query });
+      expect(result.hits.filter((hit) => hit.type === "session").map((hit) => hit.id)).toEqual([ids.get(title)]);
+      expect(result.confidence).toBe("high");
+      const search = store.searchForAgent(query, root);
+      if (search.outcome !== "search") throw new Error("Expected search");
+      expect(search.hits.map((hit) => hit.session.id)).toEqual([ids.get(title)]);
+    }
+    for (const title of ["C++ compiler", "C# compiler"]) {
+      const query = title;
+      const result = recall(store, { projectRoot: root, q: query });
+      expect(result.hits[0]).toMatchObject({ id: ids.get(title) });
+      expect(result.confidence).toBe("high");
+    }
+  });
+
+  it("does not rate a Session of another language as a confident match for the mixed query", () => {
+    const { store, root } = trackedStore();
+    finalize(store, root, "csharp", { title: "C# compiler", summary: "Compiler front end notes." });
+    const result = recall(store, { projectRoot: root, q: "C++ compiler" });
+    expect(result.confidence).not.toBe("high");
+    const search = store.searchForAgent("C++ compiler", root);
+    if (search.outcome !== "search") throw new Error("Expected search");
+    expect(search.confidence).not.toBe("high");
+  });
+
+  it("separates Knowledge of different languages in recall and task context", () => {
+    const { store, root } = trackedStore();
+    const ids = new Map<string, string>();
+    for (const title of ["C++ compiler flags", "C# compiler flags", "Rust compiler flags"]) {
+      const result = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: title,
+        kind: "gotcha",
+        title,
+        body: "Fictional compiler flag note.",
+      });
+      if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+      ids.set(title, result.knowledge.id);
+    }
+    const recalled = recall(store, { projectRoot: root, q: "C# compiler flags" });
+    expect(recalled.hits.find((hit) => hit.type === "knowledge")).toMatchObject({ id: ids.get("C# compiler flags") });
+    expect(recalled.knowledgeConfidence).toBe("high");
+    const single = recall(store, { projectRoot: root, q: "C++" });
+    expect(single.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id)).toEqual([
+      ids.get("C++ compiler flags"),
+    ]);
+
+    const context = store.getContext(root, { task: "C++ compiler" });
+    if (context.outcome !== "context" || !context.relevant) throw new Error("Expected a focused context.");
+    expect(context.relevant.knowledge[0]).toMatchObject({ id: ids.get("C++ compiler flags") });
+    const wrong = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "void-check",
+      kind: "gotcha",
+      title: "C++ void check",
+      body: "Fictional note.",
+    });
+    if (wrong.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+    store.updateKnowledge({ projectRoot: root, knowledgeId: wrong.knowledge.id, status: "archived" });
+    expect(
+      recall(store, { projectRoot: root, q: "C++" })
+        .hits.filter((hit) => hit.type === "knowledge")
+        .map((hit) => hit.id),
+    ).toEqual([ids.get("C++ compiler flags")]);
+  });
+
+  it("finds a Session indexed before the symbol tokens existed once the migration has run", () => {
+    const directory = tempDir();
+    const databasePath = join(directory, "legacy.sqlite");
+    const root = join(directory, "project");
+    mkdirSync(root);
+    const first = new WorkIntelligenceStore(databasePath);
+    const project = first.addProject("Orchard", root);
+    first.updateProject(project.id, { status: "tracked" });
+    const target = finalize(first, root, "legacy-cpp", { title: "C++" });
+    first.close();
+
+    const db = new DatabaseSync(databasePath);
+    db.exec(`
+      DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_chunks WHERE doc_id = '${target}');
+      DELETE FROM search_chunks WHERE doc_id = '${target}';
+      DELETE FROM search_dirty;
+      DELETE FROM schema_migrations WHERE version = 45;
+    `);
+    db.close();
+
+    const upgraded = new WorkIntelligenceStore(databasePath);
+    stores.push(upgraded);
+    const result = recall(upgraded, { projectRoot: root, q: "C++" });
+    expect(result.hits.map((hit) => hit.id)).toEqual([target]);
+    expect(result.confidence).toBe("high");
   });
 });
