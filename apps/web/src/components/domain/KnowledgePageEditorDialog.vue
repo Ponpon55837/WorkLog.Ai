@@ -2,9 +2,18 @@
 import { computed, ref, watch } from "vue";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
+import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
+import {
+  formatKnowledgePageDraftText,
+  mergeKnowledgePageDraft,
+  splitSourceIds,
+  type KnowledgePageMergeSnapshot,
+  type MergedKnowledgePageSection,
+  type MergeStructureConflict,
+} from "../../utils/knowledge-page-merge";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -12,52 +21,265 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
+import KnowledgePageLatestValue from "./KnowledgePageLatestValue.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import { t } from "../../i18n";
+
+type SectionField = "heading" | "content" | "sources";
 
 interface SectionDraft {
   heading: string;
   content: string;
   sources: string;
+  /** Index of the section in `base` this one came from; null for a section added in the editor. */
+  baseIndex: number | null;
+  fromVersion: number | null;
+  latestHeading: string | null;
+  latestContent: string | null;
+  latestSources: string | null;
+  structure: MergeStructureConflict | null;
+}
+
+interface PreMergeDraft {
+  title: string;
+  sections: SectionDraft[];
+  base: KnowledgePageMergeSnapshot;
+  baseVersion: number;
+}
+
+interface MergeNotice {
+  version: number;
+  orderNote: boolean;
+  identical: boolean;
 }
 
 const props = defineProps<{ open: boolean; page: KnowledgePageRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const maxSections = 12;
+const latestFieldKeys = {
+  heading: "latestHeading",
+  content: "latestContent",
+  sources: "latestSources",
+} as const;
 
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
 
 const title = ref("");
+const titleLatest = ref<string | null>(null);
 const sections = ref<SectionDraft[]>([]);
 const saving = ref(false);
 const error = ref("");
 /** The version the draft started from; a background refresh of the page must not move it. */
 const baseVersion = ref(0);
+/** Deep copy taken when the dialog opens or a merge lands; `props.page` changes under a version conflict. */
+const base = ref<KnowledgePageMergeSnapshot>({ title: "", sections: [] });
+const conflictVersion = ref<number | null>(null);
+const loadingLatest = ref(false);
+const loadError = ref(false);
+const preMerge = ref<PreMergeDraft | null>(null);
+const mergeNotice = ref<MergeNotice | null>(null);
+const unmatchedVersion = ref<number | null>(null);
+const copyFallback = ref("");
 
 /** Measured as `save` sends them, trimmed, so the notice and the refusal agree on the size. */
 const trimmedSections = computed(() =>
   sections.value.map((section) => ({ heading: section.heading.trim(), content: section.content.trim() })),
 );
+const openConflicts = computed(() => {
+  let count = titleLatest.value === null ? 0 : 1;
+  for (const section of sections.value) {
+    if (section.latestHeading !== null) count += 1;
+    if (section.latestContent !== null) count += 1;
+    if (section.latestSources !== null) count += 1;
+    if (section.structure) count += 1;
+  }
+  return count;
+});
+const canCopyDraft = computed(
+  () => conflictVersion.value !== null || mergeNotice.value !== null || unmatchedVersion.value !== null,
+);
 
-function splitIds(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(/[\s,，、]+/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  ];
+function snapshotOf(page: KnowledgePageRecord): KnowledgePageMergeSnapshot {
+  return {
+    title: page.title,
+    sections: page.sections.map((section) => ({
+      heading: section.heading,
+      content: section.content,
+      sourceSessionIds: [...section.sourceSessionIds],
+    })),
+  };
+}
+
+function cloneSnapshot(snapshot: KnowledgePageMergeSnapshot): KnowledgePageMergeSnapshot {
+  return {
+    title: snapshot.title,
+    sections: snapshot.sections.map((section) => ({ ...section, sourceSessionIds: [...section.sourceSessionIds] })),
+  };
+}
+
+function blankSection(baseIndex: number | null): SectionDraft {
+  return {
+    heading: "",
+    content: "",
+    sources: "",
+    baseIndex,
+    fromVersion: null,
+    latestHeading: null,
+    latestContent: null,
+    latestSources: null,
+    structure: null,
+  };
+}
+
+function draftFromMerged(section: MergedKnowledgePageSection, version: number): SectionDraft {
+  return {
+    heading: section.heading,
+    content: section.content,
+    sources: section.sources.join("\n"),
+    baseIndex: section.baseIndex,
+    fromVersion: section.fromLatest ? version : null,
+    latestHeading: section.headingConflict?.latest ?? null,
+    latestContent: section.contentConflict?.latest ?? null,
+    latestSources: section.sourcesConflict ? section.sourcesConflict.latest.join("\n") : null,
+    structure: section.structureConflict,
+  };
+}
+
+function copyOfSection(section: SectionDraft): SectionDraft {
+  return { ...section };
+}
+
+function draftText(): string {
+  return formatKnowledgePageDraftText(title.value, sections.value);
 }
 
 function addSection(): void {
-  sections.value.push({ heading: "", content: "", sources: "" });
+  sections.value.push(blankSection(null));
 }
 
 function removeSection(index: number): void {
   sections.value.splice(index, 1);
+}
+
+function setTitle(value: string): void {
+  title.value = value;
+  titleLatest.value = null;
+}
+
+function setField(section: SectionDraft, field: SectionField, value: string): void {
+  section[field] = value;
+  section[latestFieldKeys[field]] = null;
+}
+
+function useLatestField(section: SectionDraft, field: SectionField): void {
+  const latest = section[latestFieldKeys[field]];
+  if (latest !== null) setField(section, field, latest);
+}
+
+function keepMineField(section: SectionDraft, field: SectionField): void {
+  section[latestFieldKeys[field]] = null;
+}
+
+function useLatestTitle(): void {
+  if (titleLatest.value !== null) setTitle(titleLatest.value);
+}
+
+function resolveStructure(index: number, keep: boolean): void {
+  const section = sections.value[index];
+  if (!section) return;
+  if (keep) section.structure = null;
+  else sections.value.splice(index, 1);
+}
+
+function resetMergeState(): void {
+  conflictVersion.value = null;
+  loadError.value = false;
+  preMerge.value = null;
+  mergeNotice.value = null;
+  unmatchedVersion.value = null;
+  copyFallback.value = "";
+  titleLatest.value = null;
+}
+
+function restoreDraft(): void {
+  const saved = preMerge.value;
+  if (!saved) return;
+  const lastVersion = baseVersion.value;
+  title.value = saved.title;
+  sections.value = saved.sections.map(copyOfSection);
+  base.value = cloneSnapshot(saved.base);
+  baseVersion.value = saved.baseVersion;
+  resetMergeState();
+  conflictVersion.value = lastVersion;
+}
+
+async function loadLatest(): Promise<void> {
+  const page = props.page;
+  if (!page || loadingLatest.value) return;
+  loadingLatest.value = true;
+  loadError.value = false;
+  try {
+    const latest = await pagesStore.loadLatestPage(page.id);
+    if (!props.open) return;
+    if (!latest || latest.version < (conflictVersion.value ?? 0)) {
+      loadError.value = true;
+      return;
+    }
+    const result = mergeKnowledgePageDraft(
+      base.value,
+      {
+        title: title.value,
+        sections: sections.value.map((section) => ({
+          heading: section.heading,
+          content: section.content,
+          sources: section.sources,
+          baseIndex: section.baseIndex,
+        })),
+      },
+      snapshotOf(latest),
+    );
+    if (result.kind === "manual") {
+      conflictVersion.value = null;
+      unmatchedVersion.value = latest.version;
+      return;
+    }
+    preMerge.value = {
+      title: title.value,
+      sections: sections.value.map(copyOfSection),
+      base: cloneSnapshot(base.value),
+      baseVersion: baseVersion.value,
+    };
+    title.value = result.title;
+    titleLatest.value = result.titleConflict?.latest ?? null;
+    sections.value = result.sections.map((section) => draftFromMerged(section, latest.version));
+    if (sections.value.length === 0) addSection();
+    base.value = snapshotOf(latest);
+    baseVersion.value = latest.version;
+    conflictVersion.value = null;
+    unmatchedVersion.value = null;
+    mergeNotice.value = { version: latest.version, orderNote: result.orderNote, identical: result.identicalToLatest };
+  } catch {
+    loadError.value = true;
+  } finally {
+    loadingLatest.value = false;
+  }
+}
+
+async function copyDraft(): Promise<void> {
+  const text = draftText();
+  try {
+    await useClipboard().copyText(text);
+    copyFallback.value = "";
+    showToast(t("knowledge.draftCopied"), "success");
+  } catch {
+    copyFallback.value = text;
+  }
+}
+
+function selectAll(event: Event): void {
+  (event.target as HTMLTextAreaElement).select();
 }
 
 function close(): void {
@@ -66,11 +288,11 @@ function close(): void {
 
 async function save(): Promise<void> {
   const page = props.page;
-  if (!page) return;
+  if (!page || openConflicts.value > 0) return;
   const payload = sections.value.map((section) => ({
     heading: section.heading.trim(),
     content: section.content.trim(),
-    sourceSessionIds: splitIds(section.sources),
+    sourceSessionIds: splitSourceIds(section.sources),
   }));
   if (payload.length === 0 || payload.some((section) => !section.heading || !section.content)) {
     error.value = t("knowledge.everySectionNeedsATitle");
@@ -94,8 +316,10 @@ async function save(): Promise<void> {
       baseVersion: baseVersion.value,
     });
     if (result.outcome === "version_conflict") {
-      // Keep the dialog open so the draft is not lost.
-      error.value = t("knowledge.pageChangedWhileEditing", { version: result.currentVersion });
+      mergeNotice.value = null;
+      unmatchedVersion.value = null;
+      loadError.value = false;
+      conflictVersion.value = result.currentVersion;
       return;
     }
     if (result.outcome === "invalid_sources") {
@@ -123,14 +347,17 @@ watch(
   (open) => {
     if (!open || !props.page) return;
     baseVersion.value = props.page.version;
+    base.value = snapshotOf(props.page);
     title.value = props.page.title;
-    sections.value = props.page.sections.map((section) => ({
+    sections.value = props.page.sections.map((section, index) => ({
+      ...blankSection(index),
       heading: section.heading,
       content: section.content,
       sources: section.sourceSessionIds.join("\n"),
     }));
     if (sections.value.length === 0) addSection();
     error.value = "";
+    resetMergeState();
   },
   { immediate: true },
 );
@@ -147,13 +374,82 @@ watch(
   >
     <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
+      <UiFlash v-if="conflictVersion !== null" tone="attention">
+        <span>{{ t("knowledge.pageChangedWhileEditing", { version: conflictVersion }) }}</span>
+        <span v-if="loadError" class="page-editor__error">{{ t("knowledge.couldNotLoadLatestVersion") }}</span>
+        <div class="page-editor__actions">
+          <UiButton size="sm" :loading="loadingLatest" @click="loadLatest">{{
+            loadError ? t("knowledge.retryLoadingLatest") : t("knowledge.viewLatestVersion")
+          }}</UiButton>
+          <UiButton size="sm" @click="copyDraft">{{ t("knowledge.copyDraft") }}</UiButton>
+        </div>
+      </UiFlash>
+      <UiFlash v-if="unmatchedVersion !== null" tone="attention">
+        <span>{{ t("knowledge.cannotMatchSections", { version: unmatchedVersion }) }}</span>
+        <div class="page-editor__actions">
+          <UiButton size="sm" @click="copyDraft">{{ t("knowledge.copyDraft") }}</UiButton>
+        </div>
+      </UiFlash>
+      <UiFlash v-if="mergeNotice" :tone="openConflicts > 0 ? 'attention' : 'success'">
+        <span>{{ t("knowledge.mergedOnVersion", { version: mergeNotice.version }) }}</span>
+        <span v-if="mergeNotice.identical">{{ t("knowledge.mergeNothingLeft") }}</span>
+        <span v-if="mergeNotice.orderNote">{{ t("knowledge.mergeOrderNote") }}</span>
+        <span v-if="openConflicts > 0">{{ t("knowledge.conflictsRemaining", { count: openConflicts }) }}</span>
+        <div class="page-editor__actions">
+          <UiButton size="sm" @click="restoreDraft">{{ t("knowledge.restoreMyDraft") }}</UiButton>
+          <UiButton size="sm" @click="copyDraft">{{ t("knowledge.copyDraft") }}</UiButton>
+        </div>
+      </UiFlash>
+      <UiField
+        v-if="copyFallback && canCopyDraft"
+        :label="t('knowledge.draftTextLabel')"
+        :hint="t('knowledge.copyDraftManually')"
+      >
+        <UiTextarea :model-value="copyFallback" :rows="8" mono readonly @focus="selectAll" />
+      </UiField>
       <KnowledgePageLimitNotice :sections="trimmedSections" />
-      <UiField :label="t('knowledge.title')"><UiTextInput v-model="title" :maxlength="80" required /></UiField>
+      <UiField :label="t('knowledge.title')"
+        ><UiTextInput :model-value="title" :maxlength="80" required @update:model-value="setTitle"
+      /></UiField>
+      <KnowledgePageLatestValue
+        v-if="titleLatest !== null"
+        :title="t('knowledge.latestVersionLabel', { version: baseVersion })"
+        :value="titleLatest"
+        :keep-label="t('knowledge.keepMine')"
+        :use-label="t('knowledge.useLatest')"
+        @keep="titleLatest = null"
+        @use="useLatestTitle"
+      />
       <fieldset v-for="(section, index) in sections" :key="index" class="page-editor__section">
-        <legend>{{ t("knowledge.section", { value: index + 1 }) }}</legend>
+        <legend>
+          {{ t("knowledge.section", { value: index + 1 }) }}
+          <span v-if="section.fromVersion !== null" class="page-editor__tag">{{
+            t("knowledge.fromVersionTag", { version: section.fromVersion })
+          }}</span>
+        </legend>
+        <KnowledgePageLatestValue
+          v-if="section.structure === 'deletedInLatest'"
+          :title="t('knowledge.sectionDeletedInLatest')"
+          :keep-label="t('knowledge.keepMySection')"
+          :use-label="t('knowledge.discardSection')"
+          @keep="resolveStructure(index, true)"
+          @use="resolveStructure(index, false)"
+        />
+        <KnowledgePageLatestValue
+          v-if="section.structure === 'deletedInDraft'"
+          :title="t('knowledge.sectionDeletedInDraft')"
+          :keep-label="t('knowledge.keepLatestSection')"
+          :use-label="t('knowledge.deleteSection')"
+          @keep="resolveStructure(index, true)"
+          @use="resolveStructure(index, false)"
+        />
         <div class="page-editor__heading">
           <UiField :label="t('knowledge.sectionTitle')"
-            ><UiTextInput v-model="section.heading" :maxlength="120" required
+            ><UiTextInput
+              :model-value="section.heading"
+              :maxlength="120"
+              required
+              @update:model-value="setField(section, 'heading', $event)"
           /></UiField>
           <UiIconButton
             :icon="Trash2"
@@ -162,12 +458,50 @@ watch(
             @click="removeSection(index)"
           />
         </div>
+        <KnowledgePageLatestValue
+          v-if="section.latestHeading !== null"
+          :title="t('knowledge.latestVersionLabel', { version: baseVersion })"
+          :value="section.latestHeading"
+          :keep-label="t('knowledge.keepMine')"
+          :use-label="t('knowledge.useLatest')"
+          @keep="keepMineField(section, 'heading')"
+          @use="useLatestField(section, 'heading')"
+        />
         <UiField :label="t('common.body')"
-          ><UiTextarea v-model="section.content" :rows="4" :maxlength="4000" required
+          ><UiTextarea
+            :model-value="section.content"
+            :rows="4"
+            :maxlength="4000"
+            required
+            @update:model-value="setField(section, 'content', $event)"
         /></UiField>
+        <KnowledgePageLatestValue
+          v-if="section.latestContent !== null"
+          :title="t('knowledge.latestVersionLabel', { version: baseVersion })"
+          :value="section.latestContent"
+          :keep-label="t('knowledge.keepMine')"
+          :use-label="t('knowledge.useLatest')"
+          @keep="keepMineField(section, 'content')"
+          @use="useLatestField(section, 'content')"
+        />
         <UiField :label="t('knowledge.sourceSessionId')" :hint="t('knowledge.onePerLineWithoutA')">
-          <UiTextarea v-model="section.sources" :rows="2" mono />
+          <UiTextarea
+            :model-value="section.sources"
+            :rows="2"
+            mono
+            @update:model-value="setField(section, 'sources', $event)"
+          />
         </UiField>
+        <KnowledgePageLatestValue
+          v-if="section.latestSources !== null"
+          :title="t('knowledge.latestVersionLabel', { version: baseVersion })"
+          :value="section.latestSources"
+          mono
+          :keep-label="t('knowledge.keepMine')"
+          :use-label="t('knowledge.useLatest')"
+          @keep="keepMineField(section, 'sources')"
+          @use="useLatestField(section, 'sources')"
+        />
       </fieldset>
       <UiButton :icon="Plus" :disabled="sections.length >= maxSections" @click="addSection">{{
         t("knowledge.addSection")
@@ -175,9 +509,15 @@ watch(
     </form>
     <template #footer>
       <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
-      <UiButton variant="primary" type="submit" form="knowledge-page-editor-form" :loading="saving">{{
-        t("knowledge.saveNewVersion")
-      }}</UiButton>
+      <UiButton
+        variant="primary"
+        type="submit"
+        form="knowledge-page-editor-form"
+        :loading="saving"
+        :disabled="openConflicts > 0"
+        :disabled-reason="openConflicts > 0 ? t('knowledge.conflictsRemaining', { count: openConflicts }) : undefined"
+        >{{ t("knowledge.saveNewVersion") }}</UiButton
+      >
     </template>
   </UiDialog>
 </template>
@@ -210,3 +550,6 @@ watch(
   gap: var(--space-2);
 }
 </style>
+
+.page-editor__error { color: var(--danger); } .page-editor__actions { display: flex; flex-wrap: wrap; gap:
+var(--space-2); margin-top: var(--space-1); } .page-editor__tag { margin-left: var(--space-2); color: var(--accent); }
