@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.2.md).
+
+### Fixed
+
+- Importing an export file no longer reports every outstanding-item audit event that came from a cleanup proposal as a conflict ("清理稽核事件必須對應已接受且狀態一致的提案。"). File imports plan from reduced rows, and those rows left out the event's `source`, so the check that the event came from the Web or an Agent always failed, even when both machines held the same accepted proposal. Re-importing a file that holds the skipped events now adds them. No schema change.
+
 ## [1.7.1] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.1.md).
