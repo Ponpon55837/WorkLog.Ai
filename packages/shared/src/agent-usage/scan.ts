@@ -6,7 +6,14 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { allocateSessions } from "./allocation.js";
 import { buildActiveBlocks } from "./blocks.js";
-import { endCodexFile, handleCodexLine, linkCodexCompactions } from "./codex.js";
+import {
+  codexFileId,
+  codexParentProbe,
+  endCodexFile,
+  handleCodexLine,
+  linkCodexCompactions,
+  linkCodexForks,
+} from "./codex.js";
 import { reduceClaudeRecords } from "./claude.js";
 import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
 import { checkScanLimits } from "./errors.js";
@@ -91,10 +98,10 @@ async function scanFile(
   group: number | null,
   options: UsageScanOptions,
   counts: UsageCacheCounts,
-): Promise<void> {
+): Promise<boolean> {
   const info = await stat(file);
   // Lines are appended, so none is newer than the file's mtime: a file last written before `since` has nothing in range.
-  if (state.since !== null && info.mtimeMs < state.since) return;
+  if (state.since !== null && info.mtimeMs < state.since) return true;
   const { cache, signal, deadlineMs } = options;
   const key = resolve(file);
   state.file = { path: file, codex: null, group, cwd: "" };
@@ -149,6 +156,7 @@ async function scanFile(
   reduceClaudeRecords(state, current.records);
   reduceClaudeRecords(state, current.tail.records);
   endCodexFile(state);
+  return false;
 }
 
 async function planFiles(
@@ -170,14 +178,37 @@ async function planFiles(
   return plan;
 }
 
+async function probeSkippedParents(state: ScanState, skipped: string[], options: UsageScanOptions): Promise<void> {
+  if (skipped.length === 0) return;
+  const byId = new Map<string, string>();
+  for (const file of skipped) {
+    const id = codexFileId(file);
+    if (id !== null && !byId.has(id)) byId.set(id, file);
+  }
+  for (const fork of state.codexForks) {
+    if (state.codexThreadTuples.has(fork.parent)) continue;
+    const parentFile = byId.get(fork.parent);
+    if (parentFile === undefined) continue;
+    byId.delete(fork.parent);
+    await extractFile(parentFile, {
+      signal: options.signal,
+      deadlineMs: options.deadlineMs,
+      onCodexLine: codexParentProbe(state, fork.parent),
+    });
+  }
+}
+
 export async function summarizeFiles(paths: string[], options: UsageScanOptions = {}): Promise<UsageReport> {
   const state = createState(options);
   const counts: UsageCacheCounts = { reused: 0, appended: 0, parsed: 0, bytesRead: 0 };
+  const skipped: string[] = [];
   for (const { file, group } of await planFiles(paths, options)) {
     checkScanLimits(options.signal, options.deadlineMs);
-    await scanFile(state, file, group, options, counts);
+    if (await scanFile(state, file, group, options, counts)) skipped.push(file);
   }
+  await probeSkippedParents(state, skipped, options);
   linkCodexCompactions(state);
+  linkCodexForks(state);
   const { allocation, excluded } = allocateSessions(state);
   for (const key of excluded) state.sessions.delete(key);
   if (excluded.size > 0)
