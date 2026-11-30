@@ -126,6 +126,9 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (42, 'session-content-updated-at', 'fixture')",
   ).run();
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (44, 'void-state-changed-at', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

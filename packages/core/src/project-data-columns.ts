@@ -46,6 +46,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "captured_at",
     "voided_at",
     "void_reason",
+    "state_changed_at",
   ],
   void_audit: ["id", "target_type", "target_id", "session_id", "project_id", "action", "reason", "occurred_at"],
   session_verification_updates: ["id", "session_id", "source", "previous_json", "resulting_json", "created_at"],
@@ -126,6 +127,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "created_at",
     "voided_at",
     "void_reason",
+    "state_changed_at",
   ],
   knowledge_audit: [
     "id",

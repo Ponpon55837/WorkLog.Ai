@@ -1740,8 +1740,8 @@ export class WorkIntelligenceStore {
       };
       this.db
         .prepare(
-          `INSERT INTO evidence (id, session_id, project_id, kind, reference, summary, captured_at)
-           VALUES (@id, @sessionId, @projectId, @kind, @reference, @summary, @capturedAt)`,
+          `INSERT INTO evidence (id, session_id, project_id, kind, reference, summary, captured_at, state_changed_at)
+           VALUES (@id, @sessionId, @projectId, @kind, @reference, @summary, @capturedAt, @capturedAt)`,
         )
         .run({
           id: evidence.id,

@@ -2189,7 +2189,8 @@ export const projectDataColumnDefaults: Partial<
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null },
   projects: { repository_url: null },
-  session_diagrams: { format_version: 1 },
+  evidence: { state_changed_at: null },
+  session_diagrams: { format_version: 1, state_changed_at: null },
   outstanding_item_events: { cleanup_request_id: null, cleanup_proposal_id: null },
   outstanding_cleanup_proposals: { kind: "resolution" },
   // Required and numeric columns still fail the row check when null, so only absent rows pass.

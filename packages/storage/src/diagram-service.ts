@@ -151,8 +151,8 @@ export class DiagramService {
       const changedAt = nowIso();
       const voidedAt = input.voided ? changedAt : null;
       this.db
-        .prepare("UPDATE session_diagrams SET voided_at = ?, void_reason = ? WHERE id = ?")
-        .run(voidedAt, reason, current.id);
+        .prepare("UPDATE session_diagrams SET voided_at = ?, void_reason = ?, state_changed_at = ? WHERE id = ?")
+        .run(voidedAt, reason, changedAt, current.id);
       this.dependencies.touchSession(current.session_id, changedAt);
       return {
         outcome: "diagram_void_updated",
@@ -202,8 +202,8 @@ export class DiagramService {
     };
     this.db
       .prepare(
-        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.id,
@@ -214,6 +214,7 @@ export class DiagramService {
         row.kind,
         row.format_version,
         row.source,
+        createdAt,
         createdAt,
       );
     return { diagram: toDiagram(row), duplicate: false, redactions: masked.redactions, conflict: false };
