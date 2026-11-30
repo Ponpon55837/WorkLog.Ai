@@ -268,6 +268,36 @@ function assertSchemaVersionSupported(db: DatabaseSync): void {
   }
 }
 
+interface MigrationState {
+  isFreshDatabase: boolean;
+  nextMigrationVersion: number | undefined;
+  migrationPending: boolean;
+}
+
+function readMigrationState(db: DatabaseSync): MigrationState {
+  const isFreshDatabase = !hasUserTables(db);
+  const nextMigrationVersion = getNextPendingSchemaMigrationVersion(db);
+  const legacyMigrationPending = hasPendingLegacyMigration(db) || nonCanonicalProjectRoots(db).length > 0;
+  return {
+    isFreshDatabase,
+    nextMigrationVersion,
+    migrationPending: nextMigrationVersion !== undefined || legacyMigrationPending,
+  };
+}
+
+function isCurrent(db: DatabaseSync, state: MigrationState): boolean {
+  return !state.isFreshDatabase && !state.migrationPending && schemaObjectsCurrent(db) && usesWriteAheadLog(db);
+}
+
+/** A failed backup is not an error when another process finished the migration while this one was backing up. */
+function migratedByAnotherProcess(db: DatabaseSync): boolean {
+  try {
+    return isCurrent(db, readMigrationState(db));
+  } catch (error) {
+    throw unavailableError(error) ?? error;
+  }
+}
+
 /** A current database is only read: opening it needs no write lock, so another process's write cannot block it. */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
@@ -275,16 +305,12 @@ export function initializeWorkIntelligenceDatabase(
   backupOptions: BackupRetentionOptions = {},
 ): void {
   configureWorkIntelligenceDatabaseConnection(db);
-  let isFreshDatabase: boolean;
-  let nextMigrationVersion: number | undefined;
-  let migrationPending: boolean;
+  let state: MigrationState;
   try {
     assertSchemaVersionSupported(db);
-    isFreshDatabase = !hasUserTables(db);
-    nextMigrationVersion = getNextPendingSchemaMigrationVersion(db);
-    const legacyMigrationPending = hasPendingLegacyMigration(db) || nonCanonicalProjectRoots(db).length > 0;
-    migrationPending = nextMigrationVersion !== undefined || legacyMigrationPending;
-    if (!isFreshDatabase && !migrationPending && schemaObjectsCurrent(db) && usesWriteAheadLog(db)) {
+    state = readMigrationState(db);
+    const { isFreshDatabase, migrationPending } = state;
+    if (isCurrent(db, state)) {
       return;
     }
     if (!isFreshDatabase && migrationPending && databasePath !== ":memory:") {
@@ -294,11 +320,14 @@ export function initializeWorkIntelligenceDatabase(
     throw unavailableError(error) ?? error;
   }
 
-  if (!isFreshDatabase && migrationPending && databasePath !== ":memory:") {
-    const backupSchemaVersion = nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
+  if (!state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
+    const backupSchemaVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     try {
       backupDatabaseBeforeMigration(db, databasePath, backupSchemaVersion, backupOptions);
     } catch (error) {
+      if (migratedByAnotherProcess(db)) {
+        return;
+      }
       throw new DatabaseInitializationError(
         "DATABASE_MIGRATION_BACKUP_FAILED",
         "migration 前自動備份失敗；為保護資料，Work Intelligence 已停止開啟這個資料庫。請檢查備份目錄後再試。",

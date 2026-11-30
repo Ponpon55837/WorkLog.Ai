@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.8.md).
+
+### Fixed
+
+- After an upgrade that includes a database migration, opening the database from the desktop App (or Web service) and the Agent's MCP at the same moment no longer leaves one of them failing with `DATABASE_MIGRATION_BACKUP_FAILED` until it is restarted (#547). Both processes named their pre-migration backup with the same second-resolution timestamp, so the second one found the file already there and stopped. A backup whose name is taken is now published under the next sequence number (`…-2.sqlite`) from the same verified copy, and a process whose backup failed opens the database normally when another process has already finished the migration. A backup directory that cannot be written, a full disk or a failed verification still stops before migrating. No schema change (schema stays 45).
+
 ## [1.7.7] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.7.md).

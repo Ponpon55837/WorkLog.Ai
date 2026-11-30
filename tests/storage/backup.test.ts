@@ -28,6 +28,7 @@ import {
   listDatabaseBackups,
   restoreDatabase,
   SESSION_DELETION_BACKUP_KEEP,
+  SnapshotTargetExistsError,
   writeSnapshot,
 } from "../../packages/storage/src/backup.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -64,6 +65,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fileSystemFailures.link = undefined;
   fileSystemFailures.rename = undefined;
   vi.mocked(closeSync).mockClear();
@@ -269,6 +271,129 @@ describe("database backups", () => {
       ).toThrow("The snapshot target already exists.");
       expect(readFileSync(target, "utf8")).toBe("existing target");
       expect(readdirSync(root).filter((name) => /^\.wi-\d+-[0-9a-f-]+\.tmp$/i.test(name))).toEqual([]);
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it("lands a backup at the next sequence when another process publishes its name during the copy", () => {
+    const { databasePath, directory, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const now = new Date("2030-01-01T00:00:00Z");
+    const base = "work-intelligence-manual-20300101T000000Z";
+    const realPrepare = database.prepare.bind(database);
+    let copies = 0;
+    vi.spyOn(database, "prepare").mockImplementation((sql: string) => {
+      const statement = realPrepare(sql);
+      if (!sql.startsWith("VACUUM INTO")) return statement;
+      return new Proxy(statement, {
+        get(target, property) {
+          if (property !== "run") return Reflect.get(target, property, target);
+          return (...args: Parameters<typeof target.run>) => {
+            copies += 1;
+            const result = target.run(...args);
+            writeFileSync(join(directory, `${base}.sqlite`), "published by another process");
+            return result;
+          };
+        },
+      });
+    });
+
+    try {
+      const result = backupDatabase(database, databasePath, { now });
+      expect(result.created.fileName).toBe(`${base}-2.sqlite`);
+      expect(copies).toBe(1);
+      expect(readFileSync(join(directory, `${base}.sqlite`), "utf8")).toBe("published by another process");
+      const snapshot = new DatabaseSync(join(directory, `${base}-2.sqlite`), { readOnly: true });
+      try {
+        expect(snapshot.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
+      } finally {
+        snapshot.close();
+      }
+      expect(readdirSync(directory).filter((name) => name.startsWith(".wi-"))).toEqual([]);
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it("publishes the verified copy at the retargeted name and returns it", () => {
+    const { databasePath, root, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const first = join(root, "first.sqlite");
+    const second = join(root, "second.sqlite");
+
+    try {
+      const published = writeSnapshot(
+        database,
+        first,
+        () => writeFileSync(first, "taken"),
+        () => second,
+      );
+      expect(published).toBe(second);
+      expect(readFileSync(first, "utf8")).toBe("taken");
+      expect(existsSync(second)).toBe(true);
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it("retargets past a name another process reserved after the hard link was refused", () => {
+    const { databasePath, root, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const first = join(root, "first.sqlite");
+    const second = join(root, "second.sqlite");
+    fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };
+
+    try {
+      const published = writeSnapshot(
+        database,
+        first,
+        () => writeFileSync(first, "reserved"),
+        () => second,
+      );
+      expect(published).toBe(second);
+      expect(readFileSync(first, "utf8")).toBe("reserved");
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it("gives up with SnapshotTargetExistsError when every candidate name is taken", () => {
+    const { databasePath, root, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const taken = join(root, "taken.sqlite");
+    writeFileSync(taken, "taken");
+    const retarget = vi.fn(() => taken);
+
+    try {
+      expect(() => writeSnapshot(database, taken, undefined, retarget)).toThrow(SnapshotTargetExistsError);
+      expect(retarget).toHaveBeenCalledTimes(4);
+      expect(readFileSync(taken, "utf8")).toBe("taken");
+      expect(readdirSync(root).filter((name) => name.startsWith(".wi-"))).toEqual([]);
+    } finally {
+      database.close();
+      store.close();
+      stores.splice(stores.indexOf(store), 1);
+    }
+  });
+
+  it("still refuses an export to an existing target", () => {
+    const { databasePath, root, store } = setup();
+    const database = new DatabaseSync(databasePath);
+    const target = join(root, "export.sqlite");
+    writeFileSync(target, "existing");
+
+    try {
+      expect(() => exportDatabase(database, target)).toThrow(SnapshotTargetExistsError);
+      expect(readFileSync(target, "utf8")).toBe("existing");
     } finally {
       database.close();
       store.close();

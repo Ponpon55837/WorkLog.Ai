@@ -151,6 +151,17 @@ function pathExists(path: string): boolean {
   }
 }
 
+const SNAPSHOT_TARGET_EXISTS_MESSAGE = "The snapshot target already exists.";
+const MAX_SNAPSHOT_TARGET_ATTEMPTS = 5;
+
+/** @internal test-only */
+export class SnapshotTargetExistsError extends Error {
+  public constructor(options?: ErrorOptions) {
+    super(SNAPSHOT_TARGET_EXISTS_MESSAGE, options);
+    this.name = "SnapshotTargetExistsError";
+  }
+}
+
 function publishSnapshotNoClobber(staging: string, target: string): void {
   try {
     // linkSync atomically publishes without replacing a target created by another process.
@@ -158,7 +169,7 @@ function publishSnapshotNoClobber(staging: string, target: string): void {
     return;
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-    if (code === "EEXIST") throw new Error("The snapshot target already exists.", { cause: error });
+    if (code === "EEXIST") throw new SnapshotTargetExistsError({ cause: error });
   }
 
   // Reserve the destination exclusively before rename so unsupported hard links have a safe fallback.
@@ -167,7 +178,7 @@ function publishSnapshotNoClobber(staging: string, target: string): void {
     reservation = openSync(target, "wx", 0o600);
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-    if (code === "EEXIST") throw new Error("The snapshot target already exists.", { cause: error });
+    if (code === "EEXIST") throw new SnapshotTargetExistsError({ cause: error });
     throw error;
   }
 
@@ -222,16 +233,27 @@ export function cleanupOrphanedBackupStagingDirectories(
   }
 }
 
-/** VACUUM INTO gives a consistent copy even while other connections write through WAL. */
+/**
+ * VACUUM INTO gives a consistent copy even while other connections write through WAL. With `retarget`, a target taken
+ * by another process is replaced by the next name and the already verified copy is published again; returns the path.
+ */
 export function writeSnapshot(
   db: DatabaseSync,
   target: string,
   verifySnapshot: (path: string, label: string) => void = assertHealthy,
-): void {
-  if (pathExists(target)) {
-    throw new Error("The snapshot target already exists.");
+  retarget?: () => string,
+): string {
+  let published = target;
+  let attempts = 1;
+  const moveToNextTarget = (error: SnapshotTargetExistsError): void => {
+    if (!retarget || attempts >= MAX_SNAPSHOT_TARGET_ATTEMPTS) throw error;
+    attempts += 1;
+    published = retarget();
+  };
+  while (pathExists(published)) {
+    moveToNextTarget(new SnapshotTargetExistsError());
   }
-  const targetDirectory = dirname(target);
+  const targetDirectory = dirname(published);
   cleanupOrphanedBackupStagingDirectories(targetDirectory);
   const stagingDirectory = join(targetDirectory, `.wi-${process.pid}-${randomUUID()}.tmp`);
   mkdirSync(stagingDirectory, { mode: 0o700 });
@@ -241,8 +263,16 @@ export function writeSnapshot(
     // The private staging directory protects the file while it is created; chmod it before publication.
     chmodSync(staging, 0o600);
     verifySnapshot(staging, "The snapshot");
-    // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
-    publishSnapshotNoClobber(staging, target);
+    for (;;) {
+      try {
+        // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
+        publishSnapshotNoClobber(staging, published);
+        return published;
+      } catch (error) {
+        if (!(error instanceof SnapshotTargetExistsError)) throw error;
+        moveToNextTarget(error);
+      }
+    }
   } finally {
     try {
       rmSync(stagingDirectory, { recursive: true, force: true });
@@ -294,19 +324,20 @@ function writeDatabaseBackup(
         : keep;
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
-  const stamp = timestamp(options.now ?? new Date());
-  const base = `${backupPrefix(databasePath)}${filePrefix}${stamp}`;
+  const base = `${backupPrefix(databasePath)}${filePrefix}${timestamp(options.now ?? new Date())}`;
   // Past the highest copy of this second, not the first free name: a freed lower number would sort oldest and be pruned.
-  let sequence = 1;
-  for (const name of readdirSync(directory)) {
-    const match = name.startsWith(base) ? /^(?:-(\d+))?\.sqlite$/.exec(name.slice(base.length)) : null;
-    if (match) {
-      sequence = Math.max(sequence, Number(match[1] ?? 1) + 1);
+  const nextTarget = (): string => {
+    let sequence = 1;
+    for (const name of readdirSync(directory)) {
+      const match = name.startsWith(base) ? /^(?:-(\d+))?\.sqlite$/.exec(name.slice(base.length)) : null;
+      if (match) {
+        sequence = Math.max(sequence, Number(match[1] ?? 1) + 1);
+      }
     }
-  }
-  const fileName = sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`;
-  const target = join(directory, fileName);
-  writeSnapshot(db, target);
+    return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
+  };
+  const target = writeSnapshot(db, nextTarget(), undefined, nextTarget);
+  const fileName = basename(target);
 
   const backups = listDatabaseBackups(databasePath, directory);
   for (const stale of backups.filter((backup) => retentionBucket(backup.kind) === bucket).slice(kindKeep)) {
