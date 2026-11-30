@@ -244,6 +244,61 @@ describe("database initialization", () => {
       unchanged.close();
     }
   });
+  it("returns without error when another process migrated the database while the backup failed", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removeChangedFilesConfirmedMigration(paths.databasePath);
+    writeFileSync(join(paths.root, "not-a-directory"), "occupied", "utf8");
+    const db = new DatabaseSync(paths.databasePath);
+
+    try {
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, {
+        get directory() {
+          const other = new DatabaseSync(paths.databasePath);
+          try {
+            initializeWorkIntelligenceDatabase(other, paths.databasePath, { directory: paths.backupDirectory });
+          } finally {
+            other.close();
+          }
+          return join(paths.root, "not-a-directory");
+        },
+      });
+      expect(hasSchemaVersion(db, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
+      expect(hasSessionColumn(db, "changed_files_confirmed")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps a backup for each upgrade of a pending-migration database, and a current database is a no-op", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removeChangedFilesConfirmedMigration(paths.databasePath);
+
+    const open = (): void => {
+      const db = new DatabaseSync(paths.databasePath);
+      try {
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory });
+      } finally {
+        db.close();
+      }
+    };
+    open();
+    expect(backupFiles(paths.backupDirectory)).toHaveLength(1);
+    open();
+    expect(backupFiles(paths.backupDirectory)).toHaveLength(1);
+
+    removeChangedFilesConfirmedMigration(paths.databasePath);
+    open();
+    expect(backupFiles(paths.backupDirectory)).toHaveLength(2);
+    const upgraded = new DatabaseSync(paths.databasePath, { readOnly: true });
+    try {
+      expect(hasSchemaVersion(upgraded, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
+    } finally {
+      upgraded.close();
+    }
+  });
+
   it("opens a current database for reads while another connection holds the write lock", () => {
     const paths = createDatabasePaths();
     const initialStore = new WorkIntelligenceStore(paths.databasePath, {
