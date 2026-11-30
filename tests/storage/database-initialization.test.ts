@@ -254,9 +254,12 @@ describe("database initialization", () => {
     try {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, {
         get directory() {
-          initializeWorkIntelligenceDatabase(new DatabaseSync(paths.databasePath), paths.databasePath, {
-            directory: paths.backupDirectory,
-          });
+          const other = new DatabaseSync(paths.databasePath);
+          try {
+            initializeWorkIntelligenceDatabase(other, paths.databasePath, { directory: paths.backupDirectory });
+          } finally {
+            other.close();
+          }
           return join(paths.root, "not-a-directory");
         },
       });
