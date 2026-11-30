@@ -186,6 +186,8 @@ watch([() => openPage.value?.id, shownVersion], () => {
     <KnowledgePageDiff
       v-if="comparing && previousVersion && shown"
       :previous-version="previousVersion.version"
+      :previous-title="previousVersion.title"
+      :current-title="shown.title"
       :previous="previousVersion.sections"
       :current="shown.sections"
     />

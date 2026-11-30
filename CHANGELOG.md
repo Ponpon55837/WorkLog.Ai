@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.5.md).
+
+### Fixed
+
+- 「與上一版比較」 on a Knowledge page no longer reports 「內容與第 N 版完全相同。」 when only the page title changed or sections were reordered (#537). The comparison only paired sections by heading. It now shows the title change (「頁名：A → B」), marks the smallest set of moved sections as 「已移動」 (adding a section at the top does not mark the others), and lists the previous and current heading order as numbered lists when the order changed. When headings repeat, it states that the order changed without naming a section. Web only: no schema change (schema stays 44) and no MCP or REST change.
+
 ## [1.7.4] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.4.md).
