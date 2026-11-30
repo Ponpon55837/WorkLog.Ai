@@ -12,6 +12,12 @@ export {
   type GitRunnerOptions,
 } from "./git-change-observation.js";
 export type { ChangedFileObservationPlan } from "./changed-file-observation.js";
+export {
+  captureBaselineFingerprint,
+  type BaselineFingerprint,
+  type BaselineFingerprintPath,
+  type BaselineFingerprintPlan,
+} from "./baseline-fingerprint.js";
 export type { ObservedStart } from "./session-record-codecs.js";
 export { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 export {

@@ -1,5 +1,7 @@
 import {
+  captureBaselineFingerprint,
   observeGitChangedFileChanges,
+  type BaselineFingerprint,
   type GitObservedChanges,
   type GitRunner,
   type WorkIntelligenceStore,
@@ -16,6 +18,19 @@ export async function observeFinalizeChangedFiles(
   try {
     const plan = store.prepareChangedFileObservation(input, { baseCommit });
     return plan ? await observeGitChangedFileChanges(plan, { runGit }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function captureFinalizeBaselineFingerprint(
+  store: WorkIntelligenceStore,
+  input: FinalizeInput,
+  runGit?: GitRunner,
+): Promise<BaselineFingerprint | undefined> {
+  try {
+    const plan = store.prepareBaselineFingerprint(input);
+    return plan ? await captureBaselineFingerprint(plan, { runGit }) : undefined;
   } catch {
     return undefined;
   }

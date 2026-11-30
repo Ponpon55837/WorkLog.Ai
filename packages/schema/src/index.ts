@@ -355,6 +355,11 @@ export const finalizeSessionInputSchema = z.object({
     .max(200)
     .optional()
     .describe("Paths changed before this work started; excluded."),
+  baselineReEditedFiles: z
+    .array(z.string().max(1_000))
+    .max(200)
+    .optional()
+    .describe("Baseline paths you edited again yourself; the rest stay excluded."),
   changedFilesProvenance: z.array(changedFileProvenanceSchema).max(200).optional(),
   changedFileChanges: z.array(changedFileChangeSchema).max(200).optional(),
   verification: verificationSchema,

@@ -390,8 +390,10 @@ export function excludeBaselineChangedFiles(
 export function excludeBaselineChangedFileChanges(
   changes: ChangedFileChange[],
   baselineIdentities: Set<string>,
+  options: { reattributed?: Set<string>; renameSources?: Set<string> } = {},
 ): ChangedFileChange[] {
-  if (baselineIdentities.size === 0) {
+  const renameSources = options.renameSources ?? baselineIdentities;
+  if (baselineIdentities.size === 0 && renameSources.size === 0) {
     return changes;
   }
 
@@ -399,10 +401,13 @@ export function excludeBaselineChangedFileChanges(
     if (baselineIdentities.has(changedFileIdentity(change.path))) {
       return [];
     }
+    if (change.status === "renamed" && options.reattributed?.has(changedFileIdentity(change.path))) {
+      return [{ path: change.path, status: "modified" }];
+    }
     if (
       change.status === "renamed" &&
       change.previousPath &&
-      baselineIdentities.has(changedFileIdentity(change.previousPath))
+      renameSources.has(changedFileIdentity(change.previousPath))
     ) {
       return [{ path: change.path, status: "added" }];
     }

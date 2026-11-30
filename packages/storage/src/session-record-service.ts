@@ -32,6 +32,7 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
+import { deleteBaselineFingerprint } from "./baseline-reattribution.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
   normalizeChangedFileChanges,
@@ -438,6 +439,9 @@ export class SessionRecordService {
           gitBranch: input.git?.branch ?? current.gitBranch ?? null,
           redactionCount: redactions.total,
         });
+      if (current.verification?.status === "in_progress" && nextVerification?.status !== "in_progress") {
+        deleteBaselineFingerprint(this.db, input.sessionId);
+      }
       if (nextCompletedAt !== current.completedAt) {
         this.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(nextCompletedAt, input.sessionId);
         this.db

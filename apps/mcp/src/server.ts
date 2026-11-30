@@ -117,7 +117,11 @@ import {
 import { toFinalizeReceipt } from "./finalize-receipt.js";
 import { toKnowledgePageCheckedReceipt, toKnowledgePageSaveReceipt } from "./knowledge-page-receipt.js";
 import { withMatchingProjects } from "./matching-projects.js";
-import { observeFinalizeChangedFiles, type FinalizeInput } from "./finalize-observation.js";
+import {
+  captureFinalizeBaselineFingerprint,
+  observeFinalizeChangedFiles,
+  type FinalizeInput,
+} from "./finalize-observation.js";
 import { parseMcpInput } from "./input.js";
 import { SegmentObserver, type ObservedSegmentStart } from "./segment-observer.js";
 import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
@@ -635,10 +639,13 @@ export function createWorkIntelligenceMcpServer(
             segmentObserver.record(root, name, () => store.observeHeadCommit(root));
           }
           // Git runs before the write lock is taken, never inside it; any failure only omits the observation.
-          const observedChangedFileChanges =
+          const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
-              ? await observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.headCommit, runGit)
-              : undefined;
+              ? await Promise.all([
+                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.headCommit, runGit),
+                  captureFinalizeBaselineFingerprint(store, parsed.data as FinalizeInput, runGit),
+                ])
+              : [undefined, undefined];
           const previousSaveAt = isFinalize && observedRoot ? segmentObserver.lastSaveAt(observedRoot) : undefined;
           const context = {
             agentClient,
@@ -647,6 +654,7 @@ export function createWorkIntelligenceMcpServer(
             serverStatus: restartStatus,
             ...(observedStartedAt ? { observedStartedAt } : {}),
             ...(observedChangedFileChanges ? { observedChangedFileChanges } : {}),
+            ...(baselineFingerprint ? { baselineFingerprint } : {}),
           };
           const stored = readOnly
             ? await definition.run(parsed.data, context)
@@ -730,7 +738,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_finalize_session", {
     title: "Finalize a work session",
     description:
-      "Finalize after planning, execution, verification, and closing are complete. An in_progress finalize is a start record; finalizing again with the same idempotencyKey completes it. Pass baselineChangedFiles captured at start: those paths are excluded even if edited again. Report only Knowledge actually used (appliedKnowledgeIds, contradictedKnowledgeIds). Never estimate startedAt or completedAt. Untracked projects quietly skip. Same-key retries of a completed Session return it; a different summary conflicts. Sensitive values are masked before storage. A self-contradicting request is rejected with the field and fix; nothing is written. The result is a receipt: follow its follow-ups, warnings, and hints. " +
+      "Finalize after planning, execution, verification, and closing are complete. An in_progress finalize is a start record; finalizing again with the same idempotencyKey completes it. Pass baselineChangedFiles captured at start: they are excluded. Baseline paths you edited again yourself go in baselineReEditedFiles; this works only if the start was an in_progress record carrying the baseline. Report only Knowledge actually used (appliedKnowledgeIds, contradictedKnowledgeIds). Never estimate startedAt or completedAt. Untracked projects quietly skip. Same-key retries of a completed Session return it; a different summary conflicts. Sensitive values are masked before storage. A self-contradicting request is rejected with the field and fix; nothing is written. The result is a receipt: follow its follow-ups, warnings, and hints. " +
       workRecordContract +
       " " +
       finalizeClosingContract,
