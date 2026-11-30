@@ -622,7 +622,7 @@ describe("decision sets on import", () => {
     expect(result.replacedLocal).toEqual({ session_decisions: 1 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
   });
-  describe("rows in the same slots that differ only in content follow their Session", () => {
+  describe("decisions both machines hold that differ only in content follow their Session", () => {
     const origins = (store: WorkIntelligenceStore, sessionId: string) =>
       read<{ origin: string }>(
         store,
@@ -690,6 +690,46 @@ describe("decision sets on import", () => {
         }
         expect(origins(machines.a, machines.sessionId)).toEqual(["unspecified", "unspecified"]);
         expect(total(machines.a.previewProjectDataImport(fileOf(machines, "b", "newer-wins")).conflicts)).toBe(0);
+      });
+
+      it(`keeps the local decisions when the newer local Session also added a decision (${path})`, () => {
+        const machines = createMachines();
+        const local = [d("o0", "O0"), d("o1", "O1"), d("o2", "O2", "pending")];
+        const other = [d("o0", "O0"), d("o1", "O1")];
+        setDecisions(machines.a, machines, local, texts(local), NEWER);
+        setDecisions(machines.b, machines, other, texts(other), OLD);
+        run(machines.a, "UPDATE session_decisions SET origin = 'unspecified' WHERE id IN ('o0', 'o1')");
+        run(machines.b, "UPDATE session_decisions SET origin = 'user_requested' WHERE id = 'o0'");
+        const { input, dispose } = inputs(machines, "newer-wins")[path]();
+        try {
+          const preview = machines.a.previewProjectDataImport(input);
+          expect(total(preview.conflicts)).toBe(0);
+          expect(preview.keptLocal.sessions).toBe(1);
+          machines.a.importProjectData(input);
+        } finally {
+          dispose();
+        }
+        expect(origins(machines.a, machines.sessionId)).toEqual(["unspecified", "unspecified", "agent_autonomous"]);
+      });
+
+      it(`takes the imported decisions when the newer imported Session also added a decision (${path})`, () => {
+        const machines = createMachines();
+        const local = [d("o0", "O0"), d("o1", "O1")];
+        const other = [d("o0", "O0"), d("o1", "O1"), d("o2", "O2", "pending")];
+        setDecisions(machines.a, machines, local, texts(local), OLD);
+        setDecisions(machines.b, machines, other, texts(other), NEWER);
+        run(machines.a, "UPDATE session_decisions SET origin = 'user_requested' WHERE id = 'o0'");
+        run(machines.b, "UPDATE session_decisions SET origin = 'unspecified' WHERE id IN ('o0', 'o1')");
+        const { input, dispose } = inputs(machines, "newer-wins")[path]();
+        try {
+          const preview = machines.a.previewProjectDataImport(input);
+          expect(total(preview.conflicts)).toBe(0);
+          expect(preview.updates.sessions).toBe(1);
+          machines.a.importProjectData(input);
+        } finally {
+          dispose();
+        }
+        expect(origins(machines.a, machines.sessionId)).toEqual(["unspecified", "unspecified", "agent_autonomous"]);
       });
 
       it(`keeps a local decision reviewed later even when the imported Session is newer (${path})`, () => {

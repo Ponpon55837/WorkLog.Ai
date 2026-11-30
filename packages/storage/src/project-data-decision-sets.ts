@@ -98,13 +98,14 @@ export function planDecisionSets(
     imported.sort((left, right) => Number(left.position) - Number(right.position));
     const source = sessionSources.get(sessionId);
     const hasIssue = imported.some((row) => issueOf({ ...row }));
-    if (sameSlots(imported, local)) {
-      // A content difference with no comparable review time follows the Session; rows with an issue keep today's planning.
-      if (!hasIssue)
-        for (const row of imported) (source ? plan.followUpdateIds : plan.followKeepIds).add(String(row.id));
-      continue;
-    }
     if (hasIssue) continue;
+    // A row both machines hold whose content differs with no comparable review time follows the Session, also when
+    // the other machine's Session added or dropped decisions around it.
+    const localIds = new Set(local.map((decision) => decision.id));
+    for (const row of imported) {
+      if (localIds.has(String(row.id))) (source ? plan.followUpdateIds : plan.followKeepIds).add(String(row.id));
+    }
+    if (sameSlots(imported, local)) continue;
     const summary = source ? hydrateRow(source).work_summary_json : localSummaries.get(sessionId);
     const target = parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions;
     if (target) planSession(plan, sessionId, imported, local, target, filePreferenceIds);
