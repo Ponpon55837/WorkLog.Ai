@@ -1093,6 +1093,63 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(restoredPanel).toContainText("Build the shared packages first.");
   });
 
+  test("keeps both edits when two tabs change different sections of one Knowledge page", async ({ page, request }) => {
+    const slug = `e2e-two-tabs-${process.pid}`;
+    const saved = withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: "E2E two tabs page", question: "Two editors?" });
+      return saveKnowledgePageAfterReading(store, {
+        projectRoot,
+        slug,
+        idempotencyKey: `e2e-two-tabs-page-${process.pid}`,
+        sections: [
+          { heading: "Tab one part", content: "First part before the edits.", sourceSessionIds: [sessionId] },
+          { heading: "Tab two part", content: "Second part before the edits.", sourceSessionIds: [sessionId] },
+        ],
+      });
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the two-tab page to save.");
+
+    async function openEditor(tab: Page): Promise<Locator> {
+      await tab.goto("/knowledge/pages");
+      const row = tab.getByTestId("knowledge-page-row").filter({ hasText: "E2E two tabs page" });
+      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await tab
+        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByRole("button", { name: tt("knowledge.editedByHand") })
+        .click();
+      return tab.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
+    }
+
+    const otherTab = await page.context().newPage();
+    const editorA = await openEditor(page);
+    const editorB = await openEditor(otherTab);
+
+    await editorA.getByLabel(tt("common.body"), { exact: true }).nth(0).fill("Edited in the first tab.");
+    await editorA.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
+    await expect(editorA).toBeHidden();
+
+    await editorB.getByLabel(tt("common.body"), { exact: true }).nth(1).fill("Edited in the second tab.");
+    await editorB.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
+    await editorB.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
+    await expect(editorB).toContainText(tt("knowledge.mergedOnVersion", { version: 2 }));
+    await expect(editorB.getByLabel(tt("common.body"), { exact: true }).nth(0)).toHaveValue("Edited in the first tab.");
+    await expect(editorB.getByLabel(tt("common.body"), { exact: true }).nth(1)).toHaveValue(
+      "Edited in the second tab.",
+    );
+    await editorB.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
+    await expect(editorB).toBeHidden();
+
+    const versions = await request.get(`/api/knowledge-pages/${saved.page.id}/versions`);
+    expect(await versions.json()).toMatchObject({
+      versionCount: 3,
+      page: {
+        version: 3,
+        sections: [{ content: "Edited in the first tab." }, { content: "Edited in the second tab." }],
+      },
+    });
+    await otherTab.close();
+  });
+
   test("asks the Agent to update a Knowledge page, then shows it as requested with the command to say", async ({
     page,
     request,

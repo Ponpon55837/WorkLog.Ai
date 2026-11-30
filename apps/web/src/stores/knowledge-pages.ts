@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type {
   KnowledgePageListResult,
+  KnowledgePageRecord,
   KnowledgePageVersionsResult,
   RequestKnowledgePageUpdateInput,
   UpdateKnowledgePageInput,
@@ -99,6 +100,11 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     openPageId.value = null;
   }
 
+  async function loadLatestPage(pageId: string): Promise<KnowledgePageRecord | null> {
+    const result = await useApi().client.listKnowledgePageVersions(pageId);
+    return result.outcome === "knowledge_page_versions" ? result.page : null;
+  }
+
   function requestUpdate(input: RequestKnowledgePageUpdateInput) {
     return requestMutation.mutateAsync(input);
   }
@@ -150,6 +156,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     showPage,
     closePage,
     requestUpdate,
+    loadLatestPage,
     updatePage,
     deleteOpenPage,
   };
