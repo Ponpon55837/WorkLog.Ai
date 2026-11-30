@@ -70,6 +70,7 @@ export function applyObservedChangedFileChanges(
   files: ChangedFileList,
   changes: ChangedFileChange[],
   baselineIdentities: Set<string>,
+  excludedIdentities: Set<string>,
   observed: GitObservedChanges | undefined,
 ): ObservedChangedFileChangesApplication | undefined {
   if (!observed || observed.changes.length === 0) return undefined;
@@ -105,7 +106,7 @@ export function applyObservedChangedFileChanges(
     extraPaths.length > 0
       ? excludeBaselineChangedFiles(
           normalizeChangedFiles(projectRoot, [...files.files, ...extraPaths], files.provenance, pathResolver),
-          baselineIdentities,
+          excludedIdentities,
         )
       : files;
   return { files: nextFiles, changes: [...changes, ...applied], applied, base: observed.base };

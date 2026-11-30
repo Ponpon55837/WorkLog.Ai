@@ -311,6 +311,7 @@ import {
   changedFileIdentity,
   normalizeChangedFileChanges,
   changedFilePathsFromChanges,
+  normalizeChangedFilePath,
   normalizeChangedFiles,
   excludeBaselineChangedFiles,
   excludeBaselineChangedFileChanges,
@@ -339,6 +340,16 @@ import { replaceSessionDecisions, type SessionDecisionDraft } from "./session-de
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import { findVerificationGapsHint } from "./verification-gaps-hint.js";
 import { findUnclosedPrivateTags } from "./private-tag-warnings.js";
+import type { BaselineFingerprint, BaselineFingerprintPlan } from "./baseline-fingerprint.js";
+import {
+  baselineFingerprintNote,
+  baselineOutcomeNote,
+  BASELINE_FINGERPRINT_FIELD,
+  readBaselineFingerprint,
+  resolveBaselineReattribution,
+  type BaselineReattribution,
+  sanitizeBaselineFingerprint,
+} from "./baseline-reattribution.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -348,6 +359,8 @@ export type FinalizeSessionContext = {
   previousSaveAt?: string;
   observedStartedAt?: ObservedStart;
   observedChangedFileChanges?: GitObservedChanges;
+  /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
+  baselineFingerprint?: BaselineFingerprint;
 };
 
 export type TrackedScopeInput = { projectRoot?: string; projectId?: string };
@@ -1767,6 +1780,42 @@ export class WorkIntelligenceStore {
     return planChangedFileObservation(decision.project.rootPath, input, context.baseCommit);
   }
 
+  /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
+  public prepareBaselineFingerprint(input: FinalizeSessionInput): BaselineFingerprintPlan | undefined {
+    if (input.completedAt || !input.baselineChangedFiles?.length) return undefined;
+    const decision = this.checkProjectRoot(input.projectRoot);
+    if (!decision.allowed || !decision.project) return undefined;
+    const rootPath = decision.project.rootPath;
+    const startRecord = input.verification?.status === "in_progress";
+    if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
+    const existing = this.db
+      .prepare(
+        "SELECT id, json_extract(verification_json, '$.status') AS status FROM sessions WHERE idempotency_key = ?",
+      )
+      .get(input.idempotencyKey) as { id: string; status: string | null } | undefined;
+    if (existing && existing.status !== "in_progress") return undefined;
+    const stored = existing ? readBaselineFingerprint(this.db, existing.id) : undefined;
+    if (startRecord ? stored : !stored) return undefined;
+
+    const pathResolver = createProjectPathResolver(rootPath);
+    const normalize = (values: string[] | undefined): string[] =>
+      (values ?? []).flatMap((value) => {
+        try {
+          return [normalizeChangedFilePath(rootPath, value, pathResolver)];
+        } catch {
+          return [];
+        }
+      });
+    const baseline = normalize(input.baselineChangedFiles);
+    const claimed = startRecord ? undefined : new Set(normalize(input.baselineReEditedFiles).map(changedFileIdentity));
+    const storedIdentities = stored ? new Set(stored.paths.map((entry) => changedFileIdentity(entry.path))) : undefined;
+    const paths = baseline.filter((path) => {
+      const identity = changedFileIdentity(path);
+      return (!claimed || claimed.has(identity)) && (!storedIdentities || storedIdentities.has(identity));
+    });
+    return paths.length > 0 ? { rootPath, paths } : undefined;
+  }
+
   public observeHeadCommit(projectRoot: string): string | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
@@ -1794,28 +1843,26 @@ export class WorkIntelligenceStore {
       pathResolver,
     ).files;
     const baselineChangedFileIdentities = new Set(normalizedBaselineChangedFiles.map(changedFileIdentity));
-    const normalizedChangedFileChanges = excludeBaselineChangedFileChanges(
-      normalizeChangedFileChanges(project.rootPath, input.changedFileChanges, pathResolver),
-      baselineChangedFileIdentities,
+    const claimedBaselineIdentities = new Set(
+      (input.baselineReEditedFiles ?? []).flatMap((value) => {
+        try {
+          const identity = changedFileIdentity(normalizeChangedFilePath(project.rootPath, value, pathResolver));
+          return baselineChangedFileIdentities.has(identity) ? [identity] : [];
+        } catch {
+          return [];
+        }
+      }),
     );
-    const suppliedChangedFiles = excludeBaselineChangedFiles(
-      normalizeChangedFiles(
-        project.rootPath,
-        [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(normalizedChangedFileChanges)],
-        input.changedFilesProvenance,
-        pathResolver,
-      ),
-      baselineChangedFileIdentities,
-    );
-    const observedApplication = applyObservedChangedFileChanges(
+    const rawChangedFileChanges = normalizeChangedFileChanges(project.rootPath, input.changedFileChanges, pathResolver);
+    // Rejects invalid paths before the write transaction; the stored list is built inside it.
+    normalizeChangedFiles(
       project.rootPath,
-      suppliedChangedFiles,
-      normalizedChangedFileChanges,
-      baselineChangedFileIdentities,
-      context.observedChangedFileChanges,
+      [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(rawChangedFileChanges)],
+      input.changedFilesProvenance,
+      pathResolver,
     );
-    const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
-    const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
+    const startRecordInput = !input.completedAt && input.verification?.status === "in_progress";
+    const completingInput = !input.completedAt && !startRecordInput;
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
     const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
     const sanitizedTitle = redactText(input.title);
@@ -1894,6 +1941,66 @@ export class WorkIntelligenceStore {
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
 
+      const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
+      const baselineReattribution: BaselineReattribution = completingInput
+        ? resolveBaselineReattribution(this.db, {
+            projectId: project.id,
+            sessionId: rewritten?.id,
+            baselineIdentities: baselineChangedFileIdentities,
+            claimedIdentities: claimedBaselineIdentities,
+            start: storedStartFingerprint,
+            current: sanitizeBaselineFingerprint(context.baselineFingerprint, baselineChangedFileIdentities),
+            now: createdAt,
+          })
+        : { reattributed: new Map(), vetoed: [] };
+      const reattributedIdentities = new Set(baselineReattribution.reattributed.keys());
+      const excludedIdentities = new Set(
+        [...baselineChangedFileIdentities].filter((identity) => !reattributedIdentities.has(identity)),
+      );
+      const suppliedChangedFileChanges = excludeBaselineChangedFileChanges(rawChangedFileChanges, excludedIdentities, {
+        reattributed: reattributedIdentities,
+        renameSources: baselineChangedFileIdentities,
+      });
+      const coveredIdentities = new Set(
+        changedFilePathsFromChanges(suppliedChangedFileChanges).map(changedFileIdentity),
+      );
+      const normalizedChangedFileChanges = [
+        ...suppliedChangedFileChanges,
+        ...[...baselineReattribution.reattributed.entries()].flatMap(([identity, { path, status }]) =>
+          coveredIdentities.has(identity) ? [] : [{ path, status }],
+        ),
+      ];
+      const suppliedChangedFiles = excludeBaselineChangedFiles(
+        normalizeChangedFiles(
+          project.rootPath,
+          [
+            ...(input.changedFiles ?? []),
+            ...changedFilePathsFromChanges(normalizedChangedFileChanges),
+            ...[...baselineReattribution.reattributed.values()].map((entry) => entry.path),
+            ...rawChangedFileChanges.flatMap((change) =>
+              change.status === "renamed" &&
+              change.previousPath &&
+              reattributedIdentities.has(changedFileIdentity(change.path))
+                ? [change.previousPath]
+                : [],
+            ),
+          ],
+          input.changedFilesProvenance,
+          pathResolver,
+        ),
+        excludedIdentities,
+      );
+      const observedApplication = applyObservedChangedFileChanges(
+        project.rootPath,
+        suppliedChangedFiles,
+        normalizedChangedFileChanges,
+        baselineChangedFileIdentities,
+        excludedIdentities,
+        context.observedChangedFileChanges,
+      );
+      const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
+      const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
+
       const keepsStoredStart =
         resolvedStart?.source === "server_observed" &&
         rewritten?.startedAt !== undefined &&
@@ -1907,6 +2014,7 @@ export class WorkIntelligenceStore {
           : []),
         ...segmentLengthWarnings(startedAtStored ?? undefined, completedAt),
       ];
+      const preservesStartFingerprint = startRecordInput && storedStartFingerprint !== undefined;
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -1939,14 +2047,18 @@ export class WorkIntelligenceStore {
              WHERE id = @id`,
           )
           .run({ ...sessionColumns, id: sessionId, updatedAt: createdAt });
+        const keptEventFields = [
+          ...(keepsStoredStart ? ["startedAt"] : []),
+          ...(preservesStartFingerprint ? [BASELINE_FINGERPRINT_FIELD] : []),
+        ];
         this.db
           .prepare(
-            keepsStoredStart
+            keptEventFields.length > 0
               ? `DELETE FROM work_events WHERE session_id = ?
-                 AND NOT (json_valid(details_json) AND json_extract(details_json, '$.field') = 'startedAt')`
+                 AND NOT COALESCE(json_valid(details_json) AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?)), 0)`
               : "DELETE FROM work_events WHERE session_id = ?",
           )
-          .run(sessionId);
+          .run(...(keptEventFields.length > 0 ? [sessionId, JSON.stringify(keptEventFields)] : [sessionId]));
         if (sanitizedVerification && !sameVerification(rewritten.verification, sanitizedVerification.value)) {
           this.sessionRecords.insertVerificationUpdate(
             sessionId,
@@ -2014,9 +2126,25 @@ export class WorkIntelligenceStore {
               },
             ]
           : events;
-      const storedEvents = observedApplication
+      const observedEvents = observedApplication
         ? [...startedAtEvents, { type: "note" as const, ...observedChangedFileChangesNote(observedApplication) }]
         : startedAtEvents;
+      const startFingerprint =
+        startRecordInput && !preservesStartFingerprint
+          ? sanitizeBaselineFingerprint(context.baselineFingerprint, baselineChangedFileIdentities)
+          : undefined;
+      const storedEvents = [
+        ...observedEvents,
+        ...(startFingerprint ? [baselineFingerprintNote(startFingerprint)] : []),
+        ...(!startRecordInput && claimedBaselineIdentities.size > 0
+          ? [
+              baselineOutcomeNote(
+                baselineReattribution,
+                baselineChangedFileIdentities.size - reattributedIdentities.size,
+              ),
+            ]
+          : []),
+      ];
       for (const event of storedEvents) {
         this.db
           .prepare(
@@ -2098,6 +2226,14 @@ export class WorkIntelligenceStore {
         ...changedFileChangesFollowUpEntry(session),
         ...(observedApplication
           ? { changedFileChangesSource: { serverObservedGit: observedApplication.applied.length } }
+          : {}),
+        ...(baselineChangedFileIdentities.size > 0
+          ? {
+              baselineChangedFiles: {
+                excluded: baselineChangedFileIdentities.size - reattributedIdentities.size,
+                reattributed: reattributedIdentities.size,
+              },
+            }
           : {}),
         workSummaryFollowUp: getWorkSummaryFollowUp(session),
         ...(linkWarnings.length > 0 ? { linkWarnings } : {}),

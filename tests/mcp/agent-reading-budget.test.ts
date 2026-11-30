@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
 // Budgets are the measured fixed reading in UTF-16 code units plus about 10%; lower them whenever the contracts or skills shrink.
-const CORE_SKILL_CHARACTER_BUDGET = 9_700;
+const CORE_SKILL_CHARACTER_BUDGET = 9_800;
 const FIXED_READING_CHARACTER_BUDGET = 32_900;
 const FORMAT_RESOURCE_CHARACTER_BUDGET = 8_500;
 const GUIDE_CHARACTER_BUDGET = 9_000;

@@ -355,6 +355,22 @@ describe("schema input boundaries", () => {
     ).toBe(true);
   });
 
+  it("accepts an optional list of re-edited baseline files and caps it at 200", () => {
+    expect(
+      finalizeSessionInputSchema.safeParse({
+        ...validFinalizeInput,
+        baselineChangedFiles: ["src/pre-existing.ts"],
+        baselineReEditedFiles: ["src/pre-existing.ts"],
+      }).success,
+    ).toBe(true);
+    expect(
+      finalizeSessionInputSchema.safeParse({
+        ...validFinalizeInput,
+        baselineReEditedFiles: Array.from({ length: 201 }, (_, index) => `src/file-${index}.ts`),
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects more than 200 changed files in finalize", () => {
     const result = finalizeSessionInputSchema.safeParse({
       ...validFinalizeInput,

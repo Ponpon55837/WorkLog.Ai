@@ -1619,6 +1619,8 @@ export interface FinalizeSessionInput {
   events?: FinalizeEventInput[];
   changedFiles?: string[];
   baselineChangedFiles?: string[];
+  /** Baseline paths this Agent edited itself during the work; honored only with a stored start fingerprint. */
+  baselineReEditedFiles?: string[];
   changedFilesProvenance?: ChangedFileProvenance[];
   changedFileChanges?: ChangedFileChange[];
   verification?: VerificationSummary;
@@ -1681,6 +1683,7 @@ export interface FinalizedSessionResult {
   changedFilesFollowUp?: ChangedFilesFollowUp;
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
   changedFileChangesSource?: { serverObservedGit: number };
+  baselineChangedFiles?: { excluded: number; reattributed: number };
   workSummaryFollowUp?: WorkSummaryFollowUp;
   linkWarnings?: string[];
   knowledgeWarnings?: string[];

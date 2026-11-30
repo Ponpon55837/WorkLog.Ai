@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.3.md).
+
+### Added
+
+- `work_finalize_session` accepts `baselineReEditedFiles`: baseline paths the Agent edited again with its own tool calls. When the start record (`in_progress`) carries `baselineChangedFiles`, MCP stores a fingerprint of those paths (Git index entry and a sha256 of the working-tree bytes, plus a hash of the worktree identity; no contents or absolute paths). At completion a claimed path stays in the Session only when the fingerprint shows a change in the same worktree and no overlapping Session lists the same path. Everything else is excluded as before. The fingerprint is deleted at completion and replaced by a hash-free outcome note; the receipt reports `baselineChangedFiles: { excluded, reattributed }`. Callers that do not send the field get the old result. No schema change.
+
 ## [1.7.2] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.2.md).

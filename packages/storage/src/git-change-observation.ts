@@ -27,13 +27,13 @@ export type GitObservationDependencies = {
   timeoutMs?: number;
 };
 
-const DEFAULT_TIMEOUT_MS = 1_500;
-const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
+export const DEFAULT_TIMEOUT_MS = 1_500;
+export const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 /** Matches the changedFileChanges schema maximum. */
 const MAX_OBSERVED_PATHS = 200;
 
 /** Drops every GIT_* variable, so a hook's GIT_DIR or GIT_INDEX_FILE cannot redirect git. */
-function gitEnvironment(): NodeJS.ProcessEnv {
+export function gitEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     const name = process.platform === "win32" ? key.toUpperCase() : key;
@@ -43,11 +43,11 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 }
 
 /** Literal pathspecs, no fsmonitor daemon, raw (unquoted) paths, rooted at the project. */
-function baseArguments(rootPath: string): string[] {
+export function baseArguments(rootPath: string): string[] {
   return ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", rootPath];
 }
 
-const runGitProcess: GitRunner = (args, options) =>
+export const runGitProcess: GitRunner = (args, options) =>
   new Promise((resolve, reject) => {
     execFile(
       "git",
