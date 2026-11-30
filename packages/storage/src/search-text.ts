@@ -1,5 +1,8 @@
 const CJK_CLASS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
-const TOKEN_RUN = new RegExp(`([${CJK_CLASS}]+)|((?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])+)`, "gu");
+const SYMBOL_LANGUAGE_TOKENS: Record<string, string> = { "c++": "cplusplus", "c#": "csharp", "f#": "fsharp" };
+const NON_CJK_LETTER = `(?![${CJK_CLASS}])\\p{L}`;
+const SYMBOL_LANGUAGE = `(?<!${NON_CJK_LETTER}|(?![${CJK_CLASS}])\\p{N}|[+#])(?:c\\+\\+|c#|f#)(?!${NON_CJK_LETTER}|[+#])`;
+const TOKEN_RUN = new RegExp(`(${SYMBOL_LANGUAGE})|([${CJK_CLASS}]+)|((?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])+)`, "giu");
 
 // Dropped from queries only; the index keeps them so document statistics stay honest.
 const QUERY_STOPWORDS = new Set([
@@ -61,8 +64,10 @@ function splitIdentifier(run: string): string[] {
 export function tokenize(text: string): string[] {
   const tokens: string[] = [];
   for (const match of text.normalize("NFKC").matchAll(TOKEN_RUN)) {
-    const [, cjk, word] = match;
-    if (cjk) {
+    const [, symbolLanguage, cjk, word] = match;
+    if (symbolLanguage) {
+      tokens.push(SYMBOL_LANGUAGE_TOKENS[symbolLanguage.toLowerCase()]!);
+    } else if (cjk) {
       const chars = Array.from(cjk);
       if (chars.length === 1) {
         tokens.push(cjk);

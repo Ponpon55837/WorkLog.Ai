@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.7.md).
+
+### Fixed
+
+- Agent search, recall and the related Knowledge in the start-of-work context now tell C++, C# and F# apart (#540). The tokenizer kept only letters and digits, so these names became zero tokens both in the index and in queries: searching for the name alone found nothing, and `C# compiler` was treated as `compiler` alone and could rank another language first with high confidence. The three names are now indexed and queried as their own terms, so `C++ compiler` against a record that only mentions `C# compiler` no longer counts as a full match. Schema 45 (`search-symbol-language-tokens`) marks every Session and Knowledge entry for re-indexing; the index is rebuilt once at the first search after the upgrade. Camel case, snake case, Chinese two-character words and symbol-only queries are tokenized as before.
+
 ## [1.7.6] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.6.md).

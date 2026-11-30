@@ -1216,6 +1216,15 @@ const MIGRATIONS: SchemaMigration[] = [
       DROP TABLE temp.migration_44_related;
     `,
   },
+  {
+    version: 45,
+    name: "search-symbol-language-tokens",
+    // Indexed text used to lose C++, C# and F#, and a document whose only such text is a title has no index rows to find. Every document is re-tokenized.
+    sql: `
+      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions;
+      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
