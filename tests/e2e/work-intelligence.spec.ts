@@ -1102,8 +1102,8 @@ test.describe("Work Intelligence browser regression", () => {
         slug,
         idempotencyKey: `e2e-two-tabs-page-${process.pid}`,
         sections: [
-          { heading: "Tab one part", content: "資料不足", sourceSessionIds: [] },
-          { heading: "Tab two part", content: "資料不足", sourceSessionIds: [] },
+          { heading: "Tab one part", content: "First part before the edits.", sourceSessionIds: [sessionId] },
+          { heading: "Tab two part", content: "Second part before the edits.", sourceSessionIds: [sessionId] },
         ],
       });
     });
@@ -1124,16 +1124,18 @@ test.describe("Work Intelligence browser regression", () => {
     const editorA = await openEditor(page);
     const editorB = await openEditor(otherTab);
 
-    await editorA.getByLabel(tt("common.body")).nth(0).fill("Edited in the first tab.");
+    await editorA.getByLabel(tt("common.body"), { exact: true }).nth(0).fill("Edited in the first tab.");
     await editorA.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editorA).toBeHidden();
 
-    await editorB.getByLabel(tt("common.body")).nth(1).fill("Edited in the second tab.");
+    await editorB.getByLabel(tt("common.body"), { exact: true }).nth(1).fill("Edited in the second tab.");
     await editorB.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await editorB.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
     await expect(editorB).toContainText(tt("knowledge.mergedOnVersion", { version: 2 }));
-    await expect(editorB.getByLabel(tt("common.body")).nth(0)).toHaveValue("Edited in the first tab.");
-    await expect(editorB.getByLabel(tt("common.body")).nth(1)).toHaveValue("Edited in the second tab.");
+    await expect(editorB.getByLabel(tt("common.body"), { exact: true }).nth(0)).toHaveValue("Edited in the first tab.");
+    await expect(editorB.getByLabel(tt("common.body"), { exact: true }).nth(1)).toHaveValue(
+      "Edited in the second tab.",
+    );
     await editorB.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editorB).toBeHidden();
 

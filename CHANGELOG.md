@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.6.md).
+
+### Fixed
+
+- Saving a Knowledge page edit after someone else saved a newer version no longer leaves the user with only an error (#538). The editor now offers 「查看最新版」, which merges the draft onto the latest version section by section. Changes to different sections or fields are combined automatically, and a field changed on both sides shows the latest text below the user's text with 「保留我的」 and 「使用最新版」; saving stays disabled until every conflict is settled. Sections added in the latest version are tagged 「來自第 N 版」. 「還原我的草稿」 undoes the merge, and 「複製草稿」 copies the draft (or shows it in a text box when the clipboard is unavailable). When sections cannot be matched, for example when headings repeat, the draft is left unchanged. Web only: no schema change (schema stays 44) and no MCP or REST change.
+
 ## [1.7.5] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.5.md).
