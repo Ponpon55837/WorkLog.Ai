@@ -1056,12 +1056,17 @@ export class SessionRecordService {
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
     return runImmediateSqlTransaction(this.db, () => {
-      const duplicate = Boolean(row.voided_at) === input.voided;
+      const current = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as
+        EvidenceRow | undefined;
+      if (!current) {
+        return { outcome: "not_found", evidenceId: input.evidenceId };
+      }
+      const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
         const occurredAt = nowIso();
         this.db
-          .prepare("UPDATE evidence SET voided_at = ?, void_reason = ? WHERE id = ?")
-          .run(input.voided ? occurredAt : null, input.voided ? (reason ?? null) : null, input.evidenceId);
+          .prepare("UPDATE evidence SET voided_at = ?, void_reason = ?, state_changed_at = ? WHERE id = ?")
+          .run(input.voided ? occurredAt : null, input.voided ? (reason ?? null) : null, occurredAt, input.evidenceId);
         this.db
           .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
           .run(reasonResult.redactions.total, row.session_id);

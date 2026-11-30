@@ -4,6 +4,18 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.4.md).
+
+### Fixed
+
+- Importing an older export file with the default 「較新者優先」 strategy no longer voids again Evidence and Session diagrams that were restored locally, and no longer keeps stale void state (#536). Voiding or restoring them had no time of its own, so the import could only compare the record's other timestamps. Each Evidence and diagram now stores `state_changed_at`, and the import keeps the side with the newer state change. When an old-format file cannot show which side is newer, the local state is kept and the item is reported as a conflict with the reason 「無法判斷作廢與還原的先後，保留本機狀態。」.
+
+### Changed
+
+- Schema 44 (migration `void-state-changed-at`) adds `state_changed_at` to Evidence and diagrams and backfills it: Evidence from its latest void audit event, or its captured time when it has none; diagrams from `voided_at`. The migration does not change the data revision. A backup is made automatically before it runs, as with earlier migrations. `docs/user-guide.md`, `docs/troubleshooting.md` and `docs/rest-api.md` describe the new conflict reason.
+
 ## [1.7.3] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.3.md).

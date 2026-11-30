@@ -168,11 +168,11 @@ const PRUNED_REPLAY_VALUE = "{}";
 /** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
 const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["created_at", "completed_at", "updated_at", "voided_at"],
-  evidence: ["captured_at", "voided_at"],
+  evidence: ["captured_at", "voided_at", "state_changed_at"],
   knowledge: ["created_at", "updated_at", "last_confirmed_at"],
   session_decisions: ["reviewed_at"],
   knowledge_pages: ["created_at", "updated_at", "update_requested_at"],
-  session_diagrams: ["created_at", "voided_at"],
+  session_diagrams: ["created_at", "voided_at", "state_changed_at"],
   knowledge_candidate_requests: ["requested_at", "started_at", "completed_at"],
   knowledge_candidates: ["created_at", "decided_at"],
   report_synthesis_requests: ["requested_at", "started_at", "completed_at"],
@@ -201,6 +201,10 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
 };
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set(["content", "newer_content"]);
 const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw_snapshots: ["source_path"] };
+/** An older file has no state_changed_at, so the planner derives it from the file's own void events. */
+const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  void_audit: ["occurred_at", "action"],
+};
 /** A streamed import spills every other long value; project-data-import-stream.test.ts fails on a planner read of one. */
 const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "status",
@@ -234,6 +238,7 @@ const MISSING_REQUEST_REASON = "報告所屬的請求不在匯入檔中。";
 const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。";
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
+const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
 const AGENT_REVIEW_OPEN_STATUSES: readonly string[] = ["pending", "processing", "failed"];
 
 function redactRow(table: ProjectDataTable, row: ProjectDataRow): ReturnType<typeof redactRowWith> {
@@ -271,6 +276,7 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
       ...(VERSION_TIME_FIELDS[table] ?? []),
       ...(IMMUTABLE_PARENT_COLUMNS[table] ?? []),
       ...(PATH_COLUMNS[table] ?? []),
+      ...(EXTRA_PLANNER_COLUMNS[table] ?? []),
       ...(LOCAL_DERIVED_FIELDS[table] ?? []),
     ];
     columns = new Set(
@@ -741,10 +747,16 @@ function sameColumnValue(
   );
 }
 
-function sameComparableColumns(table: ProjectDataTable, left: ProjectDataRow, right: ProjectDataRow): boolean {
+function sameComparableColumns(
+  table: ProjectDataTable,
+  left: ProjectDataRow,
+  right: ProjectDataRow,
+  ignoredColumn?: string,
+): boolean {
   const derived = LOCAL_DERIVED_FIELDS[table];
   const paths = PATH_COLUMNS[table];
   for (const column of projectDataExportTableColumns[table]) {
+    if (column === ignoredColumn) continue;
     const leftValue = projectDataColumnValue(table, left, column);
     const rightValue = projectDataColumnValue(table, right, column);
     if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue)) continue;
@@ -763,12 +775,20 @@ function sameComparableColumns(table: ProjectDataTable, left: ProjectDataRow, ri
 }
 
 /** The local row is redacted with the same rules first, so text masked only by newer rules is not a difference. */
-function equalRows(table: ProjectDataTable, local: ProjectDataRow, light: ProjectDataRow): boolean {
+function equalRows(
+  table: ProjectDataTable,
+  local: ProjectDataRow,
+  light: ProjectDataRow,
+  ignoredColumn?: string,
+): boolean {
   const imported = hydrateRow(light);
-  if (sameComparableColumns(table, local, imported)) {
+  if (sameComparableColumns(table, local, imported, ignoredColumn)) {
     return true;
   }
-  return REDACTABLE_FIELDS[table] !== undefined && sameComparableColumns(table, redactRow(table, local).row, imported);
+  return (
+    REDACTABLE_FIELDS[table] !== undefined &&
+    sameComparableColumns(table, redactRow(table, local).row, imported, ignoredColumn)
+  );
 }
 
 function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
@@ -1591,6 +1611,70 @@ function planCheckedCursor(
   addPlan("knowledge_pages", row, "update");
 }
 
+interface EvidenceVoidEvent {
+  occurredAt: string;
+  action: string;
+}
+
+function latestEvidenceVoidEvents(auditRows: readonly ProjectDataRow[]): Map<string, EvidenceVoidEvent> {
+  const latest = new Map<string, EvidenceVoidEvent>();
+  for (const audit of auditRows) {
+    if (audit.target_type !== "evidence" || typeof audit.target_id !== "string") continue;
+    if (typeof audit.occurred_at !== "string" || typeof audit.action !== "string") continue;
+    const known = latest.get(audit.target_id);
+    if (!known || audit.occurred_at >= known.occurredAt) {
+      latest.set(audit.target_id, { occurredAt: audit.occurred_at, action: audit.action });
+    }
+  }
+  return latest;
+}
+
+/** The same rule as migration 44, so a file written before the column existed compares equal to a migrated database. */
+function effectiveStateChangedAt(
+  table: "evidence" | "session_diagrams",
+  row: ProjectDataRow,
+  voidEvents: ReadonlyMap<string, EvidenceVoidEvent>,
+): string | null {
+  const voided = Boolean(row.voided_at);
+  if (table === "session_diagrams") {
+    return typeof row.voided_at === "string" && voided ? row.voided_at : null;
+  }
+  const event = voidEvents.get(String(row.id));
+  if (!event) {
+    return typeof row.captured_at === "string" ? row.captured_at : null;
+  }
+  return (event.action === "voided") === voided ? event.occurredAt : null;
+}
+
+function fillStateChangedAt(
+  table: ProjectDataTable,
+  row: ProjectDataRow,
+  voidEvents: ReadonlyMap<string, EvidenceVoidEvent>,
+): void {
+  if ((table === "evidence" || table === "session_diagrams") && !Object.hasOwn(row, "state_changed_at")) {
+    row.state_changed_at = effectiveStateChangedAt(table, row, voidEvents);
+  }
+}
+
+type VoidStateOrder = "unprovable" | "keep" | "update";
+
+/** Undefined means the void state does not decide the outcome and the version rank does. */
+function compareVoidState(
+  table: ProjectDataTable,
+  current: ProjectDataRow,
+  row: ProjectDataRow,
+): VoidStateOrder | undefined {
+  if (table !== "evidence" && table !== "session_diagrams") return undefined;
+  const localAt = typeof current.state_changed_at === "string" ? current.state_changed_at : undefined;
+  const importedAt = typeof row.state_changed_at === "string" ? row.state_changed_at : undefined;
+  if (Boolean(current.voided_at) !== Boolean(row.voided_at)) {
+    return localAt === undefined || importedAt === undefined ? "unprovable" : undefined;
+  }
+  if (!equalRows(table, current, row, "state_changed_at")) return undefined;
+  if (importedAt === undefined) return "keep";
+  return localAt === undefined || versionTime(importedAt) > versionTime(localAt) ? "update" : "keep";
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -1628,13 +1712,30 @@ function planExistingRow(
     addPlan(table, row, "conflict", "只有路徑不同；請確認路徑前綴轉換。", "path");
     return;
   }
+  const voidOrder = compareVoidState(table, current, row);
+  if (voidOrder === "unprovable") {
+    addPlan(table, row, "conflict", UNPROVABLE_VOID_ORDER_REASON, "content");
+    return;
+  }
+  if (voidOrder === "keep") {
+    addPlan(table, row, "keep");
+    return;
+  }
   const localRank = versionRank(table, current);
   const importedRank = versionRank(table, row);
-  if (localRank !== undefined && importedRank !== undefined && localRank !== importedRank) {
-    if (importedRank < localRank) {
-      addPlan(table, row, "keep");
-      return;
-    }
+  const order =
+    voidOrder === "update"
+      ? "newer"
+      : localRank !== undefined && importedRank !== undefined && localRank !== importedRank
+        ? importedRank > localRank
+          ? "newer"
+          : "older"
+        : undefined;
+  if (order === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
+    addPlan(table, row, "keep");
+    return;
+  }
+  if (order === "newer") {
     if (strategy !== "newer-wins") {
       addPlan(table, row, "conflict", "匯入資料較新；選擇「較新者優先」即可更新本機資料。", "newer_content");
       return;
@@ -1799,6 +1900,10 @@ function makePlan(
     if (typeof row.repository_url === "string" && !isSafeRepositoryUrl(row.repository_url)) {
       row.repository_url = null;
     }
+  }
+  const importedVoidEvents = latestEvidenceVoidEvents(input.bundle.tables.void_audit);
+  for (const table of ["evidence", "session_diagrams"] as const) {
+    for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
   const rows = emptyRows();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
@@ -2301,7 +2406,9 @@ function makePlan(
     );
     for (const { row, reason } of entries) {
       const current = localRows.get(String(row.id));
-      if (current && equalRows(table, current, row)) addPlan(table, row, "skip");
+      const comparable = { ...row };
+      fillStateChangedAt(table, comparable, importedVoidEvents);
+      if (current && equalRows(table, current, comparable)) addPlan(table, row, "skip");
       else addPlan(table, row, "conflict", reason, "missing_parent");
     }
   }

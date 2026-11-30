@@ -99,7 +99,13 @@ describe("portable import of older exports", () => {
         const result = store.importProjectData(input);
         expect(total(result.conflicts)).toBe(0);
         expect(total(result.additions)).toBe(total(counts(bundle.tables)));
-        expect(counts(store.exportProjectData({ type: "all" }).tables)).toEqual(counts(bundle.tables));
+        const stored = store.exportProjectData({ type: "all" });
+        expect(counts(stored.tables)).toEqual(counts(bundle.tables));
+        for (const evidence of bundle.tables.evidence) {
+          expect(stored.tables.evidence.find((entry) => entry.id === evidence.id)?.state_changed_at).toBe(
+            evidence.captured_at,
+          );
+        }
         expect(store.listKnowledgeCandidates({ status: "rejected" })).toMatchObject({
           outcome: "knowledge_candidates",
         });

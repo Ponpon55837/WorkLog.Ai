@@ -583,3 +583,68 @@ describe("streaming import reader, spill file", () => {
     expect(existsSync(spill)).toBe(false);
   });
 });
+
+describe("streaming import reader, void order columns", () => {
+  function voidedBundle(): ProjectDataExport {
+    const source = new WorkIntelligenceStore(":memory:");
+    stores.push(source);
+    const projectRoot = join(createRoot(), "project");
+    mkdirSync(projectRoot);
+    const project = source.addProject("Synthetic void project", projectRoot);
+    source.updateProject(project.id, { status: "tracked" });
+    const result = source.finalizeSession({
+      projectRoot,
+      idempotencyKey: "stream-void-session",
+      title: "Synthetic void Session",
+      summary: "Synthetic.",
+      completedAt: "2026-04-01T00:00:00.000Z",
+      diagrams: [
+        {
+          title: "Synthetic diagram",
+          kind: "architecture",
+          formatVersion: 1,
+          source: JSON.stringify({ version: 1, nodes: [{ id: "n", label: "Node" }] }),
+        },
+      ],
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    const evidence = source.attachEvidence({ sessionId: result.session.id, kind: "test", reference: "ci://run/1" });
+    if (evidence.outcome !== "evidence_attached") throw new Error("Expected evidence.");
+    source.setEvidenceVoid({ evidenceId: evidence.evidence.id, voided: true, reason: "Synthetic." });
+    return source.exportProjectData({ type: "all" });
+  }
+
+  it("keeps the void-order columns inline and plans a file written before the column the way a parsed bundle is planned", () => {
+    const bundle = voidedBundle();
+    const legacy = structuredClone(bundle);
+    for (const row of [...legacy.tables.evidence, ...legacy.tables.session_diagrams]) delete row.state_changed_at;
+    const directory = createRoot();
+    const path = join(directory, "legacy.json");
+    writeFileSync(path, JSON.stringify({ bundle: legacy, strategy: "newer-wins" }));
+
+    const validated = readProjectDataImportFile(path, { envelope: "request", spillPath: join(directory, "a.spill") });
+    try {
+      const audit = validated.input.bundle.tables.void_audit[0];
+      expect(audit).toBeDefined();
+      expect(Object.hasOwn(audit ?? {}, "occurred_at")).toBe(true);
+      expect(Object.hasOwn(audit ?? {}, "action")).toBe(true);
+    } finally {
+      validated.dispose();
+    }
+
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(target);
+    const fromFile = target.previewProjectDataImport(
+      readProjectDataImportFile(path, { envelope: "request", spillPath: join(directory, "b.spill") }),
+    );
+    expect(fromFile).toEqual(target.previewProjectDataImport({ bundle: legacy, strategy: "newer-wins" }));
+    target.importProjectData(
+      readProjectDataImportFile(path, { envelope: "request", spillPath: join(directory, "c.spill") }),
+    );
+    const stored = target.exportProjectData({ type: "all" });
+    expect(stored.tables.evidence.map((row) => row.state_changed_at)).toEqual(
+      bundle.tables.evidence.map((row) => row.state_changed_at),
+    );
+    expect(stored.tables.session_diagrams.map((row) => row.state_changed_at)).toEqual([null]);
+  });
+});

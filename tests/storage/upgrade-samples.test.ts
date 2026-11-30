@@ -34,7 +34,11 @@ const fixtures = [...manifest.fixtures].sort((a, b) => a.schemaVersion - b.schem
 const newestFixture = fixtures.at(-1)!;
 const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_SCHEMA_VERSION);
 
-const BACKFILLED_COLUMNS = ["sessions.content_updated_at"];
+const BACKFILLED_COLUMNS = [
+  "sessions.content_updated_at",
+  "evidence.state_changed_at",
+  "session_diagrams.state_changed_at",
+];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
 const PRIVATE_TEXT = "zephyrquill";

@@ -1191,6 +1191,31 @@ const MIGRATIONS: SchemaMigration[] = [
         END;
     `,
   },
+  {
+    version: 44,
+    name: "void-state-changed-at",
+    // NULL means "active with unprovable history": only rows that were never voided and carry no audit can have it. The backfill is not a data change, so the revision and index queues are restored.
+    sql: `
+      ALTER TABLE evidence ADD COLUMN state_changed_at TEXT;
+      ALTER TABLE session_diagrams ADD COLUMN state_changed_at TEXT;
+      CREATE TEMP TABLE migration_44_revision AS SELECT data_revision FROM change_revisions WHERE singleton = 1;
+      CREATE TEMP TABLE migration_44_search AS SELECT doc_type, doc_id FROM search_dirty;
+      CREATE TEMP TABLE migration_44_related AS SELECT session_id, project_id FROM related_work_dirty;
+      UPDATE evidence SET state_changed_at = COALESCE(
+        (SELECT MAX(occurred_at) FROM void_audit WHERE target_type = 'evidence' AND target_id = evidence.id),
+        captured_at
+      );
+      UPDATE session_diagrams SET state_changed_at = voided_at;
+      UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_44_revision) WHERE singleton = 1;
+      DELETE FROM search_dirty;
+      INSERT INTO search_dirty SELECT doc_type, doc_id FROM temp.migration_44_search;
+      DELETE FROM related_work_dirty;
+      INSERT INTO related_work_dirty SELECT session_id, project_id FROM temp.migration_44_related;
+      DROP TABLE temp.migration_44_revision;
+      DROP TABLE temp.migration_44_search;
+      DROP TABLE temp.migration_44_related;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
