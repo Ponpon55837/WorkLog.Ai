@@ -1685,6 +1685,7 @@ function planExistingRow(
   importedSessionCompletedAt: ReadonlyMap<string, string>,
   onConventionWithdrawn: (projectId: string) => void,
   releasedIds: ReadonlySet<string> = NO_IDS,
+  followsSession = false,
 ): void {
   if (equalRows(table, current, row)) {
     addPlan(table, row, "skip");
@@ -1730,13 +1731,15 @@ function planExistingRow(
         ? importedRank > localRank
           ? "newer"
           : "older"
-        : undefined;
+        : followsSession
+          ? "newer"
+          : undefined;
   if (order === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
     addPlan(table, row, "keep");
     return;
   }
   if (order === "newer") {
-    if (strategy !== "newer-wins") {
+    if (strategy !== "newer-wins" && !followsSession) {
       addPlan(table, row, "conflict", "匯入資料較新；選擇「較新者優先」即可更新本機資料。", "newer_content");
       return;
     }
@@ -2288,6 +2291,15 @@ function makePlan(
         addPlan(table, row, "keep");
         continue;
       }
+      if (
+        table === "session_decisions" &&
+        current &&
+        decisionSets.followKeepIds.has(id) &&
+        versionRank(table, current) === versionRank(table, row)
+      ) {
+        addPlan(table, row, equalRows(table, current, row) ? "skip" : "keep");
+        continue;
+      }
       const pageId = current ? undefined : knowledgePageIdOf(table, row);
       if (pageId !== undefined && deletedPageIds.has(pageId)) {
         addPlan(table, row, "conflict", DELETED_PAGE_REASON, "deleted");
@@ -2324,6 +2336,7 @@ function makePlan(
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
           decisionSets.releasedLocalIds,
+          table === "session_decisions" && decisionSets.followUpdateIds.has(id),
         );
         continue;
       }

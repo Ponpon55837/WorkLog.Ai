@@ -219,4 +219,68 @@ describe("Session decision provenance and review", () => {
       projectStatus: "paused",
     });
   });
+  it("keeps recorded origins when a work summary is rewritten with string decisions, and lets an explicit origin overwrite", () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-session-decisions-origin-"));
+    tempDirs.push(root);
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const project = store.addProject("Decision origin fixture", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const first = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "origin-first",
+      title: "Origin keeping",
+      summary: "Rewriting the work summary of one Session.",
+      completedAt: "2026-09-26T12:00:00.000Z",
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [
+          { text: "使用者要求", origin: "user_requested" },
+          { text: "Agent 自主", origin: "agent_autonomous" },
+          "舊格式",
+        ],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    if (first.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    const sessionId = first.session.id;
+    const before = store.getSessionDetail(sessionId)?.decisions ?? [];
+    const rewrite = (
+      key: string,
+      decisions: Array<string | { text: string; origin: "user_requested" | "agent_autonomous" }>,
+    ) =>
+      store.updateSessionWorkSummary({
+        sessionId,
+        idempotencyKey: key,
+        mode: "patch",
+        workSummary: { decisions },
+      });
+
+    expect(rewrite("origin-second", ["使用者要求", "Agent 自主", "舊格式", "全新決策"]).outcome).toBe(
+      "work_summary_updated",
+    );
+    const after = store.getSessionDetail(sessionId)?.decisions ?? [];
+    expect(after.map((decision) => [decision.text, decision.origin, decision.reviewStatus])).toEqual([
+      ["使用者要求", "user_requested", "confirmed"],
+      ["Agent 自主", "agent_autonomous", "pending"],
+      ["舊格式", "unspecified", "confirmed"],
+      ["全新決策", "unspecified", "confirmed"],
+    ]);
+    expect(after.slice(0, 3).map((decision) => decision.id)).toEqual(before.map((decision) => decision.id));
+
+    expect(
+      rewrite("origin-third", [
+        { text: "使用者要求", origin: "agent_autonomous" },
+        { text: "Agent 自主", origin: "user_requested" },
+      ]).outcome,
+    ).toBe("work_summary_updated");
+    expect(
+      (store.getSessionDetail(sessionId)?.decisions ?? []).map((decision) => [decision.text, decision.origin]),
+    ).toEqual([
+      ["使用者要求", "agent_autonomous"],
+      ["Agent 自主", "user_requested"],
+    ]);
+  });
 });

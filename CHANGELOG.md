@@ -4,6 +4,15 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-11-30
+
+[繁體中文更新說明](docs/releases/1.7.9.md).
+
+### Fixed
+
+- Updating a Session's work summary again with decisions given as plain text no longer resets their recorded origin (`user_requested` or `agent_autonomous`) to `unspecified`; a decision matched to an earlier one by its text keeps that origin, and an explicitly given origin still replaces it (#554). Rows already reset are not restored.
+- Importing a project from another computer no longer reports a conflict for a Session's decisions that sit in the same places on both computers and differ only in content (such as the origin above). They now follow their Session: they stay local when the Session stays local, and are updated when the Session is updated from the file. A decision whose review is newer on one side still keeps the newer review (#554). No schema change (schema stays 45).
+
 ## [1.7.8] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.8.md).
