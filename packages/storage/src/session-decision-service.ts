@@ -97,13 +97,15 @@ export function replaceSessionDecisions(
   );
   decisions.forEach((decision, position) => {
     const previous = existingByText.get(decision.text)?.shift();
+    // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
+    const origin = decision.origin === "unspecified" && previous ? previous.origin : decision.origin;
     insert.run(
       previous?.id ?? randomUUID(),
       sessionId,
       projectId,
       position,
       decision.text,
-      decision.origin,
+      origin,
       previous?.review_status ?? (decision.origin === "agent_autonomous" ? "pending" : "confirmed"),
       previous?.reviewed_at ?? null,
       previous?.knowledge_id ?? null,

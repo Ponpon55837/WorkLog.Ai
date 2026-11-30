@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,7 +13,10 @@ import type {
 } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
-import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
+import {
+  readProjectDataImportBytes,
+  readProjectDataImportFile,
+} from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 interface Decision {
@@ -618,5 +621,105 @@ describe("decision sets on import", () => {
 
     expect(result.replacedLocal).toEqual({ session_decisions: 1 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
+  });
+  describe("rows in the same slots that differ only in content follow their Session", () => {
+    const origins = (store: WorkIntelligenceStore, sessionId: string) =>
+      read<{ origin: string }>(
+        store,
+        "SELECT origin FROM session_decisions WHERE session_id = ? ORDER BY position",
+        sessionId,
+      ).map((decision) => decision.origin);
+
+    /** The same decisions on both machines; only the origin differs, and one side's Session is newer. */
+    function originMachines(localNewer: boolean): Machines {
+      const machines = createMachines();
+      const same = [d("o0", "O0"), d("o1", "O1")];
+      setDecisions(machines.a, machines, same, texts(same), localNewer ? NEWER : OLD);
+      setDecisions(machines.b, machines, same, texts(same), localNewer ? OLD : NEWER);
+      run(machines.a, "UPDATE session_decisions SET origin = 'user_requested' WHERE id = 'o0'");
+      run(machines.b, "UPDATE session_decisions SET origin = 'unspecified' WHERE session_id = ?", machines.sessionId);
+      return machines;
+    }
+
+    /** Runs the same input as an object and as a file read back through the streaming reader. */
+    function inputs(machines: Machines, strategy: ProjectDataImportStrategy) {
+      const directory = mkdtempSync(join(tmpdir(), "wi-decision-origin-"));
+      tempDirs.push(directory);
+      const path = join(directory, "import.json");
+      const input = fileOf(machines, "b", strategy);
+      writeFileSync(path, JSON.stringify(input));
+      return {
+        object: () => ({ input, dispose: () => undefined }),
+        file: () => {
+          const validated = readProjectDataImportFile(path, {
+            envelope: "request",
+            spillPath: join(directory, "import.spill"),
+          });
+          return { input: validated, dispose: () => validated.dispose() };
+        },
+      };
+    }
+
+    for (const path of ["object", "file"] as const) {
+      it(`keeps the local decisions without a conflict when the local Session is newer (${path})`, () => {
+        const machines = originMachines(true);
+        const { input, dispose } = inputs(machines, "merge")[path]();
+        try {
+          const preview = machines.a.previewProjectDataImport(input);
+          expect(total(preview.conflicts)).toBe(0);
+          expect(preview.keptLocal.session_decisions).toBe(2);
+          expect(preview.keptLocal.sessions).toBe(1);
+          machines.a.importProjectData(input);
+        } finally {
+          dispose();
+        }
+        expect(origins(machines.a, machines.sessionId)).toEqual(["user_requested", "agent_autonomous"]);
+      });
+
+      it(`updates the decisions from the import without a conflict when the imported Session is newer (${path})`, () => {
+        const machines = originMachines(false);
+        const { input, dispose } = inputs(machines, "newer-wins")[path]();
+        try {
+          const preview = machines.a.previewProjectDataImport(input);
+          expect(total(preview.conflicts)).toBe(0);
+          expect(preview.updates.sessions).toBe(1);
+          expect(preview.updates.session_decisions).toBe(2);
+          machines.a.importProjectData(input);
+        } finally {
+          dispose();
+        }
+        expect(origins(machines.a, machines.sessionId)).toEqual(["unspecified", "unspecified"]);
+        expect(total(machines.a.previewProjectDataImport(fileOf(machines, "b", "newer-wins")).conflicts)).toBe(0);
+      });
+
+      it(`keeps a local decision reviewed later even when the imported Session is newer (${path})`, () => {
+        const machines = originMachines(false);
+        run(
+          machines.a,
+          "UPDATE session_decisions SET review_status = 'rejected', reviewed_at = ?, reviewed_by = 'user' WHERE id = 'o1'",
+          "2099-01-01T00:00:00.000Z",
+        );
+        const { input, dispose } = inputs(machines, "newer-wins")[path]();
+        try {
+          const preview = machines.a.previewProjectDataImport(input);
+          expect(total(preview.conflicts)).toBe(0);
+          expect(preview.updates.session_decisions).toBe(1);
+          expect(preview.keptLocal.session_decisions).toBe(1);
+          machines.a.importProjectData(input);
+        } finally {
+          dispose();
+        }
+        expect(
+          read<{ origin: string; review_status: string }>(
+            machines.a,
+            "SELECT origin, review_status FROM session_decisions WHERE session_id = ? ORDER BY position",
+            machines.sessionId,
+          ),
+        ).toEqual([
+          { origin: "unspecified", review_status: "confirmed" },
+          { origin: "agent_autonomous", review_status: "rejected" },
+        ]);
+      });
+    }
   });
 });

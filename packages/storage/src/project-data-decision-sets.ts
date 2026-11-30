@@ -13,6 +13,10 @@ const REDACTION_MARKER = "[REDACTED:";
 export interface DecisionSetPlan {
   /** Imported rows with an id no local row has that must not be written. */
   keepIds: Set<string>;
+  /** Imported rows in the same slots as a local row whose Session stays local: a content difference keeps the local row. */
+  followKeepIds: Set<string>;
+  /** Imported rows in the same slots as a local row whose Session is updated: a content difference takes the import. */
+  followUpdateIds: Set<string>;
   /** Local rows that stay and take the imported position. */
   movedIds: Map<string, number>;
   /** Local rows whose (session, position) slot an imported row may take. */
@@ -34,6 +38,8 @@ interface LocalDecision {
 export function emptyDecisionSets(): DecisionSetPlan {
   return {
     keepIds: new Set(),
+    followKeepIds: new Set(),
+    followUpdateIds: new Set(),
     movedIds: new Map(),
     releasedLocalIds: new Set(),
     removeIds: [],
@@ -90,8 +96,15 @@ export function planDecisionSets(
     if (!localSummaries.has(sessionId)) continue;
     const local = localBySession.get(sessionId) ?? [];
     imported.sort((left, right) => Number(left.position) - Number(right.position));
-    if (sameSlots(imported, local) || imported.some((row) => issueOf({ ...row }))) continue;
     const source = sessionSources.get(sessionId);
+    const hasIssue = imported.some((row) => issueOf({ ...row }));
+    if (sameSlots(imported, local)) {
+      // A content difference with no comparable review time follows the Session; rows with an issue keep today's planning.
+      if (!hasIssue)
+        for (const row of imported) (source ? plan.followUpdateIds : plan.followKeepIds).add(String(row.id));
+      continue;
+    }
+    if (hasIssue) continue;
     const summary = source ? hydrateRow(source).work_summary_json : localSummaries.get(sessionId);
     const target = parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions;
     if (target) planSession(plan, sessionId, imported, local, target, filePreferenceIds);
