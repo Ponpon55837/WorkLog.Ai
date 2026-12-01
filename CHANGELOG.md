@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.16] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.16.md).
+
+### Fixed
+
+- Completing a start record (`work_finalize_session` with `verification.status: "in_progress"`, then the same `idempotencyKey`) no longer loses the time the start record was written. When the start record has no `startedAt` and the completing call has neither `startedAt` nor `completedAt`, the start record's own time (the earlier of its creation time and stored completion time) is now a start candidate beside `events` and the MCP server observation, and the earliest wins, with the same limits (not after `completedAt`, at most 7 days before it). Before, only the server observation was used, which could be much later, and a completion with no other MCP call in between had no `startedAt` at all. The start is stored with source `server_observed` and a `note` event (`details: { field: "startedAt", source: "server_observed", tool: "start_record" }`). Re-saving a still `in_progress` start record gets the start the same way. A reported `startedAt`, a backfill with `completedAt`, a start the start record already stored, and Sessions that are not start records behave as before. No schema change (schema stays 45).
+
 ## [1.7.15] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.15.md).

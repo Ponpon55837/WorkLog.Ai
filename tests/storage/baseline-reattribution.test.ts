@@ -116,7 +116,7 @@ describe("baseline paths re-edited during the work", () => {
       { path: "src/a.ts", status: "modified" },
     ]);
     expect(result.baselineChangedFiles).toEqual({ excluded: 1, reattributed: 1 });
-    const baselineNotes = events(result.session.id).filter((event) => event.details?.field !== undefined);
+    const baselineNotes = events(result.session.id).filter((event) => event.details?.field === "baselineChangedFiles");
     expect(baselineNotes).toHaveLength(1);
     expect(baselineNotes[0]).toMatchObject({
       type: "note",
@@ -145,7 +145,11 @@ describe("baseline paths re-edited during the work", () => {
 
     expect(result.session.changedFiles).toEqual(["src/c.ts"]);
     expect(result.baselineChangedFiles).toEqual({ excluded: 2, reattributed: 0 });
-    expect(events(result.session.id).map((event) => event.type)).toEqual(["finalized"]);
+    expect(
+      events(result.session.id)
+        .filter((event) => event.details?.field !== "startedAt")
+        .map((event) => event.type),
+    ).toEqual(["finalized"]);
   });
 
   it("counts a staged-only change and keeps the status of a deleted file", async () => {

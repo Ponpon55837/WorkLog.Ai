@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -9,6 +9,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const store of stores.splice(0)) {
     store.close();
   }
@@ -206,6 +207,151 @@ describe("start record rewritten by a later process", () => {
     expect(completed.session.startedAt).toBe(explicit);
     expect(completed.startedAtSource).toBe("reported");
     expect(startRecordNotes(store, first.session.id)).toHaveLength(0);
+  });
+});
+
+describe("start record time as a start candidate", () => {
+  function startedNotes(store: WorkIntelligenceStore, sessionId: string) {
+    return (store.getSessionDetail(sessionId)?.events ?? []).filter((event) => event.details?.field === "startedAt");
+  }
+
+  function writeStartRecordAgo(
+    finalize: ReturnType<typeof setup>["finalize"],
+    key: string,
+    hours: number,
+    overrides: Partial<FinalizeSessionInput> = {},
+  ) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() - hours * 3_600_000);
+    const writtenAt = new Date().toISOString();
+    const record = finalize({ idempotencyKey: key, verification: { status: "in_progress" }, ...overrides });
+    vi.useRealTimers();
+    return { record, writtenAt };
+  }
+
+  it("uses the start record time when the completion has no observation", () => {
+    const { store, finalize } = setup();
+    const { record, writtenAt } = writeStartRecordAgo(finalize, "start-1", 2);
+    expect(record.session.startedAt).toBeUndefined();
+
+    const completed = finalize({ idempotencyKey: "start-1", summary: "Done.", verification: { status: "passed" } });
+
+    expect(completed.session.id).toBe(record.session.id);
+    expect(completed.session.startedAt).toBe(writtenAt);
+    expect(completed.startedAtSource).toBe("server_observed");
+    expect(startedNotes(store, record.session.id)).toMatchObject([
+      {
+        type: "note",
+        occurredAt: writtenAt,
+        details: { field: "startedAt", source: "server_observed", tool: "start_record" },
+      },
+    ]);
+  });
+
+  it("prefers the start record time over a later MCP observation", () => {
+    const { finalize } = setup();
+    const { writtenAt } = writeStartRecordAgo(finalize, "start-2", 3);
+
+    const completed = finalize(
+      { idempotencyKey: "start-2", summary: "Done.", verification: { status: "passed" } },
+      { observedStartedAt: { at: hoursAgo(1), tool: "work_recall" } },
+    );
+
+    expect(completed.session.startedAt).toBe(writtenAt);
+    expect(completed.startedAtSource).toBe("server_observed");
+  });
+
+  it("uses an earlier observation over the start record time", () => {
+    const { store, finalize } = setup();
+    const { record } = writeStartRecordAgo(finalize, "start-3", 1);
+    const observedAt = hoursAgo(4);
+
+    const completed = finalize(
+      { idempotencyKey: "start-3", summary: "Done.", verification: { status: "passed" } },
+      { observedStartedAt: { at: observedAt, tool: "work_get_context" } },
+    );
+
+    expect(completed.session.startedAt).toBe(observedAt);
+    expect(startedNotes(store, record.session.id)[0]?.details).toMatchObject({ tool: "work_get_context" });
+  });
+
+  it("lets a reported startedAt win over the start record time", () => {
+    const { store, finalize } = setup();
+    const { record } = writeStartRecordAgo(finalize, "start-4", 2);
+    const reported = hoursAgo(5);
+
+    const completed = finalize({
+      idempotencyKey: "start-4",
+      summary: "Done.",
+      startedAt: reported,
+      verification: { status: "passed" },
+    });
+
+    expect(completed.session.startedAt).toBe(reported);
+    expect(completed.startedAtSource).toBe("reported");
+    expect(startedNotes(store, record.session.id)).toHaveLength(0);
+  });
+
+  it("keeps a start already stored on the start record", () => {
+    const { store, finalize } = setup();
+    const stored = hoursAgo(6);
+    const { record } = writeStartRecordAgo(finalize, "start-5", 2, { startedAt: stored });
+
+    const completed = finalize({ idempotencyKey: "start-5", summary: "Done.", verification: { status: "passed" } });
+
+    expect(record.session.startedAt).toBe(stored);
+    expect(completed.session.startedAt).toBe(stored);
+    expect(completed.startedAtSource).toBeUndefined();
+    expect(startedNotes(store, record.session.id)).toHaveLength(0);
+  });
+
+  it("ignores a start record older than the long-segment limit", () => {
+    const { finalize } = setup();
+    writeStartRecordAgo(finalize, "start-6", 24 * 8);
+
+    const completed = finalize({ idempotencyKey: "start-6", summary: "Done.", verification: { status: "passed" } });
+
+    expect(completed.session.startedAt).toBeUndefined();
+    expect(completed.startedAtSource).toBeUndefined();
+  });
+
+  it("does not use the start record time for a backfill with completedAt", () => {
+    const { finalize } = setup();
+    writeStartRecordAgo(finalize, "start-7", 40);
+
+    const completed = finalize({
+      idempotencyKey: "start-7",
+      summary: "Backfilled.",
+      completedAt: hoursAgo(30),
+      verification: { status: "passed" },
+    });
+
+    expect(completed.session.startedAt).toBeUndefined();
+  });
+
+  it("stamps the start from the first save when the start record is re-saved", () => {
+    const { finalize } = setup();
+    const { writtenAt } = writeStartRecordAgo(finalize, "start-8", 2);
+
+    const resaved = finalize({
+      idempotencyKey: "start-8",
+      summary: "Still working, different summary.",
+      verification: { status: "in_progress" },
+    });
+    const completed = finalize({ idempotencyKey: "start-8", summary: "Done.", verification: { status: "passed" } });
+
+    expect(resaved.session.startedAt).toBe(writtenAt);
+    expect(resaved.startedAtSource).toBe("server_observed");
+    expect(completed.session.startedAt).toBe(writtenAt);
+    expect(completed.startedAtSource).toBeUndefined();
+  });
+
+  it("does not change a brand-new Session without a start record", () => {
+    const { finalize } = setup();
+
+    const result = finalize();
+
+    expect(result.session.startedAt).toBeUndefined();
   });
 });
 

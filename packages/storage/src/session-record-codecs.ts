@@ -622,6 +622,24 @@ export interface ObservedStart {
   tool: string;
 }
 
+export function earliestObservedStart(
+  completedAt: string,
+  ...candidates: Array<ObservedStart | undefined>
+): ObservedStart | undefined {
+  let earliest: ObservedStart | undefined;
+  for (const candidate of candidates) {
+    if (
+      candidate &&
+      candidate.at <= completedAt &&
+      Date.parse(completedAt) - Date.parse(candidate.at) <= MAX_OBSERVED_SEGMENT_MS &&
+      (earliest === undefined || candidate.at < earliest.at)
+    ) {
+      earliest = candidate;
+    }
+  }
+  return earliest;
+}
+
 export function resolveStartedAtWithSource(
   reported: string | undefined,
   events: ReadonlyArray<{ occurredAt?: string }> | undefined,
