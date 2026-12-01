@@ -1225,6 +1225,16 @@ const MIGRATIONS: SchemaMigration[] = [
       INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;
     `,
   },
+  {
+    version: 46,
+    name: "session-receipt-revision",
+    // Local-only and never exported. 0 means "already seen": existing Sessions and pages stay equal, so an upgrade offers nothing for review.
+    sql: `
+      ALTER TABLE sessions ADD COLUMN receipt_revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE knowledge_pages ADD COLUMN reviewed_through_revision INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX idx_sessions_project_receipt ON sessions(project_id, receipt_revision) WHERE receipt_revision > 0;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

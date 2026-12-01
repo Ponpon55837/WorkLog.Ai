@@ -1158,13 +1158,39 @@ export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBa
     });
   }
 });
-export const markKnowledgePageCheckedInputSchema = z
+export const markKnowledgePageCheckedInputSchemaBase = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
     slug: knowledgePageSlugSchema,
-    throughSessionId: z.string().trim().min(1).max(200),
+    throughSessionId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe("The last new Session reviewed. Omit it when the read listed only late Sessions."),
+    reviewToken: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .optional()
+      .describe(
+        "The reviewToken of the read, unchanged: it also marks the late Sessions that read listed as reviewed.",
+      ),
   })
   .strict();
+export const markKnowledgePageCheckedInputSchema = markKnowledgePageCheckedInputSchemaBase.superRefine(
+  (value, context) => {
+    if (value.throughSessionId === undefined && value.reviewToken === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "Send throughSessionId, reviewToken, or both.",
+        path: ["throughSessionId"],
+      });
+    }
+  },
+);
 export const saveKnowledgePageInputSchemaBase = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),

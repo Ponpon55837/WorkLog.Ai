@@ -2450,7 +2450,10 @@ export interface KnowledgePageRecord {
   sections: KnowledgePageSection[];
   version: number;
   status: KnowledgePageStatus;
+  /** Sessions finished after the review cursor, plus the late ones. */
   newSessionCount: number;
+  /** Sessions that reached this machine after the page was last reviewed but finished before the cursor, and map to a section. Included in newSessionCount. */
+  lateSessionCount?: number;
   checkedThrough?: { sessionId: string; completedAt: string };
   needsReview?: boolean;
   reviewSections?: KnowledgePageReviewSection[];
@@ -2514,13 +2517,17 @@ export interface SaveKnowledgePageInput {
 export interface MarkKnowledgePageCheckedInput {
   projectRoot: string;
   slug: string;
-  throughSessionId: string;
+  /** Moves the review cursor. Optional only with reviewToken, when the read listed late Sessions alone. */
+  throughSessionId?: string;
+  /** The reviewToken of the read, unchanged: the late Sessions that read listed count as reviewed. */
+  reviewToken?: string;
 }
 
 export type MarkKnowledgePageCheckedResult =
   | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord }
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
+  | { outcome: "invalid_review_token"; reason: string }
   | KnowledgePageSkippedResult;
 
 export interface UpdateKnowledgePageInput {
@@ -2546,7 +2553,8 @@ export interface KnowledgePageContextSessionStub {
   previewSeen: true;
 }
 
-export type KnowledgePageContextSessionReason = "new" | "source_changed";
+/** late: it reached this machine after the page was last reviewed, though it finished before the review cursor. */
+export type KnowledgePageContextSessionReason = "new" | "late" | "source_changed";
 
 export type KnowledgePageSectionReviewReason =
   KnowledgePageReviewReason | "new_session_linked" | "new_session_shared_files";
@@ -2595,6 +2603,7 @@ export interface KnowledgePageReviewContext {
       reasons: KnowledgePageSectionReviewReason[];
       changedSources?: Array<Pick<KnowledgePageReviewSource, "sourceSessionId" | "reasons">>;
       newSessionIds?: string[];
+      lateSessionIds?: string[];
     }
   >;
   otherSections: Array<{ heading: string; chars: number }>;

@@ -340,6 +340,7 @@ import {
 import { replaceSessionDecisions, type SessionDecisionDraft } from "./session-decision-service.js";
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import { findVerificationGapsHint } from "./verification-gaps-hint.js";
+import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { findUnclosedPrivateTags } from "./private-tag-warnings.js";
 import type { BaselineFingerprint, BaselineFingerprintPlan } from "./baseline-fingerprint.js";
 import {
@@ -2058,10 +2059,16 @@ export class WorkIntelligenceStore {
                changed_files_confirmed = @changedFilesConfirmed, changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
                started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
-               agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId
+               agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
+               receipt_revision = CASE WHEN @becomesVisible = 1 THEN ${NEXT_RECEIPT_REVISION_SQL} ELSE receipt_revision END
              WHERE id = @id`,
           )
-          .run({ ...sessionColumns, id: sessionId, updatedAt: createdAt });
+          .run({
+            ...sessionColumns,
+            id: sessionId,
+            updatedAt: createdAt,
+            becomesVisible: sanitizedVerification?.value.status === "in_progress" ? 0 : 1,
+          });
         const keptEventFields = [
           ...(keepsStoredStart ? ["startedAt"] : []),
           ...(preservesStartFingerprint ? [BASELINE_FINGERPRINT_FIELD] : []),
@@ -2091,12 +2098,12 @@ export class WorkIntelligenceStore {
                id, project_id, external_session_id, idempotency_key, title, summary,
                work_summary_json, status, execution_status, completed_at, created_at, commit_sha, git_branch,
                changed_files_json, changed_files_confirmed, changed_files_provenance_json, changed_file_changes_json, verification_json,
-               started_at, updated_at, content_updated_at, redaction_count, agent_client, agent_model
+               started_at, updated_at, content_updated_at, redaction_count, agent_client, agent_model, receipt_revision
              ) VALUES (
                @id, @projectId, @externalSessionId, @idempotencyKey, @title, @summary,
                @workSummary, 'finalized', 'completed', @completedAt, @createdAt, @commitSha, @gitBranch,
                @changedFiles, @changedFilesConfirmed, @changedFilesProvenance, @changedFileChanges, @verification,
-               @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel
+               @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel, ${NEXT_RECEIPT_REVISION_SQL}
              )`,
           )
           .run({
