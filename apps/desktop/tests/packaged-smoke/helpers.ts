@@ -32,9 +32,11 @@ import {
   inFirefoxBackgroundTask,
   isExternalBrowser,
   parseElapsedSeconds,
+  protectedProcessIds,
   startedSince,
   survivingTree,
   type BrowserSnapshot,
+  type RunMarkers,
 } from "./browser-process.js";
 import { isStrictPackagedRun, STRICT_OPT_IN_VARIABLE } from "./installer-profile.js";
 
@@ -201,7 +203,7 @@ export async function removeSandbox(sandbox: PackagedSandbox): Promise<void> {
       HOLDER_GRACE_MS,
     );
   } catch {
-    terminateProcesses(sandboxHolders(sandbox));
+    terminateProcesses(sandboxHolders(sandbox), { sandboxRoot: sandbox.root, dashboardPort: sandbox.port });
     await pollUntil(
       () => (sandboxHolders(sandbox).length === 0 ? true : undefined),
       "the sandbox processes ended",
@@ -291,7 +293,7 @@ export async function settleBrowsersStartedSince(
           if (!tree.has(member.pid)) tree.set(member.pid, member);
         }
         for (const target of targets) found.set(target.pid, describeProcess(target, processes));
-        terminateProcesses(targets);
+        terminateProcesses(targets, { sandboxRoot, dashboardPort });
         return undefined;
       },
       "the browsers ended",
@@ -309,7 +311,10 @@ export async function settleBrowsersStartedSince(
         const processes = listProcesses();
         last = survivingTree(tree, processes).filter((member) => member.pid !== process.pid);
         if (last.length === 0) return true;
-        terminateProcesses(last.filter((member) => !signalled.has(member.pid)));
+        terminateProcesses(
+          last.filter((member) => !signalled.has(member.pid)),
+          { sandboxRoot, dashboardPort },
+        );
         for (const member of last) signalled.add(member.pid);
         return undefined;
       },
@@ -375,28 +380,24 @@ function describeProcess(candidate: ProcessInfo, processes: readonly ProcessInfo
 // Everything older than the run (the CI runner, the developer's programs) is never ended by a test.
 const RUN_STARTED_AT = Number(process.env.WORK_INTELLIGENCE_PACKAGED_RUN_STARTED_AT) || Date.now();
 
-// Windows reuses pids and keeps a dead parent's pid as `ppid`, so a walked tree can reach the runner's processes;
-// `taskkill /T` on one of them would end the CI job with no log.
-function protectedProcesses(processes: readonly ProcessInfo[]): Set<number> {
-  const kept = new Set<number>([0, 4, process.pid]);
-  const byPid = new Map(processes.map((candidate) => [candidate.pid, candidate]));
-  let current = byPid.get(process.pid);
-  while (current && !kept.has(current.ppid)) {
-    kept.add(current.ppid);
-    current = byPid.get(current.ppid);
-  }
-  for (const candidate of processes) {
-    if (candidate.startedAt !== undefined && candidate.startedAt < RUN_STARTED_AT) kept.add(candidate.pid);
-  }
-  return kept;
-}
-
-function terminateProcesses(candidates: readonly ProcessInfo[]): void {
+function terminateProcesses(candidates: readonly ProcessInfo[], markers: RunMarkers = {}): void {
   if (candidates.length === 0) return;
-  const kept = protectedProcesses(listProcesses());
+  const { kept, olderThanRun } = protectedProcessIds(
+    listProcesses(),
+    process.pid,
+    RUN_STARTED_AT,
+    markers,
+    process.platform === "win32",
+  );
   const targets = candidates.filter((candidate) => !kept.has(candidate.pid));
   for (const skipped of candidates.filter((candidate) => kept.has(candidate.pid))) {
-    console.warn(`[packaged-smoke] not ending protected pid ${skipped.pid}: ${skipped.commandLine.slice(0, 200)}`);
+    const older = olderThanRun.get(skipped.pid);
+    const why = older
+      ? ` (started ${new Date(older.startedAt).toISOString()} [${older.startedAt}], run started ${new Date(older.runStartedAt).toISOString()} [${older.runStartedAt}], ${older.startedAt - older.runStartedAt} ms apart)`
+      : "";
+    console.warn(
+      `[packaged-smoke] not ending protected pid ${skipped.pid}${why}: ${skipped.commandLine.slice(0, 200)}`,
+    );
   }
   for (const target of targets) {
     console.warn(
@@ -582,7 +583,7 @@ export async function stopApp(sandbox: PackagedSandbox, app: RunningApp | undefi
 
 function windowsProcesses(): ProcessInfo[] {
   const script =
-    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,ExecutablePath,CommandLine,@{n='StartedAt';e={if($_.CreationDate){[DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds()}else{$null}}} | ConvertTo-Json -Compress";
+    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,ExecutablePath,CommandLine,@{n='StartedAt';e={if($_.CreationDate){[DateTimeOffset]::new($_.CreationDate.ToUniversalTime(), [TimeSpan]::Zero).ToUnixTimeMilliseconds()}else{$null}}} | ConvertTo-Json -Compress";
   const output = execFileSync(windowsPowerShell(), powershellArguments(script), {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
