@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Importing a Knowledge page from another machine with "newer wins" now keeps the page body and its history in step. Before, a machine that had only filed a later update request could make its older body win, so the page showed a version number whose text did not match that version in the history. The body (sections, sources and version number) now follows the newest history version after the versions are renumbered by creation time, while the pending update request and the checked-through marker merge on their own: the later update request is kept, and an older body never wins because of it. If two versions have the same creation time but different text, or a time cannot be read, the order cannot be proven, so the page keeps its local body and the import reports a conflict. Importing a file through the file-streaming path now orders page versions by their creation time like the whole-file path does, instead of by id. Re-importing the same file now gives no additions, updates or conflicts and writes nothing: a history version already stored is recognised even though its version number was reassigned, and a real content difference on the same id is still reported. No schema change (schema stays 45).
+
 ### Tests
 
 - Packaged smoke cleanup on Windows now ends a browser the App opened even when it reuses the process id of a dead ancestor of the test. The walk up the test's own ancestors stops at the first process created more than a second after any process below it, so a new Edge window is no longer protected as an ancestor, its crash handler no longer holds the sandbox folder, and removing the sandbox no longer fails with `EPERM`. The second of allowance covers macOS and Linux, where start times come from whole seconds of elapsed time. The Firefox background-task check uses the same walk.
