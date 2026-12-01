@@ -82,6 +82,10 @@ const preMerge = ref<PreMergeDraft | null>(null);
 const mergeNotice = ref<MergeNotice | null>(null);
 const unmatchedVersion = ref<number | null>(null);
 const copyFallback = ref("");
+/** Counts every time the dialog opens, so a response from an earlier edit session can tell it is stale. */
+let editSession = 0;
+/** Identifies the newest "view latest" request; only that request may write its result back. */
+let latestRequest = 0;
 
 /** Measured as `save` sends them, trimmed, so the notice and the refusal agree on the size. */
 const trimmedSections = computed(() =>
@@ -218,11 +222,14 @@ function restoreDraft(): void {
 async function loadLatest(): Promise<void> {
   const page = props.page;
   if (!page || loadingLatest.value) return;
+  const session = editSession;
+  const request = ++latestRequest;
+  const isStale = () => session !== editSession || request !== latestRequest;
   loadingLatest.value = true;
   loadError.value = false;
   try {
     const latest = await pagesStore.loadLatestPage(page.id);
-    if (!props.open) return;
+    if (isStale() || !props.open) return;
     if (!latest || latest.version < (conflictVersion.value ?? 0)) {
       loadError.value = true;
       return;
@@ -261,9 +268,9 @@ async function loadLatest(): Promise<void> {
     unmatchedVersion.value = null;
     mergeNotice.value = { version: latest.version, orderNote: result.orderNote, identical: result.identicalToLatest };
   } catch {
-    loadError.value = true;
+    if (!isStale()) loadError.value = true;
   } finally {
-    loadingLatest.value = false;
+    if (!isStale()) loadingLatest.value = false;
   }
 }
 
@@ -346,6 +353,8 @@ watch(
   () => props.open,
   (open) => {
     if (!open || !props.page) return;
+    editSession += 1;
+    loadingLatest.value = false;
     baseVersion.value = props.page.version;
     base.value = snapshotOf(props.page);
     title.value = props.page.title;

@@ -15,7 +15,8 @@ export default defineConfig({
   resolve: { alias: webAliases },
   test: {
     setupFiles: [isolatedEnvironmentSetup],
-    environment: "node",
+    // Compiles .vue files with their client render function so components can be mounted in a test renderer, with no DOM.
+    environment: "./tests/web/helpers/client-render-environment.ts",
     include: ["tests/web/**/*.test.ts"],
   },
 });
