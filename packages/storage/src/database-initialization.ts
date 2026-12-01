@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMigration } from "./backup.js";
@@ -48,6 +48,11 @@ const SCHEMA_DROPPED_OBJECTS = [...DATABASE_SCHEMA.matchAll(/DROP (?:TABLE|INDEX
 );
 
 const DEFAULT_CACHE_SIZE_KIB = 16_000;
+const DEFAULT_BUSY_TIMEOUT_MS = 5000;
+const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
+
+/** The migration holds the write lock through its backup, so a process that waits for it outlasts the usual 5 seconds. */
+const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
 /** The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one. */
 export function configureWorkIntelligenceDatabaseConnection(
@@ -234,18 +239,12 @@ function unavailableError(error: unknown): DatabaseInitializationError | undefin
 }
 
 /*
- * The pre-migration backup is written outside the write transaction (VACUUM INTO cannot run inside one). Take the
- * write lock and rewrite the header's unchanged user_version once, then roll back: a database that is locked by
- * another process or read-only then answers with its own code before a backup is written, not after every retry.
+ * Rewriting the header's unchanged user_version once makes a read-only database answer with its own code from inside
+ * the migration transaction, before any backup is written (BEGIN IMMEDIATE alone can succeed on a read-only file).
  */
 function assertWritable(db: DatabaseSync): void {
   const { user_version: userVersion } = db.prepare("PRAGMA user_version").get() as { user_version: number };
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.exec(`PRAGMA user_version = ${Number(userVersion)}`);
-  } finally {
-    db.exec("ROLLBACK");
-  }
+  db.exec(`PRAGMA user_version = ${Number(userVersion)}`);
 }
 
 function assertSchemaVersionSupported(db: DatabaseSync): void {
@@ -289,60 +288,133 @@ function isCurrent(db: DatabaseSync, state: MigrationState): boolean {
   return !state.isFreshDatabase && !state.migrationPending && schemaObjectsCurrent(db) && usesWriteAheadLog(db);
 }
 
-/** A failed backup is not an error when another process finished the migration while this one was backing up. */
-function migratedByAnotherProcess(db: DatabaseSync): boolean {
+function readBusyTimeout(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined;
+  return Number(row?.timeout ?? DEFAULT_BUSY_TIMEOUT_MS);
+}
+
+function backupFailed(error: unknown): DatabaseInitializationError {
+  return new DatabaseInitializationError(
+    "DATABASE_MIGRATION_BACKUP_FAILED",
+    "migration 前自動備份失敗；為保護資料，Work Intelligence 已停止開啟這個資料庫。請檢查備份目錄後再試。",
+    { cause: error },
+  );
+}
+
+/*
+ * VACUUM INTO cannot run inside the connection's own transaction, but a separate read-only connection reads the
+ * content from before it, in both rollback-journal and WAL mode. The caller already holds the write lock, so no other
+ * process can write a second backup of the same state.
+ */
+function backupInsideMigrationLock(
+  databasePath: string,
+  schemaVersion: number,
+  backupOptions: BackupRetentionOptions,
+): void {
   try {
-    return isCurrent(db, readMigrationState(db));
+    const snapshotSource = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      snapshotSource.exec(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`);
+      backupDatabaseBeforeMigration(snapshotSource, databasePath, schemaVersion, backupOptions);
+    } finally {
+      snapshotSource.close();
+    }
   } catch (error) {
-    throw unavailableError(error) ?? error;
+    throw backupFailed(error);
   }
 }
 
-/** A current database is only read: opening it needs no write lock, so another process's write cannot block it. */
+/*
+ * A connection in exclusive locking mode (database maintenance) keeps the file locked against every other connection
+ * and process, so a second connection could not read it and none can write a competing backup: it backs up through
+ * its own connection before the transaction instead.
+ */
+function usesExclusiveLocking(db: DatabaseSync): boolean {
+  const row = db.prepare("PRAGMA locking_mode").get() as { locking_mode?: string } | undefined;
+  return row?.locking_mode?.toLowerCase() === "exclusive";
+}
+
+function backupBeforeExclusiveMigration(
+  db: DatabaseSync,
+  databasePath: string,
+  schemaVersion: number,
+  backupOptions: BackupRetentionOptions,
+): void {
+  try {
+    backupDatabaseBeforeMigration(db, databasePath, schemaVersion, backupOptions);
+  } catch (error) {
+    throw backupFailed(error);
+  }
+}
+
+function migrateInsideLock(
+  db: DatabaseSync,
+  databasePath: string,
+  backupOptions: BackupRetentionOptions,
+  backedUpBeforeLock: boolean,
+): void {
+  assertSchemaVersionSupported(db);
+  const state = readMigrationState(db);
+  if (isCurrent(db, state)) {
+    return;
+  }
+  assertWritable(db);
+  if (!backedUpBeforeLock && !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
+    backupInsideMigrationLock(databasePath, state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION, backupOptions);
+  }
+  db.exec(DATABASE_SCHEMA);
+  migrateLegacySchema(db);
+  applySchemaMigrations(db);
+  canonicalizeProjectRoots(db);
+}
+
+/*
+ * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
+ * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
+ * lost the race finds the database current once it has the lock and writes no second backup.
+ */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions = {},
+  lockTimeoutMs: number = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
 ): void {
   configureWorkIntelligenceDatabaseConnection(db);
-  let state: MigrationState;
+  let waitsForMigrationLock: boolean;
+  let pendingBackupVersion: number;
+  let exclusiveLocking: boolean;
   try {
     assertSchemaVersionSupported(db);
-    state = readMigrationState(db);
-    const { isFreshDatabase, migrationPending } = state;
+    const state = readMigrationState(db);
     if (isCurrent(db, state)) {
       return;
     }
-    if (!isFreshDatabase && migrationPending && databasePath !== ":memory:") {
-      assertWritable(db);
-    }
+    waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
+    pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
+    exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
   } catch (error) {
     throw unavailableError(error) ?? error;
   }
 
-  if (!state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
-    const backupSchemaVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
-    try {
-      backupDatabaseBeforeMigration(db, databasePath, backupSchemaVersion, backupOptions);
-    } catch (error) {
-      if (migratedByAnotherProcess(db)) {
-        return;
-      }
-      throw new DatabaseInitializationError(
-        "DATABASE_MIGRATION_BACKUP_FAILED",
-        "migration 前自動備份失敗；為保護資料，Work Intelligence 已停止開啟這個資料庫。請檢查備份目錄後再試。",
-        { cause: error },
-      );
+  let previousBusyTimeout: number | undefined;
+  const restoreBusyTimeout = (): void => {
+    if (previousBusyTimeout !== undefined) {
+      db.exec(`PRAGMA busy_timeout = ${previousBusyTimeout}`);
+      previousBusyTimeout = undefined;
     }
-  }
-
+  };
   try {
+    if (waitsForMigrationLock) {
+      previousBusyTimeout = readBusyTimeout(db);
+      db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`);
+    }
     db.exec("PRAGMA journal_mode = WAL;");
+    if (exclusiveLocking) {
+      backupBeforeExclusiveMigration(db, databasePath, pendingBackupVersion, backupOptions);
+    }
     runImmediateTransaction(db, () => {
-      db.exec(DATABASE_SCHEMA);
-      migrateLegacySchema(db);
-      applySchemaMigrations(db);
-      canonicalizeProjectRoots(db);
+      restoreBusyTimeout();
+      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking);
     });
   } catch (error) {
     if (error instanceof DatabaseInitializationError) {
@@ -356,5 +428,7 @@ export function initializeWorkIntelligenceDatabase(
         { cause: error },
       )
     );
+  } finally {
+    restoreBusyTimeout();
   }
 }

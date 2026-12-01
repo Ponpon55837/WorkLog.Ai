@@ -463,6 +463,8 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
+  /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
+  migrationLockTimeoutMs?: number;
 }
 
 const REPORT_HOTSPOT_LIMIT = 5;
@@ -542,7 +544,7 @@ export class WorkIntelligenceStore {
         configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
-        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions);
+        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, options.migrationLockTimeoutMs);
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {

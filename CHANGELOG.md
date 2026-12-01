@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.21] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.21.md).
+
+### Fixed
+
+- Opening the same database from the App (Web) and an Agent's MCP at the same moment after an upgrade no longer writes one pre-migration backup per process (#618). Each process wrote its own `pre-migration-vN-…` copy (the second one as `…-2.sqlite`), and these copies share the 3-file retention with manual, pre-delete and maintenance backups, so with three processes the three slots could all hold the same snapshot and the user's earlier restore points were silently deleted while the backup list still showed three files. The pre-migration backup is now written inside the migration's write lock, from a short-lived read-only connection: the process that wins the lock writes the only backup, and a process that waited re-checks and finds the database current, so it writes none. A waiting process now waits up to 30 seconds for the lock while a migration is pending (the usual limit stays 5 seconds) and still answers `DATABASE_BUSY` after that; a failed backup still stops the upgrade with `DATABASE_MIGRATION_BACKUP_FAILED`, leaves the schema unchanged and releases the lock. No schema change (schema stays 46) and no migration. Existing duplicate `…-2.sqlite` pre-migration backups are not removed automatically; delete the extra copies in the App under 「專案 → 資料備份」 with the 「刪除備份」 button on each row.
+
 ## [1.7.20] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.20.md).
