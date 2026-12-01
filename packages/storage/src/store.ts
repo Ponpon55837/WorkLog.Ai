@@ -318,6 +318,7 @@ import {
   toSession,
   toEvidence,
   resolveStartedAtWithSource,
+  earliestObservedStart,
   type ObservedStart,
   type StartedAtSource,
   toKnowledge,
@@ -1885,12 +1886,6 @@ export class WorkIntelligenceStore {
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = input.completedAt ?? createdAt;
-    const resolvedStart = resolveStartedAtWithSource(
-      input.startedAt,
-      input.events,
-      completedAt,
-      input.completedAt || input.startedAt ? undefined : context.observedStartedAt,
-    );
     const privateTagWarnings = findUnclosedPrivateTags(input);
     const events = [
       ...sanitizedEvents.value,
@@ -1910,6 +1905,18 @@ export class WorkIntelligenceStore {
         (input.verification?.status !== "in_progress" || existing.summary !== incomingSummary)
           ? existing
           : undefined;
+      const startRecordStart =
+        rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
+          ? {
+              at: rewritten.completedAt < rewritten.createdAt ? rewritten.completedAt : rewritten.createdAt,
+              tool: "start_record",
+            }
+          : undefined;
+      const observedCandidate =
+        input.completedAt || input.startedAt
+          ? undefined
+          : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
+      const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
       if (existing && !rewritten) {
         if (existing.summary !== incomingSummary) {
           return {
@@ -2113,16 +2120,18 @@ export class WorkIntelligenceStore {
       );
       const outstanding = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
 
-      const observedTool = context.observedStartedAt?.tool;
       const startedAtEvents =
-        effectiveStart?.source === "server_observed" && context.observedStartedAt
+        effectiveStart?.source === "server_observed" && observedCandidate?.at === effectiveStart.value
           ? [
               ...events,
               {
                 type: "note" as const,
-                summary: `開始時間取自 MCP 伺服器觀察：上次保存後此連線第一次呼叫 ${observedTool} 的時間（Agent 未回報 startedAt）。`,
-                details: { field: "startedAt", source: "server_observed", tool: observedTool },
-                occurredAt: context.observedStartedAt.at,
+                summary:
+                  observedCandidate.tool === "start_record"
+                    ? "開始時間取自開工記錄的保存時間（Agent 未回報 startedAt）。"
+                    : `開始時間取自 MCP 伺服器觀察：上次保存後此連線第一次呼叫 ${observedCandidate.tool} 的時間（Agent 未回報 startedAt）。`,
+                details: { field: "startedAt", source: "server_observed", tool: observedCandidate.tool },
+                occurredAt: observedCandidate.at,
               },
             ]
           : events;
