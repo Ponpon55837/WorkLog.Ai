@@ -211,3 +211,60 @@ export function describeProcessLine(
   const started = candidate.startedAt === undefined ? "" : ` started ${new Date(candidate.startedAt).toISOString()}`;
   return `  pid ${candidate.pid} ${candidate.executable ?? "(executable unknown)"} [${parentText}]${started} ${candidate.commandLine.slice(0, commandLimit)}`;
 }
+
+/** What names this run's own processes: its sandbox root and the Dashboard port of the test that is cleaning up. */
+export interface RunMarkers {
+  readonly sandboxRoot?: string | undefined;
+  readonly dashboardPort?: number | undefined;
+}
+
+export interface ProtectedProcess extends TreeProcess {
+  readonly pid: number;
+  readonly ppid: number;
+}
+
+export interface ProtectionDecision {
+  readonly kept: ReadonlySet<number>;
+  /** Pids kept only because they look older than the run, with the numbers that decided it. */
+  readonly olderThanRun: ReadonlyMap<number, { readonly startedAt: number; readonly runStartedAt: number }>;
+}
+
+function namesRun(commandLine: string, markers: RunMarkers, windows: boolean): boolean {
+  const text = windows ? commandLine.toLowerCase() : commandLine;
+  const root = markers.sandboxRoot;
+  if (root !== undefined && root.length > 0) {
+    const forms = new Set([root, root.replaceAll("\\", "/"), root.replaceAll("/", "\\")]);
+    for (const form of forms) if (text.includes(windows ? form.toLowerCase() : form)) return true;
+  }
+  return markers.dashboardPort !== undefined && namesDashboard(text, markers.dashboardPort);
+}
+
+/**
+ * The pids a test must never end. Always: pids 0 and 4, `ownPid` and its ancestor chain (Windows keeps a dead parent's
+ * pid as `ppid`, so a walked tree can reach the runner). Also every process created before `runStartedAt`, unless its
+ * command line names this run (its sandbox root or Dashboard port), which a process older than the run cannot do.
+ */
+export function protectedProcessIds(
+  processes: readonly ProtectedProcess[],
+  ownPid: number,
+  runStartedAt: number,
+  markers: RunMarkers = {},
+  windows = false,
+): ProtectionDecision {
+  const kept = new Set<number>([0, 4, ownPid]);
+  const byPid = new Map(processes.map((candidate) => [candidate.pid, candidate]));
+  let current = byPid.get(ownPid);
+  while (current && !kept.has(current.ppid)) {
+    kept.add(current.ppid);
+    current = byPid.get(current.ppid);
+  }
+  const olderThanRun = new Map<number, { startedAt: number; runStartedAt: number }>();
+  for (const candidate of processes) {
+    if (kept.has(candidate.pid)) continue;
+    if (candidate.startedAt === undefined || candidate.startedAt >= runStartedAt) continue;
+    if (namesRun(candidate.commandLine, markers, windows)) continue;
+    kept.add(candidate.pid);
+    olderThanRun.set(candidate.pid, { startedAt: candidate.startedAt, runStartedAt });
+  }
+  return { kept, olderThanRun };
+}
