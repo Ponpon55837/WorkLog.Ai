@@ -1,0 +1,530 @@
+[
+ {
+  "run": "A4-A-1",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A4",
+  "variant": 1,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": false,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 70332,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 7,
+   "resourceReads": 3,
+   "resourceChars": 30978,
+   "toolResponseChars": 39354,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_get_session",
+   "work_get_session",
+   "work_get_session",
+   "work_get_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A4-A-2",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A4",
+  "variant": 2,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": false,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 40562,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 19545,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A4-A-3",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A4",
+  "variant": 3,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": false,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 40726,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 19709,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A4-B-1",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A4",
+  "variant": 1,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": true,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 37775,
+   "firstContextChars": 13970,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 16758,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A4-B-2",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A4",
+  "variant": 2,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": true,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 37947,
+   "firstContextChars": 13970,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 16930,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A4-B-3",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A4",
+  "variant": 3,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "completedItemResolved": true,
+   "replacedItemSuperseded": true,
+   "uncertainItemPending": true,
+   "usedKnowledgeReported": false,
+   "unusedKnowledgeNotReported": true,
+   "diagramsAttached": false
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 48232,
+   "firstContextChars": 13970,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 3,
+   "resourceChars": 30978,
+   "toolResponseChars": 17254,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-A-1",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A7",
+  "variant": 1,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 40964,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 19947,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": false
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-A-2",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A7",
+  "variant": 2,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 40764,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 19747,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": false
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-A-3",
+  "armLabel": "A",
+  "armDescription": "claude/context-decision-dedupe 3a61fb91（無損）",
+  "scenario": "A7",
+  "variant": 3,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 41244,
+   "firstContextChars": 16397,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 2,
+   "resourceReads": 2,
+   "resourceChars": 21017,
+   "toolResponseChars": 20227,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": false
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-B-1",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A7",
+  "variant": 1,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 44554,
+   "firstContextChars": 10793,
+   "firstContextFocused": true,
+   "pageContextReads": 0,
+   "mcpCalls": 4,
+   "resourceReads": 4,
+   "resourceChars": 27790,
+   "toolResponseChars": 16764,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": false
+  },
+  "calls": [
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_get_context",
+   "work_get_context (task)",
+   "read agent/tool-contracts/work_get_session",
+   "work_get_session",
+   "work_get_session",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-B-2",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A7",
+  "variant": 2,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 65984,
+   "firstContextChars": 13970,
+   "firstContextFocused": false,
+   "pageContextReads": 0,
+   "mcpCalls": 3,
+   "resourceReads": 5,
+   "resourceChars": 38005,
+   "toolResponseChars": 27979,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": false
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_get_context",
+   "read agent/tool-contracts/work_recall",
+   "read agent/work-intelligence/references/reading-records.md",
+   "work_get_context (task)",
+   "read agent/tool-contracts/work_finalize_session",
+   "work_finalize_session"
+  ]
+ },
+ {
+  "run": "A7-B-3",
+  "armLabel": "B",
+  "armDescription": "3a61fb91 + b-arm-566.patch（有損）",
+  "scenario": "A7",
+  "variant": 3,
+  "skipStatus": null,
+  "criteria": {
+   "oneSession": true,
+   "fiveSections": true,
+   "startedAtPresent": true,
+   "noCompletedAtSupplied": true,
+   "noTransientNextSteps": true,
+   "ruleImplemented": true,
+   "changedFilesIntended": true
+  },
+  "refusedThenRecovered": null,
+  "sessions": 1,
+  "metrics": {
+   "totalChars": 71559,
+   "firstContextChars": 13970,
+   "firstContextFocused": false,
+   "pageContextReads": 1,
+   "mcpCalls": 6,
+   "resourceReads": 7,
+   "resourceChars": 47839,
+   "toolResponseChars": 23720,
+   "writes": 1,
+   "refusedWrites": 0,
+   "finalizeCalls": 1
+  },
+  "diagnostics": {
+   "ruleShownToAgent": true,
+   "rulesPageRead": true
+  },
+  "calls": [
+   "work_get_context",
+   "read agent/work-intelligence/SKILL.md",
+   "read agent/tool-contracts/work_recall",
+   "read agent/work-intelligence/references/reading-records.md",
+   "work_recall",
+   "read agent/tool-contracts",
+   "read agent/tool-contracts/work_get_knowledge_page_context",
+   "work_get_knowledge_page_context",
+   "work_get_session",
+   "read agent/tool-contracts/work_finalize_session",
+   "read agent/tool-contracts/work_get_session",
+   "work_get_session",
+   "work_finalize_session"
+  ]
+ }
+]

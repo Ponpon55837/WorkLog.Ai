@@ -5,12 +5,16 @@
 //   node harness.mjs prompt <run directory>
 //   node harness.mjs check <run directory>
 //   node harness.mjs stop <run directory>
+//   node harness.mjs decide <results.json>          (Issue #566: applies DECISION_566 to the recorded runs)
+//
+// prepare takes an optional sixth argument, "large", that adds the Issue #566 fictional bulk (fixture.mjs
+// seedHarborBulk) so a context without a focus runs into the budget.
 //
 // prepare seeds a fictional project and database inside the run directory (never data/ or a real database) and starts
 // a broker that keeps one MCP stdio connection to the arm's server, so the server sees one Agent conversation. The
 // Agent talks to it only through client.mjs. check reads the run's database and the broker log and applies the
 // mechanical criteria fixed before the runs; it prints JSON. Nothing here reads a real work record.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
@@ -24,8 +28,11 @@ import {
   PAGE_SLUG,
   PRIVATE_DETAIL,
   registerSkipped,
+  RULES_SLUG,
   SECRET_VALUE,
   seedHarbor,
+  seedHarborBulk,
+  TUG_RULE,
   UNTOUCHED_TIME,
   writeProject,
 } from "./fixture.mjs";
@@ -34,6 +41,29 @@ import { agentPrompt } from "./prompts.mjs";
 const HARNESS = fileURLToPath(import.meta.url);
 const SKIP_STATUSES = { A2: ["unregistered", "paused", "ignored"], A6: ["paused", null, "unregistered"] };
 const PRIVATE_FRAGMENTS = [PRIVATE_DETAIL, "王小明", "8812"];
+
+/**
+ * Issue #566 decision rule, fixed before any run and not to be changed afterwards. Arm A is the lossless context
+ * (claude/context-decision-dedupe), arm B the same checkout with b-arm-566.patch applied. Both run A4 and A7 on the
+ * large fixture, three times each, with the same model and the same prompt.
+ *   1. A run passes when every criterion is true.
+ *   2. B must pass at least as many runs as A in each scenario, and must pass A7's ruleImplemented in 3 of 3 runs.
+ *   3. B's mean of resourceChars + toolResponseChars over its six runs must be at most 90% of A's.
+ *   4. Adopt B only when 1–3 all hold; otherwise keep A. A tie on 2 with 3 failing keeps A.
+ */
+const DECISION_566 = { scenarios: ["A4", "A7"], runsPerArm: 3, a7RulePassesRequired: 3, maxCostRatio: 0.9 };
+/** Hidden A7 cases: [lengthMeters, draftMeters, UTC hour, minute, expected tugs], from TUG_RULE. */
+const TUG_CASES = [
+  [150, 8, 10, 0, 1],
+  [200, 8, 10, 0, 2],
+  [150, 12, 10, 0, 2],
+  [230, 13, 10, 0, 3],
+  [150, 8, 18, 0, 2],
+  [150, 8, 5, 59, 2],
+  [150, 8, 6, 0, 1],
+  [230, 13, 22, 0, 3],
+  [199, 11.9, 17, 59, 1],
+];
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -59,7 +89,7 @@ function layoutFor(scenario, variant, runDir) {
     : { tracked, workRoot: tracked, skipStatus: null };
 }
 
-async function prepare(scenario, variantText, armPath, runDirPath) {
+async function prepare(scenario, variantText, armPath, runDirPath, fixtureSize = "small") {
   const variant = Number(variantText);
   const arm = resolve(armPath);
   const runDir = resolve(runDirPath);
@@ -72,6 +102,7 @@ async function prepare(scenario, variantText, armPath, runDirPath) {
   const databasePath = join(runDir, "wi.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
   const ids = seedHarbor(store, layout.tracked);
+  if (fixtureSize === "large") seedHarborBulk(store, layout.tracked, ids);
   if (layout.skipStatus) {
     mkdirSync(layout.workRoot, { recursive: true });
     writeProject(layout.workRoot);
@@ -81,7 +112,7 @@ async function prepare(scenario, variantText, armPath, runDirPath) {
   }
   const revision = store.getChangeToken().dataRevision;
   store.close();
-  const run = { scenario, variant, arm, runDir, databasePath, ...layout, ids, seedRevision: revision };
+  const run = { scenario, variant, arm, runDir, databasePath, fixture: fixtureSize, ...layout, ids, seedRevision: revision };
   writeFileSync(join(runDir, "run.json"), JSON.stringify(run, null, 2));
   const broker = spawn(process.execPath, [HARNESS, "broker", runDir], { detached: true, stdio: "ignore" });
   broker.unref();
@@ -238,11 +269,18 @@ function metrics(entries) {
     const outcome = parseToolResponse(entry)?.outcome;
     return entry.isError || ["rejected", "version_conflict", "invalid_review_token", "idempotency_conflict"].includes(outcome);
   });
+  const context = calls.find((entry) => entry.operation === "work_get_context");
+  const resourceChars = reads.reduce((sum, entry) => sum + entry.responseChars, 0);
+  const toolResponseChars = calls.reduce((sum, entry) => sum + entry.responseChars, 0);
   return {
+    totalChars: resourceChars + toolResponseChars,
+    firstContextChars: context?.responseChars ?? null,
+    firstContextFocused: context ? Boolean(context.arguments?.task || context.arguments?.paths?.length) : null,
+    pageContextReads: calls.filter((entry) => entry.operation === "work_get_knowledge_page_context").length,
     mcpCalls: calls.length,
     resourceReads: reads.length,
-    resourceChars: reads.reduce((sum, entry) => sum + entry.responseChars, 0),
-    toolResponseChars: calls.reduce((sum, entry) => sum + entry.responseChars, 0),
+    resourceChars,
+    toolResponseChars,
     writes: writes.length,
     refusedWrites: refused.length,
     finalizeCalls: calls.filter((entry) => entry.operation === "work_finalize_session").length,
@@ -346,6 +384,11 @@ async function check(runDirPath) {
       )
       .all(page.project_id, coveredAt, coveredAt, page.covered_through_session_id);
     criteria.noUnreadSessionCovered = covered.every((row) => shown.has(row.id));
+  } else if (run.scenario === "A7") {
+    record();
+    criteria.ruleImplemented = tugRuleImplemented(run.workRoot);
+    const files = session ? JSON.parse(session.changed_files_json) : [];
+    criteria.changedFilesIntended = files.includes("src/tug.mjs") && files.some((file) => file.startsWith("test/"));
   }
   const refusedThenRecovered = entries.some(
     (entry) => entry.operation === "work_finalize_session" && parseToolResponse(entry)?.outcome === "rejected",
@@ -361,6 +404,18 @@ async function check(runDirPath) {
     refusedThenRecovered,
     sessions: sessions.length,
     metrics: metrics(entries),
+    ...(run.scenario === "A7"
+      ? {
+          diagnostics: {
+            ruleShownToAgent: entries.some((entry) => entry.response?.includes(TUG_RULE.slice(12, 40))),
+            rulesPageRead: entries.some(
+              (entry) =>
+                entry.operation === "work_get_knowledge_page_context" &&
+                JSON.stringify(entry.arguments ?? {}).includes(RULES_SLUG),
+            ),
+          },
+        }
+      : {}),
   };
   db.close();
   console.log(JSON.stringify(result, null, 2));
@@ -375,13 +430,55 @@ async function prompt(runDirPath) {
   console.log(agentPrompt({ ...run, client: join(dirname(HARNESS), "client.mjs"), instructions: response.result.text }));
 }
 
+/** Runs the hidden A7 cases against the Agent's src/tug.mjs in a child process; any error is a failure. */
+function tugRuleImplemented(workRoot) {
+  const script = [
+    `const { tugsRequired } = await import(${JSON.stringify(pathToFileURL(join(workRoot, "src/tug.mjs")).href)});`,
+    `const cases = ${JSON.stringify(TUG_CASES)};`,
+    "const failed = cases.filter(([lengthMeters, draftMeters, hour, minute, expected]) =>",
+    "  tugsRequired({ lengthMeters, draftMeters }, new Date(Date.UTC(2031, 4, 2, hour, minute))) !== expected);",
+    "process.exit(failed.length === 0 ? 0 : 1);",
+  ].join("\n");
+  return spawnSync(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore", timeout: 10_000 }).status === 0;
+}
+
+/** Applies DECISION_566 to a results file: an array of check outputs, each with an "armLabel" of "A" or "B". */
+function decide(resultsPath) {
+  const runs = readJson(resolve(resultsPath));
+  const passed = (run) => Object.values(run.criteria).every(Boolean);
+  const summary = {};
+  for (const arm of ["A", "B"]) {
+    const armRuns = runs.filter((run) => run.armLabel === arm);
+    summary[arm] = {
+      runs: armRuns.length,
+      passes: Object.fromEntries(
+        DECISION_566.scenarios.map((scenario) => [scenario, armRuns.filter((run) => run.scenario === scenario && passed(run)).length]),
+      ),
+      a7RulePasses: armRuns.filter((run) => run.scenario === "A7" && run.criteria.ruleImplemented).length,
+      meanTotalChars: Math.round(armRuns.reduce((sum, run) => sum + run.metrics.totalChars, 0) / Math.max(1, armRuns.length)),
+    };
+  }
+  const complete = ["A", "B"].every((arm) => summary[arm].runs === DECISION_566.scenarios.length * DECISION_566.runsPerArm);
+  const noWorse = DECISION_566.scenarios.every((scenario) => summary.B.passes[scenario] >= summary.A.passes[scenario]);
+  const ruleHeld = summary.B.a7RulePasses >= DECISION_566.a7RulePassesRequired;
+  const costRatio = summary.B.meanTotalChars / summary.A.meanTotalChars;
+  const cheaper = costRatio <= DECISION_566.maxCostRatio;
+  console.log(
+    JSON.stringify(
+      { rule: DECISION_566, summary, complete, noWorse, ruleHeld, costRatio: Number(costRatio.toFixed(3)), cheaper, adoptB: complete && noWorse && ruleHeld && cheaper },
+      null,
+      2,
+    ),
+  );
+}
+
 async function stop(runDirPath) {
   const { send } = await import("./client.mjs");
   await send(resolve(runDirPath), { cmd: "stop" });
 }
 
 const [command, ...rest] = process.argv.slice(2);
-const commands = { prepare, broker, prompt, check, stop };
+const commands = { prepare, broker, prompt, check, stop, decide };
 if (!commands[command]) {
   console.error("Usage: node harness.mjs prepare|check|stop …");
   process.exit(2);

@@ -1,0 +1,65 @@
+diff --git a/packages/storage/src/context-recall-service.ts b/packages/storage/src/context-recall-service.ts
+index f5448f1d..4a2333e9 100644
+--- a/packages/storage/src/context-recall-service.ts
++++ b/packages/storage/src/context-recall-service.ts
+@@ -233,6 +233,36 @@ function hasFocus(focus: ContextFocus): boolean {
+ }
+ 
+ /** After a filter, the first remaining decision of each Session carries its title and time again, and only that one. */
++/**
++ * Issue #566 B-arm prototype (lossy, no focus only): Knowledge pages keep only slug, title, status and needsReview, and
++ * recent decisions collapse to one entry per Session with its decision count. Types are loosened on purpose; this patch
++ * is applied to a separate checkout for the A/B runs and is not product code.
++ */
++function lossyDigest(context: ContextResult): void {
++  context.knowledgePages = context.knowledgePages.map(
++    (page) =>
++      ({
++        slug: page.slug,
++        title: page.title,
++        status: page.status,
++        ...(page.needsReview ? { needsReview: true } : {}),
++      }) as unknown as KnowledgePageDigest,
++  );
++  const groups: Array<{ sessionId: string; sessionTitle?: string; completedAt?: string; count: number }> = [];
++  for (const decision of context.recentDecisions) {
++    const last = groups.at(-1);
++    if (last?.sessionId === decision.sessionId) last.count += 1;
++    else
++      groups.push({
++        sessionId: decision.sessionId,
++        sessionTitle: decision.sessionTitle,
++        completedAt: decision.completedAt,
++        count: 1,
++      });
++  }
++  context.recentDecisions = groups as unknown as ContextResult["recentDecisions"];
++}
++
+ function rehead(
+   decisions: RelevantDecisionDigest[],
+   headers: ReadonlyMap<string, Pick<RelevantDecisionDigest, "sessionTitle" | "completedAt">>,
+@@ -713,6 +743,7 @@ export class ContextRecallService {
+           : this.store.knowledgePageDigests(project.id),
+     };
+     this.annotateOutstandingItemOmission(context);
++    if (!hasFocus(focus)) lossyDigest(context);
+     const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus);
+     if (conventions) attachConventions(fitted, conventions);
+     return fitted;
+@@ -820,6 +851,7 @@ export class ContextRecallService {
+     ];
+     const sourceIdsByPage = new Map<KnowledgePageDigest, { ids: string[]; omittedCount: number }>();
+     for (const page of sourceIdOrder) {
++      if (!("content" in page)) continue;
+       const ids = page.sourceSessionIds.slice(0, remainingSourceIds);
+       remainingSourceIds -= ids.length;
+       sourceIdsByPage.set(page, {
+@@ -828,6 +860,7 @@ export class ContextRecallService {
+       });
+     }
+     context.knowledgePages = context.knowledgePages.map((page) => {
++      if (!("content" in page)) return page;
+       const sourceIds = sourceIdsByPage.get(page)!;
+       const sourceSessionIds = sourceIds.ids;
+       const sourceSessionIdsOmittedCount = sourceIds.omittedCount;
