@@ -120,8 +120,40 @@ export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string
   return { notNeededIds, message: NEXT_STEPS_REWRITE_MESSAGE };
 }
 
+const FULL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIST_ARGUMENT_NAMES = {
+  resolved: "resolvedOutstandingItemIds",
+  superseded: "supersededOutstandingItemIds",
+} as const;
+
 function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
+}
+
+/** Ids shown shortened elsewhere never match; resolving prefixes would change which item a write touches. */
+function shortIdHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+  const failed = reasons.filter((reason) => reason.code === "not_found" && !FULL_ID_PATTERN.test(reason.id));
+  if (failed.length === 0) return {};
+  const lists = [...new Set(failed.map((reason) => LIST_ARGUMENT_NAMES[reason.list]))].join(" and ");
+  return {
+    hint: `Not found in ${lists}: ${failed.map((reason) => reason.id).join(", ")}. Pass the full item id (UUID); short prefixes are not resolved.`,
+  };
+}
+
+function joinHints(...parts: Array<{ hint?: string }>): { hint?: string } {
+  const hints = parts.flatMap((part) => (part.hint ? [part.hint] : []));
+  return hints.length > 0 ? { hint: hints.join(" ") } : {};
+}
+
+function notFoundSession(sessionId: string): ResolveOutstandingItemsResult {
+  return {
+    outcome: "not_found",
+    sessionId,
+    argument: "sessionId",
+    ...(FULL_ID_PATTERN.test(sessionId)
+      ? {}
+      : { hint: "sessionId was not found. Pass the full session id (UUID); short prefixes are not resolved." }),
+  };
 }
 
 function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
@@ -680,7 +712,7 @@ export class OutstandingItemService {
     const { sessionId } = input;
     const projectRow = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
-    if (!projectRow) return { outcome: "not_found", sessionId };
+    if (!projectRow) return notFoundSession(sessionId);
     const policy = this.dependencies.checkProjectById(projectRow.project_id);
     if (!policy.allowed || !policy.project) {
       return {
@@ -702,7 +734,7 @@ export class OutstandingItemService {
             work_summary_json: string | null;
           }
         | undefined;
-      if (!actor) return { outcome: "not_found", sessionId };
+      if (!actor) return notFoundSession(sessionId);
       const current = this.dependencies.checkProjectById(actor.project_id);
       if (!current.allowed || !current.project) {
         return {
@@ -795,7 +827,7 @@ export class OutstandingItemService {
                 unresolvedIds,
                 unsupersededIds,
                 reasons,
-                ...heldHint(reasons),
+                ...joinHints(heldHint(reasons), shortIdHint(reasons)),
                 message:
                   "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
               },

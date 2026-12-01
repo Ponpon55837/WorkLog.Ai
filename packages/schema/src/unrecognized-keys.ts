@@ -5,6 +5,8 @@ export type StrictParseResult<T> = { success: true; data: T } | { success: false
 export interface UnrecognizedKeys {
   path: (string | number)[];
   keys: string[];
+  /** The keys the object at `path` accepts, so a caller can name the right one. */
+  accepted?: string[];
 }
 
 // Bounded because the error echoes caller input.
@@ -67,7 +69,7 @@ function collectUnrecognizedKeys(
     const unknown = allowsExtraKeys
       ? []
       : Object.keys(value).filter((key) => !Object.hasOwn(shape, key) && value[key] !== undefined);
-    if (unknown.length > 0) found.push({ path, keys: unknown });
+    if (unknown.length > 0) found.push({ path, keys: unknown, accepted: Object.keys(shape) });
     for (const [key, child] of Object.entries(shape)) {
       if (Object.hasOwn(value, key)) collectUnrecognizedKeys(child, value[key], [...path, key], found);
     }

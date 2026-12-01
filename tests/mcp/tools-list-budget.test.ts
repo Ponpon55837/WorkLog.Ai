@@ -188,7 +188,7 @@ async function readText(client: Client, uri: string): Promise<string> {
 
 async function readAllOperationContracts(client: Client): Promise<string> {
   const index = await readText(client, CONTRACT_INDEX_URI);
-  const operations = [...index.matchAll(/^- (work_\w+): /gm)].map((match) => match[1] ?? "");
+  const operations = [...index.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1] ?? "");
   const contracts = await Promise.all(
     operations.map((operation) => readText(client, `${CONTRACT_INDEX_URI}/${operation}`)),
   );
@@ -355,7 +355,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(resourceTemplates.map((template) => template.uriTemplate)).toContain(`${CONTRACT_INDEX_URI}/{operation}`);
     expect(index.length).toBeLessThanOrEqual(CONTRACT_INDEX_CHARACTER_BUDGET);
     expect(largest.length).toBeLessThanOrEqual(LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET);
-    for (const operationId of Object.values(EXPECTED_OPERATIONS).flat()) expect(index).toContain(`- ${operationId}: `);
+    for (const operationId of Object.values(EXPECTED_OPERATIONS).flat()) expect(index).toContain(`- ${operationId} [`);
     await expect(readText(client, `${CONTRACT_INDEX_URI}/work_unknown_operation`)).rejects.toThrow();
   });
 

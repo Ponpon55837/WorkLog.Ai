@@ -453,6 +453,8 @@ describe("resolveOutstandingItems", () => {
     expect(store.resolveOutstandingItems({ sessionId: "missing", resolvedOutstandingItemIds: [target.id] })).toEqual({
       outcome: "not_found",
       sessionId: "missing",
+      argument: "sessionId",
+      hint: "sessionId was not found. Pass the full session id (UUID); short prefixes are not resolved.",
     });
     store.setSessionVoid({ sessionId: actor.id, voided: true, reason: "Synthetic actor correction." });
     expect(

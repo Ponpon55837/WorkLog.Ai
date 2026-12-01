@@ -415,7 +415,7 @@ export type ResolveOutstandingItemsResult =
         hint?: string;
       };
     }
-  | { outcome: "not_found"; sessionId: string }
+  | { outcome: "not_found"; sessionId: string; argument: "sessionId"; hint?: string }
   | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
 
 export interface ListSessionDecisionsInput {
@@ -3017,6 +3017,7 @@ export interface CreateOutstandingCleanupRequestInput {
 
 export interface OutstandingCleanupRequestQuery {
   projectId?: string;
+  projectRoot?: string;
   status?: OutstandingCleanupRequestStatus;
   page?: number;
   pageSize?: number;
@@ -3149,7 +3150,8 @@ export type RequestOutstandingCleanupResult =
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupRequestListResult =
   | { outcome: "outstanding_cleanup_requests"; requests: OutstandingCleanupRequest[]; pageInfo: PageInfo }
-  | ProjectIdSkippedResult;
+  | ProjectIdSkippedResult
+  | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupContextResult =
   | {
       outcome: "outstanding_cleanup_context";
@@ -3228,7 +3230,7 @@ export interface CreateAgentReviewRequestInput {
 
 export interface RequestAgentReviewInput {
   projectRoot: string;
-  idempotencyKey: string;
+  idempotencyKey?: string;
 }
 
 export interface AgentReviewContextQuery {

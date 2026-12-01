@@ -103,7 +103,7 @@ async function getToolContractCatalog(client: Client): Promise<ToolContractCatal
         return content.text;
       };
       const index = await readText(TOOL_CONTRACT_RESOURCE_URI);
-      const operations = [...index.matchAll(/^- (work_\w+): /gm)].map((match) => match[1] ?? "");
+      const operations = [...index.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1] ?? "");
       const sections = await Promise.all(
         operations.map((operation) => readText(`${TOOL_CONTRACT_RESOURCE_URI}/${operation}`)),
       );
@@ -1030,7 +1030,7 @@ describe("Work Intelligence MCP server", () => {
       readFileSync(new URL("../../docs/work-record-and-report-format.md", import.meta.url), "utf8"),
     );
     expect(catalogText).toContain("# Work Intelligence MCP operation index");
-    expect(catalogText).toContain("- work_recall: Recall related work");
+    expect(catalogText).toContain("- work_recall [read] req: -");
     expect(catalogText).not.toContain("Input schema");
     const recall = await client.readResource({ uri: `${TOOL_CONTRACT_RESOURCE_URI}/work_recall` });
     const recallText = (recall.contents[0] as { text?: string }).text ?? "";

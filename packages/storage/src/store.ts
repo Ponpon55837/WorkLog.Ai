@@ -1459,7 +1459,7 @@ export class WorkIntelligenceStore {
 
   public requestOutstandingCleanup(input: {
     projectRoot: string;
-    idempotencyKey: string;
+    idempotencyKey?: string;
   }): RequestOutstandingCleanupResult {
     return this.outstandingCleanup.requestForRoot(input);
   }

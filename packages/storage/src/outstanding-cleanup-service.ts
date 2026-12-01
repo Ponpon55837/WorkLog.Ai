@@ -210,12 +210,25 @@ export class OutstandingCleanupService {
   ) {}
 
   public listRequests(input: OutstandingCleanupRequestQuery = {}): OutstandingCleanupRequestListResult {
-    if (input.projectId) {
-      const denied = this.denied(input.projectId);
+    let projectId = input.projectId;
+    if (input.projectRoot) {
+      const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+      if (!decision.allowed || !decision.project) {
+        return {
+          outcome: "skipped",
+          projectRoot: decision.canonicalRoot,
+          projectStatus: decision.projectStatus,
+          reason: decision.reason ?? "Project recording is not enabled.",
+        };
+      }
+      projectId = decision.project.id;
+    }
+    if (projectId) {
+      const denied = this.denied(projectId);
       if (denied) return denied;
     }
-    const where = `WHERE p.status = 'tracked' ${input.projectId ? "AND r.project_id = ?" : ""} ${input.status ? "AND r.status = ?" : ""}`;
-    const parameters = [...(input.projectId ? [input.projectId] : []), ...(input.status ? [input.status] : [])];
+    const where = `WHERE p.status = 'tracked' ${projectId ? "AND r.project_id = ?" : ""} ${input.status ? "AND r.status = ?" : ""}`;
+    const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
     const total = (
       this.db
         .prepare(
@@ -451,7 +464,7 @@ export class OutstandingCleanupService {
     });
   }
 
-  public requestForRoot(input: { projectRoot: string; idempotencyKey: string }): RequestOutstandingCleanupResult {
+  public requestForRoot(input: { projectRoot: string; idempotencyKey?: string }): RequestOutstandingCleanupResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return {
@@ -461,7 +474,10 @@ export class OutstandingCleanupService {
         reason: decision.reason ?? "Project recording is not enabled.",
       };
     }
-    const result = this.create({ projectId: decision.project.id, idempotencyKey: input.idempotencyKey });
+    const result = this.create({
+      projectId: decision.project.id,
+      idempotencyKey: input.idempotencyKey ?? randomUUID(),
+    });
     if (result.outcome === "rejected" && result.reason === "active_request_exists" && result.requestId) {
       const active = this.request(result.requestId);
       if (active) return { outcome: "outstanding_cleanup_request_active", request: toRequest(active) };

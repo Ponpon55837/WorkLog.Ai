@@ -1297,6 +1297,16 @@ export const requestKnowledgeCandidatesInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
 });
 
+export const mcpRequestKnowledgeCandidatesInputSchema = requestKnowledgeCandidatesInputSchema.extend({
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Optional and not stored: the request is idempotent because an open request is returned."),
+});
+
 export const cancelKnowledgeCandidateRequestInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200),
 });
@@ -1635,7 +1645,9 @@ export const createOutstandingCleanupRequestInputSchema = z.object({
 });
 export const requestOutstandingCleanupInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: cleanupIdSchema,
+  idempotencyKey: cleanupIdSchema
+    .optional()
+    .describe("Optional; the server generates one. An open request is returned either way."),
 });
 export const outstandingCleanupRequestQuerySchema = z.object({
   projectId: cleanupIdSchema.optional(),
@@ -1643,15 +1655,22 @@ export const outstandingCleanupRequestQuerySchema = z.object({
   page: cleanupPageSchema,
   pageSize: z.number().int().min(1).max(100).optional(),
 });
-export const mcpOutstandingCleanupRequestQuerySchema = outstandingCleanupRequestQuerySchema.extend({
+export const mcpOutstandingCleanupRequestQuerySchemaBase = outstandingCleanupRequestQuerySchema.extend({
+  projectRoot: z.string().trim().min(1).max(1_000).optional(),
   pageSize: z.number().int().min(1).max(5).optional(),
 });
+export const mcpOutstandingCleanupRequestQuerySchema = mcpOutstandingCleanupRequestQuerySchemaBase.refine(
+  (value) => !(value.projectRoot && value.projectId),
+  { message: "Provide projectRoot or projectId, not both." },
+);
 const agentReviewIdSchema = z.string().trim().min(1).max(200);
 const agentReviewReasonSchema = z.string().trim().min(1).max(2_000);
 
 export const requestAgentReviewInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: agentReviewIdSchema,
+  idempotencyKey: agentReviewIdSchema
+    .optional()
+    .describe("Optional; the server generates one. An open request is returned either way."),
 });
 export const createAgentReviewRequestInputSchema = z.object({
   projectId: agentReviewIdSchema,

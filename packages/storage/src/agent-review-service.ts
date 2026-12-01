@@ -550,7 +550,7 @@ export class AgentReviewService {
   public requestForRoot(input: RequestAgentReviewInput): RequestAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    return this.open(policy.project.id, input.idempotencyKey);
+    return this.open(policy.project.id, input.idempotencyKey ?? randomUUID());
   }
 
   public context(input: AgentReviewContextQuery): AgentReviewContextResult {

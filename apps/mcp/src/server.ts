@@ -31,6 +31,7 @@ import {
   resolveOutstandingItemsInputSchema,
   resolveOutstandingItemsInputSchemaBase,
   mcpOutstandingCleanupRequestQuerySchema,
+  mcpOutstandingCleanupRequestQuerySchemaBase,
   requestOutstandingCleanupInputSchema,
   outstandingCleanupContextQuerySchema,
   outstandingCleanupContextQuerySchemaBase,
@@ -71,7 +72,7 @@ import {
   linkSessionsInputSchema,
   knowledgeCandidateContextQuerySchema,
   knowledgeCandidateContextQuerySchemaBase,
-  requestKnowledgeCandidatesInputSchema,
+  mcpRequestKnowledgeCandidatesInputSchema,
   submitKnowledgeCandidatesInputSchema,
   updateKnowledgeInputSchema,
   updateKnowledgeInputSchemaBase,
@@ -779,8 +780,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_cleanup_requests", {
     title: "List outstanding cleanup requests",
     description:
-      "Read Web-created cleanup requests for tracked projects, newest first; pageSize defaults to 5 and is at most 5. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly.",
-    inputShape: mcpOutstandingCleanupRequestQuerySchema.shape,
+      "Read Web-created cleanup requests for tracked projects, newest first; pageSize defaults to 5 and is at most 5. projectRoot filters to one project (policy-gated; do not combine with projectId). Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly.",
+    inputShape: mcpOutstandingCleanupRequestQuerySchemaBase.shape,
     schema: mcpOutstandingCleanupRequestQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding cleanup request query.",
@@ -790,7 +791,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_outstanding_cleanup", {
     title: "Request outstanding cleanup",
     description:
-      "Only when the user asks to 整理未結項 / clean up outstanding items for this tracked project; never on your own initiative. Creates the Web UI's fixed-snapshot request, or returns the open one (outstanding_cleanup_request_active); not_needed when nothing is pending. Request only: it changes no item; the verdicts you submit afterwards apply directly. " +
+      "Only when the user asks to 整理未結項 / clean up outstanding items for this tracked project; never on your own initiative. Creates the Web UI's fixed-snapshot request, or returns the open one (outstanding_cleanup_request_active); idempotencyKey is optional; not_needed when nothing is pending. Request only: it changes no item; the verdicts you submit afterwards apply directly. " +
       outstandingCleanupContract,
     inputShape: requestOutstandingCleanupInputSchema.shape,
     schema: requestOutstandingCleanupInputSchema,
@@ -814,7 +815,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_outstanding_cleanup_proposals", {
     title: "Submit outstanding cleanup verdicts",
     description:
-      "Submit up to 100 examined snapshot item IDs with a subset of completed/not_needed/acknowledged verdicts; completed and not_needed need a reason and 1–10 supporting later Session IDs, acknowledged (a scope exclusion or known limitation with no later action; stored as not_needed) needs only a reason. They apply directly: each verdict changes the item status and writes an Agent-sourced audit event linked to the request; the user can reopen items in Web. Empty proposals explicitly withholds all examined items. Same idempotency key and normalized payload replays the original proposal IDs; differing payload conflicts, and so does an item that already has a verdict or an examined item resubmitted without one; an item examined earlier without a verdict can get its verdict now, while the request is pending. Once every item is examined the request completes and accepts nothing more; then open a new request with work_request_outstanding_cleanup (still-pending items are included again). Only pending requests accept new pages. Evidence and item/source eligibility are rechecked atomically: one ineligible verdict rejects the whole submission, and invalid_evidence lists every bad citation in evidenceIssues [{ itemId, sessionId, code }] (not_found_or_other_project, voided, not_finalized, not_completed, not_later_than_source, completed_in_future) next to itemIds. " +
+      "Submit up to 100 examined snapshot item IDs with a subset of verdicts; each verdict is { itemId, status, reason, evidenceSessionIds } and the field is `status` (completed/not_needed/acknowledged), not `verdict`. completed and not_needed need a reason and 1–10 supporting later Session IDs, acknowledged (a scope exclusion or known limitation with no later action; stored as not_needed) needs only a reason. They apply directly: each verdict changes the item status and writes an Agent-sourced audit event linked to the request; the user can reopen items in Web. Empty proposals explicitly withholds all examined items. Same idempotency key and normalized payload replays the original proposal IDs; differing payload conflicts, and so does an item that already has a verdict or an examined item resubmitted without one; an item examined earlier without a verdict can get its verdict now, while the request is pending. Once every item is examined the request completes and accepts nothing more; then open a new request with work_request_outstanding_cleanup (still-pending items are included again). Only pending requests accept new pages. Evidence and item/source eligibility are rechecked atomically: one ineligible verdict rejects the whole submission, and invalid_evidence lists every bad citation in evidenceIssues [{ itemId, sessionId, code }] (not_found_or_other_project, voided, not_finalized, not_completed, not_later_than_source, completed_in_future) next to itemIds. " +
       outstandingCleanupContract,
     inputShape: submitOutstandingCleanupProposalsInputSchema.shape,
     schema: submitOutstandingCleanupProposalsInputSchema,
@@ -1214,8 +1215,8 @@ export function createWorkIntelligenceMcpServer(
     description:
       "Open a request to propose Knowledge from a tracked project's recorded Sessions that no earlier request covered (up to 10, highest value first: confirmed decisions, recovered verification, later work built on them, repeated reads; Sessions without such signals only when no valuable one is left), or return the project's open request. The new request reports remaining counts. Returns knowledge_candidates_not_needed when no Session is left uncovered. " +
       implementationDetail,
-    inputShape: requestKnowledgeCandidatesInputSchema.shape,
-    schema: requestKnowledgeCandidatesInputSchema,
+    inputShape: mcpRequestKnowledgeCandidatesInputSchema.shape,
+    schema: mcpRequestKnowledgeCandidatesInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge candidate request.",
     run: (input) => store.requestKnowledgeCandidates(input.projectRoot),
