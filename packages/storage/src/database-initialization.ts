@@ -52,7 +52,7 @@ const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
 
 /** The migration holds the write lock through its backup, so a process that waits for it outlasts the usual 5 seconds. */
-export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
+const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
 /** The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one. */
 export function configureWorkIntelligenceDatabaseConnection(
