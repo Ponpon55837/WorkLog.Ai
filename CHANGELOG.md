@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.20] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.20.md).
+
 ### Fixed
 
 - A Knowledge page no longer misses Sessions that reach this machine late. A page recorded its review progress only as a completion-time cursor, so a Session imported from another machine or backfilled later, with a completion time before the cursor, was never offered: the page stayed "fresh" and a review-only read returned `none`. Each Session now records the local data revision at which it first arrived (`sessions.receipt_revision`) and each page records the revision it reviewed (`knowledge_pages.reviewed_through_revision`); a Session that arrived after that revision, completed before the cursor and maps to a page section by the existing link and shared-file rules is listed first with `reasons: ["late"]` (sections carry `lateSessionIds`) and counts in `newSessionCount`. The review token carries the revision at read time, and saving or `work_mark_knowledge_page_checked` (which now also accepts `reviewToken`, with `throughSessionId` optional) advances it only that far, so an import between the read and the save, or a truncated read, never marks an unlisted Session as reviewed. Unrelated old Sessions, voided Sessions and other projects never appear. Schema version 46 (migration `session-receipt-revision`) adds the two local-only columns and a partial index; existing Sessions and pages start at 0 so nothing floods after the upgrade, and the columns are never exported or part of the import plan.
