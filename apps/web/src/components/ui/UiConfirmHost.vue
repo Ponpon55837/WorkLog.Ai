@@ -10,7 +10,7 @@ const open = computed(() => Boolean(pending.value));
 </script>
 
 <template>
-  <UiDialog :open="open" :title="pending?.title ?? ''" size="sm" @close="settle(false)">
+  <UiDialog :open="open" :title="pending?.title ?? ''" size="sm" stacked @close="settle(false)">
     <p v-if="pending?.message" class="ui-confirm__message">{{ pending.message }}</p>
     <template #footer>
       <UiButton autofocus @click="settle(false)">{{ pending?.cancelLabel ?? t("common.cancel") }}</UiButton>
