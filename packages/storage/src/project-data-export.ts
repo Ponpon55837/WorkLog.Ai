@@ -21,6 +21,7 @@ export type ProjectDataTransferErrorCode =
   | "unsupported_schema"
   | "project_not_found"
   | "project_backup_failed"
+  | "import_plan_changed"
   | "export_too_large";
 
 export class ProjectDataTransferError extends Error {

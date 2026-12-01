@@ -66,6 +66,7 @@ const {
   importLoading,
   importPreview,
   importError,
+  importNotice,
   importResult,
 } = storeToRefs(projectDataTransferStore);
 const {
@@ -472,6 +473,9 @@ onBeforeUnmount(() => {
         data-testid="project-import-uploading"
       />
       <UiFlash v-if="importError" tone="danger">{{ importError }}</UiFlash>
+      <UiFlash v-if="importNotice" tone="attention" data-testid="project-import-plan-changed">{{
+        importNotice
+      }}</UiFlash>
       <div
         v-if="importResult"
         ref="resultPanel"

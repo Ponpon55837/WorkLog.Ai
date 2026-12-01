@@ -38,6 +38,7 @@ export const API_ERROR_CODES = [
   "server_restart_required",
   "project_name_mismatch",
   "project_backup_failed",
+  "import_plan_changed",
   "project_delete_failed",
   "session_not_found",
   "session_not_voided",
@@ -3962,6 +3963,8 @@ export interface ProjectDataImportInput {
   projectId?: string;
   remap?: ProjectPathRemap[];
   strategy?: ProjectDataImportStrategy;
+  /** The `planDigest` of the preview the user confirmed; an import whose plan differs is refused with `import_plan_changed`. */
+  expectedPlanDigest?: string;
 }
 
 export type ProjectDataCounts = Partial<Record<ProjectDataTable, number>>;
@@ -3998,6 +4001,8 @@ export interface ProjectDataPathRemapCount {
 
 export interface ProjectDataImportPreview {
   outcome: "project_data_import_preview";
+  /** Identifies this plan; send it back as `expectedPlanDigest` so the import runs only if the plan is still the same. */
+  planDigest: string;
   strategy: ProjectDataImportStrategy;
   additions: ProjectDataCounts;
   skipped: ProjectDataCounts;

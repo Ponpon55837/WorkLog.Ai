@@ -204,6 +204,7 @@ function restoredError(error: SerializedWorkerError): Error {
     "unsupported_schema",
     "project_not_found",
     "project_backup_failed",
+    "import_plan_changed",
     "export_too_large",
   ];
   if (transferCodes.includes(error.code as ProjectDataTransferErrorCode)) {

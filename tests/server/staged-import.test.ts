@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataImportResult, ProjectDataImportStaged } from "../../packages/core/src/index.js";
+import type {
+  ProjectDataExport,
+  ProjectDataImportPreview,
+  ProjectDataImportResult,
+  ProjectDataImportStaged,
+} from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
@@ -95,6 +100,51 @@ function rawPost(baseUrl: string, path: string, headers: Record<string, string>,
     outgoing.on("error", reject);
     outgoing.end(body);
   });
+}
+
+interface SharedSessionExports {
+  projectOnly: ProjectDataExport;
+  v1: ProjectDataExport;
+  v2: ProjectDataExport;
+}
+
+function sharedSessionExports(root: string): SharedSessionExports {
+  const source = new WorkIntelligenceStore(":memory:");
+  stores.push(source);
+  const projectRoot = join(root, "Shared-project");
+  mkdirSync(projectRoot);
+  const project = source.addProject("Shared project", projectRoot);
+  source.updateProject(project.id, { status: "tracked" });
+  const projectOnly = source.exportProjectData({ type: "all" });
+  source.finalizeSession({
+    projectRoot,
+    idempotencyKey: "shared-session",
+    title: "Shared Session",
+    summary: "First version of the summary.",
+  });
+  const v1 = source.exportProjectData({ type: "all" });
+  const v2 = structuredClone(v1);
+  const session = v2.tables.sessions[0]!;
+  session.summary = "Second version of the summary.";
+  session.updated_at = new Date(Date.parse(String(session.updated_at)) + 3_600_000).toISOString();
+  return { projectOnly, v1, v2 };
+}
+
+function sessionSummaries(store: WorkIntelligenceStore): string[] {
+  return store.exportProjectData({ type: "all" }).tables.sessions.map((row) => String(row.summary));
+}
+
+function importDirect(store: WorkIntelligenceStore, bundle: ProjectDataExport): ProjectDataImportResult {
+  return store.importProjectData({ bundle, strategy: "newer-wins" });
+}
+
+async function startApiWithShared(
+  root: string,
+): Promise<{ baseUrl: string; store: WorkIntelligenceStore; exports: SharedSessionExports }> {
+  const exports = sharedSessionExports(root);
+  const api = await startApi(join(root, "tmp"));
+  importDirect(api.store, exports.projectOnly);
+  return { ...api, exports };
 }
 
 function stagedDirectories(transferRoot: string): string[] {
@@ -439,5 +489,150 @@ describe("staged import over HTTP", () => {
     expect(stagedDirectories(transferRoot)).toEqual([]);
     const formCancel = await fetch(`${baseUrl}/api/import/staged/${id}`, { method: "DELETE" });
     expect(formCancel.status).toBe(415);
+  });
+});
+
+describe("staged import confirmation", () => {
+  describe.each([
+    ["in the API process", ":memory:"],
+    ["in the background process", "disk"],
+  ])("%s", (_name, mode) => {
+    async function setup(): Promise<{
+      baseUrl: string;
+      store: WorkIntelligenceStore;
+      transferRoot: string;
+      exports: SharedSessionExports;
+    }> {
+      const root = tempRoot();
+      const transferRoot = join(root, "tmp");
+      const exports = sharedSessionExports(root);
+      const api = await startApi(transferRoot, mode === "disk" ? join(root, "work-intelligence.sqlite") : ":memory:");
+      importDirect(api.store, exports.projectOnly);
+      return { ...api, transferRoot, exports };
+    }
+
+    it("refuses a confirmation whose preview was overtaken by another import, then confirms the new preview", async () => {
+      const { baseUrl, store, transferRoot, exports } = await setup();
+      const staged = await post<ProjectDataImportStaged>(
+        baseUrl,
+        "/api/import/staged?strategy=newer-wins",
+        JSON.stringify(exports.v2),
+      );
+      expect(staged.body.preview.additions.sessions).toBe(1);
+      expect(staged.body.preview.updates.sessions ?? 0).toBe(0);
+      const id = staged.body.stagingId;
+      const options = { strategy: "newer-wins" };
+
+      expect(importDirect(store, exports.v1).additions.sessions).toBe(1);
+      const backupsBefore = mode === "disk" ? store.listBackups() : undefined;
+
+      const stale = await post<{ code: string; error: string }>(baseUrl, `/api/import/staged/${id}`, {
+        ...options,
+        expectedPlanDigest: staged.body.preview.planDigest,
+      });
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe("import_plan_changed");
+      expect(sessionSummaries(store)).toEqual(["First version of the summary."]);
+      expect(stagedDirectories(transferRoot)).toHaveLength(1);
+      if (backupsBefore) expect(store.listBackups()).toEqual(backupsBefore);
+
+      const fresh = await post<ProjectDataImportPreview>(baseUrl, `/api/import/staged/${id}/preview`, options);
+      expect(fresh.body.additions.sessions ?? 0).toBe(0);
+      expect(fresh.body.updates.sessions).toBe(1);
+      expect(fresh.body.planDigest).not.toBe(staged.body.preview.planDigest);
+
+      const applied = await post<ProjectDataImportResult>(baseUrl, `/api/import/staged/${id}`, {
+        ...options,
+        expectedPlanDigest: fresh.body.planDigest,
+      });
+      expect(applied.status).toBe(200);
+      expect(sessionSummaries(store)).toEqual(["Second version of the summary."]);
+      expect(stagedDirectories(transferRoot)).toEqual([]);
+    });
+
+    it("still confirms when only an unrelated project changed after the preview", async () => {
+      const { baseUrl, store, transferRoot, exports } = await setup();
+      const staged = await post<ProjectDataImportStaged>(
+        baseUrl,
+        "/api/import/staged?strategy=newer-wins",
+        JSON.stringify(exports.v2),
+      );
+      const unrelatedRoot = join(transferRoot, "..", "Unrelated-project");
+      mkdirSync(unrelatedRoot);
+      const unrelated = store.addProject("Unrelated project", unrelatedRoot);
+      store.updateProject(unrelated.id, { status: "tracked" });
+      store.finalizeSession({
+        projectRoot: unrelatedRoot,
+        idempotencyKey: "unrelated-session",
+        title: "Unrelated Session",
+        summary: "Written after the preview.",
+      });
+
+      const applied = await post<ProjectDataImportResult>(baseUrl, `/api/import/staged/${staged.body.stagingId}`, {
+        strategy: "newer-wins",
+        expectedPlanDigest: staged.body.preview.planDigest,
+      });
+      expect(applied.status).toBe(200);
+      expect(sessionSummaries(store)).toContain("Second version of the summary.");
+    });
+  });
+
+  it("answers the same digest for the same choices and refuses it for another strategy", async () => {
+    const root = tempRoot();
+    const { baseUrl, store, exports } = await startApiWithShared(root);
+    const staged = await post<ProjectDataImportStaged>(
+      baseUrl,
+      "/api/import/staged?strategy=newer-wins",
+      JSON.stringify(exports.v2),
+    );
+    const id = staged.body.stagingId;
+    const again = await post<ProjectDataImportPreview>(baseUrl, `/api/import/staged/${id}/preview`, {
+      strategy: "newer-wins",
+    });
+    expect(again.body.planDigest).toBe(staged.body.preview.planDigest);
+    const merge = await post<ProjectDataImportPreview>(baseUrl, `/api/import/staged/${id}/preview`, {
+      strategy: "merge",
+    });
+    expect(merge.body.planDigest).not.toBe(staged.body.preview.planDigest);
+
+    const refused = await post<{ code: string }>(baseUrl, `/api/import/staged/${id}`, {
+      strategy: "merge",
+      expectedPlanDigest: staged.body.preview.planDigest,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("import_plan_changed");
+    expect(sessionSummaries(store)).toEqual([]);
+  });
+
+  it("applies without a digest as before, and rejects a malformed one", async () => {
+    const root = tempRoot();
+    const { baseUrl, store, exports } = await startApiWithShared(root);
+    const staged = await post<ProjectDataImportStaged>(baseUrl, "/api/import/staged", JSON.stringify(exports.v1));
+    const id = staged.body.stagingId;
+    const malformed = await post<{ code: string }>(baseUrl, `/api/import/staged/${id}`, { expectedPlanDigest: "x" });
+    expect(malformed.status).toBe(400);
+    const applied = await post<ProjectDataImportResult>(baseUrl, `/api/import/staged/${id}`, {});
+    expect(applied.status).toBe(200);
+    expect(sessionSummaries(store)).toEqual(["First version of the summary."]);
+  });
+
+  it("checks the digest on the one-shot import and preview endpoints too", async () => {
+    const root = tempRoot();
+    const { baseUrl, store, exports } = await startApiWithShared(root);
+    const preview = await post<ProjectDataImportPreview>(baseUrl, "/api/import/preview", {
+      bundle: exports.v2,
+      strategy: "newer-wins",
+    });
+    expect(preview.body.planDigest).toMatch(/^[0-9a-f]{64}$/);
+    importDirect(store, exports.v1);
+
+    const stale = await post<{ code: string }>(baseUrl, "/api/import", {
+      bundle: exports.v2,
+      strategy: "newer-wins",
+      expectedPlanDigest: preview.body.planDigest,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("import_plan_changed");
+    expect(sessionSummaries(store)).toEqual(["First version of the summary."]);
   });
 });

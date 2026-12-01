@@ -51,6 +51,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
@@ -207,6 +208,8 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_pages: ["update_requested_at"],
   knowledge_page_versions: ["created_at"],
 };
+const IMPORT_PLAN_CHANGED_MESSAGE =
+  "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
 const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
 /** Import renumbers these, so the same row on two machines never agrees on them. */
@@ -312,6 +315,8 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
 
 /** Only `validate` creates one and the planner accepts nothing else, so an unchecked bundle cannot reach it. */
 export class ValidatedProjectDataImport {
+  private digest: string | undefined;
+
   private constructor(
     public readonly input: ProjectDataImportInput,
     public readonly redactions: RedactionSummary,
@@ -366,9 +371,12 @@ export class ValidatedProjectDataImport {
   }
 
   public sourceDigest(): string {
-    const hash = createHash("sha256");
-    hashProjectDataImportInput(hash, this.input);
-    return hash.digest("hex");
+    if (this.digest === undefined) {
+      const hash = createHash("sha256");
+      hashProjectDataImportInput(hash, this.input);
+      this.digest = hash.digest("hex");
+    }
+    return this.digest;
   }
 
   public dispose(): void {
@@ -406,6 +414,7 @@ interface TransferPlan {
   decisionSets: DecisionSetPlan;
   replacedLocal: ProjectDataCounts;
   conventionsWithdrawn: number;
+  digest: string;
 }
 
 interface PlannedImport {
@@ -2638,7 +2647,19 @@ function makePlan(
   }
 
   const renumbering = planPageVersionNumbers(db, rows.knowledge_page_versions);
+  const digest = computePlanDigest({
+    source: validated.sourceDigest(),
+    entries: planDigestEntries(rows, existingRowsById),
+    extra: {
+      projectIds: [...projectIds].sort(),
+      selectedProjects,
+      autoRemaps,
+      pageVersionRenumbers: renumbering.localRenumbers,
+      removedDecisions: [...decisionSets.removeIds].sort(),
+    },
+  });
   return {
+    digest,
     strategy,
     rows,
     projectIds,
@@ -2658,6 +2679,26 @@ function makePlan(
   };
 }
 
+function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
+  if (!row) return undefined;
+  const fields = VERSION_TIME_FIELDS[table] ?? [];
+  const extra = table === "outstanding_cleanup_request_items" ? ["examined_submission_id"] : [];
+  return JSON.stringify([...fields, ...extra].map((field) => row[field] ?? null));
+}
+
+function planDigestEntries(
+  rows: TransferPlan["rows"],
+  localRows: Record<ProjectDataTable, ReadonlyMap<string, ProjectDataRow>>,
+): PlanDigestEntry[] {
+  return TABLE_ORDER.flatMap((table) =>
+    rows[table].map(({ row, disposition }) => {
+      const id = String(row.id);
+      const version = disposition === "add" ? undefined : localVersion(table, localRows[table].get(id));
+      return { table, id, action: disposition, ...(version === undefined ? {} : { localVersion: version }) };
+    }),
+  );
+}
+
 function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
@@ -2672,6 +2713,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
   const counts = countPlan(plan);
   return {
     outcome: "project_data_import_preview",
+    planDigest: plan.digest,
     strategy: plan.strategy,
     additions: counts.add,
     skipped: counts.skip,
@@ -2763,6 +2805,13 @@ function syncCurrentReportSummaries(db: DatabaseSync, summaries: readonly Projec
   for (const scope of scopes.values()) statement.run(...scope);
 }
 
+function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: TransferPlan): void {
+  const expected = validated.input.expectedPlanDigest;
+  if (expected !== undefined && expected !== plan.digest) {
+    throw new ProjectDataTransferError("import_plan_changed", IMPORT_PLAN_CHANGED_MESSAGE);
+  }
+}
+
 function dataRevision(db: DatabaseSync): number {
   const row = db.prepare("SELECT data_revision AS revision FROM change_revisions WHERE singleton = 1").get() as
     { revision?: number } | undefined;
@@ -2807,6 +2856,7 @@ export class ProjectDataTransferService {
       revision: dataRevision(this.db),
       plan: makePlan(this.db, validated),
     }));
+    assertExpectedPlan(validated, planned.plan);
     // The snapshot is taken before the write lock and after the planned state, so restoring it undoes the import.
     if (!alwaysBackUp && !planWritesData(planned.plan)) {
       return { ...planned, backedUp: this.databasePath === ":memory:" };
@@ -2822,6 +2872,7 @@ export class ProjectDataTransferService {
   ): ProjectDataImportResult | undefined {
     return runImmediateTransaction(this.db, () => {
       const plan = dataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
+      assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
       if (changed && !planned.backedUp) return undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);

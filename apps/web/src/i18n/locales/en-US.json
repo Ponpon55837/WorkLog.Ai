@@ -1305,7 +1305,8 @@
     "blockedPathHint": "Some conflicts are only a path difference; pick a new location above for each folder that was not found.",
     "useNewerWins": "Use Newer wins",
     "discardImportFile": "Discard this file",
-    "importOneFileOnly": "Only one file can be imported at a time."
+    "importOneFileOnly": "Only one file can be imported at a time.",
+    "importPlanChanged": "The data changed after you previewed it, so the import no longer matches what you reviewed and nothing was changed. The preview has been refreshed; check the new counts and confirm again."
   },
   "reports": {
     "aCustomRangeCanSpan": "A custom range can span at most {days} day.|A custom range can span at most {days} days.",
