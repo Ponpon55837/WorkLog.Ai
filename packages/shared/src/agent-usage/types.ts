@@ -124,6 +124,8 @@ export interface UsageReport {
   sessions: SessionUsage[];
   total: UsageMetrics & { sessions: number };
   skippedLines: number;
+  /** Compressed rollouts that could not be read to their end: their usage may be undercounted. */
+  unreadableFiles: number;
   codexTokenMismatches: number;
   codexTokenSourceDisagreements: number;
   codexForkedSessions: number;

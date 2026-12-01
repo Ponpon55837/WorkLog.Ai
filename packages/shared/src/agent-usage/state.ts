@@ -16,6 +16,7 @@ export interface ScanState {
   sessions: Map<string, SessionAcc>;
   total: MetricsAcc;
   skippedLines: number;
+  unreadableFiles: number;
   formats: { claudeCodeLines: number; codexLines: number };
   codexTokenMismatches: number;
   codexTokenSourceDisagreements: number;
@@ -52,6 +53,7 @@ export function createState(options: Pick<UsageScanOptions, "since" | "until" | 
     sessions: new Map(),
     total: emptyMetrics(),
     skippedLines: 0,
+    unreadableFiles: 0,
     formats: { claudeCodeLines: 0, codexLines: 0 },
     codexTokenMismatches: 0,
     codexTokenSourceDisagreements: 0,

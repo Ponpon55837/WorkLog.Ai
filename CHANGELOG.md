@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.12] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.12.md).
+
+### Fixed
+
+- Agent usage now counts Codex rollouts that Codex compressed to `.jsonl.zst` (#557). Project source discovery and folder scans only accepted `.jsonl`, so compressed conversations silently dropped out of the Usage page, `usage` and `usage:report`. Archives are now streamed through Zstandard decompression (never fully into memory, still honouring cancel and deadlines); a rollout present as both a plain file and an archive while Codex compresses it is counted once, and fork linking works whichever side is compressed. A truncated or corrupt archive no longer counts as zero usage: the rest of the scan is kept, the archive is not cached so the next scan retries it, and the report, the CLI and the Usage page say how many archives could not be fully read (new `unreadableFiles` in the usage scan response). No schema change (schema stays 45).
+
 ## [1.7.11] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.11.md).

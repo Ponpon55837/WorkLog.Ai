@@ -156,5 +156,6 @@ export function buildUsageResponse(
     durationMs: extra.durationMs,
     range: extra.range,
     problems: extra.problems,
+    unreadableFiles: report.unreadableFiles,
   };
 }

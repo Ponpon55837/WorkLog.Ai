@@ -128,6 +128,15 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
             </ul>
           </UiFlash>
 
+          <UiFlash
+            v-if="result.unreadableFiles > 0"
+            tone="attention"
+            :title="t('usage.unreadableTitle')"
+            data-testid="usage-unreadable"
+          >
+            {{ t("usage.unreadableDescription", { count: result.unreadableFiles }) }}
+          </UiFlash>
+
           <UiEmptyState
             v-if="isEmpty"
             :icon="ScanSearch"

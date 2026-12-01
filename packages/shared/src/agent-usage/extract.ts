@@ -1,10 +1,10 @@
 import { Buffer } from "node:buffer";
-import { createReadStream } from "node:fs";
 import { extractClaudeLine, isClaudeLine } from "./claude.js";
 import { isCodexLine } from "./codex.js";
-import { checkScanLimits } from "./errors.js";
+import { checkScanLimits, UsageScanAbortedError, UsageScanTimeoutError } from "./errors.js";
 import { isRecord } from "./metrics.js";
 import { normalizePath } from "./paths.js";
+import { isCompressedRollout, openRolloutStream } from "./rollout-stream.js";
 import type { ClaudeRecord } from "./types.js";
 
 interface ExtractedLines {
@@ -17,6 +17,8 @@ export interface ExtractResult extends ExtractedLines {
   offset: number;
   tail: ExtractedLines;
   bytesRead: number;
+  /** A compressed archive ended in a read or decompression error: what came before it is kept, the rest is lost. */
+  unreadable: boolean;
 }
 
 interface ExtractOptions {
@@ -38,7 +40,9 @@ function emptyLines(): ExtractedLines {
 
 export async function extractFile(path: string, options: ExtractOptions = {}): Promise<ExtractResult> {
   const { signal, deadlineMs, onCodexLine, evidence = false } = options;
-  const start = options.start ?? 0;
+  const compressed = isCompressedRollout(path);
+  // A compressed archive has no byte offsets to resume from: it is always read from its first byte.
+  const start = compressed ? 0 : (options.start ?? 0);
   const main = emptyLines();
   const strings = new Map<string, string>();
   const intern = (value: string): string => {
@@ -88,7 +92,8 @@ export async function extractFile(path: string, options: ExtractOptions = {}): P
   let pendingBytes = 0;
   let lineCount = 0;
   checkScanLimits(signal, deadlineMs);
-  const stream = createReadStream(path, { start, highWaterMark: CHUNK_BYTES });
+  let unreadable = false;
+  const stream = openRolloutStream(path, { start, highWaterMark: CHUNK_BYTES });
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       checkScanLimits(signal, deadlineMs);
@@ -115,10 +120,13 @@ export async function extractFile(path: string, options: ExtractOptions = {}): P
         if (lineCount % LIMIT_CHECK_LINES === 0) checkScanLimits(signal, deadlineMs);
       }
     }
+  } catch (error) {
+    if (!compressed || error instanceof UsageScanAbortedError || error instanceof UsageScanTimeoutError) throw error;
+    unreadable = true;
   } finally {
     stream.destroy();
   }
   const tail = emptyLines();
   if (pending.length > 0) consume(tail, Buffer.concat(pending));
-  return { ...main, codexLines: main.codexLines + tail.codexLines, offset, tail, bytesRead };
+  return { ...main, codexLines: main.codexLines + tail.codexLines, offset, tail, bytesRead, unreadable };
 }

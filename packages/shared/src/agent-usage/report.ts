@@ -43,6 +43,7 @@ const LABELS = {
     unallocated: "shared (unallocated)",
     conversations: "conversations",
     notIncluded: "not in the totals above",
+    unreadable: "unreadable compressed rollouts: {count} (usage from them may be undercounted)",
 
     basisFilePaths: "file paths",
     allocatedTo: "allocated by",
@@ -78,6 +79,7 @@ const LABELS = {
     unallocated: "共用（未分配）",
     conversations: "個對話",
     notIncluded: "未計入上方總計",
+    unreadable: "無法完整讀取的壓縮對話紀錄：{count} 個（這些對話的用量可能被低估）",
 
     basisFilePaths: "檔案路徑",
     allocatedTo: "判斷依據",
@@ -175,6 +177,9 @@ export function formatTable(report: UsageReport): string {
           `work intelligence operations: ${operations.map(([key, usage]) => `${key}=${usage.calls}/${usage.resultChars}`).join(", ")}`,
         ]),
     `work intelligence result chars: ${report.total.workIntelligenceToolResultChars}; unknown result chars: ${report.total.unknownToolResultChars}`,
+    ...(report.unreadableFiles > 0
+      ? [`unreadable compressed rollouts: ${report.unreadableFiles} (usage from them may be undercounted)`]
+      : []),
     `skipped lines: ${report.skippedLines}; lines by format: claude-code=${report.formats.claudeCodeLines}, codex=${report.formats.codexLines}`,
     ...(report.formats.codexLines > 0
       ? [
@@ -256,6 +261,7 @@ export function formatForAgent(report: UsageReport, options: ForAgentOptions = {
       `  ${session.label}: ${session.turns} ${text.turns}, ${session.toolCalls} ${text.toolCalls}, ${text.perSession} ${primary}`,
     );
   }
+  if (report.unreadableFiles > 0) out.push("", text.unreadable.replace("{count}", String(report.unreadableFiles)));
   out.push(...sharedSourceLines(report, options, text));
   out.push("", `${text.topTools}:`);
   const tools = Object.entries(total.toolCallsByName)

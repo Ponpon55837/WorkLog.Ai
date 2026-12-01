@@ -142,5 +142,6 @@ export function usageScanFixture(now = new Date()): UsageScanResponse {
     durationMs: 240,
     range: { since: new Date(now.getTime() - 7 * 86_400_000).toISOString(), until: null },
     problems: [],
+    unreadableFiles: 0,
   };
 }
