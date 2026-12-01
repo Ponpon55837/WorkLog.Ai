@@ -48,6 +48,7 @@ export {
   type RestoreDatabaseResult,
   type RestorePathRemap,
 } from "./backup.js";
+export { computePlanDigest, type PlanDigestEntry, type PlanDigestInput } from "./plan-digest.js";
 export {
   OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,
   ProjectDataTransferError,

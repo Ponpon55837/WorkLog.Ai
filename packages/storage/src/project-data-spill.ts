@@ -122,7 +122,11 @@ export function hydrateRow(row: ProjectDataRow): ProjectDataRow {
 
 export function hashProjectDataImportInput(hash: Hash, input: ProjectDataImportInput): void {
   const marker = "\u0000tables\u0000";
-  const outline = JSON.stringify({ ...input, bundle: { ...input.bundle, tables: marker } });
+  const outline = JSON.stringify({
+    ...input,
+    expectedPlanDigest: undefined,
+    bundle: { ...input.bundle, tables: marker },
+  });
   const [prefix, suffix] = outline.split(JSON.stringify(marker));
   if (prefix === undefined || suffix === undefined) throw new Error("The import outline could not be hashed.");
   hash.update(prefix);

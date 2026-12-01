@@ -1305,7 +1305,8 @@
     "blockedPathHint": "有些衝突只是路徑不同；請在上方專案列為找不到的資料夾選擇新位置。",
     "useNewerWins": "改用較新者優先",
     "discardImportFile": "放棄這個檔案",
-    "importOneFileOnly": "一次只能匯入一個檔案。"
+    "importOneFileOnly": "一次只能匯入一個檔案。",
+    "importPlanChanged": "確認前資料已變動，匯入內容與你先前看到的預覽不同，資料沒有變更。已重新產生預覽，請檢查新的件數後再確認一次。"
   },
   "reports": {
     "aCustomRangeCanSpan": "自訂期間最長 {days} 天。",

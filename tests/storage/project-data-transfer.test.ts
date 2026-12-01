@@ -2918,6 +2918,39 @@ const reads = [
   ],
 ] as const;
 
+describe("page version order import planning", () => {
+  const ordered = [
+    ["a parsed bundle", (bundle: ProjectDataExport, _root: string) => ({ bundle, strategy: "newer-wins" as const })],
+    [
+      "a streamed file",
+      (bundle: ProjectDataExport, root: string) =>
+        readProjectDataImportBytes(Buffer.from(JSON.stringify({ bundle, strategy: "newer-wins" })), {
+          envelope: "request",
+          spillPath: join(root, "ordered.spill"),
+        }),
+    ],
+  ] as const;
+
+  it.each(ordered)("orders colliding page versions by created_at from %s", (_, read) => {
+    const { machineA, machineB, pageId } = createTwoMachines();
+    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+
+    machineA.store.importProjectData(read(exportB, machineA.root));
+
+    expect(
+      readRows(
+        machineA.store,
+        "SELECT id, version FROM knowledge_page_versions WHERE page_id = ? ORDER BY version",
+        pageId,
+      ),
+    ).toEqual([
+      { id: "page-v1", version: 1 },
+      { id: "page-v2-a", version: 2 },
+      { id: "page-v2-b", version: 3 },
+    ]);
+  });
+});
+
 describe("session link import planning", () => {
   function linkedSource() {
     const source = createSource();

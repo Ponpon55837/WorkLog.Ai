@@ -51,6 +51,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
@@ -171,7 +172,7 @@ const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> 
   evidence: ["captured_at", "voided_at", "state_changed_at"],
   knowledge: ["created_at", "updated_at", "last_confirmed_at"],
   session_decisions: ["reviewed_at"],
-  knowledge_pages: ["created_at", "updated_at", "update_requested_at"],
+  knowledge_pages: ["created_at", "updated_at"],
   session_diagrams: ["created_at", "voided_at", "state_changed_at"],
   knowledge_candidate_requests: ["requested_at", "started_at", "completed_at"],
   knowledge_candidates: ["created_at", "decided_at"],
@@ -204,7 +205,29 @@ const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw
 /** An older file has no state_changed_at, so the planner derives it from the file's own void events. */
 const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   void_audit: ["occurred_at", "action"],
+  knowledge_pages: ["update_requested_at"],
+  knowledge_page_versions: ["created_at"],
 };
+const IMPORT_PLAN_CHANGED_MESSAGE =
+  "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
+const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
+const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
+/** Import renumbers these, so the same row on two machines never agrees on them. */
+const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  knowledge_page_versions: ["version"],
+};
+/** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
+const PAGE_BODY_COLUMNS: readonly string[] = [
+  "sections_json",
+  "sourced_through",
+  "last_author",
+  "covered_through_completed_at",
+  "covered_through_session_id",
+];
+const PAGE_IDENTITY_COLUMNS: readonly string[] = ["project_id", "slug", "created_at"];
+const PAGE_NON_BODY_COLUMNS: readonly string[] = projectDataExportTableColumns.knowledge_pages.filter(
+  (column) => !PAGE_BODY_COLUMNS.includes(column),
+);
 /** A streamed import spills every other long value; project-data-import-stream.test.ts fails on a planner read of one. */
 const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "status",
@@ -296,6 +319,7 @@ export class ValidatedProjectDataImport {
     public readonly input: ProjectDataImportInput,
     public readonly redactions: RedactionSummary,
     private readonly spill?: ProjectDataSpill,
+    private readonly content: { digest?: string } = {},
   ) {}
 
   /** Not exported from the package: only the streaming reader may vouch for an input this way. */
@@ -342,13 +366,32 @@ export class ValidatedProjectDataImport {
         `匯入選項格式錯誤：${firstIssueMessage(parsed.error.issues)}`,
       );
     }
-    return new ValidatedProjectDataImport({ bundle: this.input.bundle, ...parsed.data }, this.redactions, this.spill);
+    return new ValidatedProjectDataImport(
+      { bundle: this.input.bundle, ...parsed.data },
+      this.redactions,
+      this.spill,
+      this.content,
+    );
   }
 
   public sourceDigest(): string {
     const hash = createHash("sha256");
     hashProjectDataImportInput(hash, this.input);
     return hash.digest("hex");
+  }
+
+  /**
+   * What a plan is made from: the file's content and the options that change the plan, however the request spelled
+   * them, so a confirmation matches its preview even when one omits an option the other sends with its default.
+   */
+  public planSource(): string {
+    if (this.content.digest === undefined) {
+      const hash = createHash("sha256");
+      hashProjectDataImportInput(hash, { bundle: this.input.bundle });
+      this.content.digest = hash.digest("hex");
+    }
+    const remap = (this.input.remap ?? []).map((entry) => [entry.from, entry.to]);
+    return JSON.stringify([this.content.digest, this.input.strategy ?? "merge", remap]);
   }
 
   public dispose(): void {
@@ -386,6 +429,7 @@ interface TransferPlan {
   decisionSets: DecisionSetPlan;
   replacedLocal: ProjectDataCounts;
   conventionsWithdrawn: number;
+  digest: string;
 }
 
 interface PlannedImport {
@@ -751,12 +795,12 @@ function sameComparableColumns(
   table: ProjectDataTable,
   left: ProjectDataRow,
   right: ProjectDataRow,
-  ignoredColumn?: string,
+  ignored: readonly string[],
 ): boolean {
   const derived = LOCAL_DERIVED_FIELDS[table];
   const paths = PATH_COLUMNS[table];
   for (const column of projectDataExportTableColumns[table]) {
-    if (column === ignoredColumn) continue;
+    if (ignored.includes(column)) continue;
     const leftValue = projectDataColumnValue(table, left, column);
     const rightValue = projectDataColumnValue(table, right, column);
     if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue)) continue;
@@ -779,15 +823,16 @@ function equalRows(
   table: ProjectDataTable,
   local: ProjectDataRow,
   light: ProjectDataRow,
-  ignoredColumn?: string,
+  ignoredColumns: readonly string[] = [],
 ): boolean {
   const imported = hydrateRow(light);
-  if (sameComparableColumns(table, local, imported, ignoredColumn)) {
+  const ignored = [...(REASSIGNED_COLUMNS[table] ?? []), ...ignoredColumns];
+  if (sameComparableColumns(table, local, imported, ignored)) {
     return true;
   }
   return (
     REDACTABLE_FIELDS[table] !== undefined &&
-    sameComparableColumns(table, redactRow(table, local).row, imported, ignoredColumn)
+    sameComparableColumns(table, redactRow(table, local).row, imported, ignored)
   );
 }
 
@@ -1536,21 +1581,6 @@ function belongsToAnotherOwner(table: ProjectDataTable, current: ProjectDataRow,
   );
 }
 
-/** Marking a page checked moves checked_through_session_id but not updated_at. */
-function differsOnlyInCheckedCursor(current: ProjectDataRow, light: ProjectDataRow): boolean {
-  const imported = hydrateRow(light);
-  return projectDataExportTableColumns.knowledge_pages.every(
-    (column) =>
-      column === "checked_through_session_id" ||
-      sameColumnValue(
-        "knowledge_pages",
-        column,
-        projectDataColumnValue("knowledge_pages", current, column),
-        projectDataColumnValue("knowledge_pages", imported, column),
-      ),
-  );
-}
-
 function sessionCompletedAt(
   db: DatabaseSync,
   sessionId: string,
@@ -1581,22 +1611,221 @@ function importedCursorIsAhead(
   return (importedAt.localeCompare(localAt) || importedId.localeCompare(localId)) > 0;
 }
 
-/** The cursor merges as "the later of the two" and never moves back; merge (add-only) leaves it as it is. */
-function planCheckedCursor(
+interface PageVersionEntry {
+  id: string;
+  version: number;
+  createdAt: string;
+  author: () => string | undefined;
+  content: () => string;
+  row?: ProjectDataRow;
+}
+
+interface PageHistory {
+  local: PageVersionEntry[];
+  added: PageVersionEntry[];
+}
+
+type OrderedPageVersion = PageVersionEntry & { next: number };
+
+function versionTime(value: ProjectDataValue | undefined): number {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** Colliding numbers are reassigned by creation time; without a collision every version keeps its number. */
+function orderPageVersions(versions: readonly PageVersionEntry[]): {
+  ordered: OrderedPageVersion[];
+  collides: boolean;
+} {
+  const collides = new Set(versions.map((version) => version.version)).size < versions.length;
+  const sorted = [...versions].sort(
+    collides
+      ? (left, right) => versionTime(left.createdAt) - versionTime(right.createdAt) || left.id.localeCompare(right.id)
+      : (left, right) => left.version - right.version,
+  );
+  return {
+    ordered: sorted.map((version, index) => ({ ...version, next: collides ? index + 1 : version.version })),
+    collides,
+  };
+}
+
+function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
+  return {
+    id: String(row.id),
+    version: Number(row.version),
+    createdAt: String(row.created_at),
+    author: () => String(hydrateRow(row).author),
+    content: () => {
+      const full = hydrateRow(row);
+      return JSON.stringify([full.title, full.question, full.sections_json]);
+    },
+    row,
+  };
+}
+
+function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly ProjectDataRow[]): PageHistory {
+  const stored = db
+    .prepare(
+      `SELECT id, version, created_at, author, idempotency_key, title, question, sections_json
+       FROM knowledge_page_versions WHERE page_id = ?`,
+    )
+    .all(pageId) as Array<{
+    id: string;
+    version: number;
+    created_at: string;
+    author: string;
+    idempotency_key: string | null;
+    title: string;
+    question: string;
+    sections_json: string;
+  }>;
+  const takenIds = new Set(stored.map((version) => version.id));
+  const takenKeys = new Set(
+    stored.flatMap((version) => (version.idempotency_key === null ? [] : [version.idempotency_key])),
+  );
+  const added: PageVersionEntry[] = [];
+  for (const row of importedRows) {
+    const key = typeof row.idempotency_key === "string" ? row.idempotency_key : undefined;
+    if (takenIds.has(String(row.id)) || (key !== undefined && takenKeys.has(key))) continue;
+    if (key !== undefined) takenKeys.add(key);
+    added.push(importedVersionEntry(row));
+  }
+  return {
+    local: stored.map((version) => ({
+      id: version.id,
+      version: version.version,
+      createdAt: version.created_at,
+      author: () => version.author,
+      content: () => JSON.stringify([version.title, version.question, version.sections_json]),
+    })),
+    added,
+  };
+}
+
+/** Undefined when the order of the newest versions cannot be proven from their creation times. */
+function newestPageVersion(history: PageHistory): OrderedPageVersion | undefined {
+  const { ordered, collides } = orderPageVersions([...history.local, ...history.added]);
+  const newest = ordered.at(-1);
+  if (!newest || !collides) return newest;
+  if (ordered.some((version) => !Number.isFinite(Date.parse(version.createdAt)))) return undefined;
+  const previous = ordered.at(-2);
+  const tied = previous !== undefined && versionTime(previous.createdAt) === versionTime(newest.createdAt);
+  return tied && previous.content() !== newest.content() ? undefined : newest;
+}
+
+/** The imported body is a version this machine already holds and has since moved past, so there is nothing to take. */
+function importedBodyIsSettledHistory(
+  history: PageHistory,
+  imported: ProjectDataRow,
+  importedVersions: readonly ProjectDataRow[],
+): boolean {
+  const source = importedVersions.find((version) => Number(version.version) === Number(imported.version));
+  const newest = orderPageVersions(history.local).ordered.at(-1);
+  return (
+    source !== undefined &&
+    newest !== undefined &&
+    newest.id !== String(source.id) &&
+    history.local.some((version) => version.id === String(source.id))
+  );
+}
+
+function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDataValue | undefined): boolean {
+  return typeof imported === "string" && (typeof local !== "string" || versionTime(imported) > versionTime(local));
+}
+
+/** The later pending request survives, unless a web save made after it answered it. */
+function mergedUpdateRequest(
+  current: ProjectDataRow,
+  imported: ProjectDataRow,
+  newest: OrderedPageVersion | undefined,
+): ProjectDataValue {
+  const requests = [current.update_requested_at, imported.update_requested_at].filter(
+    (value): value is string => typeof value === "string" && value !== "",
+  );
+  if (requests.length === 0) return null;
+  const latest = requests.reduce((best, value) => (versionTime(value) > versionTime(best) ? value : best));
+  const answered = newest?.author() === "web" && versionTime(newest.createdAt) >= versionTime(latest);
+  return answered ? null : latest;
+}
+
+const PAGE_UNPROVABLE_ORDER_REASON = "無法判斷兩台電腦的版本先後，保留本機正文。";
+
+/**
+ * The body (sections, sources, version number) follows the newest history version, the pending update request and
+ * the checked cursor merge on their own, so a later request never makes an older body win.
+ */
+function planKnowledgePage(
   db: DatabaseSync,
   current: ProjectDataRow,
   row: ProjectDataRow,
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
   importedSessionCompletedAt: ReadonlyMap<string, string>,
-): void {
-  if (!importedCursorIsAhead(db, current, row, importedSessionCompletedAt)) {
+  importedVersions: readonly ProjectDataRow[],
+): boolean {
+  const imported = hydrateRow(row);
+  const sameIdentity = PAGE_IDENTITY_COLUMNS.every(
+    (column) => (projectDataColumnValue("knowledge_pages", current, column) ?? null) === (imported[column] ?? null),
+  );
+  if (!sameIdentity) return false;
+  const sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
+  let importedBody = false;
+  let newest: OrderedPageVersion | undefined;
+  if (!sameBody) {
+    const history = pageHistoryOf(db, String(current.id), importedVersions);
+    if (history.added.length > 0) {
+      newest = newestPageVersion(history);
+      if (!newest) {
+        addPlan("knowledge_pages", row, "conflict", PAGE_UNPROVABLE_ORDER_REASON, "content");
+        return true;
+      }
+      importedBody = newest.row !== undefined;
+    } else if (!importedBodyIsSettledHistory(history, imported, importedVersions)) {
+      const localRank = versionRank("knowledge_pages", current);
+      const importedRank = versionRank("knowledge_pages", row);
+      if (localRank === undefined || importedRank === undefined || localRank === importedRank) {
+        addPlan("knowledge_pages", row, "conflict", CONTENT_DIFFERS_REASON, "content");
+        return true;
+      }
+      importedBody = importedRank > localRank;
+    }
+  }
+  if (importedBody && strategy !== "newer-wins") {
+    addPlan("knowledge_pages", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+    return true;
+  }
+  const merged: ProjectDataRow = { ...row };
+  const importedRowIsNewer = laterTimestamp(current.updated_at, imported.updated_at);
+  for (const column of projectDataExportTableColumns.knowledge_pages) {
+    if (column === "id" || column === "project_id") continue;
+    const local = projectDataColumnValue("knowledge_pages", current, column) ?? null;
+    if (PAGE_BODY_COLUMNS.includes(column)) {
+      if (!importedBody) merged[column] = local;
+    } else if (column === "version") {
+      merged[column] = importedBody
+        ? (imported.version ?? null)
+        : sameBody
+          ? Math.max(Number(local), Number(imported.version))
+          : local;
+    } else if (column === "title" || column === "question" || column === "updated_at") {
+      merged[column] = importedRowIsNewer ? (imported[column] ?? null) : local;
+    } else if (column === "update_requested_at") {
+      merged[column] = mergedUpdateRequest(current, imported, newest);
+    } else if (column === "checked_through_session_id") {
+      const importedCursor =
+        importedBody || (sameBody && importedCursorIsAhead(db, current, row, importedSessionCompletedAt));
+      merged[column] = importedCursor ? (imported[column] ?? null) : local;
+    } else {
+      merged[column] = importedBody ? (imported[column] ?? null) : local;
+    }
+  }
+  if (equalRows("knowledge_pages", current, merged)) {
     addPlan("knowledge_pages", row, "keep");
-    return;
+    return true;
   }
   if (strategy !== "newer-wins") {
     addPlan("knowledge_pages", row, "skip");
-    return;
+    return true;
   }
   if (belongsToAnotherOwner("knowledge_pages", current, row)) {
     addPlan(
@@ -1606,9 +1835,10 @@ function planCheckedCursor(
       "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。",
       "dependency",
     );
-    return;
+    return true;
   }
-  addPlan("knowledge_pages", row, "update");
+  addPlan("knowledge_pages", merged, "update");
+  return true;
 }
 
 interface EvidenceVoidEvent {
@@ -1670,7 +1900,7 @@ function compareVoidState(
   if (Boolean(current.voided_at) !== Boolean(row.voided_at)) {
     return localAt === undefined || importedAt === undefined ? "unprovable" : undefined;
   }
-  if (!equalRows(table, current, row, "state_changed_at")) return undefined;
+  if (!equalRows(table, current, row, ["state_changed_at"])) return undefined;
   if (importedAt === undefined) return "keep";
   return localAt === undefined || versionTime(importedAt) > versionTime(localAt) ? "update" : "keep";
 }
@@ -1686,13 +1916,24 @@ function planExistingRow(
   onConventionWithdrawn: (projectId: string) => void,
   releasedIds: ReadonlySet<string> = NO_IDS,
   followsSession = false,
+  importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
 ): void {
   if (equalRows(table, current, row)) {
     addPlan(table, row, "skip");
     return;
   }
-  if (table === "knowledge_pages" && differsOnlyInCheckedCursor(current, row)) {
-    planCheckedCursor(db, current, row, strategy, addPlan, importedSessionCompletedAt);
+  if (
+    table === "knowledge_pages" &&
+    planKnowledgePage(
+      db,
+      current,
+      row,
+      strategy,
+      addPlan,
+      importedSessionCompletedAt,
+      importedPageVersions.get(String(row.id)) ?? [],
+    )
+  ) {
     return;
   }
   const full = hydrateRow(row);
@@ -1740,7 +1981,7 @@ function planExistingRow(
   }
   if (order === "newer") {
     if (strategy !== "newer-wins" && !followsSession) {
-      addPlan(table, row, "conflict", "匯入資料較新；選擇「較新者優先」即可更新本機資料。", "newer_content");
+      addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
       return;
     }
     if (belongsToAnotherOwner(table, current, row)) {
@@ -1760,7 +2001,7 @@ function planExistingRow(
     addPlan(table, row, "update");
     return;
   }
-  addPlan(table, row, "conflict", "相同 ID 的既有資料內容不同。", "content");
+  addPlan(table, row, "conflict", CONTENT_DIFFERS_REASON, "content");
 }
 
 /** `full` carries the columns a streamed file keeps out of the planner row; the result is written to `row`. */
@@ -1785,11 +2026,6 @@ function withdrawConventionOnUpdate(current: ProjectDataRow, full: ProjectDataRo
   return true;
 }
 
-function versionTime(value: ProjectDataValue | undefined): number {
-  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(time) ? time : 0;
-}
-
 function planPageVersionNumbers(
   db: DatabaseSync,
   plannedVersions: PlannedRow[],
@@ -1806,7 +2042,7 @@ function planPageVersionNumbers(
   if (addedByPage.size === 0) {
     return { localRenumbers, count: 0 };
   }
-  const localByPage = new Map<string, Array<{ id: string; version: number; created_at: string }>>();
+  const localByPage = new Map<string, PageVersionEntry[]>();
   const localRows = db
     .prepare(
       `SELECT id, page_id, version, created_at FROM knowledge_page_versions
@@ -1819,35 +2055,26 @@ function planPageVersionNumbers(
     created_at: string;
   }>;
   for (const local of localRows) {
+    const entry: PageVersionEntry = {
+      id: local.id,
+      version: local.version,
+      createdAt: local.created_at,
+      author: () => undefined,
+      content: () => "",
+    };
     const list = localByPage.get(local.page_id);
-    if (list) list.push(local);
-    else localByPage.set(local.page_id, [local]);
+    if (list) list.push(entry);
+    else localByPage.set(local.page_id, [entry]);
   }
   let count = 0;
   for (const [pageId, added] of addedByPage) {
-    const locals = localByPage.get(pageId) ?? [];
-    const versions: Array<{ id: string; version: number; createdAt: string; row?: ProjectDataRow }> = [
-      ...locals.map((local) => ({ id: local.id, version: local.version, createdAt: local.created_at })),
-      ...added.map((row) => ({
-        id: String(row.id),
-        version: Number(row.version),
-        createdAt: String(row.created_at),
-        row,
-      })),
-    ];
-    const seen = new Set<number>();
-    const collides = versions.some((version) => seen.size === seen.add(version.version).size);
-    if (!collides) continue;
-    versions.sort(
-      (left, right) => versionTime(left.createdAt) - versionTime(right.createdAt) || left.id.localeCompare(right.id),
-    );
-    versions.forEach((version, index) => {
-      const next = index + 1;
-      if (version.version === next) return;
+    const { ordered } = orderPageVersions([...(localByPage.get(pageId) ?? []), ...added.map(importedVersionEntry)]);
+    for (const version of ordered) {
+      if (version.version === version.next) continue;
       count += 1;
-      if (version.row) version.row.version = next;
-      else localRenumbers.push({ id: version.id, version: next });
-    });
+      if (version.row) version.row.version = version.next;
+      else localRenumbers.push({ id: version.id, version: version.next });
+    }
   }
   return { localRenumbers, count };
 }
@@ -2261,6 +2488,13 @@ function makePlan(
       cleanupProposalReferences,
       parentOwners,
     );
+  const importedPageVersions = new Map<string, ProjectDataRow[]>();
+  for (const version of selectedBundle.tables.knowledge_page_versions) {
+    const pageId = String(version.page_id);
+    const list = importedPageVersions.get(pageId);
+    if (list) list.push(version);
+    else importedPageVersions.set(pageId, [version]);
+  }
   let decisionSets = emptyDecisionSets();
   for (const table of TABLE_ORDER) {
     if (table === "projects") {
@@ -2337,6 +2571,7 @@ function makePlan(
           },
           decisionSets.releasedLocalIds,
           table === "session_decisions" && decisionSets.followUpdateIds.has(id),
+          importedPageVersions,
         );
         continue;
       }
@@ -2427,7 +2662,19 @@ function makePlan(
   }
 
   const renumbering = planPageVersionNumbers(db, rows.knowledge_page_versions);
+  const digest = computePlanDigest({
+    source: validated.planSource(),
+    entries: planDigestEntries(rows, existingRowsById),
+    extra: {
+      projectIds: [...projectIds].sort(),
+      selectedProjects,
+      autoRemaps,
+      pageVersionRenumbers: renumbering.localRenumbers,
+      removedDecisions: [...decisionSets.removeIds].sort(),
+    },
+  });
   return {
+    digest,
     strategy,
     rows,
     projectIds,
@@ -2447,6 +2694,26 @@ function makePlan(
   };
 }
 
+function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
+  if (!row) return undefined;
+  const fields = VERSION_TIME_FIELDS[table] ?? [];
+  const extra = table === "outstanding_cleanup_request_items" ? ["examined_submission_id"] : [];
+  return JSON.stringify([...fields, ...extra].map((field) => row[field] ?? null));
+}
+
+function planDigestEntries(
+  rows: TransferPlan["rows"],
+  localRows: Record<ProjectDataTable, ReadonlyMap<string, ProjectDataRow>>,
+): PlanDigestEntry[] {
+  return TABLE_ORDER.flatMap((table) =>
+    rows[table].map(({ row, disposition }) => {
+      const id = String(row.id);
+      const version = disposition === "add" ? undefined : localVersion(table, localRows[table].get(id));
+      return { table, id, action: disposition, ...(version === undefined ? {} : { localVersion: version }) };
+    }),
+  );
+}
+
 function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
@@ -2461,6 +2728,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
   const counts = countPlan(plan);
   return {
     outcome: "project_data_import_preview",
+    planDigest: plan.digest,
     strategy: plan.strategy,
     additions: counts.add,
     skipped: counts.skip,
@@ -2552,6 +2820,13 @@ function syncCurrentReportSummaries(db: DatabaseSync, summaries: readonly Projec
   for (const scope of scopes.values()) statement.run(...scope);
 }
 
+function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: TransferPlan): void {
+  const expected = validated.input.expectedPlanDigest;
+  if (expected !== undefined && expected !== plan.digest) {
+    throw new ProjectDataTransferError("import_plan_changed", IMPORT_PLAN_CHANGED_MESSAGE);
+  }
+}
+
 function dataRevision(db: DatabaseSync): number {
   const row = db.prepare("SELECT data_revision AS revision FROM change_revisions WHERE singleton = 1").get() as
     { revision?: number } | undefined;
@@ -2596,6 +2871,7 @@ export class ProjectDataTransferService {
       revision: dataRevision(this.db),
       plan: makePlan(this.db, validated),
     }));
+    assertExpectedPlan(validated, planned.plan);
     // The snapshot is taken before the write lock and after the planned state, so restoring it undoes the import.
     if (!alwaysBackUp && !planWritesData(planned.plan)) {
       return { ...planned, backedUp: this.databasePath === ":memory:" };
@@ -2611,6 +2887,7 @@ export class ProjectDataTransferService {
   ): ProjectDataImportResult | undefined {
     return runImmediateTransaction(this.db, () => {
       const plan = dataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
+      assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
       if (changed && !planned.backedUp) return undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);

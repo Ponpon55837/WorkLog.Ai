@@ -49,6 +49,7 @@ const stagedHeader = {
 };
 const importPreview = {
   outcome: "project_data_import_preview",
+  planDigest: "a".repeat(64),
   strategy: "newer-wins",
   additions: { projects: 1 },
   skipped: {},
@@ -238,7 +239,7 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
     return jsonResponse({ error: "暫存的匯入檔已過期或不存在；請重新選擇檔案。", code: "not_found" }, 404);
   }
   if (url.pathname === "/api/import/staged/stage-1/preview" && method === "POST") {
-    return { ...importPreview, additions: { projects: 5 } };
+    return { ...importPreview, additions: { projects: 5 }, planDigest: "b".repeat(64) };
   }
   if (url.pathname === "/api/import/staged/stage-1" && method === "POST") {
     return {
@@ -705,6 +706,7 @@ describe("resource stores", () => {
       );
       expect(harness.calls.find((call) => call.url.pathname === "/api/import/staged/stage-1")?.body).toEqual({
         strategy: "newer-wins",
+        expectedPlanDigest: importPreview.planDigest,
       });
       expect(harness.count("/api/import", "POST")).toBe(0);
       await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith({ key: ["projects"], exact: true }));
@@ -833,6 +835,66 @@ describe("resource stores", () => {
         harness.calls.filter((call) => call.method === "POST" && call.url.pathname === "/api/import/staged/stage-1"),
       ).toHaveLength(2);
       expect(pathsOf("DELETE")).toEqual([]);
+    });
+
+    it("sends the digest of the preview on screen, and the new one after the choices change", async () => {
+      const store = useProjectDataTransferStore();
+      await store.loadImportFile(exportFile());
+      store.importProjectId = "project-2";
+      await vi.waitFor(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
+      await store.applyProjectDataImport();
+      expect(harness.calls.find((call) => call.url.pathname === "/api/import/staged/stage-1")?.body).toEqual({
+        projectId: "project-2",
+        strategy: "newer-wins",
+        expectedPlanDigest: "b".repeat(64),
+      });
+    });
+
+    it("keeps the choices, previews again and asks for another confirmation when the plan changed", async () => {
+      const store = useProjectDataTransferStore();
+      await store.loadImportFile(exportFile());
+      store.importStrategy = "merge";
+      await vi.waitFor(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
+      const previewsBefore = harness.count("/api/import/staged/stage-1/preview", "POST");
+      harness.setResponder((request) =>
+        request.method === "POST" && request.url.pathname === "/api/import/staged/stage-1"
+          ? jsonResponse({ error: "資料已變動。", code: "import_plan_changed" }, 409)
+          : resourceResponder(request),
+      );
+
+      await store.applyProjectDataImport();
+
+      expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(previewsBefore + 1);
+      expect(store.importStrategy).toBe("merge");
+      expect(store.importFileName).toBe("work.json");
+      expect(store.importPreview).not.toBeNull();
+      expect(store.importNotice).toBe(t("projects.importPlanChanged"));
+      expect(store.importError).toBe("");
+      expect(store.importLoading).toBe(false);
+      expect(pathsOf("DELETE")).toEqual([]);
+
+      harness.setResponder(resourceResponder);
+      await store.applyProjectDataImport();
+      expect(store.importNotice).toBe("");
+      expect(store.importResult?.changed).toBe(true);
+    });
+
+    it("shows the preview failure instead of the notice when the refreshed preview fails too", async () => {
+      const store = useProjectDataTransferStore();
+      await store.loadImportFile(exportFile());
+      harness.setResponder((request) => {
+        if (request.method !== "POST") return resourceResponder(request);
+        if (request.url.pathname === "/api/import/staged/stage-1") {
+          return jsonResponse({ error: "資料已變動。", code: "import_plan_changed" }, 409);
+        }
+        if (request.url.pathname === "/api/import/staged/stage-1/preview") {
+          return jsonResponse({ error: "boom", code: "internal_error" }, 500);
+        }
+        return resourceResponder(request);
+      });
+      await store.applyProjectDataImport();
+      expect(store.importNotice).toBe("");
+      expect(store.importError).not.toBe("");
     });
 
     it("resets and shows the server message when the staged file expired during preview", async () => {

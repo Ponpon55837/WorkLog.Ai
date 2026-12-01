@@ -148,36 +148,51 @@ export function survivingTree<T extends TreeProcess>(tracked: Map<number, T>, li
 }
 
 /**
- * Whether `candidate` belongs to a Firefox background task: its nearest ancestor that is a browser executable (walking
- * parent pids through `processes`) is Firefox in background-task mode whose command line does not name the Dashboard. Such
- * a task may start its own `-contentproc` children, which carry no `--backgroundtask` token. A child of a normal browser
- * main process, already running or not, is not excluded: `shell.openExternal` into a running browser shows up exactly as a
- * new child there. An ancestor created after any process below it on the walk is a reused pid, and the walk stops there.
+ * The ancestors of `start`, nearest first, found by walking parent pids through `processes`. The walk stops at a missing
+ * parent, at a cycle, and at an ancestor created after any process below it on the walk (a reused pid: Windows keeps a dead
+ * parent's pid as `ppid`). Each ancestor is compared with the earliest creation time on the walk, not only with its direct
+ * child, so the check also holds across a process whose time is unknown.
+ */
+function verifiedAncestors<T extends TreeProcess>(start: T, processes: readonly T[]): T[] {
+  const byPid = new Map(processes.map((member) => [member.pid, member]));
+  const visited = new Set<number>([start.pid]);
+  const ancestors: T[] = [];
+  let child = start;
+  let earliest = start.startedAt;
+  for (;;) {
+    const parent = byPid.get(child.ppid);
+    if (!parent || visited.has(parent.pid)) return ancestors;
+    if (
+      earliest !== undefined &&
+      parent.startedAt !== undefined &&
+      earliest + CHILD_CLOCK_TOLERANCE_MS < parent.startedAt
+    )
+      return ancestors;
+    if (parent.startedAt !== undefined)
+      earliest = earliest === undefined ? parent.startedAt : Math.min(earliest, parent.startedAt);
+    visited.add(parent.pid);
+    ancestors.push(parent);
+    child = parent;
+  }
+}
+
+/**
+ * Whether `candidate` belongs to a Firefox background task: its nearest ancestor that is a browser executable (see
+ * `verifiedAncestors`) is Firefox in background-task mode whose command line does not name the Dashboard. Such a task may
+ * start its own `-contentproc` children, which carry no `--backgroundtask` token. A child of a normal browser main process,
+ * already running or not, is not excluded: `shell.openExternal` into a running browser shows up exactly as a new child there.
  */
 export function inFirefoxBackgroundTask(
   candidate: TreeProcess & BrowserCandidate,
   processes: ReadonlyArray<TreeProcess & BrowserCandidate>,
   dashboardPort?: number,
 ): boolean {
-  const visited = new Set<number>([candidate.pid]);
-  let child = candidate;
-  // The earliest known creation time on the walk so far: every ancestor must be older than each of its descendants, so
-  // an ancestor is checked against it, also across a process whose time is unknown.
-  let earliest = candidate.startedAt;
-  for (;;) {
-    const parent = processes.find((member) => member.pid === child.ppid);
-    if (!parent || visited.has(parent.pid)) return false;
-    if (earliest !== undefined && parent.startedAt !== undefined && earliest < parent.startedAt) {
-      return false; // created after one of its supposed descendants: that parent pid was reused
-    }
-    if (BROWSER_COMMANDS.test(parent.executable ?? parent.commandLine)) {
-      return isFirefoxBackgroundTask(parent) && !namesDashboard(parent.commandLine, dashboardPort);
-    }
-    if (parent.startedAt !== undefined)
-      earliest = earliest === undefined ? parent.startedAt : Math.min(earliest, parent.startedAt);
-    visited.add(parent.pid);
-    child = parent;
-  }
+  const browser = verifiedAncestors(candidate, processes).find((ancestor) =>
+    BROWSER_COMMANDS.test(ancestor.executable ?? ancestor.commandLine),
+  );
+  return (
+    browser !== undefined && isFirefoxBackgroundTask(browser) && !namesDashboard(browser.commandLine, dashboardPort)
+  );
 }
 
 /** Seconds from `ps` elapsed time (`[[dd-]hh:]mm:ss`); undefined when it does not parse. */
@@ -240,9 +255,9 @@ function namesRun(commandLine: string, markers: RunMarkers, windows: boolean): b
 }
 
 /**
- * The pids a test must never end. Always: pids 0 and 4, `ownPid` and its ancestor chain (Windows keeps a dead parent's
- * pid as `ppid`, so a walked tree can reach the runner). Also every process created before `runStartedAt`, unless its
- * command line names this run (its sandbox root or Dashboard port), which a process older than the run cannot do.
+ * The pids a test must never end. Always: pids 0 and 4, `ownPid` and its verified ancestors (see `verifiedAncestors`), so
+ * a process that reuses a dead ancestor's pid is not protected. Also every process created before `runStartedAt`, unless
+ * its command line names this run (its sandbox root or Dashboard port), which a process older than the run cannot do.
  */
 export function protectedProcessIds(
   processes: readonly ProtectedProcess[],
@@ -252,12 +267,8 @@ export function protectedProcessIds(
   windows = false,
 ): ProtectionDecision {
   const kept = new Set<number>([0, 4, ownPid]);
-  const byPid = new Map(processes.map((candidate) => [candidate.pid, candidate]));
-  let current = byPid.get(ownPid);
-  while (current && !kept.has(current.ppid)) {
-    kept.add(current.ppid);
-    current = byPid.get(current.ppid);
-  }
+  const own = processes.find((candidate) => candidate.pid === ownPid);
+  if (own) for (const ancestor of verifiedAncestors(own, processes)) kept.add(ancestor.pid);
   const olderThanRun = new Map<number, { startedAt: number; runStartedAt: number }>();
   for (const candidate of processes) {
     if (kept.has(candidate.pid)) continue;

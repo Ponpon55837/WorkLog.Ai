@@ -28,6 +28,10 @@ function isStagedImportGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404 && error.code === "not_found";
 }
 
+function isImportPlanChanged(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.code === "import_plan_changed";
+}
+
 function stagedImportErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.status > 0 && error.code !== "malformed_response") return error.message;
   return errorMessage(error, fallback);
@@ -50,6 +54,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importApplying = ref(false);
   const portableExporting = ref(false);
   const importError = ref("");
+  const importNotice = ref("");
   const importResult = ref<ProjectDataImportResult | null>(null);
   const transferError = ref("");
   let uploadRequestId = 0;
@@ -120,6 +125,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importProjectId.value = "";
     importRemaps.value = [];
     importResult.value = null;
+    importNotice.value = "";
     importUploading.value = false;
     previewedChoices = "";
   }
@@ -280,16 +286,22 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
 
     importApplying.value = true;
     importError.value = "";
+    importNotice.value = "";
     try {
       const result = await importProjectDataMutation.mutateAsync({
         stagingId,
-        options: currentOptions(),
+        options: { ...currentOptions(), expectedPlanDigest: preview.planDigest },
       });
       // The API removes the staged file after a successful import, so nothing is left to discard.
       resetImportFile(false);
       importResult.value = result;
     } catch (error) {
-      handleStagedImportError(error, t("projects.couldNotImportProjectData"));
+      if (isImportPlanChanged(error)) {
+        await previewProjectDataImport();
+        if (!importError.value) importNotice.value = t("projects.importPlanChanged");
+      } else {
+        handleStagedImportError(error, t("projects.couldNotImportProjectData"));
+      }
     } finally {
       importApplying.value = false;
     }
@@ -405,6 +417,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importLoading,
     importPreview,
     importError,
+    importNotice,
     importResult,
     loadImportFile,
     refuseMultipleImportFiles,

@@ -37,6 +37,7 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 
 - **訊息目錄**：`tests/web/i18n/catalog.test.ts` 確認 `zh-TW.json` 與 `en-US.json` 的 key 與 `{placeholder}` 完全一致、沒有空字串、沒有已不再使用的 key，且 `apps/web/src` 裡沒有寫死的中文字串（只允許 `資料不足` 這類資料標記）。不存在的 key 由型別檢查擋下（`t()` 只接受 `MessageKey`）。同一檔案也測試插值、單複數與常數標籤表隨語系切換。
 - **測試也不寫死介面文字**：單元測試以 `t("key", 參數)` 取得預期文字；E2E 以 `tests/e2e/helpers/i18n.ts` 的 `tt()`、`ttPattern()`、`textIn()` 從同一份 JSON 取字。`tests/web/i18n/e2e-copy.test.ts` 會在 spec 把中文直接傳給 locator 或文字斷言時失敗（伺服器與 fixture 寫入的資料除外）。
+- **virtual list 的列不一定在 DOM**：多個 spec 共用同一個資料庫，目標列可能在可視範圍外而未被渲染。依文字找 virtual list 的列時，使用 `tests/e2e/helpers/virtual-list.ts` 的 `scrollVirtualListToRow()`，不要直接對列做 `filter({ hasText })`。
 - **偏好設定**：`tests/web/stores/preferences-store.test.ts` 涵蓋主題（含跟隨系統）、語言的保存與還原，以及無法使用 localStorage 時的退回行為。
 - **E2E 預設**：Playwright 以 `locale: "zh-TW"`、`colorScheme: "dark"` 執行，所以既有測試維持以繁體中文文案與深色主題斷言。淺色主題由「light theme @accessibility」axe 測試覆蓋；「switches the interface language and theme」測試從頁首切換英文與主題並確認重新整理後保留；另有英文版在 640／390px 的水平溢位檢查，因為英文文案較長。
 
@@ -141,7 +142,7 @@ Root `pnpm build` 在任何 runtime dist 清理前建立排他的進行標記，
 ## 桌面版打包與煙霧測試（1.6.45）
 
 - `pnpm test:desktop-packaged` 對打包後的 App 做黑箱測試：含空白與中文字元的沙盒 userData 路徑、無 Node 的 PATH、第二個實例、缺少資料庫時開啟修復視窗、`--quit`、runtime 重用與竄改偵測、被拒絕的除錯開關，以及 macOS 的 codesign 與 DMG 掛載檢查（Windows 另有靜默安裝與解除安裝）。除非測的是互動行為（修復視窗、開啟 Dashboard），App 一律以 `--background` 啟動，避免開出外部瀏覽器；一個互動測試確認 `[shell] dashboard opened`，背景啟動確認沒有這行。清理沙盒前會等待並結束所有使用沙盒的程序，刪不掉時列出佔用者。Linux 本機通過 15 項，連跑 2 次。
-  - 「安裝程式覆蓋執行中的 App」測試（Windows）必須使用真實的使用者 profile：安裝程式以不帶參數的 `--quit` 關閉 App，只找得到使用預設 userData 的實例。這會碰到真實的設定、資料庫、日誌與單一執行個體鎖，也可能關掉使用者正在用的 App，因此只在 `CI=true`（GitHub Actions 會自動設定）或明確設定 `WI_PACKAGED_STRICT=1` 時執行；在開發者本機預設略過，並在報告中印出原因。即使在 CI 上，只要真實 profile 下已有 `Work Intelligence`（或 `work-intelligence-desktop`）資料夾，測試會在建立任何東西之前中止，不覆寫也不刪除。判斷邏輯在 `apps/desktop/tests/packaged-smoke/installer-profile.ts`，由 `tests/desktop-core/desktop-installer-profile.test.ts` 涵蓋。 打包 smoke 對 OS 為 Dashboard 在 App 程序樹外開啟的瀏覽器（macOS Safari、Windows Edge），同樣只在 `CI=true` 或 `WI_PACKAGED_STRICT=1` 時結束；開發者本機只以警告列出，不結束。只用 `--background`／`--quit` 啟動的測試若出現新瀏覽器即判定失敗。
+  - 「安裝程式覆蓋執行中的 App」測試（Windows）必須使用真實的使用者 profile：安裝程式以不帶參數的 `--quit` 關閉 App，只找得到使用預設 userData 的實例。這會碰到真實的設定、資料庫、日誌與單一執行個體鎖，也可能關掉使用者正在用的 App，因此只在 `CI=true`（GitHub Actions 會自動設定）或明確設定 `WI_PACKAGED_STRICT=1` 時執行；在開發者本機預設略過，並在報告中印出原因。即使在 CI 上，只要真實 profile 下已有 `Work Intelligence`（或 `work-intelligence-desktop`）資料夾，測試會在建立任何東西之前中止，不覆寫也不刪除。判斷邏輯在 `apps/desktop/tests/packaged-smoke/installer-profile.ts`，由 `tests/desktop-core/desktop-installer-profile.test.ts` 涵蓋。 打包 smoke 對 OS 為 Dashboard 在 App 程序樹外開啟的瀏覽器（macOS Safari、Windows Edge），同樣只在 `CI=true` 或 `WI_PACKAGED_STRICT=1` 時結束；開發者本機只以警告列出，不結束。只用 `--background`／`--quit` 啟動的測試若出現新瀏覽器即判定失敗。結束程序時一律保護測試自身行程及其上層行程；上層鏈沿著 `ppid` 往上走，遇到比任一下層行程晚 1 秒以上建立的 pid（容許 `ps` 秒級時間的誤差；Windows 會重用已結束父行程的 pid，例如 App 新開的 Edge）即停止，已知建立時間的行程比對整條鏈中最早的時間，未知時間的行程不會中斷這項比對。這條規則與 Firefox 背景工作的歸屬判斷共用 `browser-process.ts` 的同一個走訪函式。
 - Windows 測試目錄的鎖定方式與正式的 `%LOCALAPPDATA%` 根目錄相同（`icacls /inheritance:r`，只留目前使用者、SYSTEM 與 Administrators）。負向測試：`BUILTIN\Users` 可寫的根目錄，spike 以 exit code 78 與 `RUNTIME_UNSAFE_PERMISSIONS` 拒絕；packaged App 在沒有後端的情況下顯示修復視窗。Windows 的行為只能由 CI 驗證。
 - 煙霧測試的 helper 遇到已穩定的 `NEEDS_REPAIR` 時立即失敗，不再等到逾時。
 - desktop-core 的 Windows 測試每個測試行程只鎖定一個共用的上層目錄，子目錄繼承其 ACL。除非測試本身的對象是 ACL，否則使用 `fixtureAcl`：每個行程只對該上層目錄做一次真實的 ACL 讀取。

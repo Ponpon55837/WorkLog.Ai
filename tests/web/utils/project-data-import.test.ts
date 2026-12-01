@@ -9,6 +9,7 @@ import {
 function preview(overrides: Partial<ProjectDataImportPreview>): ProjectDataImportPreview {
   return {
     outcome: "project_data_import_preview",
+    planDigest: "0".repeat(64),
     strategy: "newer-wins",
     additions: {},
     skipped: {},
