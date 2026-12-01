@@ -631,6 +631,8 @@ export function createWorkIntelligenceMcpServer(
             completedAt?: unknown;
             verification?: { status?: unknown };
           };
+          const startRecord =
+            isFinalize && !finalizeInput.completedAt && finalizeInput.verification?.status === "in_progress";
           const segmentStart = isFinalize && observedRoot ? segmentObserver.peek(observedRoot) : undefined;
           const observedStartedAt =
             segmentStart && !finalizeInput.startedAt && !finalizeInput.completedAt ? segmentStart : undefined;
@@ -653,23 +655,23 @@ export function createWorkIntelligenceMcpServer(
             ...(previousSaveAt ? { previousSaveAt } : {}),
             serverStatus: restartStatus,
             ...(observedStartedAt ? { observedStartedAt } : {}),
+            ...(startRecord && segmentStart?.headCommit
+              ? { segmentBase: { headCommit: segmentStart.headCommit, observedAt: segmentStart.at } }
+              : {}),
             ...(observedChangedFileChanges ? { observedChangedFileChanges } : {}),
             ...(baselineFingerprint ? { baselineFingerprint } : {}),
           };
           const stored = readOnly
             ? await definition.run(parsed.data, context)
             : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context));
-          // A backfill (completedAt) saves earlier work, and an in_progress start record is not an end, so the segment
-          // stays open for the finalize that completes it.
-          const startRecord = finalizeInput.verification?.status === "in_progress";
-          if (
-            isFinalize &&
-            observedRoot &&
-            !finalizeInput.completedAt &&
-            !startRecord &&
-            (stored as { outcome?: unknown } | null)?.outcome === "finalized"
-          ) {
-            segmentObserver.reset(observedRoot);
+          const finalized = stored as { outcome?: unknown; duplicate?: unknown } | null;
+          if (observedRoot && finalized?.outcome === "finalized") {
+            // A backfill (completedAt) saves earlier work, so the segment stays open for the work in progress.
+            if (startRecord) {
+              if (!finalized.duplicate) segmentObserver.clearStart(observedRoot);
+            } else if (isFinalize && !finalizeInput.completedAt) {
+              segmentObserver.reset(observedRoot);
+            }
           }
           if (name === "work_update_session_metadata" && (parsed.data as { completedAtNow?: unknown }).completedAtNow) {
             const updated = stored as { outcome?: unknown; session?: { projectId?: string } } | null;

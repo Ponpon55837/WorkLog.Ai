@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.19] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.19.md).
+
+### Fixed
+
+- A second start record no longer inherits the first one's start time. Before, writing the start record of one piece of work while an earlier start record was still open gave it the earlier work's "server observed" start time, so durations in reports, usage and the timeline came out too long and looked trustworthy. A start record now claims the segment it was written in: the next piece of work starts at the first MCP call after it, with nothing observed when there was no call, and its changed files are compared against its own starting commit (kept on the start record and removed on completion, so it also survives an MCP reconnect). Completing the first piece of work, a completion without a start record, and start records written before this fix behave as before, and an explicit `startedAt` still wins. No schema change (schema stays 45).
+
 ## [1.7.18] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.18.md).
