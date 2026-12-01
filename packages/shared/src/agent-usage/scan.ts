@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -19,6 +18,7 @@ import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
 import { checkScanLimits } from "./errors.js";
 import { extractFile, type ExtractResult } from "./extract.js";
 import { isRecord, mergeMetrics, publicMetrics } from "./metrics.js";
+import { isCompressedRollout, openRolloutStream } from "./rollout-stream.js";
 import { createState, type ScanState } from "./state.js";
 import type { ShapeReport, UsageCacheCounts, UsageReport, UsageScanOptions } from "./types.js";
 
@@ -37,7 +37,7 @@ async function expandPaths(paths: string[], options: UsageScanOptions): Promise<
       const entries = await readdir(path, { withFileTypes: true });
       entries.sort((a, b) => (a.name < b.name ? -1 : 1));
       for (const entry of entries) await visit(join(path, entry.name));
-    } else if (path.endsWith(".jsonl")) {
+    } else if (path.endsWith(".jsonl") || path.endsWith(".jsonl.zst")) {
       files.push(path);
     }
   }
@@ -106,13 +106,16 @@ async function scanFile(
   const key = resolve(file);
   state.file = { path: file, codex: null, group, cwd: "" };
   const evidence = group !== null;
+  // A compressed archive is immutable and has no usable byte offsets: it is reused only when size and mtime match.
+  const compressed = isCompressedRollout(file);
   const cached = cache?.get(key);
   const entry = cached && (cached.evidence || !evidence) ? cached : undefined;
   let current: UsageCacheEntry | undefined;
+  let unreadable = false;
   if (entry && entry.mtimeMs === info.mtimeMs && entry.size === info.size) {
     counts.reused += 1;
     current = entry;
-  } else if (entry && info.size >= entry.offset && (await prefixUnchanged(file, entry))) {
+  } else if (!compressed && entry && info.size >= entry.offset && (await prefixUnchanged(file, entry))) {
     const added = await extractFile(file, { start: entry.offset, signal, deadlineMs, evidence: entry.evidence });
     counts.bytesRead += added.bytesRead;
     if (added.codexLines === 0) {
@@ -143,14 +146,20 @@ async function scanFile(
     counts.parsed += 1;
     counts.bytesRead += full.bytesRead;
     state.formats.codexLines += full.codexLines;
-    if (full.codexLines === 0) {
-      current = entryFrom(full, info, await hashPrefix(file, full.offset), evidence);
+    unreadable = full.unreadable;
+    if (full.unreadable) {
+      // A partly read archive must not be cached: the next scan has to try it again.
+      cache?.delete(key);
+      current = entryFrom(full, info, "", evidence);
+    } else if (full.codexLines === 0) {
+      current = entryFrom(full, info, compressed ? "" : await hashPrefix(file, full.offset), evidence);
       cache?.set(key, current);
     } else {
       cache?.delete(key);
       current = entryFrom(full, info, "", evidence);
     }
   }
+  if (unreadable) state.unreadableFiles += 1;
   state.formats.claudeCodeLines += current.records.length + current.tail.records.length;
   state.skippedLines += current.skippedLines + current.tail.skippedLines;
   reduceClaudeRecords(state, current.records);
@@ -175,7 +184,21 @@ async function planFiles(
       plan.push({ file, group: index });
     }
   }
-  return plan;
+  return withoutCompressedTwins(plan);
+}
+
+/** While Codex compresses a rollout, the plain file and its archive coexist: the plain one is the one counted. */
+function withoutCompressedTwins<T extends { file: string }>(plan: T[]): T[] {
+  const plainIds = new Set<string>();
+  for (const { file } of plan) {
+    const id = isCompressedRollout(file) ? null : codexFileId(file);
+    if (id !== null) plainIds.add(id.toLowerCase());
+  }
+  return plan.filter(({ file }) => {
+    if (!isCompressedRollout(file)) return true;
+    const id = codexFileId(file);
+    return id === null || !plainIds.has(id.toLowerCase());
+  });
 }
 
 async function probeSkippedParents(state: ScanState, skipped: string[], options: UsageScanOptions): Promise<void> {
@@ -232,6 +255,7 @@ export async function summarizeFiles(paths: string[], options: UsageScanOptions 
     sessions,
     total: { sessions: sessions.length, ...publicMetrics(state.total) },
     skippedLines: state.skippedLines,
+    unreadableFiles: state.unreadableFiles,
     codexTokenMismatches: state.codexTokenMismatches,
     codexTokenSourceDisagreements: state.codexTokenSourceDisagreements,
     codexForkedSessions: state.codexForkedSessions,
@@ -279,7 +303,7 @@ export async function summarizeShapes(paths: string[]): Promise<ShapeReport> {
   const shapes = new Map<string, { count: number; paths: Map<string, Set<string>> }>();
   let skippedLines = 0;
   for (const file of await expandPaths(paths, {})) {
-    const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+    const lines = createInterface({ input: openRolloutStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
     for await (const text of lines) {
       if (text.trim() === "") continue;
       let line: unknown;

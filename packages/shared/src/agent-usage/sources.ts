@@ -1,4 +1,3 @@
-import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -6,6 +5,7 @@ import process from "node:process";
 import { checkScanLimits } from "./errors.js";
 import { isRecord } from "./metrics.js";
 import { ancestorsOf, foldPath, nativeSpelling, normalizePath } from "./paths.js";
+import { openRolloutStream } from "./rollout-stream.js";
 
 export interface UsageProjectInput {
   id: string;
@@ -41,7 +41,7 @@ export interface UsageSources {
 const WORKTREE_MARKER = "--claude-worktrees-";
 /** Claude Code shortens longer folder names to this many characters and appends a hash. */
 const CLAUDE_NAME_LIMIT = 200;
-const ROLLOUT_NAME = /^rollout-.*\.jsonl$/;
+const ROLLOUT_NAME = /^rollout-.*\.jsonl(?:\.zst)?$/;
 const META_MAX_BYTES = 1024 * 1024;
 const META_MAX_LINES = 20;
 const READ_CONCURRENCY = 16;
@@ -83,7 +83,7 @@ function stateOf(error: unknown): DirState {
 }
 
 async function readRolloutCwd(path: string): Promise<string | null> {
-  const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 64 * 1024 });
+  const stream = openRolloutStream(path, { encoding: "utf8", highWaterMark: 64 * 1024 });
   let buffered = "";
   let bytes = 0;
   let lines = 0;

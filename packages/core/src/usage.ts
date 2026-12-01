@@ -193,4 +193,6 @@ export interface UsageScanResponse {
   durationMs: number;
   range: { since: string | null; until: string | null };
   problems: UsageScanProblem[];
+  /** Compressed Codex conversation records that could not be read to their end; their usage may be undercounted. */
+  unreadableFiles: number;
 }

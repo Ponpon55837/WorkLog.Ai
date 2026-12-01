@@ -2087,6 +2087,8 @@
     "trendLabel": "每日輸入與輸出 token，以同一刻度堆疊",
     "trendTitle": "每日趨勢",
     "unknownProject": "未知專案",
+    "unreadableDescription": "有 {count} 份壓縮的對話紀錄無法完整讀取，用量可能被低估。原始檔案不會被更動，下次掃描時會再試一次。",
+    "unreadableTitle": "部分對話無法完整讀取",
     "until": "結束"
   },
   "attention": {

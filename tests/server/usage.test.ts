@@ -271,6 +271,7 @@ describe("POST /api/usage/scan", () => {
     expect(body.forAgentText).toContain("Demo app");
     expect(body.range.since).toEqual(expect.any(String));
     expect(body.problems).toEqual([]);
+    expect(body.unreadableFiles).toBe(0);
   });
 
   it("returns the active block only while the range reaches the present", async () => {

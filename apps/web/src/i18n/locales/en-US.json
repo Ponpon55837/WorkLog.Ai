@@ -2087,6 +2087,8 @@
     "trendLabel": "Daily input and output tokens, stacked on one scale",
     "trendTitle": "Daily trend",
     "unknownProject": "Unknown project",
+    "unreadableDescription": "{count} compressed conversation record could not be fully read, so usage may be undercounted. The original file is kept and will be tried again on the next scan.|{count} compressed conversation records could not be fully read, so usage may be undercounted. The original files are kept and will be tried again on the next scan.",
+    "unreadableTitle": "Some conversations could not be fully read",
     "until": "To"
   },
   "attention": {

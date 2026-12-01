@@ -62,6 +62,7 @@ const SCAN: UsageScanResponse = {
   durationMs: 120,
   range: { since: "2026-11-16T00:00:00.000Z", until: null },
   problems: [{ projectId: "p2", problem: "none-found" }],
+  unreadableFiles: 0,
 };
 
 let harness: ReturnType<typeof createStoreHarness>;
