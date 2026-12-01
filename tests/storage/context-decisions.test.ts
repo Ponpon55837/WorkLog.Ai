@@ -105,4 +105,70 @@ describe("context decisions", () => {
       { sessionId: newest.id, text: "Board rule 10." },
     ]);
   });
+
+  describe("budget without a focus", () => {
+    const filler = "The fictional osprey dock keeps its verified berth window and its source notes. ";
+    const restoreHeaders = (context: { recentDecisions: Array<Record<string, unknown>> }) => {
+      const headers = new Map<unknown, Record<string, unknown>>();
+      for (const decision of context.recentDecisions) {
+        if (decision.sessionTitle !== undefined) {
+          headers.set(decision.sessionId, { sessionTitle: decision.sessionTitle, completedAt: decision.completedAt });
+        }
+      }
+      return JSON.stringify({
+        ...context,
+        recentDecisions: context.recentDecisions.map(({ sessionId, text, truncated }) => ({
+          sessionId,
+          ...headers.get(sessionId),
+          text,
+          ...(truncated ? { truncated } : {}),
+        })),
+      }).length;
+    };
+    const seed = (decisionsPerSession: number, title: (index: number) => string) => {
+      const { store, root, finalize } = setup();
+      for (let index = 0; index < 14; index += 1) {
+        finalize(
+          `osprey-budget-${index}`,
+          title(index),
+          filler.repeat(6),
+          Array.from({ length: decisionsPerSession }, (_, decision) => `Osprey decision ${index}.${decision}.`),
+        );
+      }
+      for (let index = 0; index < 12; index += 1) {
+        store.recordKnowledge({
+          projectRoot: root,
+          idempotencyKey: `osprey-knowledge-${index}`,
+          kind: "pattern",
+          title: `Osprey dock pattern ${index}`,
+          body: filler.repeat(6),
+        });
+      }
+      const context = store.getContext(root);
+      if (context.outcome !== "context") throw new Error("Expected context.");
+      return context;
+    };
+
+    it("keeps the earlier budget when every Session holds one decision, so nothing more is left out", () => {
+      const context = seed(1, (index) => `Osprey dock step ${index}`);
+      const length = JSON.stringify(context).length;
+
+      expect(context.recentDecisions.every((decision) => decision.sessionTitle !== undefined)).toBe(true);
+      expect(context.omitted?.some((omission) => omission.section === "recentSessions")).toBe(true);
+      expect(length).toBeGreaterThan(15_000);
+      expect(length).toBeLessThanOrEqual(15_800);
+    });
+
+    it("shrinks the budget by the repeated titles it saves, down to 15,000, and keeps every group headed", () => {
+      const context = seed(4, (index) => `Osprey dock crane, berth and tide window coordination step ${index}`);
+      const seen = new Set<string>();
+
+      expect(JSON.stringify(context).length).toBeLessThanOrEqual(15_000);
+      expect(restoreHeaders(context)).toBeLessThanOrEqual(15_800);
+      for (const decision of context.recentDecisions) {
+        expect(decision.sessionTitle !== undefined, decision.text).toBe(!seen.has(decision.sessionId));
+        seen.add(decision.sessionId);
+      }
+    });
+  });
 });

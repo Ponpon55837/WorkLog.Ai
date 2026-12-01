@@ -77,7 +77,10 @@ const CONTEXT_SUPPLEMENT_LIMIT = 4;
 const RECALL_DEFAULT_LIMIT = 8;
 const RECALL_MAX_LIMIT = 30;
 const SEARCH_LIMIT = 20;
-const CONTEXT_DEFAULT_BUDGET_CHARS = 15_000;
+/** Before recentDecisions listed a Session's title once, the no-focus budget was this. */
+const CONTEXT_DEFAULT_BUDGET_CHARS = 15_800;
+/** The no-focus budget gives back what listing the title once saved, down to this floor. */
+const CONTEXT_DEFAULT_BUDGET_FLOOR_CHARS = 15_000;
 const CONTEXT_TASK_BUDGET_CHARS = 9_800;
 const CONTEXT_OMITTED_ID_LIMIT = 3;
 const CONTEXT_OMITTED_PATH_ENTRY_LIMIT = 5;
@@ -230,6 +233,26 @@ function matchCount(text: string, terms: readonly string[]): number {
 
 function hasFocus(focus: ContextFocus): boolean {
   return Boolean(focus.task?.trim() || (focus.paths ?? []).some((path) => path.trim()));
+}
+
+/**
+ * Characters the recent decisions no longer repeat: each decision after a Session's first would have carried the
+ * Session's title and completion time. Without a focus the budget shrinks by this much (to a floor), so the space the
+ * dedupe frees is not refilled and a project whose Sessions hold one decision each keeps what it kept before.
+ */
+function dedupedDecisionHeaderChars(decisions: RelevantDecisionDigest[]): number {
+  let saved = 0;
+  let header = 0;
+  for (const decision of decisions) {
+    if (decision.sessionTitle !== undefined) {
+      header =
+        `,"sessionTitle":${JSON.stringify(decision.sessionTitle)},"completedAt":${JSON.stringify(decision.completedAt)}`
+          .length;
+    } else {
+      saved += header;
+    }
+  }
+  return saved;
 }
 
 /** After a filter, the first remaining decision of each Session carries its title and time again, and only that one. */
@@ -809,7 +832,14 @@ export class ContextRecallService {
   }
 
   private fitContextBudget(context: ContextResult, focus: ContextFocus): ContextResult {
-    const limit = hasFocus(focus) ? CONTEXT_TASK_BUDGET_CHARS : CONTEXT_DEFAULT_BUDGET_CHARS;
+    // Recomputed on every check: trimming a decision also gives back the header characters it saved.
+    const limit = (): number =>
+      hasFocus(focus)
+        ? CONTEXT_TASK_BUDGET_CHARS
+        : Math.max(
+            CONTEXT_DEFAULT_BUDGET_FLOOR_CHARS,
+            CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
+          );
     // Measured as the MCP text block the Agent receives (compact JSON).
     const responseLength = () => JSON.stringify(context).length;
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
@@ -1167,19 +1197,19 @@ export class ContextRecallService {
         : trimRelevant();
     let trimmed = false;
     while (
-      responseLength() > limit &&
+      responseLength() > limit() &&
       (shortenPathTitles() || trimNext() || shortenNext() || forgetBeyondLimitPointer() || trimLast())
     ) {
       trimmed = true;
     }
 
     // The unmodified main response is fitted first; optional indicators never change its selection.
-    if (responseLength() <= limit && context.relevant) {
+    if (responseLength() <= limit() && context.relevant) {
       const supplements = this.contextSupplementsFor(context);
-      if (supplements.length > 0) this.fitSupplements(context, supplements, limit);
+      if (supplements.length > 0) this.fitSupplements(context, supplements, limit());
     }
 
-    if (responseLength() > limit) {
+    if (responseLength() > limit()) {
       addOmission(
         context,
         "budget",
