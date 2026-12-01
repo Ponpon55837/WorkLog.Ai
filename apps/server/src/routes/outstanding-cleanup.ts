@@ -16,6 +16,7 @@ interface CleanupResult {
   outcome: string;
   reason?: string;
   itemIds?: string[];
+  evidenceIssues?: unknown[];
   requestId?: string;
   hint?: string;
 }
@@ -33,7 +34,13 @@ function sendResult(response: ServerResponse, result: CleanupResult, successStat
       response,
       conflict ? 409 : 400,
       "Outstanding cleanup request could not be applied.",
-      { reason: result.reason, itemIds: result.itemIds, requestId: result.requestId, hint: result.hint },
+      {
+        reason: result.reason,
+        itemIds: result.itemIds,
+        evidenceIssues: result.evidenceIssues,
+        requestId: result.requestId,
+        hint: result.hint,
+      },
       conflict ? "conflict" : "invalid_input",
     );
     return;

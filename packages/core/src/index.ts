@@ -389,6 +389,8 @@ export interface OutstandingItemRejectionReason {
   id: string;
   list: "resolved" | "superseded";
   code: OutstandingItemRejectionCode;
+  /** Set with `held_by_cleanup`: the pending request that holds the item. */
+  requestId?: string;
 }
 
 export interface ResolveOutstandingItemsInput {
@@ -410,6 +412,7 @@ export type ResolveOutstandingItemsResult =
         unsupersededIds: string[];
         message: string;
         reasons: OutstandingItemRejectionReason[];
+        hint?: string;
       };
     }
   | { outcome: "not_found"; sessionId: string }
@@ -1731,6 +1734,7 @@ export interface FinalizedSessionResult {
     unsupersededIds?: string[];
     message: string;
     reasons: OutstandingItemRejectionReason[];
+    hint?: string;
   };
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
@@ -3044,6 +3048,25 @@ export interface OutstandingCleanupSession {
   pullRequestsOmitted: number;
 }
 
+export interface OutstandingCleanupCompletedAfterRequest {
+  total: number;
+  sessions: Array<{ id: string; title: string; titleTruncated?: boolean; completedAt: string }>;
+}
+
+export type OutstandingCleanupEvidenceIssueCode =
+  | "not_found_or_other_project"
+  | "voided"
+  | "not_finalized"
+  | "not_completed"
+  | "not_later_than_source"
+  | "completed_in_future";
+
+export interface OutstandingCleanupEvidenceIssue {
+  itemId: string;
+  sessionId: string;
+  code: OutstandingCleanupEvidenceIssueCode;
+}
+
 export interface OutstandingCleanupProposal {
   id: string;
   requestId: string;
@@ -3093,6 +3116,7 @@ export interface OutstandingCleanupRejectedResult {
     | "too_many_items"
     | "context_too_large";
   itemIds?: string[];
+  evidenceIssues?: OutstandingCleanupEvidenceIssue[];
   requestId?: string;
   hint?: string;
 }
@@ -3120,6 +3144,7 @@ export type OutstandingCleanupContextResult =
       itemPageInfo: PageInfo;
       sessions: OutstandingCleanupSession[];
       sessionPageInfo: PageInfo;
+      completedAfterRequest?: OutstandingCleanupCompletedAfterRequest;
       hint: string;
       truncated: boolean;
     }

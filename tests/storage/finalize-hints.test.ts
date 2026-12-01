@@ -184,9 +184,13 @@ describe("outstandingItemWarnings reasons", () => {
       projectId: fixture.projectId,
       idempotencyKey: "reason-held-request",
     });
-    expect(request.outcome).toBe("outstanding_cleanup_request_created");
+    if (request.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
+    const requestId = request.request.id;
     const result = finalize(fixture, "reason-held", [], { completedAt: LATE, resolvedOutstandingItemIds: [open] });
-    expect(result.outstandingItemWarnings?.reasons).toEqual([{ id: open, list: "resolved", code: "held_by_cleanup" }]);
+    expect(result.outstandingItemWarnings?.reasons).toEqual([
+      { id: open, list: "resolved", code: "held_by_cleanup", requestId },
+    ]);
+    expect(result.outstandingItemWarnings?.hint).toContain("work_submit_outstanding_cleanup_proposals");
   });
 
   it("lets a Session resolve its own items and adds not_earlier for later sources", () => {

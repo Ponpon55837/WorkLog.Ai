@@ -1595,6 +1595,96 @@ describe("Work Intelligence MCP server", () => {
     });
   });
 
+  it("accepts evidence completed after the cleanup request, lists it in the context, and explains rejected evidence and held items", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("MCP cleanup later evidence project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalizeWith = (key: string, nextSteps: string[], completedAt?: string) =>
+      callJson<{ session: { id: string } }>(client, "work_finalize_session", {
+        ...finalizePayload(root, key, key),
+        changedFiles: [],
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
+        ...(completedAt ? { completedAt } : {}),
+      });
+    await finalizeWith(
+      "mcp-later-source",
+      ["Publish after CI passes", "Second obligation"],
+      "2026-09-01T12:00:00.000Z",
+    );
+    const earlier = await finalizeWith("mcp-later-earlier", [], "2026-08-01T12:00:00.000Z");
+    const pending = store.listOutstandingItems({ projectId: project.id, status: "pending", pageSize: 10 });
+    if (pending.outcome !== "outstanding_items") throw new Error("Expected pending items.");
+    const itemIds = pending.items.map((item) => item.id);
+    const created = store.createOutstandingCleanupRequest({
+      projectId: project.id,
+      idempotencyKey: "mcp-later-request",
+    });
+    if (created.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const published = await finalizeWith("mcp-later-published", []);
+
+    const context = await callJson<{
+      sessions: Array<{ id: string }>;
+      completedAfterRequest: { total: number; sessions: Array<{ id: string; title: string; completedAt: string }> };
+    }>(client, "work_get_outstanding_cleanup_context", { requestId: created.request.id });
+    expect(context.sessions.map(({ id }) => id)).not.toContain(published.session.id);
+    expect(context.completedAfterRequest).toMatchObject({
+      total: 1,
+      sessions: [{ id: published.session.id, title: "mcp-later-published" }],
+    });
+
+    const held = await callJson<{
+      outstandingItemWarnings: { reasons: Array<{ code: string; requestId?: string }>; hint?: string };
+    }>(client, "work_resolve_outstanding_items", {
+      sessionId: published.session.id,
+      resolvedOutstandingItemIds: [itemIds[0]],
+    });
+    expect(held.outstandingItemWarnings.reasons).toEqual([
+      expect.objectContaining({ code: "held_by_cleanup", requestId: created.request.id }),
+    ]);
+    expect(held.outstandingItemWarnings.hint).toContain("work_submit_outstanding_cleanup_proposals");
+
+    const verdict = (itemId: string, evidenceSessionIds: string[]) => ({
+      itemId,
+      status: "completed",
+      reason: "The cited synthetic Session verifies this obligation.",
+      evidenceSessionIds,
+    });
+    const rejected = await callJson<{
+      outcome: string;
+      reason: string;
+      itemIds: string[];
+      evidenceIssues: Array<{ itemId: string; sessionId: string; code: string }>;
+    }>(client, "work_submit_outstanding_cleanup_proposals", {
+      requestId: created.request.id,
+      idempotencyKey: "mcp-later-submit-bad",
+      examinedItemIds: itemIds,
+      proposals: [verdict(itemIds[0]!, [published.session.id]), verdict(itemIds[1]!, [earlier.session.id])],
+    });
+    expect(rejected).toMatchObject({ outcome: "rejected", reason: "invalid_evidence", itemIds: [itemIds[1]] });
+    expect(rejected.evidenceIssues).toEqual([
+      { itemId: itemIds[1], sessionId: earlier.session.id, code: "not_later_than_source" },
+    ]);
+    expect(store.listOutstandingItems({ projectId: project.id, status: "pending", pageSize: 10 })).toMatchObject({
+      pageInfo: { total: 2 },
+    });
+
+    const accepted = await callJson<{ outcome: string; duplicate: boolean }>(
+      client,
+      "work_submit_outstanding_cleanup_proposals",
+      {
+        requestId: created.request.id,
+        idempotencyKey: "mcp-later-submit-good",
+        examinedItemIds: itemIds,
+        proposals: [verdict(itemIds[0]!, [published.session.id])],
+      },
+    );
+    expect(accepted).toMatchObject({ outcome: "outstanding_cleanup_proposals_submitted", duplicate: false });
+    expect(store.listOutstandingItems({ projectId: project.id, status: "completed", pageSize: 10 })).toMatchObject({
+      items: [expect.objectContaining({ id: itemIds[0] })],
+    });
+  });
+
   it("lists tracked pending items read-only and finalizes only same-project pending item ids", async () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Outstanding item project", root);

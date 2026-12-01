@@ -67,6 +67,8 @@ type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
 >;
 
+const HELD_BY_CLEANUP_HINT =
+  "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
 const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
 
 interface RejectedRequest {
@@ -84,7 +86,7 @@ type RejectionRow = {
   source_session_id: string;
   source_voided_at: string | null;
   source_completed_at: string | null;
-  held: number;
+  held_request_id: string | null;
 };
 
 type RelatedPendingRow = OutstandingItemRow & RelatedPendingCandidate;
@@ -110,6 +112,10 @@ const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
   FROM outstanding_item_events e
   WHERE e.item_id = i.id AND e.to_status = i.status
   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
+
+function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+  return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
+}
 
 function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
   return {
@@ -588,6 +594,14 @@ export class OutstandingItemService {
     const { unresolvedIds } = resolution;
     const unsupersededIds = supersession.unresolvedIds;
     const rejected = unresolvedIds.length > 0 || unsupersededIds.length > 0;
+    const reasons = rejected
+      ? this.explainRejections(projectId, {
+          unresolvedIds,
+          unsupersededIds,
+          ambiguous: new Set(),
+          hasNextSteps: true,
+        })
+      : [];
     return {
       resolvedIds: resolution.resolvedIds,
       supersededIds: supersession.resolvedIds,
@@ -597,12 +611,8 @@ export class OutstandingItemService {
               unresolvedIds,
               unsupersededIds,
               message: FINALIZE_WARNING_MESSAGE,
-              reasons: this.explainRejections(projectId, {
-                unresolvedIds,
-                unsupersededIds,
-                ambiguous: new Set(),
-                hasNextSteps: true,
-              }),
+              reasons,
+              ...heldHint(reasons),
             },
           }
         : {}),
@@ -616,12 +626,13 @@ export class OutstandingItemService {
       .prepare(
         `SELECT i.id, i.project_id, i.status, i.source_session_id,
                 s.voided_at AS source_voided_at, s.completed_at AS source_completed_at,
-                EXISTS (
-                  SELECT 1 FROM outstanding_cleanup_requests r
+                (
+                  SELECT r.id FROM outstanding_cleanup_requests r
                   JOIN outstanding_cleanup_request_items ci ON ci.request_id = r.id AND ci.project_id = r.project_id
                   WHERE r.project_id = i.project_id AND r.status = 'pending'
                     AND ci.item_id = i.id
-                ) AS held
+                  ORDER BY r.requested_at DESC, r.id DESC LIMIT 1
+                ) AS held_request_id
          FROM outstanding_items i
          LEFT JOIN sessions s ON s.id = i.source_session_id
          WHERE i.id IN (${ids.map(() => "?").join(", ")})`,
@@ -636,7 +647,7 @@ export class OutstandingItemService {
       if (row.project_id !== projectId) return "other_project";
       if (row.status !== "pending") return "not_pending";
       if (row.source_voided_at) return "source_voided";
-      if (row.held) return "held_by_cleanup";
+      if (row.held_request_id) return "held_by_cleanup";
       const { later } = rejected;
       if (!later) return undefined;
       const own = row.source_session_id === later.actorSessionId;
@@ -650,7 +661,9 @@ export class OutstandingItemService {
     ] as const) {
       for (const id of listIds) {
         const code = codeFor(id, list);
-        if (code) reasons.push({ id, list, code });
+        if (!code) continue;
+        const requestId = code === "held_by_cleanup" ? byId.get(id)?.held_request_id : undefined;
+        reasons.push({ id, list, code, ...(requestId ? { requestId } : {}) });
       }
     }
     return reasons;
@@ -775,6 +788,7 @@ export class OutstandingItemService {
                 unresolvedIds,
                 unsupersededIds,
                 reasons,
+                ...heldHint(reasons),
                 message:
                   "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
               },

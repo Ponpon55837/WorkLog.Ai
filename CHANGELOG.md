@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Changed
+
+- Outstanding cleanup now accepts a Session completed after the request as evidence. Before, evidence had to be completed and created no later than the request's `requestedAt`, so work done after opening the request (for example publishing a release that proves an item done) was rejected as `invalid_evidence`, and the only way out was to mark every item examined and close the item with `work_resolve_outstanding_items`, which left no link to the request in the audit trail. Evidence must still be in the same project, nonvoided, finalized, completed, strictly later than the item's source and not dated in the future, and is rechecked in the submit transaction. The context's paged Session list keeps the `requestedAt` bound so paging totals stay stable; page 1 adds `completedAfterRequest` (total and up to 10 pointers with only id, title and completedAt, inside the 24,000-character budget). `invalid_evidence` keeps `itemIds` and adds `evidenceIssues: [{ itemId, sessionId, code }]` with `not_found_or_other_project`, `voided`, `not_finalized`, `not_completed`, `not_later_than_source` or `completed_in_future`, and the `held_by_cleanup` warning from `work_resolve_outstanding_items` and finalize now carries the request id and a next step. One invalid item still rejects the whole batch without writes, and same-key retries behave as before. No schema change (schema stays 45).
+
 ## [1.7.19] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.19.md).

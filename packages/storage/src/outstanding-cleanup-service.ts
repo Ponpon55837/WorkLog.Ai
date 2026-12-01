@@ -5,7 +5,10 @@ import type {
   CreateOutstandingCleanupRequestInput,
   CreateOutstandingCleanupRequestResult,
   OutstandingCleanupContextQuery,
+  OutstandingCleanupCompletedAfterRequest,
   OutstandingCleanupContextResult,
+  OutstandingCleanupEvidenceIssue,
+  OutstandingCleanupEvidenceIssueCode,
   OutstandingCleanupItem,
   OutstandingCleanupProposal,
   OutstandingCleanupProposalKind,
@@ -91,6 +94,7 @@ type EvidenceRow = {
 const REQUEST_CLOSED_HINT =
   "請求已完成或已取消，不再接受提交。仍 pending 的項目請用 work_request_outstanding_cleanup 開新請求（會再次納入）。";
 const MAX_SNAPSHOT_ITEMS = 10_000;
+const COMPLETED_AFTER_REQUEST_LIMIT = 10;
 const CONTEXT_BUDGET = 24_000;
 const REQUEST_SELECT = `SELECT r.*, p.name AS project_name,
   (SELECT COUNT(*) FROM outstanding_cleanup_request_items ci WHERE ci.request_id = r.id AND ci.examined_submission_id IS NOT NULL) AS examined_count,
@@ -176,17 +180,18 @@ function snapshotIsStale(row: SnapshotRow, source: SessionRow | undefined): bool
   );
 }
 
-function evidenceIsEligible(source: SessionRow | undefined, row: SnapshotRow, cutoff: string): source is SessionRow {
-  return Boolean(
-    source &&
-    source.project_id === row.project_id &&
-    !source.voided_at &&
-    source.status === "finalized" &&
-    source.execution_status === "completed" &&
-    source.completed_at > row.source_completed_at &&
-    source.completed_at <= cutoff &&
-    source.created_at <= cutoff,
-  );
+function evidenceIssue(
+  source: SessionRow | undefined,
+  row: SnapshotRow,
+  now: string,
+): OutstandingCleanupEvidenceIssueCode | undefined {
+  if (!source || source.project_id !== row.project_id) return "not_found_or_other_project";
+  if (source.voided_at) return "voided";
+  if (source.status !== "finalized") return "not_finalized";
+  if (source.execution_status !== "completed") return "not_completed";
+  if (source.completed_at <= row.source_completed_at) return "not_later_than_source";
+  if (source.completed_at > now) return "completed_in_future";
+  return undefined;
 }
 
 function safePullRequest(reference: string): boolean {
@@ -279,6 +284,8 @@ export class OutstandingCleanupService {
         sessionPageInfo.pageSize,
         (sessionPageInfo.page - 1) * sessionPageInfo.pageSize,
       ) as SessionRow[];
+    const completedAfterRequest =
+      sessionPageInfo.page === 1 ? this.completedAfterRequest(request.project_id, request.requested_at) : undefined;
     const references = this.pullRequests(sessionRows.map((row) => row.id));
     const sessions: OutstandingCleanupSession[] = sessionRows.map((row) => {
       const title = bounded(row.title, 160);
@@ -323,10 +330,12 @@ export class OutstandingCleanupService {
       itemPageInfo,
       sessions,
       sessionPageInfo,
-      hint: "逐頁檢查固定項目與之後的來源；截短摘要只是指標，請讀完整 Session 核對成果與 PR。明確完成或已被取代才提交附證據 ID 的 verdict；範圍排除或已知限制、沒有後續動作的項目用 acknowledged（只需理由）。證據不足只回報已檢查、不提交 verdict（請求未完成前，之後讀到證據可再提交該項目的 verdict；全部項目都檢視過後請求即完成，需用 work_request_outstanding_cleanup 開新請求）。stale 項目不提交；verdict 會立即變更項目狀態，使用者可在 Web 重新開啟。",
+      ...(completedAfterRequest ? { completedAfterRequest } : {}),
+      hint: "逐頁檢查固定項目與之後的來源；截短摘要只是指標，請讀完整 Session 核對成果與 PR。明確完成或已被取代才提交附證據 ID 的 verdict；範圍排除或已知限制、沒有後續動作的項目用 acknowledged（只需理由）。completedAfterRequest（僅第 1 頁）列出請求開立後才完成的 Session 指標（id、標題、完成時間與總數）：它們也可作為證據，先用 work_get_session 讀完整內容再引用，不在上方 sessions 分頁內。證據不足只回報已檢查、不提交 verdict（請求未完成前，之後讀到證據可再提交該項目的 verdict；全部項目都檢視過後請求即完成，需用 work_request_outstanding_cleanup 開新請求）。stale 項目不提交；verdict 會立即變更項目狀態，使用者可在 Web 重新開啟。",
       truncated:
         request.project_name.length > 160 ||
         items.some((item) => item.textTruncated || item.sourceSessionTitleTruncated) ||
+        Boolean(completedAfterRequest?.sessions.some((session) => session.titleTruncated)) ||
         sessions.some(
           (session) =>
             session.titleTruncated ||
@@ -539,20 +548,25 @@ export class OutstandingCleanupService {
         })
         .map((proposal) => proposal.itemId);
       if (stale.length) return { outcome: "rejected", reason: "stale_proposal", itemIds: stale };
-      const badEvidence = normalized.proposals
-        .filter((proposal) => {
-          const snapshot = byItem.get(proposal.itemId);
-          return (
-            !snapshot ||
-            proposal.evidenceSessionIds.some(
-              (id) => !evidenceIsEligible(sources.get(id), snapshot, current.requested_at),
-            )
-          );
-        })
-        .map((proposal) => proposal.itemId);
-      if (badEvidence.length) return { outcome: "rejected", reason: "invalid_evidence", itemIds: badEvidence };
-      const submissionId = randomUUID();
       const at = nowIso();
+      const evidenceIssues: OutstandingCleanupEvidenceIssue[] = [];
+      for (const proposal of normalized.proposals) {
+        const snapshot = byItem.get(proposal.itemId);
+        if (!snapshot) continue;
+        for (const sessionId of proposal.evidenceSessionIds) {
+          const code = evidenceIssue(sources.get(sessionId), snapshot, at);
+          if (code) evidenceIssues.push({ itemId: proposal.itemId, sessionId, code });
+        }
+      }
+      if (evidenceIssues.length) {
+        return {
+          outcome: "rejected",
+          reason: "invalid_evidence",
+          itemIds: [...new Set(evidenceIssues.map((issue) => issue.itemId))],
+          evidenceIssues,
+        };
+      }
+      const submissionId = randomUUID();
       this.db
         .prepare(
           "INSERT INTO outstanding_cleanup_submissions (id, request_id, project_id, idempotency_key, payload_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -680,6 +694,32 @@ export class OutstandingCleanupService {
       .prepare("SELECT * FROM sessions WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))")
       .all(projectId, JSON.stringify([...new Set(ids)])) as SessionRow[];
     return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  private completedAfterRequest(projectId: string, requestedAt: string): OutstandingCleanupCompletedAfterRequest {
+    const where =
+      "project_id = ? AND voided_at IS NULL AND status = 'finalized' AND execution_status = 'completed' AND completed_at > ? AND completed_at <= ?";
+    const parameters = [projectId, requestedAt, nowIso()];
+    const { count } = this.db.prepare(`SELECT COUNT(*) AS count FROM sessions WHERE ${where}`).get(...parameters) as {
+      count: number;
+    };
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, completed_at FROM sessions WHERE ${where} ORDER BY completed_at DESC, id DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
+      )
+      .all(...parameters) as Array<{ id: string; title: string; completed_at: string }>;
+    return {
+      total: count,
+      sessions: rows.map((row) => {
+        const title = bounded(row.title, 160);
+        return {
+          id: row.id,
+          title: title.text,
+          ...(title.truncated ? { titleTruncated: true } : {}),
+          completedAt: row.completed_at,
+        };
+      }),
+    };
   }
 
   private itemsWithProposals(requestItemIds: readonly string[]): Set<string> {
@@ -810,6 +850,12 @@ export class OutstandingCleanupService {
         if (item.sourceSessionTitle.length > limit) {
           item.sourceSessionTitle = item.sourceSessionTitle.slice(0, limit);
           item.sourceSessionTitleTruncated = true;
+        }
+      }
+      for (const session of result.completedAfterRequest?.sessions ?? []) {
+        if (session.title.length > limit) {
+          session.title = session.title.slice(0, limit);
+          session.titleTruncated = true;
         }
       }
       for (const session of result.sessions) {
