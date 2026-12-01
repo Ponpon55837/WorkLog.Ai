@@ -119,7 +119,7 @@ MCP 清單 regression test（`tests/mcp/tools-list-budget.test.ts`）以 MCP SDK
 
 | MCP 工具與情境 | 第七輪開始前（字元） | 目前（字元） | CI 上限（字元） |
 | --- | ---: | ---: | ---: |
-| `work_get_context`，無 task | 16,175 | 15,833 | 16,000 |
+| `work_get_context`，無 task | 16,175 | 14,730 | 15,200 |
 | `work_get_context`，有 task | 26,247 | 9,038 | 10,000 |
 | `work_recall`，預設 8 筆 | 6,807 | 3,799 | 7,000 |
 | `work_recall`，5 筆 | 4,741 | 2,532 | 3,500 |
@@ -127,7 +127,7 @@ MCP 清單 regression test（`tests/mcp/tools-list-budget.test.ts`）以 MCP SDK
 
 - 第七輪開始前的數字是縮排 JSON；目前欄位取自第九輪 B3 最終合成回應大小測試，保留未結項脈絡；差距同時來自內容調整與移除縮排。待審整理請求另有獨立的 context 預算情境。
 - context 的上限以緊湊 JSON 計算；省略清單只計數已在其他區出現的項目，預算省略每區最多列 5 個 id，所以省略資訊不會擠掉相關內容。
-- 來源核對壓力情境（20 個已引用 Session 全部更正）另有測試：無 task 15,555、有 task 9,590 字元，同樣守住上限並保留核對旗標。
+- 來源核對壓力情境（20 個已引用 Session 全部更正）另有測試：無 task 14,745、有 task 9,558 字元，同樣守住上限並保留核對旗標。
 - 檢索品質門檻獨立執行，避免靠移除正確結果縮小回應。
 
 ## MCP runtime 更新偵測

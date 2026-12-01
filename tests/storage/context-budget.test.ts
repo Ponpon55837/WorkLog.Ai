@@ -71,7 +71,7 @@ describe("context budget", () => {
     const context = store.getContext(root);
     if (context.outcome !== "context") throw new Error("Expected context.");
 
-    expect(JSON.stringify(context).length).toBeLessThanOrEqual(15_800);
+    expect(JSON.stringify(context).length).toBeLessThanOrEqual(15_000);
     expect(context.recentSessions.map((session) => session.id)).toEqual(sessionIds.slice(-3).reverse());
     const omittedSessions = context.omitted?.find((omission) => omission.section === "recentSessions");
     expect(omittedSessions).toMatchObject({ count: 9, moreIds: 6, readWith: "work_get_session" });

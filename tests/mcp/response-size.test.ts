@@ -27,7 +27,7 @@ const cleanups: Array<() => Promise<void> | void> = [];
 const query = "agent context retrieval budget";
 const retrievalQuery = "agent context retrieval budget gotcha";
 const RESPONSE_BUDGETS = {
-  contextWithoutTask: 16_000,
+  contextWithoutTask: 15_200,
   contextWithTask: 10_000,
   contextWithoutTaskAndConventions: 16_700,
   contextWithTaskAndConventions: 10_700,

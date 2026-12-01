@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.14] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.14.md).
+
+### Changed
+
+- `work_get_context` lists a Session's title and completion time once in `recentDecisions`: only the first decision of each Session carries `sessionTitle` and `completedAt`, as `relevant.decisions` already did. With a focus, decisions already shown in `relevant.decisions` are still left out, and the first remaining decision of that Session carries the title again. The context budget without a focus drops from 15,800 to 15,000 characters (MCP and REST cap 15,200). On a read-only copy of real data, every tracked project kept at least the same Sessions, decisions, Knowledge, open items and pages as before, and the average response without a focus fell from 14,430 to 13,640 characters (-5.5%); responses with a focus are unchanged (9,800). No schema change (schema stays 45).
+
 ## [1.7.13] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.13.md).

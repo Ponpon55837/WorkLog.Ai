@@ -347,7 +347,7 @@ describe("project conventions: context pointers", () => {
       const block = JSON.stringify(context.conventions);
       expect(context.conventions!.items).toHaveLength(KNOWLEDGE_CONVENTION_LIMIT);
       expect(block.length).toBeLessThanOrEqual(700);
-      expect(JSON.stringify(context).length).toBeLessThanOrEqual(focus ? 9_800 : 15_800);
+      expect(JSON.stringify(context).length).toBeLessThanOrEqual(focus ? 9_800 : 15_000);
       expect(context.conventions!.items.map((item) => item.id)).toHaveLength(KNOWLEDGE_CONVENTION_LIMIT);
     }
   });
