@@ -31,6 +31,8 @@ import {
   KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT,
   KNOWLEDGE_PAGE_MAX_CONTENT_CHARS,
   KNOWLEDGE_PAGE_MAX_SECTIONS,
+  REPORT_BLOCK_SOURCE_SESSION_LIMIT,
+  REPORT_SOURCE_SESSION_LIMIT,
   SESSION_DECISION_ORIGINS,
   SESSION_DECISION_REVIEW_STATUSES,
   OUTSTANDING_ITEM_STATUSES,
@@ -876,7 +878,7 @@ export const cancelReportSynthesisRequestInputSchema = z.object({
 const reportSummaryBlockSchema = z.object({
   title: z.string().trim().min(1).max(300),
   detail: z.string().trim().min(1).max(8_000),
-  sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(100),
+  sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(REPORT_BLOCK_SOURCE_SESSION_LIMIT),
 });
 
 export const saveReportSummaryInputSchema = z.object({
@@ -926,7 +928,7 @@ export const saveReportSummaryInputSchema = z.object({
     .describe(
       "Compatibility field for confirmed current status/open items/limitations only. Do not add plans, recommendations, or future outlook; use an empty array when none.",
     ),
-  sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(10_000),
+  sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(REPORT_SOURCE_SESSION_LIMIT),
   generatedByAgent: z.string().trim().min(1).max(120),
   generatedByModel: z.string().trim().max(200).optional(),
   promptVersion: z.string().trim().min(1).max(120),

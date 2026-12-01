@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.11] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.11.md).
+
+### Fixed
+
+- A saved report that cites more than 200 Sessions can now be opened in its presented form, have its presentation changed and be exported as Markdown (#549). Saving accepted up to 10,000 sources, but the presentation service refused anything over 200 before checking the sources, and REST answered 404 as if the report did not exist; a monthly report for a busy project could already pass 200. Both paths now share one limit (10,000 top-level sources, 100 per section) defined in `@work-intelligence/core`. A voided or untracked source still makes reading and exporting refuse as before. No schema change (schema stays 45).
+
 ## [1.7.10] - 2026-11-30
 
 [繁體中文更新說明](docs/releases/1.7.10.md).
