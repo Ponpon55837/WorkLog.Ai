@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.15] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.15.md).
+
+### Fixed
+
+- Knowledge page editor: a slow "View latest version" response no longer rewrites a later edit. If the editor was cancelled and reopened before the response arrived, the reopened draft, its notice and its save base are left as they are, so the first save no longer ends in a version conflict. A request from an earlier edit no longer clears the new edit's loading state or shows a load error in it, and the reopened editor can send its own request at once.
+
 ## [1.7.14] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.14.md).

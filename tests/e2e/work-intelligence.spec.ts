@@ -1150,6 +1150,128 @@ test.describe("Work Intelligence browser regression", () => {
     await otherTab.close();
   });
 
+  test("ignores a slow latest-version response that arrives after the editor was cancelled and reopened", async ({
+    page,
+    request,
+  }) => {
+    const slug = `e2e-stale-latest-${process.pid}`;
+    const saved = withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: "E2E stale latest page", question: "Slow latest?" });
+      return saveKnowledgePageAfterReading(store, {
+        projectRoot,
+        slug,
+        idempotencyKey: `e2e-stale-latest-page-${process.pid}`,
+        sections: [
+          { heading: "Quay part", content: "Quay text v1.", sourceSessionIds: [sessionId] },
+          { heading: "Tide part", content: "Tide text v1.", sourceSessionIds: [sessionId] },
+        ],
+      });
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the stale-latest page to save.");
+    const pageId = saved.page.id;
+    const sourceSessionIds = [sessionId];
+
+    async function updateFromElsewhere(baseVersion: number, quay: string, tide: string): Promise<void> {
+      const response = await request.patch(`/api/knowledge-pages/${pageId}`, {
+        data: {
+          baseVersion,
+          sections: [
+            { heading: "Quay part", content: quay, sourceSessionIds },
+            { heading: "Tide part", content: tide, sourceSessionIds },
+          ],
+        },
+      });
+      expect(await response.json()).toMatchObject({
+        outcome: "knowledge_page_updated",
+        page: { version: baseVersion + 1 },
+      });
+    }
+
+    let releaseLatest: () => void = () => undefined;
+    const latestReleased = new Promise<void>((resolve) => {
+      releaseLatest = resolve;
+    });
+    let holdNext = false;
+    let heldSeen: () => void = () => undefined;
+    const latestHeld = new Promise<void>((resolve) => {
+      heldSeen = resolve;
+    });
+    await page.route(`**/api/knowledge-pages/${pageId}/versions`, async (route) => {
+      if (!holdNext) {
+        await route.continue();
+        return;
+      }
+      holdNext = false;
+      // Capture version 2 now and deliver it only after the editor was reopened on version 3.
+      const response = await route.fetch();
+      heldSeen();
+      await latestReleased;
+      await route.fulfill({ response });
+    });
+
+    async function openEditor(): Promise<Locator> {
+      const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E stale latest page" });
+      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await page
+        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
+        .click();
+      return page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
+    }
+    const bodyOf = (editor: Locator, index: number): Locator =>
+      editor.getByLabel(tt("common.body"), { exact: true }).nth(index);
+
+    await page.goto("/knowledge/pages");
+    const firstEditor = await openEditor();
+    await updateFromElsewhere(1, "Quay text v1.", "Tide text v2 from elsewhere.");
+    await bodyOf(firstEditor, 0).fill("Quay text edited in the first session.");
+    // A saved conflict also refetches the open page; let that refetch finish so the held request is the editor's own.
+    const refetched = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/knowledge-pages/${pageId}/versions`),
+    );
+    await firstEditor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
+    await refetched;
+    holdNext = true;
+    await firstEditor.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
+    await latestHeld;
+    await firstEditor.getByRole("button", { name: tt("common.cancel") }).click();
+    await expect(firstEditor).toBeHidden();
+
+    await updateFromElsewhere(2, "Quay text v3 from elsewhere.", "Tide text v2 from elsewhere.");
+    // Let the page list go stale, then refocus the tab so the list refetches version 3.
+    await page.waitForTimeout(5_200);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page
+      .getByRole("dialog", { name: tt("common.knowledgePages") })
+      .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
+      .click();
+    const secondEditor = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
+    await bodyOf(secondEditor, 1).fill("Tide text written in the reopened editor.");
+
+    releaseLatest();
+    await page.waitForTimeout(300);
+    await expect(secondEditor).not.toContainText(tt("knowledge.mergedOnVersion", { version: 2 }));
+    await expect(bodyOf(secondEditor, 0)).toHaveValue("Quay text v3 from elsewhere.");
+    await expect(bodyOf(secondEditor, 1)).toHaveValue("Tide text written in the reopened editor.");
+
+    await secondEditor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
+    await expect(secondEditor).toBeHidden();
+    const versions = await request.get(`/api/knowledge-pages/${pageId}/versions`);
+    expect(await versions.json()).toMatchObject({
+      versionCount: 4,
+      page: {
+        version: 4,
+        sections: [
+          { content: "Quay text v3 from elsewhere." },
+          { content: "Tide text written in the reopened editor." },
+        ],
+      },
+    });
+  });
+
   test("asks the Agent to update a Knowledge page, then shows it as requested with the command to say", async ({
     page,
     request,
