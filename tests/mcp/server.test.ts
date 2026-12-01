@@ -911,6 +911,35 @@ describe("Work Intelligence MCP server", () => {
     });
   });
 
+  it("returns an actionable result for a report block citing a Session missing from the top-level sources", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Synthetic citation project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const first = store.finalizeSession(finalizePayload(root, "citation-a", "Synthetic citation A"));
+    const second = store.finalizeSession(finalizePayload(root, "citation-b", "Synthetic citation B"));
+    if (first.outcome !== "finalized" || second.outcome !== "finalized") throw new Error("Expected sources.");
+    const created = await callJson<{ request: { id: string } }>(client, "work_request_report_synthesis", {
+      period: "week",
+      projectId: project.id,
+      idempotencyKey: "citation-report-request",
+    });
+    await callJson(client, "work_get_report_context", { requestId: created.request.id });
+    const bad = reportSummaryPayload(created.request.id, [first.session.id]);
+    bad.highlights = [{ title: "Cited", detail: "Cites B.", sourceSessionIds: [second.session.id] }];
+
+    expect(await callJson(client, "work_save_report_summary", bad)).toMatchObject({
+      outcome: "report_summary_sources_incomplete",
+      requestId: created.request.id,
+      incompleteBlocks: [{ section: "highlights", blockIndex: 0, missingSessionIds: [second.session.id] }],
+    });
+    expect(store.getReportSynthesisRequest(created.request.id)).toMatchObject({ request: { status: "processing" } });
+    bad.sourceSessionIds = [first.session.id, second.session.id];
+    expect(await callJson(client, "work_save_report_summary", bad)).toMatchObject({
+      outcome: "report_summary_saved",
+      duplicate: false,
+    });
+  });
+
   it("retries a cancelled report through the guarded MCP dispatcher", async () => {
     const { client, store } = await connect();
     const created = store.createReportSynthesisRequest({ period: "week", idempotencyKey: "guarded-report-retry" });

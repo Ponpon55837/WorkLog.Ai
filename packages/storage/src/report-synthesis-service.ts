@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { MAX_CUSTOM_REPORT_DAYS } from "@work-intelligence/core";
+import { MAX_CUSTOM_REPORT_DAYS, REPORT_SECTION_KEYS } from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
   CreateReportSynthesisRequestInput,
@@ -24,6 +24,7 @@ import type {
   ReportSynthesisRequestListQueryResult,
   ReportSynthesisRequestLookupResult,
   ReportSynthesisRequestQuery,
+  ReportSummaryIncompleteSource,
   ReportSummaryRequestNotReadyResult,
   RetryReportSynthesisRequestResult,
   SaveReportSummaryInput,
@@ -834,6 +835,24 @@ export class ReportSynthesisService {
       if (trackedCount.count !== sourceSessionIds.length) {
         throw new Error("Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only.");
       }
+    }
+
+    const topLevelSourceIds = new Set(sourceSessionIds);
+    const incompleteBlocks: ReportSummaryIncompleteSource[] = [];
+    for (const section of REPORT_SECTION_KEYS) {
+      (input[section] ?? []).forEach((block, blockIndex) => {
+        const missingSessionIds = [...new Set(block.sourceSessionIds)].filter((id) => !topLevelSourceIds.has(id));
+        if (missingSessionIds.length > 0) incompleteBlocks.push({ section, blockIndex, missingSessionIds });
+      });
+    }
+    if (incompleteBlocks.length > 0) {
+      return {
+        outcome: "report_summary_sources_incomplete",
+        requestId: request.id,
+        incompleteBlocks,
+        reason:
+          "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
+      };
     }
 
     const summary: ReportSummary = {

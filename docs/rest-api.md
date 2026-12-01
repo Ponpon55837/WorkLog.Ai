@@ -181,7 +181,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/reports/synthesis-requests/:id/retry`      | 將失敗／逾時的提煉請求建立為新的 pending attempt                                       |
 | GET      | `/api/reports/synthesis-requests/:id/context`    | 取得受控、可追溯的提煉 Context                                                         |
 | GET      | `/api/reports/summaries`                         | 查詢目前或歷史 Agent 報告摘要                                                          |
-| POST     | `/api/reports/summaries`                         | Agent 回寫摘要與來源 Session                                                           |
+| POST     | `/api/reports/summaries`                         | Agent 回寫摘要與來源 Session；區塊引用的 Session 不在頂層來源時回 200 `report_summary_sources_incomplete` 且不儲存 |
 | DELETE   | `/api/reports/summaries/:id`                     | 移除非目前使用中的歷史報告版本                                                         |
 | POST     | `/api/work/finalize`                             | REST 形式的 finalize                                                                   |
 

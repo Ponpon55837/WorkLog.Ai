@@ -1,3 +1,4 @@
+import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 
 export * from "./applies-to.js";
@@ -1561,8 +1562,25 @@ export interface ReportSummaryRequestNotReadyResult {
   reason: string;
 }
 
+export interface ReportSummaryIncompleteSource {
+  section: ReportSectionKey;
+  blockIndex: number;
+  missingSessionIds: string[];
+}
+
+export interface ReportSummarySourcesIncompleteResult {
+  outcome: "report_summary_sources_incomplete";
+  requestId: string;
+  incompleteBlocks: ReportSummaryIncompleteSource[];
+  reason: string;
+}
+
 export type SaveReportSummaryResult =
-  ReportSummarySavedResult | ReportSummarySaveNotFoundResult | ReportSummaryRequestNotReadyResult | SkippedReportResult;
+  | ReportSummarySavedResult
+  | ReportSummarySaveNotFoundResult
+  | ReportSummaryRequestNotReadyResult
+  | ReportSummarySourcesIncompleteResult
+  | SkippedReportResult;
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {
   currentOnly?: boolean;

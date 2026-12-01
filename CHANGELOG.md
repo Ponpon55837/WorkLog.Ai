@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.13] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.13.md).
+
+### Fixed
+
+- Saving a report summary whose block cites a Session missing from the top-level `sourceSessionIds` is now refused before anything is written, instead of saving a report that then could not be opened or exported (#550). The save returns `report_summary_sources_incomplete` with each offending block (`section`, 0-based `blockIndex`, `missingSessionIds`); the request stays usable and any current summary stays current, so the Agent can add the ids (or drop them from the block) and resend with the same request. Before, resending a corrected payload only returned the broken report as a duplicate. A top-level list larger than the block citations stays legal, and voided or untracked sources are still refused as before. A report saved inconsistent earlier can be replaced by synthesizing the same range again with a new request. No schema change (schema stays 45).
+
 ## [1.7.12] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.12.md).
