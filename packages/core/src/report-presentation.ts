@@ -1,5 +1,8 @@
 import type { ReportSummary, ReportSummaryBlock } from "./index.js";
 
+export const REPORT_SOURCE_SESSION_LIMIT = 10_000;
+export const REPORT_BLOCK_SOURCE_SESSION_LIMIT = 100;
+
 export const REPORT_SECTION_KEYS = [
   "themes",
   "highlights",

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   emptyReportPresentation,
   REPORT_SECTION_KEYS,
+  REPORT_SOURCE_SESSION_LIMIT,
   type ReportPresentation,
   type ReportPresentationState,
   type ReportPresentationExport,
@@ -45,7 +46,7 @@ export class ReportPresentationService {
     } catch {
       throw new ReportPresentationError("not_found");
     }
-    if (!Array.isArray(ids) || ids.length > 200 || !ids.every((id) => typeof id === "string"))
+    if (!Array.isArray(ids) || ids.length > REPORT_SOURCE_SESSION_LIMIT || !ids.every((id) => typeof id === "string"))
       throw new ReportPresentationError("not_found");
     const valid = this.db
       .prepare(
