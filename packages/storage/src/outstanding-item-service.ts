@@ -71,6 +71,9 @@ const HELD_BY_CLEANUP_HINT =
   "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
 const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
 
+const NEXT_STEPS_REWRITE_MESSAGE =
+  "這些項目已從 nextSteps 移除，狀態為 not_needed；若其實已完成，應在同一次 finalize 列入 resolvedOutstandingItemIds。";
+
 interface RejectedRequest {
   unresolvedIds: readonly string[];
   unsupersededIds: readonly string[];
@@ -112,6 +115,10 @@ const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
   FROM outstanding_item_events e
   WHERE e.item_id = i.id AND e.to_status = i.status
   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
+
+export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string[]; message: string } {
+  return { notNeededIds, message: NEXT_STEPS_REWRITE_MESSAGE };
+}
 
 function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
@@ -808,6 +815,24 @@ export class OutstandingItemService {
         )
         .all(actorSessionId, status) as Array<{ item_id: string }>
     ).map(({ item_id }) => item_id);
+  }
+
+  /** Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. */
+  public notNeededByActorSession(sessionId: string): { supersededIds: string[]; rewrittenIds: string[] } {
+    const rows = this.db
+      .prepare(
+        `SELECT i.id, i.source_session_id FROM outstanding_items i
+         WHERE i.id IN (
+           SELECT item_id FROM outstanding_item_events
+           WHERE actor_session_id = ? AND source = 'agent' AND from_status = 'pending' AND to_status = 'not_needed'
+         )
+         ORDER BY i.position, i.id`,
+      )
+      .all(sessionId) as Array<{ id: string; source_session_id: string }>;
+    return {
+      supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
+      rewrittenIds: rows.filter((row) => row.source_session_id === sessionId).map((row) => row.id),
+    };
   }
 
   public resolvedByActorSession(actorSessionId: string): string[] {

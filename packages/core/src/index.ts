@@ -303,7 +303,7 @@ export type OutstandingItemStatus = (typeof OUTSTANDING_ITEM_STATUSES)[number];
 export type OutstandingItemEventSource = "agent" | "web" | "migration";
 /**
  * From the latest event that set the current status: source_session = the source Session dropped it from its nextSteps;
- * later_session = another Session's finalize; user = the web UI; cleanup_review = an Agent cleanup verdict; migration = a backfill.
+ * later_session = another Session's finalize, or the source Session completing its own item through resolvedOutstandingItemIds; user = the web UI; cleanup_review = an Agent cleanup verdict; migration = a backfill.
  */
 export const OUTSTANDING_ITEM_CLOSED_BY = [
   "source_session",
@@ -1735,6 +1735,11 @@ export interface FinalizedSessionResult {
     message: string;
     reasons: OutstandingItemRejectionReason[];
     hint?: string;
+  };
+  /** Present only when removing nextSteps closed this Session's own pending items; they are not_needed, not completed. */
+  nextStepsRewrite?: {
+    notNeededIds: string[];
+    message: string;
   };
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;

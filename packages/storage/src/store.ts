@@ -276,7 +276,7 @@ import {
 } from "./session-agent-read-service.js";
 import { SessionRecordService } from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
-import { OutstandingItemService } from "./outstanding-item-service.js";
+import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
@@ -1933,6 +1933,7 @@ export class WorkIntelligenceStore {
             suggestedTool: "work_update_session_summary",
           };
         }
+        const notNeeded = this.outstandingItems.notNeededByActorSession(existing.id);
         return {
           outcome: "finalized",
           duplicate: true,
@@ -1945,7 +1946,8 @@ export class WorkIntelligenceStore {
           ...changedFileChangesFollowUpEntry(existing),
           workSummaryFollowUp: getWorkSummaryFollowUp(existing),
           resolvedOutstandingItemIds: this.outstandingItems.resolvedByActorSession(existing.id),
-          supersededOutstandingItemIds: this.outstandingItems.transitionedByActorSession(existing.id, "not_needed"),
+          supersededOutstandingItemIds: notNeeded.supersededIds,
+          ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
         };
       }
 
@@ -2126,6 +2128,7 @@ export class WorkIntelligenceStore {
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
+      const outstanding = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
       this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
@@ -2134,7 +2137,7 @@ export class WorkIntelligenceStore {
         sessionId,
         completedAt,
       );
-      const outstanding = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
+      const notNeeded = this.outstandingItems.notNeededByActorSession(sessionId);
 
       const startedAtEvents =
         effectiveStart?.source === "server_observed" && observedCandidate?.at === effectiveStart.value
@@ -2269,8 +2272,9 @@ export class WorkIntelligenceStore {
         ...(privateTagWarnings ? { privateTagWarnings } : {}),
         ...(knowledgePagesAcknowledged.length > 0 ? { knowledgePagesAcknowledged } : {}),
         resolvedOutstandingItemIds: outstanding.resolvedIds,
-        supersededOutstandingItemIds: outstanding.supersededIds,
+        supersededOutstandingItemIds: notNeeded.supersededIds,
         ...(outstanding.warnings ? { outstandingItemWarnings: outstanding.warnings } : {}),
+        ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
       };
     });
     if (result.outcome === "finalized") {
