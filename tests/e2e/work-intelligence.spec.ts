@@ -10,6 +10,7 @@ import { nameStartingWith } from "./helpers/accessible-name.js";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { filterMenu } from "./helpers/filter-menu.js";
 import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from "./helpers/i18n.js";
+import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -136,6 +137,11 @@ async function expectBoundedVirtualList(page: Page, name: string): Promise<Locat
   }));
   expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight);
   return list;
+}
+
+async function projectRowNamed(page: Page, name: string): Promise<Locator> {
+  const list = page.getByRole("list", { name: tt("projects.projectList") });
+  return scrollVirtualListToRow(list, list.getByTestId("project-row").filter({ hasText: name }));
 }
 
 async function expectPanelToFillViewport(list: Locator): Promise<void> {
@@ -2618,7 +2624,7 @@ test.describe("Work Intelligence browser regression", () => {
     page,
   }) => {
     await page.goto("/projects");
-    const row = page.getByTestId("project-row").filter({ hasText: "Outstanding Filter Fixture" });
+    const row = await projectRowNamed(page, "Outstanding Filter Fixture");
     await expect(row.getByText(tt("projects.folderNotOnThisComputer"))).toBeVisible();
     await expect(row.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(0);
     await expect(page.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(1);
@@ -2651,7 +2657,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.keyboard.press("Escape");
 
     await page.goto("/projects");
-    const row = page.getByTestId("project-row").filter({ hasText: "Browser Regression Fixture" });
+    const row = await projectRowNamed(page, "Browser Regression Fixture");
     await row
       .getByRole("button", { name: tt("projects.setRepositoryUrlLabel", { name: "Browser Regression Fixture" }) })
       .click();
@@ -3438,7 +3444,7 @@ test.describe("Work Intelligence browser regression", () => {
     try {
       const project = await postJson<ProjectRecord>(request, "/api/projects", { name, rootPath: workspace });
       await page.goto("/projects");
-      const row = page.getByTestId("project-row").filter({ hasText: name });
+      const row = await projectRowNamed(page, name);
       await row.getByRole("button", { name: tt("projects.permanentlyDelete", { name }) }).click();
 
       const dialog = page.getByRole("dialog", { name: tt("projects.permanentlyDeleteProjectData") });

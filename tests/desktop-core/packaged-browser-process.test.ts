@@ -164,6 +164,47 @@ describe("which processes a packaged-smoke cleanup must not end", () => {
     for (const pid of [0, 4, OWN, 400, 300]) expect(kept.has(pid)).toBe(true);
   });
 
+  it("does not keep a process that reuses the pid of a dead ancestor", () => {
+    const processes = [
+      proc(OWN, RUN + 5, "node", 400),
+      proc(400, RUN + 20, `msedge.exe --single-argument http://127.0.0.1:${PORT}/`),
+    ];
+    expect(protectedProcessIds(processes, OWN, RUN, markers, true).kept.has(400)).toBe(false);
+  });
+
+  it("stops the ancestor walk at a reused pid above a genuine ancestor", () => {
+    const processes = [
+      proc(OWN, RUN + 5, "node", 400),
+      proc(400, RUN - 50, "cmd.exe", 300),
+      proc(300, RUN + 30, "msedge.exe", 1),
+    ];
+    const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
+    expect(kept.has(400)).toBe(true);
+    expect(kept.has(300)).toBe(false);
+  });
+
+  it("compares an ancestor with the earliest creation time on the walk, across an unknown start", () => {
+    const processes = [
+      proc(OWN, RUN + 5, "node", 400),
+      proc(400, undefined, "cmd.exe", 300),
+      proc(300, RUN + 10, "msedge.exe", 1),
+    ];
+    const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
+    expect(kept.has(400)).toBe(true);
+    expect(kept.has(300)).toBe(false);
+  });
+
+  it("keeps a genuine ancestor chain across an ancestor with an unknown start", () => {
+    const processes = [
+      proc(OWN, RUN + 5, "node", 400),
+      proc(400, undefined, "cmd.exe", 300),
+      proc(300, RUN - 90, "runner.exe", 1),
+    ];
+    const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
+    expect(kept.has(400)).toBe(true);
+    expect(kept.has(300)).toBe(true);
+  });
+
   it("does not keep a process created after the run started or with an unknown start", () => {
     const { kept } = protectedProcessIds([proc(20, RUN), proc(21, RUN + 1), proc(22, undefined)], OWN, RUN, {}, true);
     expect([20, 21, 22].some((pid) => kept.has(pid))).toBe(false);
