@@ -30,39 +30,42 @@ const hold: Hold = (inTransaction) => {
   process.exit(3);
 };
 
-function wrapped(db: DatabaseSync, point: "migration" | "backup"): DatabaseSync {
+function wrappedForMigration(db: DatabaseSync): DatabaseSync {
   const migrationSql = schemaMigrationSql(LATEST_SCHEMA_VERSION);
   return new Proxy(db, {
     get(target, property) {
       const value = Reflect.get(target, property, target) as unknown;
-      if (property === "exec" && point === "migration") {
+      if (property === "exec") {
         return (sql: string) => {
           const result = target.exec(sql);
           if (sql === migrationSql && target.isTransaction) hold(true);
           return result;
         };
       }
-      if (property === "prepare" && point === "backup") {
-        return (sql: string) => {
-          const statement = target.prepare(sql);
-          if (!sql.startsWith("VACUUM INTO")) return statement;
-          return new Proxy(statement, {
-            get(statementTarget, statementProperty) {
-              const member = Reflect.get(statementTarget, statementProperty, statementTarget) as unknown;
-              if (statementProperty !== "run")
-                return typeof member === "function" ? member.bind(statementTarget) : member;
-              return (...parameters: never[]) => {
-                const result = statementTarget.run(...parameters);
-                hold(target.isTransaction);
-                return result;
-              };
-            },
-          });
-        };
-      }
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+/** The pre-migration backup reads through its own connection, so the hold is installed on every connection. */
+function holdAfterSnapshotCopy(): void {
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (!sql.startsWith("VACUUM INTO")) return statement;
+    const connection = this;
+    return new Proxy(statement, {
+      get(statementTarget, statementProperty) {
+        const member = Reflect.get(statementTarget, statementProperty, statementTarget) as unknown;
+        if (statementProperty !== "run") return typeof member === "function" ? member.bind(statementTarget) : member;
+        return (...parameters: never[]) => {
+          const result = statementTarget.run(...parameters);
+          hold(connection.isTransaction);
+          return result;
+        };
+      },
+    });
+  };
 }
 
 if (role === "open-store") {
@@ -74,7 +77,8 @@ if (role === "open-store") {
   });
 } else if (role === "hold-migration" || role === "hold-backup") {
   const db = new DatabaseSync(databasePath);
-  initializeWorkIntelligenceDatabase(wrapped(db, role === "hold-migration" ? "migration" : "backup"), databasePath, {
+  if (role === "hold-backup") holdAfterSnapshotCopy();
+  initializeWorkIntelligenceDatabase(role === "hold-migration" ? wrappedForMigration(db) : db, databasePath, {
     directory: backupDirectory,
   });
   db.close();

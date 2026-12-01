@@ -4,16 +4,29 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  backupDatabase,
+  backupDatabaseBeforeProjectDeletion,
+  listDatabaseBackups,
+} from "../../packages/storage/src/backup.js";
+import {
   DatabaseInitializationError,
   initializeWorkIntelligenceDatabase,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
+import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
 
 const tempDirs: string[] = [];
+const sandboxes: BarrierSandbox[] = [];
+const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const CHANGED_FILES_CONFIRMED_MIGRATION_VERSION = 10;
 
-afterEach(() => {
+afterEach(async () => {
+  for (const sandbox of sandboxes.splice(0)) {
+    await sandbox.stopAll();
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
   for (const directory of tempDirs.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -66,6 +79,18 @@ function openFailure(open: () => void): unknown {
     return error;
   }
   return undefined;
+}
+
+function migrationBackups(backupDirectory: string): string[] {
+  return backupFiles(backupDirectory).filter((name) => name.includes("pre-migration-v"));
+}
+
+function createOldSchemaSandbox(): { sandbox: BarrierSandbox; databasePath: string; backupDirectory: string } {
+  const sandbox = new BarrierSandbox();
+  sandboxes.push(sandbox);
+  const databasePath = join(sandbox.root, "work", "work-intelligence.sqlite");
+  createOldSchemaDatabase(databasePath, join(sandbox.root, "orchard"));
+  return { sandbox, databasePath, backupDirectory: join(sandbox.root, "work", "backups") };
 }
 
 function holdWriteLock(databasePath: string): { release: () => void } {
@@ -243,31 +268,52 @@ describe("database initialization", () => {
     } finally {
       unchanged.close();
     }
+
+    const writer = new DatabaseSync(paths.databasePath);
+    try {
+      writer.exec("PRAGMA busy_timeout = 0");
+      writer.exec("BEGIN IMMEDIATE");
+      writer.exec("ROLLBACK");
+    } finally {
+      writer.close();
+    }
   });
-  it("returns without error when another process migrated the database while the backup failed", () => {
+
+  it("writes no second backup when another process migrates between the unlocked check and the lock", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
     removeChangedFilesConfirmedMigration(paths.databasePath);
-    writeFileSync(join(paths.root, "not-a-directory"), "occupied", "utf8");
     const db = new DatabaseSync(paths.databasePath);
+    const racing = new Proxy(db, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target) as unknown;
+        if (property !== "exec") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => {
+          if (sql === "PRAGMA journal_mode = WAL;") {
+            const other = new DatabaseSync(paths.databasePath);
+            try {
+              initializeWorkIntelligenceDatabase(other, paths.databasePath, { directory: paths.backupDirectory });
+            } finally {
+              other.close();
+            }
+          }
+          return target.exec(sql);
+        };
+      },
+    });
 
     try {
-      initializeWorkIntelligenceDatabase(db, paths.databasePath, {
-        get directory() {
-          const other = new DatabaseSync(paths.databasePath);
-          try {
-            initializeWorkIntelligenceDatabase(other, paths.databasePath, { directory: paths.backupDirectory });
-          } finally {
-            other.close();
-          }
-          return join(paths.root, "not-a-directory");
-        },
-      });
+      expect(() =>
+        initializeWorkIntelligenceDatabase(racing, paths.databasePath, { directory: paths.backupDirectory }),
+      ).not.toThrow();
       expect(hasSchemaVersion(db, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
       expect(hasSessionColumn(db, "changed_files_confirmed")).toBe(true);
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     } finally {
       db.close();
     }
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    expect(backupFiles(paths.backupDirectory)).toHaveLength(1);
   });
 
   it("keeps a backup for each upgrade of a pending-migration database, and a current database is a no-op", () => {
@@ -328,11 +374,14 @@ describe("database initialization", () => {
 
     const lock = holdWriteLock(paths.databasePath);
     let busy: unknown;
+    const waiting = new DatabaseSync(paths.databasePath);
     try {
       busy = openFailure(() =>
-        new WorkIntelligenceStore(paths.databasePath, { backup: { directory: paths.backupDirectory } }).close(),
+        initializeWorkIntelligenceDatabase(waiting, paths.databasePath, { directory: paths.backupDirectory }, 100),
       );
+      expect(waiting.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     } finally {
+      waiting.close();
       lock.release();
     }
     expect(busy).toBeInstanceOf(DatabaseInitializationError);
@@ -349,7 +398,120 @@ describe("database initialization", () => {
     } finally {
       upgraded.close();
     }
-  }, 30_000);
+  });
+
+  it("waits longer than the usual busy timeout for the lock only while a migration is pending", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    const lock = holdWriteLock(paths.databasePath);
+    const current = new DatabaseSync(paths.databasePath);
+    try {
+      const startedAt = Date.now();
+      expect(() =>
+        initializeWorkIntelligenceDatabase(current, paths.databasePath, { directory: paths.backupDirectory }, 60_000),
+      ).not.toThrow();
+      expect(Date.now() - startedAt).toBeLessThan(2000);
+    } finally {
+      current.close();
+      lock.release();
+    }
+  });
+
+  it("backs up a rollback-journal database under the migration lock", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removeChangedFilesConfirmedMigration(paths.databasePath);
+    const legacy = new DatabaseSync(paths.databasePath);
+    try {
+      legacy.exec("PRAGMA journal_mode = DELETE");
+      expect(legacy.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "delete" });
+    } finally {
+      legacy.close();
+    }
+
+    const db = new DatabaseSync(paths.databasePath);
+    try {
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory });
+      expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+      expect(hasSessionColumn(db, "changed_files_confirmed")).toBe(true);
+    } finally {
+      db.close();
+    }
+    const backups = migrationBackups(paths.backupDirectory);
+    expect(backups).toHaveLength(1);
+    const snapshot = new DatabaseSync(join(paths.backupDirectory, backups[0]!), { readOnly: true });
+    try {
+      expect(hasSessionColumn(snapshot, "changed_files_confirmed")).toBe(false);
+      expect(snapshot.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
+    } finally {
+      snapshot.close();
+    }
+  });
+
+  it.each([2, 3])(
+    "writes one pre-migration backup when %i processes open an old database at the same moment",
+    async (processCount) => {
+      const { sandbox, databasePath, backupDirectory } = createOldSchemaSandbox();
+      const seed = new DatabaseSync(databasePath);
+      try {
+        backupDatabase(seed, databasePath, { directory: backupDirectory });
+        backupDatabaseBeforeProjectDeletion(seed, databasePath, { directory: backupDirectory });
+      } finally {
+        seed.close();
+      }
+      const existing = backupFiles(backupDirectory);
+      expect(existing).toHaveLength(2);
+
+      const children = Array.from({ length: processCount }, () =>
+        sandbox.spawnIpc(WORKER, ["open-store", databasePath, backupDirectory]),
+      );
+      await Promise.all(children.map((child) => child.waitFor("ready")));
+      for (const child of children) child.send({ type: "go" });
+      await Promise.all(children.map((child) => child.waitFor("done")));
+
+      const after = backupFiles(backupDirectory);
+      const migration = after.filter((name) => name.includes("pre-migration-v"));
+      expect(migration).toHaveLength(1);
+      expect(migration[0]).toContain(`pre-migration-v${DEFAULT_OLD_SCHEMA_VERSION + 1}-`);
+      expect(after.filter((name) => /-\d+\.sqlite$/.test(name))).toEqual([]);
+      expect([...after].sort()).toEqual([...existing, ...migration].sort());
+      expect(listDatabaseBackups(databasePath, backupDirectory)).toHaveLength(3);
+      expect(inspectDatabase(join(backupDirectory, migration[0]!)).highestMigration).toBe(DEFAULT_OLD_SCHEMA_VERSION);
+      expect(inspectDatabase(databasePath)).toMatchObject({ integrity: "ok", highestMigration: LATEST_SCHEMA_VERSION });
+    },
+    60_000,
+  );
+
+  it("answers DATABASE_BUSY, not a backup failure, while another process holds the migration lock, and succeeds on retry", async () => {
+    const { sandbox, databasePath, backupDirectory } = createOldSchemaSandbox();
+    const winner = sandbox.spawnIpc(WORKER, ["hold-backup", databasePath, backupDirectory]);
+    await winner.waitFor("mid");
+
+    const loser = new DatabaseSync(databasePath);
+    let caught: unknown;
+    try {
+      caught = openFailure(() =>
+        initializeWorkIntelligenceDatabase(loser, databasePath, { directory: backupDirectory }, 200),
+      );
+    } finally {
+      loser.close();
+    }
+    expect(caught).toBeInstanceOf(DatabaseInitializationError);
+    expect(caught).toMatchObject({ code: "DATABASE_BUSY" });
+    expect(migrationBackups(backupDirectory)).toEqual([]);
+
+    winner.child.kill("SIGKILL");
+    await winner.exited;
+
+    const retry = new DatabaseSync(databasePath);
+    try {
+      initializeWorkIntelligenceDatabase(retry, databasePath, { directory: backupDirectory });
+    } finally {
+      retry.close();
+    }
+    expect(migrationBackups(backupDirectory)).toHaveLength(1);
+    expect(inspectDatabase(databasePath)).toMatchObject({ integrity: "ok", highestMigration: LATEST_SCHEMA_VERSION });
+  }, 60_000);
 
   it("initializes a current database through a read-only connection without writing", () => {
     const paths = createDatabasePaths();

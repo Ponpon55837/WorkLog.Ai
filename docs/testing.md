@@ -73,6 +73,7 @@ A2 另以 286 個合成過期 lease／tmp（每次計時前重建，建置資料
 
 ### Schema 33 升級與舊匯出檔匯入
 
+- `tests/storage/database-initialization.test.ts` 檢查 migration 前備份與寫入鎖的關係（#618）：2 個與 3 個真實子行程同時開啟舊 schema 資料庫時，只會有一份 `pre-migration-vN` 備份、沒有 `-2` 檔，事先放在備份資料夾的手動與 `pre-delete` 備份都保留，所有行程都成功；備份在鎖內寫出，所以另一個程序在未鎖定檢查與取鎖之間完成升級時，這個程序不再寫備份；贏家持鎖超過等待上限時，輸家得到 `DATABASE_BUSY`（不是 `DATABASE_MIGRATION_BACKUP_FAILED`），等待上限在失敗後還原為 5 秒，贏家結束後重試成功且只有一份備份；舊的 rollback-journal 檔在持鎖時也能備份；備份失敗時 schema 不變、鎖已釋放。測試用的等待上限由 `initializeWorkIntelligenceDatabase` 的第四個參數注入，所以不必真的等 30 秒。`tests/storage/migration-interruption.test.ts` 的 kill 點測試涵蓋鎖內備份與遷移被中斷的情形。
 - `tests/storage/schema-33-upgrade.test.ts` 以 store API 寫入代表性資料（Session、changed files、決策、evidence、連結、Knowledge、知識頁與版本、各狀態候選、未結項、報告請求），倒回 schema 31 後重新開啟：只建立一份 `pre-migration-v32` 備份、每張資料表（含搜尋索引）在舊欄位上的列數與內容雜湊不變、FTS 有結果、第二次開啟不再遷移也不再備份；備份失敗時不遷移，資料庫維持 schema 31。`tests/storage/schema-migrations.test.ts` 檢查 32 → 33 的 DDL、可為空欄位與兩個索引被查詢計畫採用。
 - `tests/storage/project-data-import-floor.test.ts` 把 schema 倒回匯入下限（31），確認每個之後新增的匯出欄位都有匯入預設值、舊匯出缺少的資料表可視為空，且每個 project-data 欄位都在可攜式格式中；`tests/fixtures/project-data-export-schema-31.json` 與 `-32.json` 是 v1.6.8 與 v1.6.21 build 以自己的 store API 匯出的合成資料，兩種策略下預覽與匯入都 0 衝突、各表筆數相同、再次匯入全部略過。
 
