@@ -315,12 +315,11 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
 
 /** Only `validate` creates one and the planner accepts nothing else, so an unchecked bundle cannot reach it. */
 export class ValidatedProjectDataImport {
-  private digest: string | undefined;
-
   private constructor(
     public readonly input: ProjectDataImportInput,
     public readonly redactions: RedactionSummary,
     private readonly spill?: ProjectDataSpill,
+    private readonly content: { digest?: string } = {},
   ) {}
 
   /** Not exported from the package: only the streaming reader may vouch for an input this way. */
@@ -367,16 +366,32 @@ export class ValidatedProjectDataImport {
         `匯入選項格式錯誤：${firstIssueMessage(parsed.error.issues)}`,
       );
     }
-    return new ValidatedProjectDataImport({ bundle: this.input.bundle, ...parsed.data }, this.redactions, this.spill);
+    return new ValidatedProjectDataImport(
+      { bundle: this.input.bundle, ...parsed.data },
+      this.redactions,
+      this.spill,
+      this.content,
+    );
   }
 
   public sourceDigest(): string {
-    if (this.digest === undefined) {
+    const hash = createHash("sha256");
+    hashProjectDataImportInput(hash, this.input);
+    return hash.digest("hex");
+  }
+
+  /**
+   * What a plan is made from: the file's content and the options that change the plan, however the request spelled
+   * them, so a confirmation matches its preview even when one omits an option the other sends with its default.
+   */
+  public planSource(): string {
+    if (this.content.digest === undefined) {
       const hash = createHash("sha256");
-      hashProjectDataImportInput(hash, this.input);
-      this.digest = hash.digest("hex");
+      hashProjectDataImportInput(hash, { bundle: this.input.bundle });
+      this.content.digest = hash.digest("hex");
     }
-    return this.digest;
+    const remap = (this.input.remap ?? []).map((entry) => [entry.from, entry.to]);
+    return JSON.stringify([this.content.digest, this.input.strategy ?? "merge", remap]);
   }
 
   public dispose(): void {
@@ -2648,7 +2663,7 @@ function makePlan(
 
   const renumbering = planPageVersionNumbers(db, rows.knowledge_page_versions);
   const digest = computePlanDigest({
-    source: validated.sourceDigest(),
+    source: validated.planSource(),
     entries: planDigestEntries(rows, existingRowsById),
     extra: {
       projectIds: [...projectIds].sort(),

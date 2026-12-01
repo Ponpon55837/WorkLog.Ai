@@ -604,6 +604,25 @@ describe("staged import confirmation", () => {
     expect(sessionSummaries(store)).toEqual([]);
   });
 
+  it("accepts the upload preview's digest when the confirmation spells the same choices differently", async () => {
+    const root = tempRoot();
+    const { baseUrl, store, exports } = await startApiWithShared(root);
+    const staged = await post<ProjectDataImportStaged>(
+      baseUrl,
+      "/api/import/staged?strategy=newer-wins",
+      JSON.stringify(exports.v2),
+    );
+    const projectId = String(exports.v2.tables.projects[0]?.id);
+    const applied = await post<ProjectDataImportResult>(baseUrl, `/api/import/staged/${staged.body.stagingId}`, {
+      projectId,
+      remap: [],
+      strategy: "newer-wins",
+      expectedPlanDigest: staged.body.preview.planDigest,
+    });
+    expect(applied.status).toBe(200);
+    expect(sessionSummaries(store)).toContain("Second version of the summary.");
+  });
+
   it("applies without a digest as before, and rejects a malformed one", async () => {
     const root = tempRoot();
     const { baseUrl, store, exports } = await startApiWithShared(root);
