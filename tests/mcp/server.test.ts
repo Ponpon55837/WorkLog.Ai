@@ -799,7 +799,11 @@ describe("Work Intelligence MCP server", () => {
     let access: McpStoreAccess;
     try {
       access = new McpStoreAccess(
-        () => new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } }),
+        () =>
+          new WorkIntelligenceStore(databasePath, {
+            backup: { directory: join(root, "backups") },
+            migrationLockTimeoutMs: 100,
+          }),
         { retryIntervalMs: 0 },
       );
     } finally {
