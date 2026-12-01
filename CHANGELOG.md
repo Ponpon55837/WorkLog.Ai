@@ -4,6 +4,11 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Tests
+
+- Packaged smoke cleanup on Windows now ends a browser the App opened even when it reuses the process id of a dead ancestor of the test. The walk up the test's own ancestors stops at the first process created more than a second after any process below it, so a new Edge window is no longer protected as an ancestor, its crash handler no longer holds the sandbox folder, and removing the sandbox no longer fails with `EPERM`. The second of allowance covers macOS and Linux, where start times come from whole seconds of elapsed time. The Firefox background-task check uses the same walk.
+- End-to-end tests that look up a project row now scroll the virtual project list until the row is rendered, so they no longer fail when other specs sharing the database push the row outside the viewport. The architecture reader test waits for the panel to finish resizing before checking its width.
+
 ## [1.7.17] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.17.md).

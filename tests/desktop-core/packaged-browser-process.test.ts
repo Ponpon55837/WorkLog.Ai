@@ -167,7 +167,7 @@ describe("which processes a packaged-smoke cleanup must not end", () => {
   it("does not keep a process that reuses the pid of a dead ancestor", () => {
     const processes = [
       proc(OWN, RUN + 5, "node", 400),
-      proc(400, RUN + 20, `msedge.exe --single-argument http://127.0.0.1:${PORT}/`),
+      proc(400, RUN + 5_000, `msedge.exe --single-argument http://127.0.0.1:${PORT}/`),
     ];
     expect(protectedProcessIds(processes, OWN, RUN, markers, true).kept.has(400)).toBe(false);
   });
@@ -176,7 +176,7 @@ describe("which processes a packaged-smoke cleanup must not end", () => {
     const processes = [
       proc(OWN, RUN + 5, "node", 400),
       proc(400, RUN - 50, "cmd.exe", 300),
-      proc(300, RUN + 30, "msedge.exe", 1),
+      proc(300, RUN + 5_000, "msedge.exe", 1),
     ];
     const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
     expect(kept.has(400)).toBe(true);
@@ -187,7 +187,7 @@ describe("which processes a packaged-smoke cleanup must not end", () => {
     const processes = [
       proc(OWN, RUN + 5, "node", 400),
       proc(400, undefined, "cmd.exe", 300),
-      proc(300, RUN + 10, "msedge.exe", 1),
+      proc(300, RUN + 5_000, "msedge.exe", 1),
     ];
     const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
     expect(kept.has(400)).toBe(true);
@@ -203,6 +203,11 @@ describe("which processes a packaged-smoke cleanup must not end", () => {
     const { kept } = protectedProcessIds(processes, OWN, RUN, markers, true);
     expect(kept.has(400)).toBe(true);
     expect(kept.has(300)).toBe(true);
+  });
+
+  it("keeps an ancestor whose start, rounded to whole seconds, reads slightly after its child", () => {
+    const processes = [proc(OWN, RUN + 5, "node", 400), proc(400, RUN + 800, "runner.exe", 1)];
+    expect(protectedProcessIds(processes, OWN, RUN, markers, true).kept.has(400)).toBe(true);
   });
 
   it("does not keep a process created after the run started or with an unknown start", () => {

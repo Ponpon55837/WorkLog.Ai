@@ -2831,7 +2831,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(reader.locator(".architecture__groups")).toBeVisible();
     // Modal activation can move focus after reload; target the resize control for every key.
     for (let step = 0; step < 22; step++) await resize.press("ArrowRight");
-    expect((await reader.boundingBox())?.width).toBeLessThan(640);
+    await expect.poll(async () => (await reader.boundingBox())?.width).toBeLessThan(640);
     await expect(reader.locator(".architecture__groups")).toBeHidden();
     expect(await canvas.evaluate((element) => element.clientWidth)).toBeGreaterThan(300);
     await expect(canvas.locator(".architecture__node")).toHaveCount(6);

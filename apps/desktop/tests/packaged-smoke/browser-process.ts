@@ -162,7 +162,12 @@ function verifiedAncestors<T extends TreeProcess>(start: T, processes: readonly 
   for (;;) {
     const parent = byPid.get(child.ppid);
     if (!parent || visited.has(parent.pid)) return ancestors;
-    if (earliest !== undefined && parent.startedAt !== undefined && earliest < parent.startedAt) return ancestors;
+    if (
+      earliest !== undefined &&
+      parent.startedAt !== undefined &&
+      earliest + CHILD_CLOCK_TOLERANCE_MS < parent.startedAt
+    )
+      return ancestors;
     if (parent.startedAt !== undefined)
       earliest = earliest === undefined ? parent.startedAt : Math.min(earliest, parent.startedAt);
     visited.add(parent.pid);
