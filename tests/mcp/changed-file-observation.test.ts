@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore, type GitRunner } from "../../packages/storage/src/index.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0).reverse()) {
     await cleanup();
   }
@@ -205,7 +206,9 @@ describe("finalize with server-observed Git changes", () => {
     const completed = await finalize(client, payload(root, "observe-8", ["later.ts"]));
 
     expect(completed.session.id).toBe(startRecord.session.id);
-    expect(completed.session).toMatchObject({ startedAtSource: "server_observed" });
+    expect(store.getSessionById(completed.session.id)?.startedAt).toBe(
+      store.getSessionById(startRecord.session.id)?.startedAt,
+    );
     expect(completed.changedFileChangesSource).toEqual({ serverObservedGit: 1 });
     expect(store.getSessionById(completed.session.id)?.changedFileChanges).toEqual([
       { path: "later.ts", status: "added" },
@@ -246,5 +249,159 @@ describe("finalize with server-observed Git changes", () => {
       (event) => event.details?.field === "startedAt",
     );
     expect(notes).toHaveLength(1);
+  });
+
+  describe("two start records before either completes", () => {
+    async function twoStartRecords() {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const calls: string[][] = [];
+      const runGit: GitRunner = async (args) => {
+        calls.push(args);
+        return "";
+      };
+      const { client, store, root } = await connect({ runGit });
+      const readStatus = () =>
+        client.callTool({
+          name: "work_read",
+          arguments: { operation: "work_get_project_status", arguments: { projectRoot: root } },
+        });
+      const startRecord = (key: string, extra: Record<string, unknown> = {}) =>
+        finalize(client, payload(root, key, [], { verification: { status: "in_progress" as const }, ...extra }));
+      const commit = (name: string) => {
+        writeFileSync(join(root, name), `export const value = "${name}";\n`);
+        git(root, "add", ".");
+        git(root, "commit", "-q", "-m", name);
+        return git(root, "rev-parse", "HEAD");
+      };
+      const complete = async (key: string, changedFiles: string[]) => {
+        calls.length = 0;
+        const receipt = await finalize(client, payload(root, key, changedFiles));
+        return { receipt, ancestorCheck: calls.find((args) => args.includes("--is-ancestor")) };
+      };
+      const segmentBaseNotes = (sessionId: string) =>
+        (store.getSessionDetail(sessionId)?.events ?? []).filter((event) => event.details?.field === "segmentBase");
+      return { store, root, readStatus, startRecord, commit, complete, segmentBaseNotes };
+    }
+
+    it("starts the second start record at the first call after the first one", async () => {
+      const { store, readStatus, startRecord } = await twoStartRecords();
+      vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+      await readStatus();
+      vi.setSystemTime(new Date("2030-01-01T10:01:00.000Z"));
+      const first = await startRecord("segment-a");
+      expect(store.getSessionById(first.session.id)?.startedAt).toBe("2030-01-01T10:00:00.000Z");
+
+      vi.setSystemTime(new Date("2030-01-01T10:30:00.000Z"));
+      await readStatus();
+      vi.setSystemTime(new Date("2030-01-01T10:40:00.000Z"));
+      const second = await startRecord("segment-b");
+
+      expect(store.getSessionById(second.session.id)?.startedAt).toBe("2030-01-01T10:30:00.000Z");
+      expect(second.session).toMatchObject({ startedAtSource: "server_observed" });
+    });
+
+    it("claims no observed start when no call came after the first start record", async () => {
+      const { store, readStatus, startRecord } = await twoStartRecords();
+      vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+      await readStatus();
+      vi.setSystemTime(new Date("2030-01-01T10:01:00.000Z"));
+      await startRecord("segment-a");
+      vi.setSystemTime(new Date("2030-01-01T10:40:00.000Z"));
+      const second = await startRecord("segment-b");
+
+      expect(second.session).not.toHaveProperty("startedAtSource");
+      expect(store.getSessionById(second.session.id)?.startedAt).toBeUndefined();
+    });
+
+    it("completes each start record against the Git HEAD its own start record claimed", async () => {
+      const { root, readStatus, startRecord, commit, complete } = await twoStartRecords();
+      const headBeforeA = git(root, "rev-parse", "HEAD");
+      await readStatus();
+      await startRecord("segment-a");
+      const headBeforeB = commit("work-a.ts");
+      await readStatus();
+      await startRecord("segment-b");
+      commit("work-b.ts");
+
+      const completedA = await complete("segment-a", ["work-a.ts"]);
+      const completedB = await complete("segment-b", ["work-b.ts"]);
+
+      expect(completedA.ancestorCheck).toContain(headBeforeA);
+      expect(completedB.ancestorCheck).toContain(headBeforeB);
+      expect(completedB.ancestorCheck).not.toContain(headBeforeA);
+    });
+
+    it("completes the first start record with its original start", async () => {
+      const { store, readStatus, startRecord, complete } = await twoStartRecords();
+      vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+      await readStatus();
+      const first = await startRecord("segment-a");
+      vi.setSystemTime(new Date("2030-01-01T10:30:00.000Z"));
+      await readStatus();
+      await startRecord("segment-b");
+
+      const completed = await complete("segment-a", []);
+
+      expect(completed.receipt.session.id).toBe(first.session.id);
+      expect(store.getSessionById(first.session.id)?.startedAt).toBe("2030-01-01T10:00:00.000Z");
+    });
+
+    it("keeps the claimed HEAD and the segment when the same start record is sent again", async () => {
+      const { root, readStatus, startRecord, commit, complete, segmentBaseNotes } = await twoStartRecords();
+      const headBeforeA = git(root, "rev-parse", "HEAD");
+      await readStatus();
+      const first = await startRecord("segment-a");
+      const headAfterWork = commit("work-a.ts");
+      await readStatus();
+      await startRecord("segment-a");
+
+      expect(segmentBaseNotes(first.session.id)).toHaveLength(1);
+      await startRecord("segment-b");
+      const completedA = await complete("segment-a", ["work-a.ts"]);
+      expect(completedA.ancestorCheck).toContain(headBeforeA);
+      expect(completedA.ancestorCheck).not.toContain(headAfterWork);
+    });
+
+    it("keeps the claimed HEAD when a start record is rewritten with another summary", async () => {
+      const { root, readStatus, startRecord, commit, complete, segmentBaseNotes } = await twoStartRecords();
+      const headBeforeA = git(root, "rev-parse", "HEAD");
+      await readStatus();
+      const first = await startRecord("segment-a");
+      commit("work-a.ts");
+      await readStatus();
+      await startRecord("segment-a", { summary: "Another summary." });
+
+      expect(segmentBaseNotes(first.session.id)).toHaveLength(1);
+      const completed = await complete("segment-a", ["work-a.ts"]);
+      expect(completed.ancestorCheck).toContain(headBeforeA);
+    });
+
+    it("falls back to the observed segment for a start record stored without a claimed HEAD", async () => {
+      const { store, readStatus, startRecord, commit, complete } = await twoStartRecords();
+      await readStatus();
+      const first = await startRecord("segment-a");
+      (store as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): unknown } } }).db
+        .prepare(
+          "DELETE FROM work_events WHERE session_id = ? AND json_extract(details_json, '$.field') = 'segmentBase'",
+        )
+        .run(first.session.id);
+      const headAfterWork = commit("work-a.ts");
+      await readStatus();
+
+      const completed = await complete("segment-a", ["work-a.ts"]);
+
+      expect(completed.ancestorCheck).toContain(headAfterWork);
+    });
+
+    it("removes the claimed HEAD note when the start record completes", async () => {
+      const { readStatus, startRecord, complete, segmentBaseNotes } = await twoStartRecords();
+      await readStatus();
+      const first = await startRecord("segment-a");
+      expect(segmentBaseNotes(first.session.id)).toHaveLength(1);
+
+      await complete("segment-a", []);
+
+      expect(segmentBaseNotes(first.session.id)).toHaveLength(0);
+    });
   });
 });

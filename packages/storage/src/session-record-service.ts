@@ -33,6 +33,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { deleteBaselineFingerprint } from "./baseline-reattribution.js";
+import { deleteSegmentBase } from "./segment-base.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
   normalizeChangedFileChanges,
@@ -441,6 +442,7 @@ export class SessionRecordService {
         });
       if (current.verification?.status === "in_progress" && nextVerification?.status !== "in_progress") {
         deleteBaselineFingerprint(this.db, input.sessionId);
+        deleteSegmentBase(this.db, input.sessionId);
       }
       if (nextCompletedAt !== current.completedAt) {
         this.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(nextCompletedAt, input.sessionId);

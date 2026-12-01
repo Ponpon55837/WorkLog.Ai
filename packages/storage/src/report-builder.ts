@@ -56,8 +56,11 @@ export class ReportBuilder {
       if (report.sessionTruncation.previousPeriod) {
         lines.push("比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。", "");
       }
+      if (report.sessionTruncation.currentPeriod) {
+        lines.push("Session 明細：顯示 " + report.sessions.length + "／共 " + report.totals.sessions + "。", "");
+      }
       lines.push(
-        "期間摘要、上一期比較、專案分布與 verification 統計涵蓋整個期間；趨勢、完成事項、風險、決策與來源證據只依納入報告的 Session 計算。",
+        "期間摘要、上一期比較、專案分布、verification 統計、趨勢與時段涵蓋整個期間；完成事項、風險、決策與來源證據只依列出的 Session 計算。",
         "",
       );
     }
@@ -185,6 +188,16 @@ export class ReportBuilder {
       lines.push("| " + trend.date + " | " + trend.sessions + " | " + trend.events + " |");
     }
     lines.push("");
+
+    if (report.timeSlots.length > 0) {
+      lines.push("## 時段分布", "", "| 時段 | Sessions | Events |", "| --- | ---: | ---: |");
+      for (const slot of report.timeSlots) {
+        const label =
+          String(slot.startHour).padStart(2, "0") + ":00–" + String(slot.startHour + 3).padStart(2, "0") + ":59";
+        lines.push("| " + label + " | " + slot.sessions + " | " + slot.events + " |");
+      }
+      lines.push("");
+    }
 
     lines.push("## 專案分布", "");
     if (report.projects.length === 0) {

@@ -4,6 +4,15 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.19] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.19.md).
+
+### Fixed
+
+- A second start record no longer inherits the first one's start time. Before, writing the start record of one piece of work while an earlier start record was still open gave it the earlier work's "server observed" start time, so durations in reports, usage and the timeline came out too long and looked trustworthy. A start record now claims the segment it was written in: the next piece of work starts at the first MCP call after it, with nothing observed when there was no call, and its changed files are compared against its own starting commit (kept on the start record and removed on completion, so it also survives an MCP reconnect). Completing the first piece of work, a completion without a start record, and start records written before this fix behave as before, and an explicit `startedAt` still wins. No schema change (schema stays 45).
+- Report trends and the daily time slots no longer show 0 for earlier days when a period has more than 200 Sessions. They were counted from the newest 200 Session rows only, so with 202 Sessions in a period, two early Sessions made a day show 0 while the total still said 202. Trends (day and month buckets) and a new `timeSlots` field (the six four-hour slots of a day report) are now counted from every Session of the period, with the same project, tracked, voided and date filters as the totals, and bucketed with the same local calendar date. Bucket sums equal the totals. Listed details (Sessions, risks, decisions, evidence) still stop at the newest 200; the report page and the Markdown export now say "Session details: showing N of M" (顯示 N／共 M) when they do. The Web daily view reads the slots from the report instead of computing them from the listed Sessions. The report JSON gains `timeSlots`; the field is additive and there is no report contract version to bump. No schema change (schema stays 45).
+
 ## [1.7.18] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.18.md).

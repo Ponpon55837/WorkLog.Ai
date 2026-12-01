@@ -24,6 +24,7 @@ import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { nextCalendarDate, type SessionListOptions } from "./session-repository.js";
 import {
+  buildReportTimeSlots,
   buildReportTrends,
   compareReportMetric,
   getPreviousCustomRange,
@@ -31,6 +32,7 @@ import {
   getReportRange,
   getReportTrendGranularity,
   type ReportEventRow,
+  type ReportTimelineRow,
 } from "./report-utils.js";
 
 interface ReportStoreReader {
@@ -81,6 +83,8 @@ type ReportProjectMetricsRow = {
   not_run: number;
   not_supplied: number;
 };
+
+type ReportTimelineQueryRow = { completed_at: string; events: number };
 
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_PENDING_DECISION_LIMIT = 20;
@@ -354,7 +358,9 @@ export class ReportReadService {
 
     const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
     const trendGranularity = getReportTrendGranularity(period, range);
-    const trends = buildReportTrends(trendGranularity, range, sessions, eventsBySession);
+    const timeline = this.getReportTimeline(range, project?.id);
+    const trends = buildReportTrends(trendGranularity, range, timeline);
+    const timeSlots = period === "day" ? buildReportTimeSlots(timeline) : [];
 
     const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 
@@ -415,21 +421,41 @@ export class ReportReadService {
       agentAutonomousDecisions,
       trendGranularity,
       trends,
+      timeSlots,
       spanning,
       evidence: pageEvidence,
       evidencePageInfo,
     };
   }
 
+  private getReportSessionFilter(range: ReportRange, projectId?: string): { sql: string; parameters: string[] } {
+    return {
+      sql: `p.status = 'tracked' AND s.voided_at IS NULL
+           AND s.completed_at >= ? AND s.completed_at < ? ${projectId ? "AND s.project_id = ?" : ""}`,
+      parameters: [
+        localDayStartIso(range.from) ?? range.from,
+        nextCalendarDate(range.to),
+        ...(projectId ? [projectId] : []),
+      ],
+    };
+  }
+
+  // Every Session of the period, not only the listed ones, so buckets always add up to the totals.
+  private getReportTimeline(range: ReportRange, projectId?: string): ReportTimelineRow[] {
+    const filter = this.getReportSessionFilter(range, projectId);
+    const rows = this.db
+      .prepare(
+        `SELECT s.completed_at, (SELECT COUNT(*) FROM work_events e WHERE e.session_id = s.id) AS events
+         FROM sessions s
+         JOIN projects p ON p.id = s.project_id
+         WHERE ${filter.sql}`,
+      )
+      .all(...filter.parameters) as ReportTimelineQueryRow[];
+    return rows.map((row) => ({ completedAt: row.completed_at, events: row.events }));
+  }
+
   private getReportPeriodMetrics(range: ReportRange, projectId?: string): ReportPeriodMetrics {
-    const scopeClause = projectId ? "AND s.project_id = ?" : "";
-    const parameters = [
-      localDayStartIso(range.from) ?? range.from,
-      nextCalendarDate(range.to),
-      ...(projectId ? [projectId] : []),
-    ];
-    const sessionFilter = `p.status = 'tracked' AND s.voided_at IS NULL
-           AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}`;
+    const { sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
         `SELECT project_id, project_name, COUNT(*) AS sessions,

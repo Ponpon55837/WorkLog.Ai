@@ -52,6 +52,11 @@ export class SegmentObserver {
     return this.lastSaves.get(segmentObserverKey(projectRoot));
   }
 
+  /** A start record claims the segment, so the next call begins the next work's segment; the last save time is untouched. */
+  public clearStart(projectRoot: string): void {
+    this.starts.delete(segmentObserverKey(projectRoot));
+  }
+
   public reset(projectRoot: string): void {
     const key = segmentObserverKey(projectRoot);
     this.starts.delete(key);

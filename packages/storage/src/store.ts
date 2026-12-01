@@ -351,6 +351,7 @@ import {
   type BaselineReattribution,
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
+import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -359,6 +360,8 @@ export type FinalizeSessionContext = {
   connectionId?: string;
   previousSaveAt?: string;
   observedStartedAt?: ObservedStart;
+  /** The segment start a first-written start record claims, so a later start record cannot inherit it. */
+  segmentBase?: SegmentBase;
   observedChangedFileChanges?: GitObservedChanges;
   /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
   baselineFingerprint?: BaselineFingerprint;
@@ -1771,14 +1774,14 @@ export class WorkIntelligenceStore {
     if (input.completedAt) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const duplicate = this.db
+    const existing = this.db
       .prepare(
-        `SELECT 1 AS found FROM sessions
-         WHERE idempotency_key = ? AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'`,
+        "SELECT id, COALESCE(json_extract(verification_json, '$.status'), '') AS status FROM sessions WHERE idempotency_key = ?",
       )
-      .get(input.idempotencyKey);
-    if (duplicate) return undefined;
-    return planChangedFileObservation(decision.project.rootPath, input, context.baseCommit);
+      .get(input.idempotencyKey) as { id: string; status: string } | undefined;
+    if (existing && existing.status !== "in_progress") return undefined;
+    const baseCommit = (existing && readSegmentBase(this.db, existing.id)?.headCommit) ?? context.baseCommit;
+    return planChangedFileObservation(decision.project.rootPath, input, baseCommit);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
@@ -2022,6 +2025,11 @@ export class WorkIntelligenceStore {
         ...segmentLengthWarnings(startedAtStored ?? undefined, completedAt),
       ];
       const preservesStartFingerprint = startRecordInput && storedStartFingerprint !== undefined;
+      const claimedSegmentBase =
+        startRecordInput && !existing && context.segmentBase && isCommitSha(context.segmentBase.headCommit)
+          ? context.segmentBase
+          : undefined;
+      const preservesSegmentBase = startRecordInput && rewritten !== undefined;
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -2057,6 +2065,7 @@ export class WorkIntelligenceStore {
         const keptEventFields = [
           ...(keepsStoredStart ? ["startedAt"] : []),
           ...(preservesStartFingerprint ? [BASELINE_FINGERPRINT_FIELD] : []),
+          ...(preservesSegmentBase ? [SEGMENT_BASE_FIELD] : []),
         ];
         this.db
           .prepare(
@@ -2145,6 +2154,7 @@ export class WorkIntelligenceStore {
       const storedEvents = [
         ...observedEvents,
         ...(startFingerprint ? [baselineFingerprintNote(startFingerprint)] : []),
+        ...(claimedSegmentBase ? [segmentBaseNote(claimedSegmentBase)] : []),
         ...(!startRecordInput && claimedBaselineIdentities.size > 0
           ? [
               baselineOutcomeNote(

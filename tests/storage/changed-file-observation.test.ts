@@ -195,6 +195,82 @@ describe("prepareChangedFileObservation", () => {
   });
 });
 
+describe("start record segment base", () => {
+  const claimed = { headCommit: "A".repeat(40), observedAt: "2030-01-01T10:00:00.000Z" };
+  const startRecord = (request: ReturnType<typeof setup>["request"], overrides: Partial<FinalizeSessionInput> = {}) =>
+    request({ changedFiles: [], verification: { status: "in_progress" }, ...overrides });
+
+  function segmentBaseEvents(store: WorkIntelligenceStore, sessionId: string) {
+    return (store.getSessionDetail(sessionId)?.events ?? []).filter((event) => event.details?.field === "segmentBase");
+  }
+
+  it("stores the claimed head commit once, on the first write of the key", () => {
+    const { store, request } = setup();
+    const input = startRecord(request);
+    const first = store.finalizeSession(input, { segmentBase: claimed });
+    if (first.outcome !== "finalized") throw new Error("Expected finalize");
+
+    store.finalizeSession(input, {
+      segmentBase: { headCommit: "b".repeat(40), observedAt: "2030-01-01T11:00:00.000Z" },
+    });
+    store.finalizeSession(
+      { ...input, summary: "A rewritten start summary." },
+      { segmentBase: { headCommit: "c".repeat(40), observedAt: "2030-01-01T12:00:00.000Z" } },
+    );
+
+    const [note] = segmentBaseEvents(store, first.session.id);
+    expect(segmentBaseEvents(store, first.session.id)).toHaveLength(1);
+    expect(note?.details).toMatchObject({ source: "server_observed_git", headCommit: claimed.headCommit });
+    expect(note?.occurredAt).toBe(claimed.observedAt);
+  });
+
+  it("ignores a claim that is not a commit, and a claim on a completion", () => {
+    const { store, request } = setup();
+    const invalid = store.finalizeSession(startRecord(request), {
+      segmentBase: { headCommit: "not-a-sha", observedAt: claimed.observedAt },
+    });
+    const completed = store.finalizeSession(request(), { segmentBase: claimed });
+    if (invalid.outcome !== "finalized" || completed.outcome !== "finalized") throw new Error("Expected finalize");
+
+    expect(segmentBaseEvents(store, invalid.session.id)).toHaveLength(0);
+    expect(segmentBaseEvents(store, completed.session.id)).toHaveLength(0);
+  });
+
+  it("plans the completion against the claimed head commit, falling back to the supplied one", () => {
+    const { store, request } = setup();
+    const input = startRecord(request);
+    store.finalizeSession(input, { segmentBase: claimed });
+    const legacy = startRecord(request);
+    store.finalizeSession(legacy);
+    const completion = (key: string) => request({ idempotencyKey: key, changedFiles: ["src/a.ts"] });
+
+    expect(
+      store.prepareChangedFileObservation(completion(input.idempotencyKey), { baseCommit: "d".repeat(40) })?.baseCommit,
+    ).toBe("a".repeat(40));
+    expect(
+      store.prepareChangedFileObservation(completion(legacy.idempotencyKey), { baseCommit: "d".repeat(40) })
+        ?.baseCommit,
+    ).toBe("d".repeat(40));
+    expect(
+      store.prepareChangedFileObservation(completion("never-started"), { baseCommit: "d".repeat(40) })?.baseCommit,
+    ).toBe("d".repeat(40));
+  });
+
+  it("removes the claim when the start record completes, by finalize or by a metadata update", () => {
+    const { store, request } = setup();
+    const byFinalize = startRecord(request);
+    const first = store.finalizeSession(byFinalize, { segmentBase: claimed });
+    const second = store.finalizeSession(startRecord(request), { segmentBase: claimed });
+    if (first.outcome !== "finalized" || second.outcome !== "finalized") throw new Error("Expected finalize");
+
+    store.finalizeSession({ ...byFinalize, verification: { status: "passed" } });
+    store.updateSessionMetadata({ sessionId: second.session.id, verification: { status: "passed" } });
+
+    expect(segmentBaseEvents(store, first.session.id)).toHaveLength(0);
+    expect(segmentBaseEvents(store, second.session.id)).toHaveLength(0);
+  });
+});
+
 describe("observeHeadCommit", () => {
   it("reads nothing for an untracked project", () => {
     const { store, root } = setup(false);

@@ -27,27 +27,16 @@ const trend = computed(() => ({
   ],
 }));
 
-const dailySessionBuckets = computed(() => {
-  const buckets = [
-    { label: "00:00–03:59", count: 0 },
-    { label: "04:00–07:59", count: 0 },
-    { label: "08:00–11:59", count: 0 },
-    { label: "12:00–15:59", count: 0 },
-    { label: "16:00–19:59", count: 0 },
-    { label: "20:00–23:59", count: 0 },
-  ];
-  const hourFormatter = new Intl.DateTimeFormat("en", { timeZone: report.timezone, hour: "2-digit", hourCycle: "h23" });
-  for (const session of report.sessions) {
-    const hour = Number(
-      hourFormatter.formatToParts(new Date(session.completedAt)).find((part) => part.type === "hour")?.value,
-    );
-    if (Number.isFinite(hour) && hour >= 0 && hour < 24) {
-      const bucket = buckets[Math.floor(hour / 4)];
-      if (bucket) bucket.count += 1;
-    }
-  }
-  return buckets;
-});
+const dailySessionBuckets = computed(() =>
+  report.timeSlots.map((slot) => {
+    const end = String(slot.startHour + 3).padStart(2, "0");
+    return {
+      label: `${String(slot.startHour).padStart(2, "0")}:00–${end}:59`,
+      count: slot.sessions,
+      events: slot.events,
+    };
+  }),
+);
 const dailySessionPeak = computed(() => Math.max(1, ...dailySessionBuckets.value.map((bucket) => bucket.count)));
 
 function bucketSegments(bucket: { label: string; count: number }): { value: number; tone: Tone; label: string }[] {
@@ -66,13 +55,13 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
             <UiStatCard :label="t('reports.eventsThatDay')" :value="report.totals.events" value-tone="success" />
           </UiStatGrid>
           <p class="reports__note">{{ t("reports.bySessionCompletionTimeTime", { timezone: report.timezone }) }}</p>
-          <UiStatGrid v-if="report.sessions.length > 0" :columns="3">
+          <UiStatGrid v-if="report.totals.sessions > 0" :columns="3">
             <UiStatCard
               v-for="bucket in dailySessionBuckets"
               :key="bucket.label"
               compact
               :label="bucket.label"
-              :value="t('reports.records', { count: bucket.count })"
+              :value="t('reports.sessionsEvents', { sessionCount: bucket.count, eventCount: bucket.events })"
             >
               <UiMeter size="sm" :max="dailySessionPeak" :segments="bucketSegments(bucket)" />
             </UiStatCard>
@@ -84,12 +73,6 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
             :title="t('reports.noSessionsCompletedThatDay')"
             :description="t('reports.theDaySTotalEvents')"
           />
-          <p class="reports__note">
-            {{ t("reports.eventsCurrentlyShowTheWhole")
-            }}<template v-if="report.sessionTruncation.currentPeriod">
-              {{ t("reports.theTimeDistributionIsLimited") }}</template
-            >
-          </p>
         </div>
         <UiBarChart
           v-else
