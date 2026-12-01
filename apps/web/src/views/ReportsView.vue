@@ -112,6 +112,9 @@ const {
     >
       <span v-if="report.sessionTruncation?.currentPeriod">{{ t("reports.thisPeriodExceedsTheReport") }}</span>
       <span v-if="report.sessionTruncation?.previousPeriod">{{ t("reports.theComparisonPeriodExceedsThe") }}</span>
+      <span v-if="report.sessionTruncation?.currentPeriod">
+        {{ t("reports.sessionDetailsShownOfTotal", { shown: report.sessions.length, total: report.totals.sessions }) }}
+      </span>
       {{ t("reports.summariesTrendsProjectSharesAnd") }}
     </UiFlash>
 

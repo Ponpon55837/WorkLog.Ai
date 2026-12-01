@@ -374,7 +374,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 - `totals.verification`（`not_supplied` 代表 Agent 尚未回報，不等同 `not_run`）、`totals.passedWithGaps`（`passed` 之中列出 `verification.gaps` 的 Session 數，不改變五欄總和；這些 Session 另有一筆風險並附 Session id）、`risks`、`decisions`、`trends`
 - `evidence`、`sessions`、`sourceSessionIds`：來源證據與完整 provenance
 - `totals.changedFiles` 不計入列出超過 20 個檔案的 Session（多半混入無關的未提交變更），略過的數量在 `totals.changedFilesOversizedSessions`；`comparison.changedFiles` 兩期都用同一規則。
-- `sessionTruncation.currentPeriod`／`previousPeriod`：本期或上一期超過 200 個 Session 時為 `true`。`totals`、`comparison`、`projects` 的數量與 `periodSummary` 仍涵蓋整個期間；只有 `sessions`、`trends`、`risks`、`decisions`、`evidence` 與各專案的 `sourceSessionIds` 限於最新 200 筆。
+- `sessionTruncation.currentPeriod`／`previousPeriod`：本期或上一期超過 200 個 Session 時為 `true`。`totals`、`comparison`、`projects` 的數量與 `periodSummary` 仍涵蓋整個期間；`trends` 與日報的 `timeSlots`（六個四小時時段，各含 `startHour`、`sessions`、`events`；其他期間為空陣列）同樣以整個期間的每個 Session 計算，各桶加總等於 `totals`。只有 `sessions`、`risks`、`decisions`、`evidence` 與各專案的 `sourceSessionIds` 限於最新 200 筆；明細顯示數量是 `sessions` 的長度，總數是 `totals.sessions`。
 
 報告只聚合 tracked projects；指定 `unregistered`、`paused`、`ignored` 或不存在的 project 會回傳 `outcome: "skipped"`，不會讀取專案檔案。若 legacy caller 沒有提供 verification 或 changedFiles，finalize 回應會附上 `verificationFollowUp`／`changedFilesFollowUp`，要求 Agent 檢查後用 metadata tool 補回。
 

@@ -3,13 +3,18 @@ import type {
   ReportMetricComparison,
   ReportPeriod,
   ReportRange,
+  ReportTimeSlot,
   ReportTrendGranularity,
   ReportTrendPoint,
   VerificationSummary,
   WorkEventType,
   WorkReportPeriod,
-  WorkSessionRecord,
 } from "@work-intelligence/core";
+
+export interface ReportTimelineRow {
+  completedAt: string;
+  events: number;
+}
 
 export interface ReportEventRow {
   id: string;
@@ -157,23 +162,39 @@ export function getPreviousCustomRange(range: ReportRange): ReportRange {
 export function buildReportTrends(
   granularity: ReportTrendGranularity,
   range: ReportRange,
-  sessions: WorkSessionRecord[],
-  eventsBySession: Map<string, ReportEventRow[]>,
+  timeline: ReportTimelineRow[],
 ): ReportTrendPoint[] {
   const dates = granularity === "month" ? listCalendarMonths(range) : listCalendarDates(range);
   const keyLength = granularity === "month" ? 7 : 10;
   const buckets = new Map<string, { sessions: number; events: number }>();
-  for (const session of sessions) {
-    const bucketKey = toLocalCalendarDate(session.completedAt).slice(0, keyLength);
+  for (const row of timeline) {
+    const bucketKey = toLocalCalendarDate(row.completedAt).slice(0, keyLength);
     const bucket = buckets.get(bucketKey) ?? { sessions: 0, events: 0 };
     bucket.sessions += 1;
-    bucket.events += eventsBySession.get(session.id)?.length ?? 0;
+    bucket.events += row.events;
     buckets.set(bucketKey, bucket);
   }
   return dates.map((date) => {
     const bucket = buckets.get(date.slice(0, keyLength));
     return { date, sessions: bucket?.sessions ?? 0, events: bucket?.events ?? 0 };
   });
+}
+
+/** Six four-hour slots of the host's local day, counted by Session completion time. */
+export function buildReportTimeSlots(timeline: ReportTimelineRow[]): ReportTimeSlot[] {
+  const slots: ReportTimeSlot[] = Array.from({ length: 6 }, (_, index) => ({
+    startHour: index * 4,
+    sessions: 0,
+    events: 0,
+  }));
+  for (const row of timeline) {
+    const slot = slots[Math.floor(new Date(row.completedAt).getHours() / 4)];
+    if (slot) {
+      slot.sessions += 1;
+      slot.events += row.events;
+    }
+  }
+  return slots;
 }
 
 export function compareReportMetric(current: number, previous: number): ReportMetricComparison {

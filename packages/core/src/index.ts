@@ -1232,6 +1232,13 @@ export interface ReportTrendPoint {
   events: number;
 }
 
+/** A four-hour slot of the local day (startHour 0, 4, … 20), counted by Session completion time. */
+export interface ReportTimeSlot {
+  startHour: number;
+  sessions: number;
+  events: number;
+}
+
 export type ReportInsightKind = "verification" | "metadata" | "event" | "hotspot";
 
 export interface ReportInsight {
@@ -1314,6 +1321,8 @@ export interface WorkReport {
   };
   trendGranularity: ReportTrendGranularity;
   trends: ReportTrendPoint[];
+  /** Six slots for a day report, counted over every Session of the day; empty for other periods. */
+  timeSlots: ReportTimeSlot[];
   spanning: ReportSpanningSessions;
   evidence: ReportEvidence[];
   evidencePageInfo: PageInfo;
