@@ -249,15 +249,15 @@ describe("Sessions that reach this machine after the page's review cursor", () =
   });
 
   it("offers a Session whose completion time equals the cursor but sorts before it", () => {
-    const { target, projectRoot, latest, saveV1, page, read } = setup();
+    const { source, target, project, projectRoot, latest, saveV1, page, read } = setup();
     saveV1();
-    let tied: string | undefined;
-    for (let attempt = 0; attempt < 40 && !tied; attempt += 1) {
-      const id = finalize(target, projectRoot, `tie-${attempt}`, day(12), [ROUTES]);
-      if (id < latest) tied = id;
-      else target.setSessionVoid({ sessionId: id, voided: true, reason: "not the ordering under test" });
-    }
-    if (!tied) throw new Error("Could not draw an id ordered before the cursor.");
+    const drawn = finalize(source, projectRoot, "tie", day(12), [ROUTES]);
+    const tied = "00000000-0000-4000-8000-000000000000";
+    expect(tied < latest).toBe(true);
+    const bundle = JSON.parse(
+      JSON.stringify(exportOf(source, project.id)).replaceAll(drawn, tied),
+    ) as ProjectDataExport;
+    target.importProjectData({ bundle });
 
     expect(page()).toMatchObject({ status: "has_new_data", newSessionCount: 1 });
     const review = reviewOnly(read({ reviewOnly: true }));
