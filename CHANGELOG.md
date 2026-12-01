@@ -4,6 +4,15 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.17] - 2026-12-01
+
+[繁體中文更新說明](docs/releases/1.7.17.md).
+
+### Fixed
+
+- Report block editor: a slow "Load latest text to compare" response no longer rewrites a later edit. If the editor was cancelled and the same or another section was opened before the response arrived, the new draft, its error and its save action are left as they are, so the primary action stays "Save changes" and never applies the draft with the old comparison's revision. A request from an earlier edit no longer clears the new edit's loading state or shows a load error in it. The normal flow is unchanged: after a 409 the comparison read by the same edit still switches the action to applying the draft on that latest revision, and the server still checks the revision. No schema change (schema stays 45).
+- Confirmation dialogs now open above any dialog that raised them. Cancelling a report block edit with unsaved changes showed the discard confirmation behind the editor, so neither "Discard" nor "Keep editing" could be clicked and the editor could not be closed without reloading the page. Confirmations raised from side panels were not affected.
+
 ## [1.7.16] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.16.md).

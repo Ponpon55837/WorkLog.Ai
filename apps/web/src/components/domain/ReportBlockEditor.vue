@@ -38,6 +38,10 @@ const error = ref("");
 const conflict = ref(false);
 const latest = ref<ReportPresentation | null>(null);
 const comparing = ref(false);
+/** Counts every time the editor opens, so a response from an earlier edit can tell it is stale. */
+let editSession = 0;
+/** Identifies the newest "view latest" request; only that request may write its result back. */
+let latestRequest = 0;
 const original = computed(() =>
   target.value ? target.value.summary[target.value.section][target.value.ordinal] : null,
 );
@@ -68,6 +72,8 @@ const latestBlock = computed(
 function open(summary: ReportSummary, section: ReportSectionKey, ordinal: number, current: ReportPresentation): void {
   const block = summary[section][ordinal];
   if (!block) return;
+  editSession += 1;
+  comparing.value = false;
   target.value = { summary, section, ordinal };
   baseState.value = cloneReportPresentationState(current.state);
   revision.value = current.revision;
@@ -91,17 +97,29 @@ async function close(): Promise<void> {
     }))
   )
     return;
+  closeEdit();
+}
+function closeEdit(): void {
+  editSession += 1;
+  comparing.value = false;
+  latest.value = null;
+  conflict.value = false;
   target.value = null;
 }
 async function loadLatest(): Promise<void> {
-  if (!target.value) return;
+  const current = target.value;
+  if (!current || comparing.value) return;
+  const session = editSession;
+  const request = ++latestRequest;
+  const isStale = () => session !== editSession || request !== latestRequest;
   comparing.value = true;
   try {
-    latest.value = await presentation.read(target.value.summary.id);
+    const result = await presentation.read(current.summary.id);
+    if (!isStale()) latest.value = result;
   } catch (e) {
-    error.value = errorMessage(e, t("presentation.failed"));
+    if (!isStale()) error.value = errorMessage(e, t("presentation.failed"));
   } finally {
-    comparing.value = false;
+    if (!isStale()) comparing.value = false;
   }
 }
 async function save(useLatest = false, restore = false): Promise<void> {
@@ -126,7 +144,7 @@ async function save(useLatest = false, restore = false): Promise<void> {
       expectedRevision: snapshot?.revision ?? revision.value,
       state,
     });
-    target.value = null;
+    closeEdit();
     showToast(t("presentation.saved"), "success");
   } catch (e) {
     conflict.value = e instanceof ApiError && e.code === "conflict";

@@ -208,6 +208,88 @@ test("keeps draft on 409 and requires an explicit comparison before applying @cr
   await expect(box).toContainText("Preserved draft");
 });
 
+test("ignores a slow comparison that arrives after the editor was cancelled and another section opened @cross-browser", async ({
+  page,
+}) => {
+  const editName = textIn("zh-TW", "presentation.edit", {
+    title: "Fictional report block with a long descriptive title",
+  });
+  const presentationUrl = `/api/reports/summaries/${summaryId}/presentation`;
+  let holdNext = false;
+  let heldSeen: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    heldSeen = resolve;
+  });
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**${presentationUrl}`, async (route) => {
+    if (!holdNext || route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    holdNext = false;
+    const response = await route.fetch();
+    heldSeen();
+    await released;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+    const box = page.getByTestId("synthesis-presentation");
+    await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
+    const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.editTitle"), exact: true });
+    const titleBox = dialog.getByRole("textbox", { name: textIn("zh-TW", "presentation.blockTitle"), exact: true });
+
+    await box.getByRole("button", { name: editName, exact: true }).first().click();
+    // A mocked 409 leaves the stored report as it is, so the cached revision stays valid for the second save.
+    let conflictNext = true;
+    await page.route(`**${presentationUrl}`, async (route) => {
+      if (!conflictNext || route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      conflictNext = false;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Revision conflict.", code: "conflict" }),
+      });
+    });
+    await dialog.getByRole("button", { name: textIn("zh-TW", "common.saveChanges"), exact: true }).click();
+    await expect(dialog).toContainText(textIn("zh-TW", "presentation.conflict"));
+
+    holdNext = true;
+    await dialog.getByRole("button", { name: textIn("zh-TW", "presentation.latest"), exact: true }).click();
+    await held;
+    await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await box.getByRole("button", { name: editName, exact: true }).nth(1).click();
+    await titleBox.fill("Second section draft");
+    const delivered = page.waitForResponse(
+      (response) => response.url().endsWith(presentationUrl) && response.request().method() === "GET",
+    );
+    release();
+    await delivered;
+
+    await expect(dialog).not.toContainText(textIn("zh-TW", "presentation.latestContent"));
+    await expect(titleBox).toHaveValue("Second section draft");
+    await expect(
+      dialog.getByRole("button", { name: textIn("zh-TW", "common.saveChanges"), exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: textIn("zh-TW", "presentation.applyLatest"), exact: true }),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", { name: textIn("zh-TW", "common.saveChanges"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(box).toContainText("Second section draft");
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
 test("copy preview keeps source failures distinct from empty content @cross-browser", async ({ page }) => {
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
   const box = page.getByTestId("synthesis-presentation");
@@ -330,3 +412,29 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test("cancelling a dirty section edit asks above the editor and honours both answers @cross-browser", async ({
+  page,
+}) => {
+  const editName = textIn("zh-TW", "presentation.edit", {
+    title: "Fictional report block with a long descriptive title",
+  });
+  await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+  const box = page.getByTestId("synthesis-presentation");
+  await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
+  const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.editTitle"), exact: true });
+  const confirm = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.discard"), exact: true });
+  const titleBox = dialog.getByRole("textbox", { name: textIn("zh-TW", "presentation.blockTitle"), exact: true });
+
+  await box.getByRole("button", { name: editName, exact: true }).first().click();
+  await titleBox.fill("Unsaved section draft");
+  await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel"), exact: true }).click();
+  await confirm.getByRole("button", { name: textIn("zh-TW", "presentation.keepEditing"), exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(titleBox).toHaveValue("Unsaved section draft");
+
+  await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel"), exact: true }).click();
+  await confirm.getByRole("button", { name: textIn("zh-TW", "presentation.discardButton"), exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(box).not.toContainText("Unsaved section draft");
+});

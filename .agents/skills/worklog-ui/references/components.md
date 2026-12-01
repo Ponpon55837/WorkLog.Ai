@@ -68,7 +68,7 @@ Location: `apps/web/src/components/ui/` (generic, `Ui*`), `components/layout/` (
 |---|---|
 | `UiSidePanelHeader` | For the `header` slot of `UiSidePanel`. Props `title`, `closeLabel`; emits `close`; slots `leading` (before the title, e.g. a Back button or kind Label), `actions` (before the close button), default (labels and notes under the title). One title size (20px); no eyebrow. |
 | `UiSidePanel` | `open`, `label`, `modal` (default true), `width` (default width, 640), `minWidth` (360), `storageKey` (remembers the user-chosen width in localStorage); emits `close`, `resize(width)`; slots `header`, default, `footer`. The left edge is a `separator` the user can drag or move with ←/→ (Home restores the default); hidden below 640px where the panel is full screen. `modal=false` docks under the header without backdrop or focus trap. Defaults: Session 760, Knowledge history 640, Graph node 460. |
-| `UiDialog` | `open`, `title`, `description`, `size: sm \| md \| lg`, `busy` (blocks closing); emits `close`; slot `footer`. |
+| `UiDialog` | `open`, `title`, `description`, `size: sm \| md \| lg`, `busy` (blocks closing), `stacked` (layers above other dialogs; `UiConfirmHost` sets it so a confirmation raised from inside a dialog stays on top); emits `close`; slot `footer`. |
 | `UiConfirmHost` / `confirmAction(options)` | Promise<boolean>; `title`, `message`, `confirmLabel`, `cancelLabel`, `danger`. Cancel is focused by default. |
 | `CommandPalette` (domain) | `v-model:open`. Pages, Sessions and Knowledge search via existing APIs. |
 

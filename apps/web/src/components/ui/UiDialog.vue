@@ -11,8 +11,9 @@ const props = withDefaults(
     description?: string;
     size?: "sm" | "md" | "lg";
     busy?: boolean;
+    stacked?: boolean;
   }>(),
-  { size: "md", busy: false },
+  { size: "md", busy: false, stacked: false },
 );
 
 const emit = defineEmits<{ close: [] }>();
@@ -31,7 +32,11 @@ function requestClose(): void {
 <template>
   <Teleport to="body">
     <Transition name="ui-dialog">
-      <div v-if="open" class="ui-dialog__backdrop" @click.self="requestClose">
+      <div
+        v-if="open"
+        :class="['ui-dialog__backdrop', { 'ui-dialog__backdrop--stacked': stacked }]"
+        @click.self="requestClose"
+      >
         <section
           ref="dialog"
           :class="['ui-dialog', `ui-dialog--${size}`]"
@@ -73,6 +78,10 @@ function requestClose(): void {
   place-items: center;
   padding: var(--space-4);
   background: var(--bg-overlay);
+}
+
+.ui-dialog__backdrop--stacked {
+  z-index: 55;
 }
 
 .ui-dialog {
