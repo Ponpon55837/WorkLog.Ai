@@ -100,6 +100,52 @@ function pendingItems(store: WorkIntelligenceStore, projectId: string) {
 }
 
 describe("outstanding cleanup REST routes", () => {
+  it("reports per-citation evidence issues and lists Sessions completed after the request", async () => {
+    const { root, store, project } = createFixture("Cleanup REST evidence issues fixture");
+    const handler = startApi(store);
+    resources.push({ handler, store, root });
+    finalize(store, root, "cleanup-rest-issues-source", "Issues source", ["Verify later"], "2026-09-01T12:00:00.000Z");
+    const earlier = finalize(store, root, "cleanup-rest-issues-earlier", "Earlier", [], "2026-08-01T12:00:00.000Z");
+    const item = pendingItems(store, project.id)[0]!;
+    const creation = await requestJson<{ request: { id: string } }>(handler, "/api/outstanding-cleanup/requests", {
+      method: "POST",
+      body: { projectId: project.id, idempotencyKey: "cleanup-rest-issues-request" },
+    });
+    const requestId = creation.body.request.id;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const later = finalize(store, root, "cleanup-rest-issues-later", "Later", [], new Date().toISOString());
+    const context = await requestJson<{ completedAfterRequest: { total: number; sessions: Array<{ id: string }> } }>(
+      handler,
+      `/api/outstanding-cleanup/requests/${requestId}/context`,
+    );
+    expect(context.body.completedAfterRequest).toMatchObject({ total: 1, sessions: [{ id: later.id }] });
+
+    const rejected = await requestJson<{ details: { reason: string; evidenceIssues: unknown[] } }>(
+      handler,
+      `/api/outstanding-cleanup/requests/${requestId}/proposals`,
+      {
+        method: "POST",
+        body: {
+          idempotencyKey: "cleanup-rest-issues-submit",
+          examinedItemIds: [item.id],
+          proposals: [
+            {
+              itemId: item.id,
+              status: "completed",
+              reason: "Synthetic evidence check.",
+              evidenceSessionIds: [earlier.id, later.id],
+            },
+          ],
+        },
+      },
+    );
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.details).toMatchObject({
+      reason: "invalid_evidence",
+      evidenceIssues: [{ itemId: item.id, sessionId: earlier.id, code: "not_later_than_source" }],
+    });
+  });
+
   it("creates a fixed context, applies each verdict at submission, and lets the item be reopened", async () => {
     const { root, store, project } = createFixture("Cleanup REST review fixture");
     const handler = startApi(store);

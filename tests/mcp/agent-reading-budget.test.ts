@@ -230,7 +230,7 @@ describe("Agent reading before the first useful call", () => {
     const { resources } = await client.listResources();
     const listed = new Set(resources.map((resource) => resource.uri));
     const index = await readText(client, CONTRACT_INDEX_URI);
-    const operations = new Set([...index.matchAll(/^- (work_\w+): /gm)].map((match) => match[1]));
+    const operations = new Set([...index.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1]));
     const texts = new Map<string, string>([
       ["instructions", client.getInstructions() ?? ""],
       [CORE_URI, await readText(client, CORE_URI)],

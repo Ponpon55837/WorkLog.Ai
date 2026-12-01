@@ -483,7 +483,7 @@ describe("outstanding cleanup requests", () => {
     });
   });
 
-  it("rejects cross-project, voided, equal-or-earlier, and post-cutoff evidence", () => {
+  it("rejects cross-project, voided, equal-or-earlier, and future-dated evidence", () => {
     const { store, root, projectId } = createTrackedProject("Cleanup evidence scope fixture");
     const otherProject = addTrackedProject(store, "Cleanup evidence other project");
     const source = finalize(store, root, "cleanup-evidence-source", ["Require a strictly later citation"], SOURCE_TIME);
@@ -496,11 +496,8 @@ describe("outstanding cleanup requests", () => {
     const validEvidence = finalize(store, root, "cleanup-evidence-valid", [], EVIDENCE_TIME);
     const request = createRequest(store, projectId, "cleanup-evidence-request");
     const future = finalize(store, root, "cleanup-evidence-after-cutoff", [], "2026-09-23T12:00:00.000Z");
-    vi.setSystemTime(new Date("2026-09-22T12:01:00.000Z"));
-    const insertedAfterCutoff = finalize(store, root, "cleanup-evidence-late-backfill", [], EVIDENCE_TIME);
-    vi.setSystemTime(new Date(TEST_NOW));
 
-    const invalidEvidence = [earlier, equal, voided, crossProject, future, insertedAfterCutoff];
+    const invalidEvidence = [earlier, equal, voided, crossProject, future];
     for (const [index, evidence] of invalidEvidence.entries()) {
       expect(
         submitOneProposal(store, request.id, `cleanup-invalid-evidence-${index}`, item.id, evidence.id),
@@ -514,6 +511,162 @@ describe("outstanding cleanup requests", () => {
       "outstanding_cleanup_proposals",
     );
     expect(source.id).not.toBe(validEvidence.id);
+  });
+
+  it("accepts a Session completed after the request as evidence and links the audit event to the request and proposal", () => {
+    const { store, root, projectId } = createTrackedProject("Cleanup later evidence fixture");
+    finalize(store, root, "cleanup-later-source", ["Publish after CI passes"]);
+    const item = pendingItems(store, projectId)[0]!;
+    const request = createRequest(store, projectId, "cleanup-later-request");
+    vi.setSystemTime(new Date("2026-09-22T12:05:00.000Z"));
+    const published = finalize(store, root, "cleanup-later-published", [], "2026-09-22T12:04:00.000Z");
+
+    const submitted = submitOneProposal(store, request.id, "cleanup-later-submit", item.id, published.id);
+    expect(submitted).toMatchObject({
+      outcome: "outstanding_cleanup_proposals_submitted",
+      duplicate: false,
+      request: { status: "completed", proposalCount: 1 },
+    });
+    const listed = store.listOutstandingCleanupProposals({ requestId: request.id });
+    if (listed.outcome !== "outstanding_cleanup_proposals") throw new Error("Expected proposal list.");
+    const proposal = listed.proposals[0]!;
+    expect(proposal).toMatchObject({ itemStatus: "completed", evidenceSessionIds: [published.id] });
+    const events = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    expect(events.filter((event) => event.item_id === item.id).at(-1)).toMatchObject({
+      source: "agent",
+      to_status: "completed",
+      cleanup_request_id: request.id,
+      cleanup_proposal_id: proposal.id,
+    });
+  });
+
+  it("names the reason of every invalid evidence Session per item and writes nothing for a mixed batch", () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-issues-"));
+    tempDirs.push(root);
+    const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
+    stores.push(store);
+    const project = store.addProject("Cleanup evidence issues fixture", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-issues-other-"));
+    tempDirs.push(otherRoot);
+    const otherProject = store.addProject("Cleanup evidence issues other project", otherRoot);
+    store.updateProject(otherProject.id, { status: "tracked" });
+
+    finalize(store, root, "cleanup-issues-source", ["Valid item", "Voided item", "Unfinished item", "Other item"]);
+    const items = pendingItems(store, project.id);
+    const [validItem, voidedItem, unfinishedItem, otherItem] = items;
+    const sourceCompletedAt = SOURCE_TIME;
+    const good = finalize(store, root, "cleanup-issues-good", [], EVIDENCE_TIME);
+    const voided = finalize(store, root, "cleanup-issues-voided", [], EVIDENCE_TIME);
+    store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "Synthetic evidence correction." });
+    const notFinalized = finalize(store, root, "cleanup-issues-not-finalized", [], EVIDENCE_TIME);
+    const notCompleted = finalize(store, root, "cleanup-issues-not-completed", [], EVIDENCE_TIME);
+    const equal = finalize(store, root, "cleanup-issues-equal", [], sourceCompletedAt);
+    const future = finalize(store, root, "cleanup-issues-future", [], "2026-09-23T12:00:00.000Z");
+    const foreign = finalize(store, otherRoot, "cleanup-issues-foreign", [], EVIDENCE_TIME);
+    const database = new DatabaseSync(store.databasePath);
+    try {
+      database.exec("PRAGMA ignore_check_constraints = ON");
+      database.prepare("UPDATE sessions SET status = 'in_progress' WHERE id = ?").run(notFinalized.id);
+      database.prepare("UPDATE sessions SET execution_status = 'running' WHERE id = ?").run(notCompleted.id);
+    } finally {
+      database.close();
+    }
+    const request = createRequest(store, project.id, "cleanup-issues-request");
+    const before = store.exportProjectData({ type: "project", projectId: project.id }).tables;
+    const verdict = (itemId: string, evidenceSessionIds: string[]) => ({
+      itemId,
+      status: "completed" as const,
+      reason: "The cited synthetic Session verifies this specific outcome.",
+      evidenceSessionIds,
+    });
+
+    const rejected = store.submitOutstandingCleanupProposals({
+      requestId: request.id,
+      idempotencyKey: "cleanup-issues-submit",
+      examinedItemIds: items.map((item) => item.id),
+      proposals: [
+        verdict(validItem!.id, [good.id]),
+        verdict(voidedItem!.id, [voided.id, foreign.id]),
+        verdict(unfinishedItem!.id, [notFinalized.id, notCompleted.id]),
+        verdict(otherItem!.id, [equal.id, future.id, "missing-session-id"]),
+      ],
+    });
+    expect(rejected).toMatchObject({ outcome: "rejected", reason: "invalid_evidence" });
+    if (rejected.outcome !== "rejected") throw new Error("Expected rejection.");
+    expect(rejected.itemIds?.sort()).toEqual([voidedItem!.id, unfinishedItem!.id, otherItem!.id].sort());
+    const issues = (rejected.evidenceIssues ?? []).map((issue) => `${issue.itemId}:${issue.sessionId}:${issue.code}`);
+    expect(issues.sort()).toEqual(
+      [
+        `${voidedItem!.id}:${voided.id}:voided`,
+        `${voidedItem!.id}:${foreign.id}:not_found_or_other_project`,
+        `${unfinishedItem!.id}:${notFinalized.id}:not_finalized`,
+        `${unfinishedItem!.id}:${notCompleted.id}:not_completed`,
+        `${otherItem!.id}:${equal.id}:not_later_than_source`,
+        `${otherItem!.id}:${future.id}:completed_in_future`,
+        `${otherItem!.id}:missing-session-id:not_found_or_other_project`,
+      ].sort(),
+    );
+    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables).toEqual(before);
+    expect(pendingItems(store, project.id)).toHaveLength(4);
+  });
+
+  it("lists Sessions completed after the request on page 1 only, without changing the main list totals", () => {
+    const { store, root, projectId } = createTrackedProject("Cleanup completed after request fixture");
+    finalize(store, root, "cleanup-pointer-source", ["Check later work"]);
+    const inside = finalize(store, root, "cleanup-pointer-inside", [], EVIDENCE_TIME);
+    const request = createRequest(store, projectId, "cleanup-pointer-request");
+    vi.setSystemTime(new Date("2026-09-22T13:00:00.000Z"));
+    const later = Array.from({ length: 12 }, (_, index) =>
+      finalize(
+        store,
+        root,
+        `cleanup-pointer-later-${index}`,
+        [],
+        `2026-09-22T12:${String(index + 10).padStart(2, "0")}:00.000Z`,
+        { title: index === 11 ? `Long later title ${"x".repeat(200)}` : `Later work ${index}` },
+      ),
+    );
+    finalize(store, root, "cleanup-pointer-future", [], "2026-09-23T12:00:00.000Z");
+
+    const first = store.getOutstandingCleanupContext({ requestId: request.id });
+    if (first.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
+    expect(first.sessions.map((session) => session.id)).toEqual([inside.id]);
+    expect(first.sessionPageInfo).toMatchObject({ total: 1 });
+    expect(first.completedAfterRequest?.total).toBe(12);
+    expect(first.completedAfterRequest?.sessions).toHaveLength(10);
+    expect(first.completedAfterRequest?.sessions[0]).toMatchObject({
+      id: later[11]!.id,
+      completedAt: "2026-09-22T12:21:00.000Z",
+      titleTruncated: true,
+    });
+    expect(first.completedAfterRequest?.sessions[0]?.title).toHaveLength(160);
+    expect(Object.keys(first.completedAfterRequest!.sessions[1]!).sort()).toEqual(["completedAt", "id", "title"]);
+    expect(first.truncated).toBe(true);
+
+    const second = store.getOutstandingCleanupContext({ requestId: request.id, sessionPage: 2 });
+    if (second.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
+    expect(second.completedAfterRequest).toBeUndefined();
+    expect(second.sessionPageInfo).toMatchObject({ page: 2, total: 1 });
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(24_000);
+  });
+
+  it("replays the same key after evidence completed after the request", () => {
+    const { store, root, projectId } = createTrackedProject("Cleanup later evidence replay fixture");
+    finalize(store, root, "cleanup-replay-source", ["Replay after later evidence"]);
+    const item = pendingItems(store, projectId)[0]!;
+    const request = createRequest(store, projectId, "cleanup-replay-request");
+    vi.setSystemTime(new Date("2026-09-22T12:05:00.000Z"));
+    const published = finalize(store, root, "cleanup-replay-published", [], "2026-09-22T12:04:00.000Z");
+    const first = submitOneProposal(store, request.id, "cleanup-replay-submit", item.id, published.id);
+    vi.setSystemTime(new Date("2026-09-22T12:30:00.000Z"));
+    const replay = submitOneProposal(store, request.id, "cleanup-replay-submit", item.id, published.id);
+    expect(first).toMatchObject({ outcome: "outstanding_cleanup_proposals_submitted", duplicate: false });
+    expect(replay).toMatchObject({ outcome: "outstanding_cleanup_proposals_submitted", duplicate: true });
+    if (first.outcome !== "outstanding_cleanup_proposals_submitted") throw new Error("Expected submission.");
+    if (replay.outcome !== "outstanding_cleanup_proposals_submitted") throw new Error("Expected replay.");
+    expect(replay.proposalIds).toEqual(first.proposalIds);
+    expect(replay.examinedItemIds).toEqual(first.examinedItemIds);
   });
 
   it("applies each verdict at submission, audits it as an Agent event, and records acknowledged without evidence", () => {

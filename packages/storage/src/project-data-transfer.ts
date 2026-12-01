@@ -55,6 +55,7 @@ import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
+import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
@@ -155,6 +156,11 @@ function keptLocalFields(table: ProjectDataTable): readonly string[] {
     (field) => !(table === "sessions" && field === "content_updated_at"),
   );
 }
+
+/** Local-only columns: never exported, never part of the plan or digest. An added row takes this machine's value. */
+const LOCAL_RECEIPT_COLUMNS: Partial<Record<ProjectDataTable, { column: string; value: string }>> = {
+  sessions: { column: "receipt_revision", value: NEXT_RECEIPT_REVISION_SQL },
+};
 
 const UNORDERED_JSON_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["changed_files_provenance_json"],
@@ -2797,6 +2803,14 @@ function syncPageVersionCounters(db: DatabaseSync, pageIds: readonly string[]): 
   ).run(JSON.stringify(pageIds));
 }
 
+/** A page that arrives with the file has no local review history, so everything already here counts as seen. */
+function markAddedPagesReviewed(db: DatabaseSync, pageIds: readonly string[]): void {
+  if (pageIds.length === 0) return;
+  db.prepare(
+    "UPDATE knowledge_pages SET reviewed_through_revision = ? WHERE id IN (SELECT value FROM json_each(?))",
+  ).run(dataRevision(db), JSON.stringify(pageIds));
+}
+
 function syncCurrentReportSummaries(db: DatabaseSync, summaries: readonly ProjectDataRow[]): void {
   const scopes = new Map<string, ProjectDataValue[]>();
   for (const summary of summaries) {
@@ -2900,8 +2914,12 @@ export class ProjectDataTransferService {
             let statement = insertStatements.get(table);
             if (!statement) {
               const columns = projectDataExportTableColumns[table];
-              const placeholders = columns.map(() => "?").join(", ");
-              statement = this.db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`);
+              const placeholders = columns.map(() => "?");
+              const local = LOCAL_RECEIPT_COLUMNS[table];
+              statement = this.db.prepare(
+                `INSERT INTO ${table} (${[...columns, ...(local ? [local.column] : [])].join(", ")})
+                 VALUES (${[...placeholders, ...(local ? [local.value] : [])].join(", ")})`,
+              );
               insertStatements.set(table, statement);
             }
             insertRow(table, entry.row, statement);
@@ -2927,6 +2945,10 @@ export class ProjectDataTransferService {
       syncCurrentReportSummaries(
         this.db,
         written("report_summaries").map((entry) => entry.row),
+      );
+      markAddedPagesReviewed(
+        this.db,
+        plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
       );
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();

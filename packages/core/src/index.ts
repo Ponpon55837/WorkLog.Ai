@@ -303,7 +303,7 @@ export type OutstandingItemStatus = (typeof OUTSTANDING_ITEM_STATUSES)[number];
 export type OutstandingItemEventSource = "agent" | "web" | "migration";
 /**
  * From the latest event that set the current status: source_session = the source Session dropped it from its nextSteps;
- * later_session = another Session's finalize; user = the web UI; cleanup_review = an Agent cleanup verdict; migration = a backfill.
+ * later_session = another Session's finalize, or the source Session completing its own item through resolvedOutstandingItemIds; user = the web UI; cleanup_review = an Agent cleanup verdict; migration = a backfill.
  */
 export const OUTSTANDING_ITEM_CLOSED_BY = [
   "source_session",
@@ -389,6 +389,8 @@ export interface OutstandingItemRejectionReason {
   id: string;
   list: "resolved" | "superseded";
   code: OutstandingItemRejectionCode;
+  /** Set with `held_by_cleanup`: the pending request that holds the item. */
+  requestId?: string;
 }
 
 export interface ResolveOutstandingItemsInput {
@@ -410,9 +412,10 @@ export type ResolveOutstandingItemsResult =
         unsupersededIds: string[];
         message: string;
         reasons: OutstandingItemRejectionReason[];
+        hint?: string;
       };
     }
-  | { outcome: "not_found"; sessionId: string }
+  | { outcome: "not_found"; sessionId: string; argument: "sessionId"; hint?: string }
   | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
 
 export interface ListSessionDecisionsInput {
@@ -1731,6 +1734,12 @@ export interface FinalizedSessionResult {
     unsupersededIds?: string[];
     message: string;
     reasons: OutstandingItemRejectionReason[];
+    hint?: string;
+  };
+  /** Present only when removing nextSteps closed this Session's own pending items; they are not_needed, not completed. */
+  nextStepsRewrite?: {
+    notNeededIds: string[];
+    message: string;
   };
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
@@ -2446,7 +2455,10 @@ export interface KnowledgePageRecord {
   sections: KnowledgePageSection[];
   version: number;
   status: KnowledgePageStatus;
+  /** Sessions finished after the review cursor, plus the late ones. */
   newSessionCount: number;
+  /** Sessions that reached this machine after the page was last reviewed but finished before the cursor, and map to a section. Included in newSessionCount. */
+  lateSessionCount?: number;
   checkedThrough?: { sessionId: string; completedAt: string };
   needsReview?: boolean;
   reviewSections?: KnowledgePageReviewSection[];
@@ -2510,13 +2522,17 @@ export interface SaveKnowledgePageInput {
 export interface MarkKnowledgePageCheckedInput {
   projectRoot: string;
   slug: string;
-  throughSessionId: string;
+  /** Moves the review cursor. Optional only with reviewToken, when the read listed late Sessions alone. */
+  throughSessionId?: string;
+  /** The reviewToken of the read, unchanged: the late Sessions that read listed count as reviewed. */
+  reviewToken?: string;
 }
 
 export type MarkKnowledgePageCheckedResult =
   | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord }
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
+  | { outcome: "invalid_review_token"; reason: string }
   | KnowledgePageSkippedResult;
 
 export interface UpdateKnowledgePageInput {
@@ -2542,7 +2558,8 @@ export interface KnowledgePageContextSessionStub {
   previewSeen: true;
 }
 
-export type KnowledgePageContextSessionReason = "new" | "source_changed";
+/** late: it reached this machine after the page was last reviewed, though it finished before the review cursor. */
+export type KnowledgePageContextSessionReason = "new" | "late" | "source_changed";
 
 export type KnowledgePageSectionReviewReason =
   KnowledgePageReviewReason | "new_session_linked" | "new_session_shared_files";
@@ -2591,6 +2608,7 @@ export interface KnowledgePageReviewContext {
       reasons: KnowledgePageSectionReviewReason[];
       changedSources?: Array<Pick<KnowledgePageReviewSource, "sourceSessionId" | "reasons">>;
       newSessionIds?: string[];
+      lateSessionIds?: string[];
     }
   >;
   otherSections: Array<{ heading: string; chars: number }>;
@@ -2999,6 +3017,7 @@ export interface CreateOutstandingCleanupRequestInput {
 
 export interface OutstandingCleanupRequestQuery {
   projectId?: string;
+  projectRoot?: string;
   status?: OutstandingCleanupRequestStatus;
   page?: number;
   pageSize?: number;
@@ -3042,6 +3061,25 @@ export interface OutstandingCleanupSession {
   commitShaTruncated?: boolean;
   pullRequests: string[];
   pullRequestsOmitted: number;
+}
+
+export interface OutstandingCleanupCompletedAfterRequest {
+  total: number;
+  sessions: Array<{ id: string; title: string; titleTruncated?: boolean; completedAt: string }>;
+}
+
+export type OutstandingCleanupEvidenceIssueCode =
+  | "not_found_or_other_project"
+  | "voided"
+  | "not_finalized"
+  | "not_completed"
+  | "not_later_than_source"
+  | "completed_in_future";
+
+export interface OutstandingCleanupEvidenceIssue {
+  itemId: string;
+  sessionId: string;
+  code: OutstandingCleanupEvidenceIssueCode;
 }
 
 export interface OutstandingCleanupProposal {
@@ -3093,6 +3131,7 @@ export interface OutstandingCleanupRejectedResult {
     | "too_many_items"
     | "context_too_large";
   itemIds?: string[];
+  evidenceIssues?: OutstandingCleanupEvidenceIssue[];
   requestId?: string;
   hint?: string;
 }
@@ -3111,7 +3150,8 @@ export type RequestOutstandingCleanupResult =
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupRequestListResult =
   | { outcome: "outstanding_cleanup_requests"; requests: OutstandingCleanupRequest[]; pageInfo: PageInfo }
-  | ProjectIdSkippedResult;
+  | ProjectIdSkippedResult
+  | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupContextResult =
   | {
       outcome: "outstanding_cleanup_context";
@@ -3120,6 +3160,7 @@ export type OutstandingCleanupContextResult =
       itemPageInfo: PageInfo;
       sessions: OutstandingCleanupSession[];
       sessionPageInfo: PageInfo;
+      completedAfterRequest?: OutstandingCleanupCompletedAfterRequest;
       hint: string;
       truncated: boolean;
     }
@@ -3189,7 +3230,7 @@ export interface CreateAgentReviewRequestInput {
 
 export interface RequestAgentReviewInput {
   projectRoot: string;
-  idempotencyKey: string;
+  idempotencyKey?: string;
 }
 
 export interface AgentReviewContextQuery {

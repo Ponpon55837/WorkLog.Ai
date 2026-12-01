@@ -15,7 +15,7 @@ Never create a replacement Session just to fix its text or metadata.
 
 ## Records saved at task start
 
-If the user explicitly asks for a record at task start, save the same task as verification.in_progress with a verifiable startedAt from the conversation or hook. Complete that record at closing by calling work_finalize_session again with the same idempotencyKey and the actual verification, outcomes, and observed Git metadata (omit completedAt). Do not guess timestamps or create a replacement record merely to change its status. When a Session continued after it was finalized has now finished, call `work_update_session_metadata` with `completedAtNow: true` (server time), not a `completedAt`.
+If the user explicitly asks for a record at task start, save the same task as verification.in_progress with a verifiable startedAt from the conversation or hook. Complete that record at closing by calling work_finalize_session again with the same idempotencyKey and the actual verification, outcomes, and observed Git metadata (omit completedAt). For each nextStep of the start record: done goes in `resolvedOutstandingItemIds`, not done stays in `nextSteps`, no longer relevant is removed (`not_needed`); the receipt's `nextStepsRewrite.notNeededIds` lists what removal closed. Do not guess timestamps or create a replacement record merely to change its status. When a Session continued after it was finalized has now finished, call `work_update_session_metadata` with `completedAtNow: true` (server time), not a `completedAt`.
 
 ## Verification gaps
 

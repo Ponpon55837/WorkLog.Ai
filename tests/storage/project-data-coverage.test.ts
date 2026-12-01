@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_LOCAL_ONLY_COLUMNS, PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
@@ -78,9 +78,10 @@ describe("project data coverage", () => {
   it("exports exactly the columns each project data table has", () => {
     for (const table of PROJECT_DATA_TABLES) {
       // A new column must be added to projectDataExportTableColumns, or it silently drops out of exports.
+      const local = PROJECT_DATA_LOCAL_ONLY_COLUMNS[table] ?? [];
       expect({ table, columns: [...projectDataExportTableColumns[table]].sort() }).toEqual({
         table,
-        columns: columns(db, table),
+        columns: columns(db, table).filter((column) => !local.includes(column)),
       });
     }
   });

@@ -113,13 +113,39 @@ const AGENT_RESOURCES = [
   },
 ] as const;
 
+function requiredInputKeys(schema: z.ZodType): string[] {
+  const collect = (node: Record<string, unknown>): Array<{ properties: string[]; required: Set<string> }> => {
+    const branches = (node.anyOf ?? node.oneOf) as Array<Record<string, unknown>> | undefined;
+    if (branches) return branches.flatMap(collect);
+    return [
+      {
+        properties: Object.keys((node.properties as Record<string, unknown> | undefined) ?? {}),
+        required: new Set((node.required as string[] | undefined) ?? []),
+      },
+    ];
+  };
+  const branches = collect(toJsonSchema(schema) as Record<string, unknown>);
+  const keys = [...new Set(branches.flatMap((branch) => branch.properties))];
+  // A key is required only when every branch of a union requires it.
+  return keys.filter((key) => branches.every((branch) => branch.required.has(key)));
+}
+
+/** Drops the shared `work_` and `work_write_` prefixes so the always-read index stays small. */
+function dispatcherTag(dispatcherName: string): string {
+  return dispatcherName.replace(/^work_(?:write_)?/, "");
+}
+
 function buildToolContractIndex(operations: readonly AgentToolContractOperation[]): string {
+  const dispatchers = [...new Set(operations.map((operation) => operation.dispatcherName))];
   return [
     "# Work Intelligence MCP operation index",
     "",
-    `Operation: title. Read ${TOOL_CONTRACT_RESOURCE_URI}/<operation> before its first call.`,
+    `Line: operation [dispatcher] req: required keys. Dispatchers: ${dispatchers.map((name) => `${dispatcherTag(name)}=${name}`).join(", ")}. Optional keys: ${TOOL_CONTRACT_RESOURCE_URI}/<operation>, read before its first call.`,
     "",
-    ...operations.map((operation) => `- ${operation.name}: ${operation.title}`),
+    ...operations.map((operation) => {
+      const required = requiredInputKeys(operation.schema);
+      return `- ${operation.name} [${dispatcherTag(operation.dispatcherName)}] req: ${required.join(", ") || "-"}`;
+    }),
   ].join("\n");
 }
 

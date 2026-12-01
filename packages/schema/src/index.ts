@@ -1158,13 +1158,39 @@ export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBa
     });
   }
 });
-export const markKnowledgePageCheckedInputSchema = z
+export const markKnowledgePageCheckedInputSchemaBase = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
     slug: knowledgePageSlugSchema,
-    throughSessionId: z.string().trim().min(1).max(200),
+    throughSessionId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe("The last new Session reviewed. Omit it when the read listed only late Sessions."),
+    reviewToken: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .optional()
+      .describe(
+        "The reviewToken of the read, unchanged: it also marks the late Sessions that read listed as reviewed.",
+      ),
   })
   .strict();
+export const markKnowledgePageCheckedInputSchema = markKnowledgePageCheckedInputSchemaBase.superRefine(
+  (value, context) => {
+    if (value.throughSessionId === undefined && value.reviewToken === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "Send throughSessionId, reviewToken, or both.",
+        path: ["throughSessionId"],
+      });
+    }
+  },
+);
 export const saveKnowledgePageInputSchemaBase = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
@@ -1269,6 +1295,16 @@ export const updateKnowledgePageInputSchema = z
 
 export const requestKnowledgeCandidatesInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
+});
+
+export const mcpRequestKnowledgeCandidatesInputSchema = requestKnowledgeCandidatesInputSchema.extend({
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Optional and not stored: the request is idempotent because an open request is returned."),
 });
 
 export const cancelKnowledgeCandidateRequestInputSchema = z.object({
@@ -1609,7 +1645,9 @@ export const createOutstandingCleanupRequestInputSchema = z.object({
 });
 export const requestOutstandingCleanupInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: cleanupIdSchema,
+  idempotencyKey: cleanupIdSchema
+    .optional()
+    .describe("Optional; the server generates one. An open request is returned either way."),
 });
 export const outstandingCleanupRequestQuerySchema = z.object({
   projectId: cleanupIdSchema.optional(),
@@ -1617,15 +1655,22 @@ export const outstandingCleanupRequestQuerySchema = z.object({
   page: cleanupPageSchema,
   pageSize: z.number().int().min(1).max(100).optional(),
 });
-export const mcpOutstandingCleanupRequestQuerySchema = outstandingCleanupRequestQuerySchema.extend({
+export const mcpOutstandingCleanupRequestQuerySchemaBase = outstandingCleanupRequestQuerySchema.extend({
+  projectRoot: z.string().trim().min(1).max(1_000).optional(),
   pageSize: z.number().int().min(1).max(5).optional(),
 });
+export const mcpOutstandingCleanupRequestQuerySchema = mcpOutstandingCleanupRequestQuerySchemaBase.refine(
+  (value) => !(value.projectRoot && value.projectId),
+  { message: "Provide projectRoot or projectId, not both." },
+);
 const agentReviewIdSchema = z.string().trim().min(1).max(200);
 const agentReviewReasonSchema = z.string().trim().min(1).max(2_000);
 
 export const requestAgentReviewInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: agentReviewIdSchema,
+  idempotencyKey: agentReviewIdSchema
+    .optional()
+    .describe("Optional; the server generates one. An open request is returned either way."),
 });
 export const createAgentReviewRequestInputSchema = z.object({
   projectId: agentReviewIdSchema,

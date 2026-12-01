@@ -49,6 +49,7 @@ import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
 import { parseQueryWords, tokenize } from "./search-text.js";
+import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 function focusedContext(
@@ -136,6 +137,7 @@ type PageRow = {
   checked_through_session_id: string | null;
   covered_through_completed_at: string | null;
   covered_through_session_id: string | null;
+  reviewed_through_revision: number;
 };
 
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
@@ -158,12 +160,24 @@ type ContextSessionRow = {
   title: string;
   completed_at: string;
   work_summary_json: string | null;
+  receipt_revision?: number;
 };
+
+/** Sessions that reached this machine after the page's reviewed revision but finished before its cursor, and map to a section. */
+interface LateSessions {
+  /** Oldest arrival first. */
+  rows: ContextSessionRow[];
+  /** The revision a read may claim once it accounts for every row; lower when more candidates existed than were examined. */
+  coveredThrough: number;
+  cut: boolean;
+}
 
 interface ReviewSources {
   after: CoveragePoint;
   newRows: ContextSessionRow[];
   changedRows: ContextSessionRow[];
+  late: LateSessions;
+  reviewedRevision: number;
 }
 
 type ContextSessionEntry = { row: ContextSessionRow; reasons?: KnowledgePageContextSessionReason[] };
@@ -181,10 +195,18 @@ interface ContextSessions {
   sessions: ContextSessionItem[];
   truncated: boolean;
   through: CoveragePoint;
+  /** The data revision the read can vouch for: later arrivals stay unreviewed. */
+  revision: number;
   shownRows: ContextSessionRow[];
 }
 
 type NewSessionSections = Map<string, Map<number, Set<KnowledgePageSectionReviewReason>>>;
+
+interface SectionSessions {
+  newIds: string[];
+  lateIds: string[];
+  reasons: Set<KnowledgePageSectionReviewReason>;
+}
 
 type VersionRow = {
   id: string;
@@ -212,6 +234,7 @@ type CitedSessionVoidEventRow = {
 };
 
 const CONTEXT_SESSION_LIMIT = 60;
+const LATE_CANDIDATE_LIMIT = 200;
 const CONTEXT_CHAR_BUDGET = 12_000;
 const UNMAPPED_SESSION_CHAR_BUDGET = 3_000;
 const REVIEW_SECTION_CONTENT_BUDGET = 4_000;
@@ -375,6 +398,8 @@ interface ReviewTokenContent {
   pageId: string;
   version: number;
   through: CoveragePoint;
+  /** The data revision this read vouches for. A token without one leaves the page's reviewed revision alone. */
+  revision?: number;
   window?: ShownWindow;
 }
 
@@ -408,12 +433,20 @@ function sameCoverage(first: CoveragePoint, second: CoveragePoint): boolean {
   return first.completedAt === second.completedAt && first.id === second.id;
 }
 
+/** `accounted` is how many of the late rows, oldest arrival first, the read listed. */
+function claimedRevision(reviewedRevision: number, late: LateSessions, accounted: number): number {
+  const next = late.rows[accounted];
+  const bound = next ? Math.min(late.coveredThrough, next.receipt_revision! - 1) : late.coveredThrough;
+  return Math.max(reviewedRevision, bound);
+}
+
 function encodeReviewToken(content: ReviewTokenContent): string {
   const payload = {
     p: content.pageId,
     v: content.version,
     at: content.through.completedAt,
     ...(content.through.id !== undefined ? { id: content.through.id } : {}),
+    ...(content.revision !== undefined ? { rv: content.revision } : {}),
     ...(content.window
       ? {
           fi: content.window.fromId,
@@ -430,7 +463,7 @@ function pageContext(
   row: PageRow,
   page: KnowledgePageRecord,
   mode: KnowledgePageContext["mode"],
-  { sessions, truncated, through }: ContextSessions,
+  { sessions, truncated, through, revision }: ContextSessions,
   window?: ShownWindow,
 ): KnowledgePageContext {
   return {
@@ -441,7 +474,13 @@ function pageContext(
     omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
     sessionReadWith: "work_get_session",
     truncated,
-    reviewToken: encodeReviewToken({ pageId: row.id, version: row.version, through, ...(window ? { window } : {}) }),
+    reviewToken: encodeReviewToken({
+      pageId: row.id,
+      version: row.version,
+      through,
+      revision,
+      ...(window ? { window } : {}),
+    }),
   };
 }
 
@@ -454,12 +493,13 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, at, id, fi, n, m, d } = payload as Record<string, unknown>;
+  const { p, v, at, id, rv, fi, n, m, d } = payload as Record<string, unknown>;
   const boundedText = (value: unknown): value is string =>
     typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
+  if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
   const window: ShownWindow | undefined =
     boundedText(fi) &&
     fi.length > 0 &&
@@ -477,6 +517,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     pageId: p,
     version: v,
     through: { completedAt: at, ...(id !== undefined ? { id } : {}) },
+    ...(rv !== undefined ? { revision: rv } : {}),
     ...(window ? { window } : {}),
   };
 }
@@ -519,6 +560,10 @@ function storedSections(sections: readonly KnowledgePageSection[]) {
 
 function parseStoredSections(json: string): StoredKnowledgePageSection[] {
   return parseJson<StoredKnowledgePageSection[]>(json, []);
+}
+
+function publicSections(row: PageRow): KnowledgePageSection[] {
+  return parseStoredSections(row.sections_json).map(publicSection);
 }
 
 function publicSection(section: StoredKnowledgePageSection): KnowledgePageSection {
@@ -889,7 +934,16 @@ export class KnowledgePageService {
     if (query.query !== undefined || query.headings !== undefined) {
       const through = this.reviewedPoint(row);
       return {
-        ...focusedContext(page, query, encodeReviewToken({ pageId: row.id, version: row.version, through })),
+        ...focusedContext(
+          page,
+          query,
+          encodeReviewToken({
+            pageId: row.id,
+            version: row.version,
+            through,
+            revision: row.reviewed_through_revision,
+          }),
+        ),
         ...(query.sessionsSeenIn !== undefined ? { warnings: [SESSIONS_SEEN_IN_FOCUSED_WARNING] } : {}),
         ...nearLimitFields(limits),
         ...hint,
@@ -938,7 +992,13 @@ export class KnowledgePageService {
     if (trimmed.sections === undefined) return this.saveSectionUpdate(row, trimmed, token!, limited.dropped);
     const written = this.writeVersion(row, row.title, trimmed.sections, "agent", {
       idempotencyKey: input.idempotencyKey,
-      ...(token ? { baseVersion: token.version, coverage: token.through } : { keepReviewedPoint: true }),
+      ...(token
+        ? {
+            baseVersion: token.version,
+            coverage: token.through,
+            ...(token.revision !== undefined ? { revision: token.revision } : {}),
+          }
+        : { keepReviewedPoint: true }),
     });
     if ("refusal" in written) return written.refusal;
     const page = this.recordFor(this.findPageById(row.id)!);
@@ -966,8 +1026,16 @@ export class KnowledgePageService {
       };
     }
 
+    const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
+    if (input.reviewToken !== undefined && token?.pageId !== initial.id) {
+      return {
+        outcome: "invalid_review_token",
+        reason:
+          "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
+      };
+    }
     const refusal = runImmediateTransaction(this.db, () =>
-      this.advanceChecked(initial.id, decision.project!.id, input.throughSessionId),
+      this.advanceChecked(initial.id, decision.project!.id, input.throughSessionId, token?.revision),
     );
     if (refusal) return refusal;
     return { outcome: "knowledge_page_checked", page: this.recordFor(this.findPageById(initial.id)!) };
@@ -983,7 +1051,10 @@ export class KnowledgePageService {
        ORDER BY completed_at ASC, id ASC LIMIT 1`,
     );
     const cursorOf = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
-    const moveCursor = this.db.prepare("UPDATE knowledge_pages SET checked_through_session_id = ? WHERE id = ?");
+    const moveCursor = this.db.prepare(
+      "UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?",
+    );
+    const readRevision = currentDataRevision(this.db);
     for (const slug of new Set(slugs)) {
       const row = this.findPage(projectId, slug);
       const coverage = row && row.version > 0 ? sessionCoverage(row) : undefined;
@@ -996,7 +1067,9 @@ export class KnowledgePageService {
       const next = firstAfter.get(projectId, after.completedAt, after.completedAt, after.id ?? null) as
         { id: string } | undefined;
       if (next?.id !== sessionId) continue;
-      moveCursor.run(sessionId, row.id);
+      // Late Sessions are still unreviewed, and one revision cannot cover this Session without covering them.
+      if (this.hasPendingLate(row, after, readRevision)) continue;
+      moveCursor.run(sessionId, Math.max(row.reviewed_through_revision, readRevision), row.id);
       acknowledged.push(slug);
     }
     return acknowledged;
@@ -1292,6 +1365,7 @@ export class KnowledgePageService {
   }
 
   private toRecords(rows: readonly PageRow[]): KnowledgePageRecord[] {
+    const readRevision = currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
     const cutoffsByProject = new Map<string, string>();
     for (const row of rows) {
@@ -1369,8 +1443,13 @@ export class KnowledgePageService {
       const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
       const checkedThrough = checked?.projectId === row.project_id ? checked : undefined;
       const checkedStart = checkedThrough ? upperBoundCursor(completions, checkedThrough) : 0;
-      const newSessionCount = coverage ? Math.max(0, completions.length - Math.max(sourceStart, checkedStart)) : 0;
       const sections = sectionsByPage.get(row.id) ?? [];
+      const lateSessionCount =
+        coverage && row.version > 0
+          ? this.lateSessions(row, sections, reviewedThrough(coverage, checkedThrough), readRevision).rows.length
+          : 0;
+      const newSessionCount =
+        (coverage ? Math.max(0, completions.length - Math.max(sourceStart, checkedStart)) : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
       for (const section of sections) {
         const baseline = baselineOf(section, row.sourced_through);
@@ -1417,6 +1496,7 @@ export class KnowledgePageService {
         version: row.version,
         status: row.version === 0 ? "empty" : newSessionCount > 0 ? "has_new_data" : "fresh",
         newSessionCount,
+        ...(lateSessionCount > 0 ? { lateSessionCount } : {}),
         ...(checkedThrough
           ? { checkedThrough: { sessionId: checkedThrough.id, completedAt: checkedThrough.completedAt } }
           : {}),
@@ -1458,11 +1538,17 @@ export class KnowledgePageService {
       parseJson<KnowledgePageSection[]>(saved.sections_json, []),
       saved.created_at,
     );
+    const replayedToken = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
     const replay = (sectionChanges?: KnowledgePageSectionChanges): SaveKnowledgePageResult => {
       const cursorKept =
         !sectionChanges ||
         input.checkedThroughSessionId === undefined ||
-        this.replayChecked(row.id, row.project_id, input.checkedThroughSessionId);
+        this.replayChecked(
+          row.id,
+          row.project_id,
+          input.checkedThroughSessionId,
+          replayedToken?.pageId === row.id ? replayedToken.revision : undefined,
+        );
       const page = this.recordFor(this.findPageById(row.id)!);
       const warnings = [
         ...(sectionChanges && input.checkedThroughSessionId === undefined && page.newSessionCount > 0
@@ -1529,18 +1615,22 @@ export class KnowledgePageService {
       const exceeded = pageLimitExceeded(merged.sections);
       if (exceeded) return exceeded;
       let checkedThroughId = current.checked_through_session_id;
+      let reviewedRevision = current.reviewed_through_revision;
       if (update.checkedThroughSessionId !== undefined) {
         const cursor = this.checkedCursor(current, current.project_id, update.checkedThroughSessionId);
         if ("outcome" in cursor) return cursor;
         checkedThroughId = cursor.id;
+        reviewedRevision = this.revisionAfterMove(current, cursor, token.revision);
       }
       const redacted = storedSections(merged.sections);
       const coverage = sessionCoverage(current) ?? { completedAt: "" };
       if (!hasContentChange(merged.changes) && !this.needsSourceCheck(current, merged.changes.unchanged ?? [])) {
         if (update.checkedThroughSessionId !== undefined) {
           this.db
-            .prepare("UPDATE knowledge_pages SET checked_through_session_id = ? WHERE id = ?")
-            .run(checkedThroughId, current.id);
+            .prepare(
+              "UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?",
+            )
+            .run(checkedThroughId, reviewedRevision, current.id);
         }
         return { changes: merged.changes, redactions: redacted.redactions };
       }
@@ -1558,7 +1648,8 @@ export class KnowledgePageService {
         .prepare(
           `UPDATE knowledge_pages
            SET sections_json = ?, version = ?, sourced_through = ?, last_author = 'agent', updated_at = ?,
-               covered_through_completed_at = ?, covered_through_session_id = ?, checked_through_session_id = ?
+               covered_through_completed_at = ?, covered_through_session_id = ?, checked_through_session_id = ?,
+               reviewed_through_revision = ?
            WHERE id = ?`,
         )
         .run(
@@ -1569,6 +1660,7 @@ export class KnowledgePageService {
           coverage.completedAt,
           coverage.id ?? null,
           checkedThroughId,
+          reviewedRevision,
           current.id,
         );
       return { changes: merged.changes, redactions: redacted.redactions };
@@ -1596,7 +1688,12 @@ export class KnowledgePageService {
     return (this.recordFor(row).reviewSections ?? []).some((section) => keys.has(headingKey(section.heading)));
   }
 
-  private replayChecked(pageId: string, projectId: string, throughSessionId: string): boolean {
+  private replayChecked(
+    pageId: string,
+    projectId: string,
+    throughSessionId: string,
+    claimedRevision: number | undefined,
+  ): boolean {
     return runImmediateTransaction(this.db, () => {
       const position = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
       const held = this.findPageById(pageId)!.checked_through_session_id;
@@ -1612,15 +1709,62 @@ export class KnowledgePageService {
       ) {
         return true;
       }
-      return this.advanceChecked(pageId, projectId, throughSessionId) === undefined;
+      return this.advanceChecked(pageId, projectId, throughSessionId, claimedRevision) === undefined;
     });
   }
 
-  private advanceChecked(pageId: string, projectId: string, throughSessionId: string): InvalidCursorResult | undefined {
-    const cursor = this.checkedCursor(this.findPageById(pageId)!, projectId, throughSessionId);
-    if ("outcome" in cursor) return cursor;
-    this.db.prepare("UPDATE knowledge_pages SET checked_through_session_id = ? WHERE id = ?").run(cursor.id, pageId);
+  private advanceChecked(
+    pageId: string,
+    projectId: string,
+    throughSessionId: string | undefined,
+    claimedRevision: number | undefined,
+  ): InvalidCursorResult | undefined {
+    const row = this.findPageById(pageId)!;
+    let cursor: CompletedSessionCursor | undefined;
+    if (throughSessionId !== undefined) {
+      const checked = this.checkedCursor(row, projectId, throughSessionId);
+      if ("outcome" in checked) return checked;
+      cursor = checked;
+    }
+    this.db
+      .prepare("UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?")
+      .run(cursor?.id ?? row.checked_through_session_id, this.revisionAfterMove(row, cursor, claimedRevision), pageId);
     return undefined;
+  }
+
+  /**
+   * The revision the page is reviewed through after its cursor moves to `cursor` (undefined: it does not move). A
+   * token vouches for what its read listed. Without one the Agent's word covers everything here, unless late Sessions
+   * are pending: one revision cannot cover the Sessions the cursor passes without also covering those.
+   */
+  private revisionAfterMove(
+    row: PageRow,
+    cursor: CompletedSessionCursor | undefined,
+    claimedRevision: number | undefined,
+  ): number {
+    const readRevision = currentDataRevision(this.db);
+    if (claimedRevision !== undefined) {
+      return Math.max(row.reviewed_through_revision, Math.min(claimedRevision, readRevision));
+    }
+    const after = this.reviewedPoint(row);
+    const moves =
+      cursor !== undefined &&
+      (after.id === undefined
+        ? cursor.completedAt > after.completedAt
+        : compareCursor(cursor, { completedAt: after.completedAt, id: after.id }) > 0);
+    return moves ? this.revisionWithoutToken(row) : row.reviewed_through_revision;
+  }
+
+  /** For a write that moves the cursor on the Agent's or the user's word alone. */
+  private revisionWithoutToken(row: PageRow): number {
+    const readRevision = currentDataRevision(this.db);
+    if (this.hasPendingLate(row, this.reviewedPoint(row), readRevision)) return row.reviewed_through_revision;
+    return Math.max(row.reviewed_through_revision, readRevision);
+  }
+
+  private hasPendingLate(row: PageRow, after: CoveragePoint, readRevision: number): boolean {
+    const late = this.lateSessions(row, publicSections(row), after, readRevision);
+    return late.rows.length > 0 || late.cut;
   }
 
   private checkedCursor(
@@ -1746,6 +1890,7 @@ export class KnowledgePageService {
       pageId: current.id,
       version: current.version,
       through: this.reviewedPoint(current),
+      revision: current.reviewed_through_revision,
     });
     const changedHeadings =
       staleVersion < current.version ? this.headingsChangedSince(current, staleVersion) : undefined;
@@ -1826,21 +1971,39 @@ export class KnowledgePageService {
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: { idempotencyKey?: string; baseVersion?: number; coverage?: undefined; keepReviewedPoint?: undefined },
+    options: {
+      idempotencyKey?: string;
+      baseVersion?: number;
+      coverage?: undefined;
+      keepReviewedPoint?: undefined;
+      revision?: undefined;
+    },
   ): WrittenVersion<KnowledgePageVersionConflictResult>;
   private writeVersion(
     row: PageRow,
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: { idempotencyKey?: string; baseVersion?: number; coverage?: CoveragePoint; keepReviewedPoint?: boolean },
+    options: {
+      idempotencyKey?: string;
+      baseVersion?: number;
+      coverage?: CoveragePoint;
+      keepReviewedPoint?: boolean;
+      revision?: number;
+    },
   ): WrittenVersion<KnowledgePageVersionConflictResult | typeof UNREAD_REVIEW_POINT_RESULT>;
   private writeVersion(
     row: PageRow,
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: { idempotencyKey?: string; baseVersion?: number; coverage?: CoveragePoint; keepReviewedPoint?: boolean },
+    options: {
+      idempotencyKey?: string;
+      baseVersion?: number;
+      coverage?: CoveragePoint;
+      keepReviewedPoint?: boolean;
+      revision?: number;
+    },
   ): WrittenVersion<KnowledgePageVersionConflictResult | typeof UNREAD_REVIEW_POINT_RESULT> {
     const redactedTitle = redactText(title);
     const redactedSections = storedSections(sections);
@@ -1859,6 +2022,13 @@ export class KnowledgePageService {
         if (options.coverage && !this.isReadPoint(current, options.coverage)) return UNREAD_REVIEW_POINT_RESULT;
         const reviewed = options.coverage || options.keepReviewedPoint ? this.reviewedPoint(current) : undefined;
         const coverage = options.coverage && reviewed ? laterCoverage(options.coverage, reviewed) : reviewed;
+        const reviewedRevision = options.coverage
+          ? options.revision === undefined
+            ? current.reviewed_through_revision
+            : Math.max(current.reviewed_through_revision, Math.min(options.revision, currentDataRevision(this.db)))
+          : options.keepReviewedPoint
+            ? current.reviewed_through_revision
+            : this.revisionWithoutToken(current);
         const version = current.version + 1;
         const sectionsJson = JSON.stringify(redactedSections.value);
         this.insertVersion(current, version, redactedTitle.value, sectionsJson, author, options.idempotencyKey, now);
@@ -1868,7 +2038,7 @@ export class KnowledgePageService {
             `UPDATE knowledge_pages
            SET title = ?, sections_json = ?, version = ?, sourced_through = ?, update_requested_at = NULL,
                last_author = ?, updated_at = ?, checked_through_session_id = NULL,
-               covered_through_completed_at = ?, covered_through_session_id = ?
+               covered_through_completed_at = ?, covered_through_session_id = ?, reviewed_through_revision = ?
            WHERE id = ?`,
           )
           .run(
@@ -1880,6 +2050,7 @@ export class KnowledgePageService {
             now,
             coverage?.completedAt ?? null,
             coverage?.id ?? null,
+            reviewedRevision,
             row.id,
           );
         return undefined;
@@ -1948,6 +2119,7 @@ export class KnowledgePageService {
   }
 
   private contextSessions(projectId: string): ContextSessions {
+    const revision = currentDataRevision(this.db);
     const rows = this.db
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM sessions
@@ -1965,6 +2137,7 @@ export class KnowledgePageService {
       sessions: budgeted.sessions,
       truncated: budgeted.truncated,
       through: newest ? { completedAt: newest.completed_at, id: newest.id } : { completedAt: "" },
+      revision,
       shownRows: budgeted.shown.map(({ row }) => row).reverse(),
     };
   }
@@ -1996,30 +2169,42 @@ export class KnowledgePageService {
     return { sessions, shown, stubbed, truncated };
   }
 
-  private reviewSessions({ after, newRows, changedRows }: ReviewSources, seen?: ReadonlySet<string>): ContextSessions {
-    const shownNew = newRows.slice(0, CONTEXT_SESSION_LIMIT);
-    const shownNewIds = new Set(shownNew.map((session) => session.id));
+  private reviewSessions(
+    { after, newRows, changedRows, late, reviewedRevision }: ReviewSources,
+    seen?: ReadonlySet<string>,
+  ): ContextSessions {
+    const shownLate = late.rows.slice(0, CONTEXT_SESSION_LIMIT);
+    // New Sessions move the cursor, and one revision cannot vouch for late Sessions that were left out.
+    const lateComplete = !late.cut && late.rows.length <= CONTEXT_SESSION_LIMIT;
+    const shownNew = lateComplete ? newRows.slice(0, CONTEXT_SESSION_LIMIT) : [];
+    const shownIds = new Set([...shownLate, ...shownNew].map((session) => session.id));
     const changedIds = new Set(changedRows.map((session) => session.id));
     const budgeted = this.budgetSessions(
       [
         ...changedRows
-          .filter((session) => !shownNewIds.has(session.id))
+          .filter((session) => !shownIds.has(session.id))
           .map((session): ContextSessionEntry => ({ row: session, reasons: ["source_changed"] })),
+        ...shownLate.map((session): ContextSessionEntry => ({
+          row: session,
+          reasons: changedIds.has(session.id) ? ["late", "source_changed"] : ["late"],
+        })),
         ...shownNew.map((session): ContextSessionEntry => ({
           row: session,
           reasons: changedIds.has(session.id) ? ["new", "source_changed"] : ["new"],
         })),
       ],
-      newRows.length > CONTEXT_SESSION_LIMIT,
+      newRows.length > CONTEXT_SESSION_LIMIT || !lateComplete,
       seen,
     );
     // New Sessions come last, oldest first, and the budget keeps a prefix, so the last one shown is the coverage.
     const budgetedNew = budgeted.shown.filter(({ reasons }) => reasons?.includes("new")).map(({ row }) => row);
     const last = budgetedNew.at(-1);
+    const accountedLate = budgeted.shown.filter(({ reasons }) => reasons?.includes("late")).length;
     return {
       sessions: budgeted.sessions,
       truncated: budgeted.truncated,
       through: last ? { completedAt: last.completed_at, id: last.id } : after,
+      revision: claimedRevision(reviewedRevision, late, accountedLate),
       shownRows: budgeted.stubbed ? [] : budgetedNew,
     };
   }
@@ -2060,17 +2245,10 @@ export class KnowledgePageService {
   ): KnowledgePageReviewContext | { fallback: KnowledgePageReviewFallback } {
     if (row.version === 0 || row.update_requested_at) return { fallback: "full_rewrite" };
     const sources = this.reviewSources(row, page);
-    const { after, newRows, changedRows } = sources;
+    const { after, newRows, changedRows, late, reviewedRevision } = sources;
     const base: Pick<
       KnowledgePageReviewContext,
-      | "outcome"
-      | "reviewOnly"
-      | "page"
-      | "size"
-      | "omittedSessionFields"
-      | "sessionReadWith"
-      | "reviewToken"
-      | "readFullWith"
+      "outcome" | "reviewOnly" | "page" | "size" | "omittedSessionFields" | "sessionReadWith" | "readFullWith"
     > = {
       outcome: "knowledge_page_context",
       reviewOnly: true,
@@ -2078,15 +2256,19 @@ export class KnowledgePageService {
       size,
       omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
       sessionReadWith: "work_get_session",
-      reviewToken: encodeReviewToken({ pageId: row.id, version: row.version, through: after }),
       readFullWith: "work_get_knowledge_page_context without reviewOnly (the whole page and every new Session)",
     };
     const layout = page.sections.map((section) => ({ heading: section.heading, chars: section.content.length }));
     const changedByHeading = new Map((page.reviewSections ?? []).map((section) => [section.heading, section]));
-    const consideredNew = newRows.slice(0, CONTEXT_SESSION_LIMIT);
-    const consideredNewIds = new Set(consideredNew.map((session) => session.id));
+    const consideredLate = late.rows.slice(0, CONTEXT_SESSION_LIMIT);
+    // New Sessions move the cursor, and one revision cannot vouch for late Sessions that were left out.
+    const lateComplete = !late.cut && late.rows.length <= CONTEXT_SESSION_LIMIT;
+    const consideredNew = lateComplete ? newRows.slice(0, CONTEXT_SESSION_LIMIT) : [];
+    const considered = [...consideredLate, ...consideredNew];
+    const consideredIds = new Set(considered.map((session) => session.id));
+    const lateIds = new Set(consideredLate.map((session) => session.id));
     const changedIds = new Set(changedRows.map((session) => session.id));
-    const mapped = this.newSessionSections(row.project_id, page.sections, consideredNew);
+    const mapped = this.newSessionSections(row.project_id, page.sections, considered);
 
     let truncated = false;
     let budget = CONTEXT_CHAR_BUDGET;
@@ -2096,7 +2278,7 @@ export class KnowledgePageService {
     let stubbed = false;
     const unmappedSessions: KnowledgePageReviewContext["unmappedSessions"] = [];
     for (const session of changedRows) {
-      if (consideredNewIds.has(session.id)) continue;
+      if (consideredIds.has(session.id)) continue;
       const preview = sessionPreview(session, ["source_changed"]);
       const size = JSON.stringify(preview).length;
       if (size > budget) {
@@ -2106,21 +2288,18 @@ export class KnowledgePageService {
       budget -= size;
       sessions.push(preview);
     }
-    const accountedNew: ContextSessionRow[] = [];
+    const accounted: ContextSessionRow[] = [];
     if (!truncated) {
-      for (const session of consideredNew) {
+      for (const session of considered) {
         if (mapped.has(session.id) || changedIds.has(session.id)) {
-          const preview = previewOrStub(
-            session,
-            changedIds.has(session.id) ? ["new", "source_changed"] : ["new"],
-            seen,
-          );
+          const kind = lateIds.has(session.id) ? "late" : "new";
+          const preview = previewOrStub(session, changedIds.has(session.id) ? [kind, "source_changed"] : [kind], seen);
           const size = JSON.stringify(preview).length;
           if (size > budget) break;
           budget -= size;
           sessions.push(preview);
           if ("previewSeen" in preview) stubbed = true;
-          else shownNewRows.push(session);
+          else if (kind === "new") shownNewRows.push(session);
         } else {
           const listed = { id: session.id, title: session.title, completedAt: session.completed_at };
           const size = JSON.stringify(listed).length;
@@ -2128,16 +2307,16 @@ export class KnowledgePageService {
           unmappedBudget -= size;
           unmappedSessions.push(listed);
         }
-        accountedNew.push(session);
+        accounted.push(session);
       }
-      truncated = accountedNew.length < newRows.length;
+      truncated = accounted.length < late.rows.length + newRows.length || late.cut;
     }
 
-    const newBySection = new Map<number, { ids: string[]; reasons: Set<KnowledgePageSectionReviewReason> }>();
-    for (const session of accountedNew) {
+    const newBySection = new Map<number, SectionSessions>();
+    for (const session of accounted) {
       for (const [index, reasons] of mapped.get(session.id) ?? []) {
-        const entry = newBySection.get(index) ?? { ids: [], reasons: new Set() };
-        entry.ids.push(session.id);
+        const entry = newBySection.get(index) ?? { newIds: [], lateIds: [], reasons: new Set() };
+        (lateIds.has(session.id) ? entry.lateIds : entry.newIds).push(session.id);
         for (const reason of reasons) entry.reasons.add(reason);
         newBySection.set(index, entry);
       }
@@ -2166,12 +2345,19 @@ export class KnowledgePageService {
               })),
             }
           : {}),
-        ...(mappedNew ? { newSessionIds: mappedNew.ids } : {}),
+        ...(mappedNew && mappedNew.newIds.length > 0 ? { newSessionIds: mappedNew.newIds } : {}),
+        ...(mappedNew && mappedNew.lateIds.length > 0 ? { lateSessionIds: mappedNew.lateIds } : {}),
       });
     });
-    const lastAccounted = accountedNew.at(-1);
+    const lastAccounted = accounted.filter((session) => !lateIds.has(session.id)).at(-1);
+    const revision = claimedRevision(
+      reviewedRevision,
+      late,
+      accounted.filter((session) => lateIds.has(session.id)).length,
+    );
     const result: KnowledgePageReviewContext = {
       ...base,
+      reviewToken: encodeReviewToken({ pageId: row.id, version: row.version, through: after, revision }),
       review: sections.length > 0 ? "sections" : unmappedSessions.length > 0 ? "new_sessions" : "none",
       sections,
       otherSections,
@@ -2191,18 +2377,79 @@ export class KnowledgePageService {
       if (!window) return result;
       return {
         ...result,
-        reviewToken: encodeReviewToken({ pageId: row.id, version: row.version, through: after, window }),
+        reviewToken: encodeReviewToken({ pageId: row.id, version: row.version, through: after, revision, window }),
       };
     }
     return { fallback: "use_full_read" };
   }
 
   private reviewSources(row: PageRow, page: KnowledgePageRecord): ReviewSources {
+    const readRevision = currentDataRevision(this.db);
     const after = this.reviewedPoint(row);
     return {
       after,
       newRows: this.newSessionRows(row.project_id, after),
       changedRows: this.changedSourceRows(row.project_id, page),
+      late: this.lateSessions(row, page.sections, after, readRevision),
+      reviewedRevision: row.reviewed_through_revision,
+    };
+  }
+
+  /** `readRevision` comes before any Session is read, so a Session that arrives meanwhile is never counted as listed. */
+  private lateSessions(
+    row: PageRow,
+    sections: readonly KnowledgePageSection[],
+    after: CoveragePoint,
+    readRevision: number,
+  ): LateSessions {
+    const none: LateSessions = { rows: [], coveredThrough: readRevision, cut: false };
+    const cited = citedSessionIds(sections);
+    if (row.version === 0 || cited.length === 0 || readRevision <= row.reviewed_through_revision) return none;
+    const citedJson = JSON.stringify(cited);
+    const files = (alias: string) =>
+      `json_each(CASE WHEN json_valid(${alias}.changed_files_json) THEN ${alias}.changed_files_json ELSE '[]' END)`;
+    const candidates = this.db
+      .prepare(
+        `SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision FROM sessions s
+         WHERE s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
+           AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
+           AND (s.completed_at < ? OR (s.completed_at = ? AND (? IS NULL OR s.id <= ?)))
+           AND (
+             EXISTS (
+               SELECT 1 FROM session_links l
+               WHERE (l.session_id = s.id AND l.related_session_id IN (SELECT value FROM json_each(?)))
+                  OR (l.related_session_id = s.id AND l.session_id IN (SELECT value FROM json_each(?)))
+             )
+             OR EXISTS (
+               SELECT 1 FROM ${files("s")} f
+               WHERE f.value IN (
+                 SELECT g.value FROM sessions c, ${files("c")} g WHERE c.id IN (SELECT value FROM json_each(?))
+               )
+             )
+           )
+         ORDER BY s.receipt_revision ASC, s.id ASC
+         LIMIT ?`,
+      )
+      .all(
+        row.project_id,
+        row.reviewed_through_revision,
+        readRevision,
+        after.completedAt,
+        after.completedAt,
+        after.id ?? null,
+        after.id ?? null,
+        citedJson,
+        citedJson,
+        citedJson,
+        LATE_CANDIDATE_LIMIT + 1,
+      ) as ContextSessionRow[];
+    const examined = candidates.slice(0, LATE_CANDIDATE_LIMIT);
+    const mapped = this.newSessionSections(row.project_id, sections, examined);
+    const next = candidates[LATE_CANDIDATE_LIMIT];
+    return {
+      rows: examined.filter((session) => mapped.has(session.id)),
+      coveredThrough: next ? Math.min(readRevision, next.receipt_revision! - 1) : readRevision,
+      cut: next !== undefined,
     };
   }
 

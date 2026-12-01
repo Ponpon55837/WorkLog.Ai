@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { PROJECT_DATA_TABLES, type ProjectDataExport } from "../../packages/core/src/index.js";
+import {
+  PROJECT_DATA_LOCAL_ONLY_COLUMNS,
+  PROJECT_DATA_TABLES,
+  type ProjectDataExport,
+} from "../../packages/core/src/index.js";
 import {
   projectDataColumnDefaults,
   projectDataExportSchema,
@@ -60,7 +64,11 @@ describe("portable import of older exports", () => {
       const missing: string[] = [];
       for (const table of PROJECT_DATA_TABLES) {
         const exported = projectDataExportTableColumns[table] as readonly string[];
-        expect({ table, columns: [...(latest.get(table) ?? [])].sort() }).toEqual({
+        const local = PROJECT_DATA_LOCAL_ONLY_COLUMNS[table] ?? [];
+        expect({
+          table,
+          columns: [...(latest.get(table) ?? [])].filter((column) => !local.includes(column)).sort(),
+        }).toEqual({
           table,
           columns: [...exported].sort(),
         });

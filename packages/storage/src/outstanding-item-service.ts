@@ -67,7 +67,12 @@ type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
 >;
 
+const HELD_BY_CLEANUP_HINT =
+  "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
 const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
+
+const NEXT_STEPS_REWRITE_MESSAGE =
+  "這些項目已從 nextSteps 移除，狀態為 not_needed；若其實已完成，應在同一次 finalize 列入 resolvedOutstandingItemIds。";
 
 interface RejectedRequest {
   unresolvedIds: readonly string[];
@@ -84,7 +89,7 @@ type RejectionRow = {
   source_session_id: string;
   source_voided_at: string | null;
   source_completed_at: string | null;
-  held: number;
+  held_request_id: string | null;
 };
 
 type RelatedPendingRow = OutstandingItemRow & RelatedPendingCandidate;
@@ -110,6 +115,46 @@ const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
   FROM outstanding_item_events e
   WHERE e.item_id = i.id AND e.to_status = i.status
   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
+
+export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string[]; message: string } {
+  return { notNeededIds, message: NEXT_STEPS_REWRITE_MESSAGE };
+}
+
+const FULL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIST_ARGUMENT_NAMES = {
+  resolved: "resolvedOutstandingItemIds",
+  superseded: "supersededOutstandingItemIds",
+} as const;
+
+function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+  return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
+}
+
+/** Ids shown shortened elsewhere never match; resolving prefixes would change which item a write touches. */
+function shortIdHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+  const failed = reasons.filter((reason) => reason.code === "not_found" && !FULL_ID_PATTERN.test(reason.id));
+  if (failed.length === 0) return {};
+  const lists = [...new Set(failed.map((reason) => LIST_ARGUMENT_NAMES[reason.list]))].join(" and ");
+  return {
+    hint: `Not found in ${lists}: ${failed.map((reason) => reason.id).join(", ")}. Pass the full item id (UUID); short prefixes are not resolved.`,
+  };
+}
+
+function joinHints(...parts: Array<{ hint?: string }>): { hint?: string } {
+  const hints = parts.flatMap((part) => (part.hint ? [part.hint] : []));
+  return hints.length > 0 ? { hint: hints.join(" ") } : {};
+}
+
+function notFoundSession(sessionId: string): ResolveOutstandingItemsResult {
+  return {
+    outcome: "not_found",
+    sessionId,
+    argument: "sessionId",
+    ...(FULL_ID_PATTERN.test(sessionId)
+      ? {}
+      : { hint: "sessionId was not found. Pass the full session id (UUID); short prefixes are not resolved." }),
+  };
+}
 
 function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
   return {
@@ -588,6 +633,14 @@ export class OutstandingItemService {
     const { unresolvedIds } = resolution;
     const unsupersededIds = supersession.unresolvedIds;
     const rejected = unresolvedIds.length > 0 || unsupersededIds.length > 0;
+    const reasons = rejected
+      ? this.explainRejections(projectId, {
+          unresolvedIds,
+          unsupersededIds,
+          ambiguous: new Set(),
+          hasNextSteps: true,
+        })
+      : [];
     return {
       resolvedIds: resolution.resolvedIds,
       supersededIds: supersession.resolvedIds,
@@ -597,12 +650,8 @@ export class OutstandingItemService {
               unresolvedIds,
               unsupersededIds,
               message: FINALIZE_WARNING_MESSAGE,
-              reasons: this.explainRejections(projectId, {
-                unresolvedIds,
-                unsupersededIds,
-                ambiguous: new Set(),
-                hasNextSteps: true,
-              }),
+              reasons,
+              ...heldHint(reasons),
             },
           }
         : {}),
@@ -616,12 +665,13 @@ export class OutstandingItemService {
       .prepare(
         `SELECT i.id, i.project_id, i.status, i.source_session_id,
                 s.voided_at AS source_voided_at, s.completed_at AS source_completed_at,
-                EXISTS (
-                  SELECT 1 FROM outstanding_cleanup_requests r
+                (
+                  SELECT r.id FROM outstanding_cleanup_requests r
                   JOIN outstanding_cleanup_request_items ci ON ci.request_id = r.id AND ci.project_id = r.project_id
                   WHERE r.project_id = i.project_id AND r.status = 'pending'
                     AND ci.item_id = i.id
-                ) AS held
+                  ORDER BY r.requested_at DESC, r.id DESC LIMIT 1
+                ) AS held_request_id
          FROM outstanding_items i
          LEFT JOIN sessions s ON s.id = i.source_session_id
          WHERE i.id IN (${ids.map(() => "?").join(", ")})`,
@@ -636,7 +686,7 @@ export class OutstandingItemService {
       if (row.project_id !== projectId) return "other_project";
       if (row.status !== "pending") return "not_pending";
       if (row.source_voided_at) return "source_voided";
-      if (row.held) return "held_by_cleanup";
+      if (row.held_request_id) return "held_by_cleanup";
       const { later } = rejected;
       if (!later) return undefined;
       const own = row.source_session_id === later.actorSessionId;
@@ -650,7 +700,9 @@ export class OutstandingItemService {
     ] as const) {
       for (const id of listIds) {
         const code = codeFor(id, list);
-        if (code) reasons.push({ id, list, code });
+        if (!code) continue;
+        const requestId = code === "held_by_cleanup" ? byId.get(id)?.held_request_id : undefined;
+        reasons.push({ id, list, code, ...(requestId ? { requestId } : {}) });
       }
     }
     return reasons;
@@ -660,7 +712,7 @@ export class OutstandingItemService {
     const { sessionId } = input;
     const projectRow = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
-    if (!projectRow) return { outcome: "not_found", sessionId };
+    if (!projectRow) return notFoundSession(sessionId);
     const policy = this.dependencies.checkProjectById(projectRow.project_id);
     if (!policy.allowed || !policy.project) {
       return {
@@ -682,7 +734,7 @@ export class OutstandingItemService {
             work_summary_json: string | null;
           }
         | undefined;
-      if (!actor) return { outcome: "not_found", sessionId };
+      if (!actor) return notFoundSession(sessionId);
       const current = this.dependencies.checkProjectById(actor.project_id);
       if (!current.allowed || !current.project) {
         return {
@@ -775,6 +827,7 @@ export class OutstandingItemService {
                 unresolvedIds,
                 unsupersededIds,
                 reasons,
+                ...joinHints(heldHint(reasons), shortIdHint(reasons)),
                 message:
                   "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
               },
@@ -794,6 +847,24 @@ export class OutstandingItemService {
         )
         .all(actorSessionId, status) as Array<{ item_id: string }>
     ).map(({ item_id }) => item_id);
+  }
+
+  /** Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. */
+  public notNeededByActorSession(sessionId: string): { supersededIds: string[]; rewrittenIds: string[] } {
+    const rows = this.db
+      .prepare(
+        `SELECT i.id, i.source_session_id FROM outstanding_items i
+         WHERE i.id IN (
+           SELECT item_id FROM outstanding_item_events
+           WHERE actor_session_id = ? AND source = 'agent' AND from_status = 'pending' AND to_status = 'not_needed'
+         )
+         ORDER BY i.position, i.id`,
+      )
+      .all(sessionId) as Array<{ id: string; source_session_id: string }>;
+    return {
+      supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
+      rewrittenIds: rows.filter((row) => row.source_session_id === sessionId).map((row) => row.id),
+    };
   }
 
   public resolvedByActorSession(actorSessionId: string): string[] {

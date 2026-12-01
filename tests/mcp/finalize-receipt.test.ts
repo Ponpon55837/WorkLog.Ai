@@ -122,6 +122,14 @@ describe("finalize receipt", () => {
     expect(JSON.stringify(receipt)).not.toContain("sourceSessionTitle");
   });
 
+  it("passes nextStepsRewrite through and omits it when nothing was closed", () => {
+    const nextStepsRewrite = { notNeededIds: ["item-2"], message: "Fictional rewrite message." };
+    expect(toFinalizeReceipt({ changedFiles: [] }, finalized({ nextStepsRewrite }))).toMatchObject({
+      nextStepsRewrite,
+    });
+    expect(toFinalizeReceipt({ changedFiles: [] }, finalized())).not.toHaveProperty("nextStepsRewrite");
+  });
+
   it("keeps possibleDuplicateOf on related items and tells the Agent how to close a duplicate", () => {
     const item = {
       id: "item-1",

@@ -74,6 +74,7 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
+import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import {
   replaceSessionDecisions,
   toDecision as toSessionDecision,
@@ -443,6 +444,9 @@ export class SessionRecordService {
       if (current.verification?.status === "in_progress" && nextVerification?.status !== "in_progress") {
         deleteBaselineFingerprint(this.db, input.sessionId);
         deleteSegmentBase(this.db, input.sessionId);
+        this.db
+          .prepare(`UPDATE sessions SET receipt_revision = ${NEXT_RECEIPT_REVISION_SQL} WHERE id = ?`)
+          .run(input.sessionId);
       }
       if (nextCompletedAt !== current.completedAt) {
         this.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(nextCompletedAt, input.sessionId);
