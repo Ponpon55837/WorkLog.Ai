@@ -2223,6 +2223,7 @@ export interface DecisionDigest {
   truncated?: boolean;
 }
 
+/** In a list, a Session's decisions are consecutive and only the first one carries its title and completion time. */
 export type RelevantDecisionDigest = Omit<DecisionDigest, "sessionTitle" | "completedAt"> &
   Partial<Pick<DecisionDigest, "sessionTitle" | "completedAt">>;
 
@@ -2787,7 +2788,7 @@ export interface ContextResult {
   project?: ProjectRecord;
   projects: ProjectRecord[];
   recentSessions: ProjectScopedItem<SessionDigest>[];
-  recentDecisions: DecisionDigest[];
+  recentDecisions: RelevantDecisionDigest[];
   recentKnowledge: ProjectScopedItem<KnowledgeDigest>[];
   pendingOutstandingItems: ProjectScopedItem<ContextOutstandingItem>[];
   pendingOutstandingItemsTotal: number;
