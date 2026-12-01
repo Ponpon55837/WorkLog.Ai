@@ -10,7 +10,11 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
-- `work_get_context` lists a Session's title and completion time once in `recentDecisions`: only the first decision of each Session carries `sessionTitle` and `completedAt`, as `relevant.decisions` already did. With a focus, decisions already shown in `relevant.decisions` are still left out, and the first remaining decision of that Session carries the title again. Without a focus, the characters this saves come off the context budget (15,800, down to a floor of 15,000), so the freed space is not refilled; when every Session holds one decision nothing is saved and the context keeps exactly what it kept before. The MCP and REST caps are unchanged (16,000, 16,700 with conventions). On a read-only copy of real data with the budget fixed at 15,000, all 8 tracked projects kept at least the same Sessions, decisions, Knowledge, open items and pages as before, and the average response without a focus fell from 14,430 to 13,640 characters (-5.5%); the budget now never goes below that, so the reduction is at most that much. Responses with a focus are unchanged (9,800). No schema change (schema stays 45).
+- `work_get_context` lists a Session's title and completion time once in `recentDecisions`: only the first decision of each Session carries `sessionTitle` and `completedAt`, as `relevant.decisions` already did. With a focus, decisions already shown in `relevant.decisions` are still left out, and the first remaining decision of that Session carries the title again. Without a focus, the characters this saves come off the context budget (15,800, down to a floor of 15,000), so the freed space is not refilled; when every Session holds one decision nothing is saved and the context keeps exactly what it kept before. The MCP and REST caps are unchanged (16,000, 16,700 with conventions). On a read-only copy of real data with the budget fixed at 15,000, all 8 tracked projects kept at least the same Sessions, decisions, Knowledge, open items and pages as before, and the average response without a focus fell from 14,430 to 13,640 characters (-5.5%); the budget now never goes below that, so the reduction is at most that much. Responses with a focus are unchanged (9,800).
+
+### Security
+
+- `cross-spawn`, used by the MCP SDK, moves from 7.0.6 to 7.1.2 to fix command injection when spawning batch files on Windows (GHSA-ghv9-86vm-4v8m). No schema change (schema stays 45).
 
 ## [1.7.13] - 2026-12-01
 
