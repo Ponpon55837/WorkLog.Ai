@@ -17,8 +17,20 @@ const candidatesLoaded = ref(true);
 const filter = ref("all");
 const candidateRequesting = ref(false);
 
+const candidateTotal = ref(0);
+const candidatesHasMore = ref(false);
+
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
-  useKnowledgeStore: () => reactive({ candidatesLoaded, candidateBacklog }),
+  useKnowledgeStore: () =>
+    reactive({
+      candidatesLoaded,
+      candidateBacklog,
+      candidateTotal,
+      candidatesHasMore,
+      candidatesLoadingMore: ref(false),
+      candidatesMoreError: ref(""),
+      loadMoreCandidates: vi.fn(),
+    }),
 }));
 vi.mock("../../../apps/web/src/stores/agent-review", () => ({
   useAgentReviewStore: () =>
@@ -27,6 +39,11 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
       reviewedCandidates: [],
       reviewedCandidatesLoaded: true,
       reviewedCandidatesError: "",
+      reviewedCandidateTotal: ref(0),
+      reviewedCandidatesHasMore: ref(false),
+      reviewedCandidatesLoadingMore: ref(false),
+      reviewedCandidatesMoreError: ref(""),
+      loadMoreReviewedCandidates: vi.fn(),
     }),
 }));
 vi.mock("../../../apps/web/src/stores/sessions", () => ({
@@ -99,6 +116,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   candidates.value = [];
+  candidateTotal.value = 0;
+  candidatesHasMore.value = false;
   openCandidateRequests.value = [];
   candidateBacklog.value = [];
   candidatesLoaded.value = true;
@@ -225,5 +244,18 @@ describe("KnowledgeCandidatesBox list", () => {
 
     expect(html).toContain('role="list"');
     expect(html).not.toContain("virtual-list-fit-viewport-to-panel-shared-fill");
+  });
+
+  it("counts the list's total in the title and offers the next page while one remains", async () => {
+    candidates.value = [1, 2].map(candidate);
+    candidateTotal.value = 75;
+    candidatesHasMore.value = true;
+
+    const html = await render();
+
+    expect(html).toContain(t("knowledge.knowledgeCandidates", { length: 75 }));
+    expect(html).toContain('data-testid="knowledge-candidates-more"');
+    candidatesHasMore.value = false;
+    expect(await render()).not.toContain('data-testid="knowledge-candidates-more"');
   });
 });

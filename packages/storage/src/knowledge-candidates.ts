@@ -29,6 +29,7 @@ import type {
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
+import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
   type BacklogCounts,
   CONTEXT_BACKLOG_MIN_DAYS_SINCE_REQUEST,
@@ -589,17 +590,13 @@ export class KnowledgeCandidateService {
     this.recoverStale();
     const scope = projectId ? "AND p.id = ?" : "";
     const parameters = projectId ? [projectId] : [];
-    const items = this.withStoredOverlaps(
-      this.db
-        .prepare(
-          input.reviewedBy === "agent"
-            ? `${CANDIDATE_SELECT} WHERE p.status = 'tracked' AND c.reviewed_by = 'agent' AND c.status <> 'proposed' ${scope}
-               ORDER BY c.decided_at DESC, c.id ASC LIMIT 200`
-            : `${CANDIDATE_SELECT} WHERE p.status = 'tracked' AND c.status = ? ${scope}
-               ORDER BY c.created_at DESC, c.id ASC LIMIT 200`,
-        )
-        .all(...(input.reviewedBy === "agent" ? [] : [input.status ?? "proposed"]), ...parameters) as CandidateRow[],
+    const page = readCandidatePage(
+      this.db,
+      { projectId, status: input.status ?? "proposed", ...(input.reviewedBy ? { reviewedBy: input.reviewedBy } : {}) },
+      { cursor: input.cursor, limit: input.limit },
     );
+    if ("outcome" in page) return page;
+    const items = this.withStoredOverlaps(page.items);
     const openRequests = (
       this.db
         .prepare(
@@ -613,7 +610,14 @@ export class KnowledgeCandidateService {
         (counts) => counts.highValueSessions > 0,
       ),
     );
-    return { outcome: "knowledge_candidates", items, openRequests, backlog };
+    return {
+      outcome: "knowledge_candidates",
+      items,
+      completeness: page.completeness,
+      total: page.total,
+      openRequests,
+      backlog,
+    };
   }
 
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {

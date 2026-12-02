@@ -60,6 +60,31 @@ function partialOf(result) {
     : 0;
 }
 
+/** Every candidate of tracked projects in one status: the base answers once (at most 200), the branch walks its cursor. */
+function walkCandidates(store, filter, groupOf) {
+  const first = rows(store.listKnowledgeCandidates({ ...filter, limit: 200 }));
+  const items = [...first.items];
+  for (let state = first.completeness; state?.state === "partial";) {
+    const next = rows(store.listKnowledgeCandidates({ ...filter, limit: 200, cursor: state.nextCursor }));
+    items.push(...next.items);
+    state = next.completeness;
+  }
+  return {
+    ids: items.map((item) => item.id),
+    groups: items.map(groupOf),
+    ...(first.total === undefined ? {} : { facts: { total: first.total } }),
+  };
+}
+
+function candidateCount(db, status) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id
+       WHERE p.status = 'tracked' AND c.status = ?`,
+    )
+    .get(status).n;
+}
+
 function both(name, sincePhase, compare, select, run) {
   return { name, sincePhase, compare, select, base: run, branch: run };
 }
@@ -278,6 +303,21 @@ const knowledgeCases = [
         groups: [...audit.map((row) => `a:${row.occurredAt}`), ...feedback.map((row) => `f:${row.occurredAt}`)],
       };
     },
+  ),
+  both(
+    "candidates.pending",
+    1,
+    "sequence",
+    (db) => (candidateCount(db, "proposed") > 0 ? {} : undefined),
+    (store) => walkCandidates(store, {}, (item) => item.createdAt),
+  ),
+  // The old list ordered decided candidates by creation time and the new one by decision time, so only the set compares.
+  both(
+    "candidates.rejected",
+    1,
+    "set",
+    (db) => (candidateCount(db, "rejected") > 0 ? {} : undefined),
+    (store) => walkCandidates(store, { status: "rejected" }, (item) => item.decidedAt),
   ),
 ];
 

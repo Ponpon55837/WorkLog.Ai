@@ -58,11 +58,6 @@
     "selectStar": {
       "count": 2,
       "reason": "candidate and request rows are read by id or by a bounded list"
-    },
-    "windows": {
-      "constants": ["LIMIT 200", "LIMIT 200"],
-      "reason": "decided and pending candidate lists, newest 200",
-      "registry": ["candidates.decidedList", "candidates.pendingList"]
     }
   },
   "packages/storage/src/knowledge-page-service.ts": {

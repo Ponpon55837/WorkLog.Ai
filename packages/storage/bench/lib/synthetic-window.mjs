@@ -14,6 +14,8 @@ export const WINDOW_COUNTS = {
   presentationRevisions: 31,
   historyAudit: 121,
   historyFeedback: 121,
+  pendingCandidates: 261,
+  rejectedCandidates: 211,
 };
 
 const WIDGET_PATH = "src/special/widget.ts";
@@ -242,6 +244,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     body: "Window history knowledge body.",
   });
   if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed the history Knowledge.");
+  const candidateProject = project("candidates");
   store.close();
   log("window projects seeded");
 
@@ -320,6 +323,42 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     );
     for (let index = 0; index < WINDOW_COUNTS.historyFeedback; index += 1)
       addFeedback.run(`wkf-${String(index).padStart(4, "0")}`, historyId, historyProject.id, pairStamp(index));
+
+    // Candidates also come in pairs of one creation time. Rejected ones were decided in the reverse order of creation,
+    // so a list ordered by creation and one ordered by decision disagree.
+    database
+      .prepare(
+        `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at, source_session_ids_json, candidate_count)
+         VALUES ('wcr-1', ?, 'completed', ?, ?, '[]', ?)`,
+      )
+      .run(
+        candidateProject.id,
+        pairStamp(0),
+        pairStamp(0),
+        WINDOW_COUNTS.pendingCandidates + WINDOW_COUNTS.rejectedCandidates,
+      );
+    const addCandidate = database.prepare(
+      `INSERT INTO knowledge_candidates (id, request_id, project_id, session_id, kind, title, body, tags_json, references_json,
+         applies_to_json, rationale, status, created_at, decided_at, reviewed_by)
+       VALUES (?, 'wcr-1', ?, NULL, 'pattern', ?, 'Window candidate body.', '[]', '[]', '[]', 'Window rationale.', ?, ?, ?, ?)`,
+    );
+    for (let index = 0; index < WINDOW_COUNTS.pendingCandidates; index += 1) {
+      const id = `wkc-p-${String(index).padStart(4, "0")}`;
+      addCandidate.run(id, candidateProject.id, `Window candidate ${id}`, "proposed", pairStamp(index), null, null);
+    }
+    for (let index = 0; index < WINDOW_COUNTS.rejectedCandidates; index += 1) {
+      const id = `wkc-r-${String(index).padStart(4, "0")}`;
+      const decided = new Date(BASE_MS + 86_400_000 * 30 - index * 60_000).toISOString();
+      addCandidate.run(
+        id,
+        candidateProject.id,
+        `Window candidate ${id}`,
+        "rejected",
+        pairStamp(index),
+        decided,
+        "user",
+      );
+    }
     database.exec("COMMIT");
   } finally {
     database.close();

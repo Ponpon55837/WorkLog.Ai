@@ -1905,6 +1905,13 @@ function fillStateChangedAt(
   }
 }
 
+/** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
+function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
+  if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
+    row.decided_at = row.created_at ?? null;
+  }
+}
+
 type VoidStateOrder = "unprovable" | "keep" | "update";
 
 /** Undefined means the void state does not decide the outcome and the version rank does. */
@@ -2202,6 +2209,7 @@ function makePlan(
   for (const table of ["evidence", "session_diagrams"] as const) {
     for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
+  for (const row of selectedBundle.tables.knowledge_candidates) fillDecidedAt("knowledge_candidates", row);
   const rows = emptyRows();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
     ProjectDataTable,
@@ -2735,6 +2743,7 @@ function makePlan(
       const current = localRows.get(String(row.id));
       const comparable = { ...row };
       fillStateChangedAt(table, comparable, importedVoidEvents);
+      fillDecidedAt(table, comparable);
       if (current && equalRows(table, current, comparable)) addPlan(table, row, "skip");
       else addPlan(table, row, "conflict", reason, "missing_parent");
     }

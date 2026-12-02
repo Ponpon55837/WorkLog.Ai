@@ -14,7 +14,7 @@ export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending"
   // Its own entry under the candidates prefix: every candidate decision refreshes it, yet the candidates list keeps its own loading timing.
   const candidatesQuery = useQuery<KnowledgeCandidateListResult>({
     key: () => [...queryKeys.knowledge.candidatesPendingTotal],
-    query: ({ signal }) => useApi().client.listKnowledgeCandidates(undefined, signal),
+    query: ({ signal }) => useApi().client.listKnowledgeCandidates(undefined, signal, undefined, { limit: 1 }),
   });
 
   const pendingTotal = computed(() => {
@@ -23,7 +23,7 @@ export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending"
     if (decisions === undefined || candidates === undefined) return undefined;
     return (
       (decisions.outcome === "session_decisions" ? decisions.pendingCount : 0) +
-      (candidates.outcome === "knowledge_candidates" ? candidates.items.length : 0)
+      (candidates.outcome === "knowledge_candidates" ? candidates.total : 0)
     );
   });
 

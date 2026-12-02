@@ -98,9 +98,13 @@ describe("work knowledge pending store", () => {
     harness.setResponder(({ url }) => {
       if (url.pathname === "/api/session-decisions")
         return { outcome: "session_decisions", items: [], pendingCount: 7 };
+      // The count is the list's total, not the length of the one row asked for.
+      expect(url.searchParams.get("limit")).toBe("1");
       return {
         outcome: "knowledge_candidates",
-        items: [{ id: "c1" }, { id: "c2" }],
+        items: [{ id: "c1" }],
+        completeness: { state: "partial", reason: "page_limit", nextCursor: "next" },
+        total: 2,
         openRequests: [],
         backlog: [],
       };
@@ -120,7 +124,14 @@ describe("work knowledge pending store", () => {
     harness.setResponder(({ url }) =>
       url.pathname === "/api/session-decisions"
         ? { outcome: "skipped", projectRoot: "", projectStatus: "unknown", reason: "off" }
-        : { outcome: "knowledge_candidates", items: [{ id: "c1" }], openRequests: [], backlog: [] },
+        : {
+            outcome: "knowledge_candidates",
+            items: [{ id: "c1" }],
+            completeness: { state: "complete" },
+            total: 1,
+            openRequests: [],
+            backlog: [],
+          },
     );
     const store = useWorkKnowledgePendingStore();
 

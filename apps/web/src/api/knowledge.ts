@@ -15,6 +15,8 @@ import type {
 import type { KnowledgeRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
 
+type CandidatePageOptions = { limit?: number; cursor?: string };
+
 type KnowledgeHistoryOptions = {
   projectRoot: string;
   limit?: number;
@@ -27,6 +29,7 @@ export interface KnowledgeApi {
     projectRoot?: string,
     signal?: AbortSignal,
     reviewedBy?: "agent",
+    page?: CandidatePageOptions,
   ): Promise<KnowledgeCandidateListResult>;
   requestKnowledgeCandidates(projectRoot: string, signal?: AbortSignal): Promise<RequestKnowledgeCandidatesResult>;
   cancelKnowledgeCandidateRequest(
@@ -65,9 +68,10 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
       projectRoot?: string,
       signal?: AbortSignal,
       reviewedBy?: "agent",
+      page?: CandidatePageOptions,
     ): Promise<KnowledgeCandidateListResult> {
       return client.request<KnowledgeCandidateListResult>(
-        appendQuery("/api/knowledge/candidates", { projectRoot, reviewedBy }),
+        appendQuery("/api/knowledge/candidates", { projectRoot, reviewedBy, limit: page?.limit, cursor: page?.cursor }),
         { signal },
       );
     },

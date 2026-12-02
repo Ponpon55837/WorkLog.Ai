@@ -14,6 +14,7 @@ import type {
   OverturnAgentReviewInput,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useCursorPages } from "../composables/useCursorPages";
 import { errorMessage } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -68,6 +69,19 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     key: () => [...queryKeys.agentReview.candidates, projectRoot.value ?? "all"],
     enabled: () => active.value && filter.value === "agent",
     query: ({ signal }) => useApi().client.listKnowledgeCandidates(projectRoot.value, signal, "agent"),
+  });
+  const reviewedCandidatePages = useCursorPages<KnowledgeCandidate>({
+    key: () => [...queryKeys.agentReview.candidates, projectRoot.value ?? "all"],
+    firstPage: () =>
+      reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
+        ? reviewedCandidatesQuery.data.value
+        : undefined,
+    loadPage: async (cursor, signal) => {
+      const page = await useApi().client.listKnowledgeCandidates(projectRoot.value, signal, "agent", { cursor });
+      if (page.outcome === "knowledge_candidates") return page;
+      return { message: page.outcome === "invalid_cursor" ? t("knowledge.candidatesChangedReload") : page.reason };
+    },
+    failureMessage: () => t("knowledge.couldNotLoadKnowledgeCandidates"),
   });
   const reviewedKnowledgeQuery = useQuery<AgentReviewedKnowledgeListResult>({
     key: () => [...queryKeys.agentReview.knowledge, projectRoot.value ?? "all"],
@@ -143,9 +157,17 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const skipped = computed(() => requestsQuery.data.value?.outcome === "skipped");
   const reviewedCandidates = computed<KnowledgeCandidate[]>(() =>
     reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
-      ? reviewedCandidatesQuery.data.value.items
+      ? [...reviewedCandidatesQuery.data.value.items, ...reviewedCandidatePages.more.value]
       : [],
   );
+  const reviewedCandidateTotal = computed(() =>
+    reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
+      ? reviewedCandidatesQuery.data.value.total
+      : 0,
+  );
+  const reviewedCandidatesHasMore = computed(() => reviewedCandidatePages.hasMore.value);
+  const reviewedCandidatesLoadingMore = computed(() => reviewedCandidatePages.loading.value);
+  const reviewedCandidatesMoreError = computed(() => reviewedCandidatePages.error.value);
   const reviewedCandidatesLoaded = computed(() => reviewedCandidatesQuery.data.value !== undefined);
   const reviewedCandidatesLoading = computed(() => reviewedCandidatesQuery.isLoading.value);
   const reviewedCandidatesError = computed(() =>
@@ -218,6 +240,11 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     requestError,
     skipped,
     reviewedCandidates,
+    reviewedCandidateTotal,
+    reviewedCandidatesHasMore,
+    reviewedCandidatesLoadingMore,
+    reviewedCandidatesMoreError,
+    loadMoreReviewedCandidates: reviewedCandidatePages.loadMore,
     reviewedCandidatesLoaded,
     reviewedCandidatesLoading,
     reviewedCandidatesError,

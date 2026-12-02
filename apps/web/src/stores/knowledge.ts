@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import type {
-  Completeness,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
   KnowledgeAuditRecord,
@@ -26,6 +25,7 @@ import type {
 import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
+import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -48,10 +48,6 @@ const emptyPageInfo: PageInfo = {
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
 type KnowledgeHistoryList = "history" | "feedback";
-
-function nextCursorOf(completeness: Completeness | undefined): string | undefined {
-  return completeness?.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
-}
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
@@ -158,6 +154,19 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     enabled: candidatesEnabled,
     query: ({ signal }): Promise<KnowledgeCandidateListResult> =>
       useApi().client.listKnowledgeCandidates(candidateProjectRoot.value, signal),
+  });
+  const candidatePages = useCursorPages<KnowledgeCandidate>({
+    key: () => [...queryKeys.knowledge.candidates, candidateProjectRoot.value ?? "all"],
+    firstPage: () =>
+      candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value : undefined,
+    loadPage: async (cursor, signal) => {
+      const page = await useApi().client.listKnowledgeCandidates(candidateProjectRoot.value, signal, undefined, {
+        cursor,
+      });
+      if (page.outcome === "knowledge_candidates") return page;
+      return { message: page.outcome === "invalid_cursor" ? t("knowledge.candidatesChangedReload") : page.reason };
+    },
+    failureMessage: () => t("knowledge.couldNotLoadKnowledgeCandidates"),
   });
 
   const updateKnowledgeMutation = useMutation({
@@ -291,8 +300,17 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     return result?.outcome === "not_found" ? t("knowledge.knowledgeGone") : "";
   });
   const candidates = computed<KnowledgeCandidate[]>(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.items : [],
+    candidatesQuery.data.value?.outcome === "knowledge_candidates"
+      ? [...candidatesQuery.data.value.items, ...candidatePages.more.value]
+      : [],
   );
+  /** Every pending candidate the list holds, beyond the pages loaded so far. */
+  const candidateTotal = computed(() =>
+    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.total : 0,
+  );
+  const candidatesHasMore = computed(() => candidatePages.hasMore.value);
+  const candidatesLoadingMore = computed(() => candidatePages.loading.value);
+  const candidatesMoreError = computed(() => candidatePages.error.value);
   const openCandidateRequests = computed(() =>
     candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.openRequests : [],
   );
@@ -496,6 +514,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,
+    candidateTotal,
+    candidatesHasMore,
+    candidatesLoadingMore,
+    candidatesMoreError,
+    loadMoreCandidates: candidatePages.loadMore,
     openCandidateRequests,
     candidateBacklog,
     candidateRequesting,

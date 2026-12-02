@@ -768,7 +768,9 @@
     "decisionNoLongerInSummary": "No longer in the summary",
     "loadMoreHistory": "Load older changes",
     "loadMoreFeedback": "Load older confirmations",
-    "historyChangedReload": "This history changed while it was open. Close and reopen it to load the rest."
+    "historyChangedReload": "This history changed while it was open. Close and reopen it to load the rest.",
+    "loadMoreCandidates": "Load more candidates",
+    "candidatesChangedReload": "This list changed while it was open. Refresh it to load the rest."
   },
   "labels": {
     "agent": "Agent",

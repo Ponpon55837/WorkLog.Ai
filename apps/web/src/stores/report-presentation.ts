@@ -3,20 +3,16 @@ import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import {
   emptyReportPresentation,
-  type Completeness,
   type ReportPresentation,
   type ReportPresentationHistoryEntry,
   type ReportPresentationHistoryResult,
   type ReportPresentationState,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { nextCursorOf } from "../composables/useCursorPages";
 import { errorMessage } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
-
-function nextCursorOf(completeness: Completeness | undefined): string | undefined {
-  return completeness?.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
-}
 
 export const useReportPresentationStore = defineStore("report-presentation", () => {
   const cache = useQueryCache();

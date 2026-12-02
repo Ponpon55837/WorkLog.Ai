@@ -1423,6 +1423,8 @@ export const knowledgeCandidateListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   status: z.enum(["proposed", "accepted", "rejected"]).default("proposed"),
   reviewedBy: z.literal("agent").optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: cursorSchema.optional(),
 });
 
 const knowledgeCandidateEditsSchema = z.object({

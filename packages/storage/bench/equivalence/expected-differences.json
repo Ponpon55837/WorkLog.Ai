@@ -42,6 +42,47 @@
     },
     "phase": 1
   },
+  "candidates.pending": {
+    "allowed": ["old_dropped", "tie_reorder", "fact_corrected"],
+    "issue": "#659",
+    "why": "The old list returned only the newest 200 pending candidates of all tracked projects and broke a creation-time tie by the smaller ID; the new list walks by cursor, breaks the tie by the larger ID and reports the exact total.",
+    "exact": {
+      "W": {
+        "old_dropped": 61,
+        "tie_reorder": 198,
+        "fact_corrected": 1
+      },
+      "S": {
+        "old_dropped": 64,
+        "tie_reorder": 12,
+        "fact_corrected": 1
+      },
+      "M": {
+        "old_dropped": 58,
+        "tie_reorder": 10,
+        "fact_corrected": 1
+      }
+    },
+    "phase": 1
+  },
+  "candidates.rejected": {
+    "allowed": ["old_dropped", "fact_corrected"],
+    "issue": "#659",
+    "why": "The old list returned only the newest 200 rejected candidates, ordered by creation time; the new list walks by cursor in decision-time order and reports the exact total.",
+    "exact": {
+      "W": {
+        "old_dropped": 11,
+        "fact_corrected": 1
+      },
+      "S": {
+        "fact_corrected": 1
+      },
+      "M": {
+        "fact_corrected": 1
+      }
+    },
+    "phase": 1
+  },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],
     "issue": "#651",

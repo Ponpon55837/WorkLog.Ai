@@ -46,9 +46,26 @@ const {
   rejectCandidate,
   openCandidateEditor,
 } = useKnowledgeCandidates();
-const { candidatesLoaded, candidateBacklog } = storeToRefs(useKnowledgeStore());
-const { filter, reviewedCandidates, reviewedCandidatesLoaded, reviewedCandidatesError } =
-  storeToRefs(useAgentReviewStore());
+const knowledgeStore = useKnowledgeStore();
+const {
+  candidatesLoaded,
+  candidateBacklog,
+  candidateTotal,
+  candidatesHasMore,
+  candidatesLoadingMore,
+  candidatesMoreError,
+} = storeToRefs(knowledgeStore);
+const agentReviewStore = useAgentReviewStore();
+const {
+  filter,
+  reviewedCandidates,
+  reviewedCandidatesLoaded,
+  reviewedCandidatesError,
+  reviewedCandidateTotal,
+  reviewedCandidatesHasMore,
+  reviewedCandidatesLoadingMore,
+  reviewedCandidatesMoreError,
+} = storeToRefs(agentReviewStore);
 const { overturn } = useAgentReviewActions();
 const sessionsStore = useSessionsStore();
 const { openSessionDetail } = sessionsStore;
@@ -117,6 +134,19 @@ const organizeItems = computed<SelectOption<string>[]>(() =>
 const shownCandidates = computed(() => (isAgentView.value ? reviewedCandidates.value : candidates.value));
 const shownLoaded = computed(() => (isAgentView.value ? reviewedCandidatesLoaded.value : candidatesLoaded.value));
 const shownError = computed(() => (isAgentView.value ? reviewedCandidatesError.value : candidatesError.value));
+// The count is the list's total, which can exceed the candidates loaded so far.
+const shownTotal = computed(() => (isAgentView.value ? reviewedCandidateTotal.value : candidateTotal.value));
+const shownHasMore = computed(() => (isAgentView.value ? reviewedCandidatesHasMore.value : candidatesHasMore.value));
+const shownLoadingMore = computed(() =>
+  isAgentView.value ? reviewedCandidatesLoadingMore.value : candidatesLoadingMore.value,
+);
+const shownMoreError = computed(() =>
+  isAgentView.value ? reviewedCandidatesMoreError.value : candidatesMoreError.value,
+);
+
+function loadMore(): void {
+  void (isAgentView.value ? agentReviewStore.loadMoreReviewedCandidates() : knowledgeStore.loadMoreCandidates());
+}
 
 function projectRootFor(candidate: KnowledgeCandidate): string | undefined {
   return props.projectRoot ?? props.projects.find((project) => project.id === candidate.projectId)?.rootPath;
@@ -150,7 +180,7 @@ function onRequest(projectId: string): void {
         :title="
           shownLoaded
             ? t(isAgentView ? 'knowledge.agentProcessedCandidates' : 'knowledge.knowledgeCandidates', {
-                length: shownCandidates.length,
+                length: shownTotal,
               })
             : t('common.knowledgeCandidates')
         "
@@ -333,6 +363,17 @@ function onRequest(projectId: string): void {
         </UiBoxRow>
       </template>
     </VirtualList>
+    <UiFlash v-if="shownMoreError" tone="danger">{{ shownMoreError }}</UiFlash>
+    <UiButton
+      v-if="shownLoaded && shownHasMore"
+      class="knowledge-candidates__more"
+      size="sm"
+      variant="invisible"
+      data-testid="knowledge-candidates-more"
+      :disabled="shownLoadingMore"
+      @click="loadMore"
+      >{{ t("knowledge.loadMoreCandidates") }}</UiButton
+    >
   </UiBox>
 </template>
 
@@ -347,6 +388,10 @@ function onRequest(projectId: string): void {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.knowledge-candidates__more {
+  margin: var(--space-2) var(--space-4);
 }
 
 .knowledge-candidates__empty {

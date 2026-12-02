@@ -26,6 +26,10 @@ export const READ_BUDGETS = {
   // row only ids; the fixed part is the Knowledge row, the scope check, the database id and the two look-ahead rows.
   // Measured 27 rows and 10,848 bytes for 10 + 10 items at 40 and 400 rows of history; times 1.5.
   "knowledge.history": { rowsPerItem: 1, rowsFixed: 11, bytesPerItem: 750, bytesFixed: 1500 },
+  // A later page of one project's pending list: per item a candidate row. Fixed: the database id, the tracked check, the
+  // exact total, the open requests and the look-ahead row (the backlog counts are cached per data revision). Measured
+  // 15 rows and 2,395 bytes for 10 items at 40 and 400 candidates; times 1.5.
+  "candidates.list": { rowsPerItem: 1, rowsFixed: 13, bytesPerItem: 300, bytesFixed: 600 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

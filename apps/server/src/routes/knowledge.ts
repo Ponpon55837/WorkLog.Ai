@@ -134,6 +134,8 @@ export const knowledgeRoutes: Route[] = [
         projectRoot: textParam(url, "projectRoot"),
         status: url.searchParams.get("status") || undefined,
         reviewedBy: url.searchParams.get("reviewedBy") || undefined,
+        limit: url.searchParams.get("limit") || undefined,
+        cursor: url.searchParams.get("cursor") || undefined,
       }),
       ({ store }, data) => store.listKnowledgeCandidates(data),
     ),

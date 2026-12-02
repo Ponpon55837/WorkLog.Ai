@@ -2891,15 +2891,24 @@ export interface KnowledgeCandidateListInput {
   projectRoot?: string;
   status?: KnowledgeCandidateStatus;
   reviewedBy?: "agent";
+  /** Page size, 1-200 (default 50). */
+  limit?: number;
+  /** `completeness.nextCursor` of the previous page of the same list. */
+  cursor?: string;
 }
 
 export type KnowledgeCandidateListResult =
   | {
       outcome: "knowledge_candidates";
+      /** Pending: newest first by creation. Decided and Agent-reviewed: latest decision first. */
       items: KnowledgeCandidate[];
+      completeness: Completeness;
+      /** Every candidate the list holds, over all its pages. */
+      total: number;
       openRequests: KnowledgeCandidateRequest[];
       backlog: KnowledgeCandidateBacklog[];
     }
+  | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult;
 
 export interface DecideKnowledgeCandidateInput {

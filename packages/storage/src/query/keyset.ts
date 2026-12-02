@@ -171,6 +171,44 @@ export function runKeyset<Row>(
   return finishKeyset(spec, plan, rows, request, scope);
 }
 
+function compareKeys<Row>(spec: KeysetSpec<Row>): (a: Row, b: Row) => number {
+  return (a, b) => {
+    for (const column of spec.columns) {
+      const left = column.read(a);
+      const right = column.read(b);
+      if (left === right) continue;
+      const order = left < right ? -1 : 1;
+      return column.direction === "desc" ? -order : order;
+    }
+    return 0;
+  };
+}
+
+/**
+ * One keyset list read from several partitions (for example one per tracked project), each through its own index in key
+ * order. Every partition gives at most a page and its look-ahead row; the merged rows are cut to one page, so the cost
+ * follows the page size times the partition count, not the history.
+ */
+export function runKeysetMerged<Row, Partition>(
+  db: DatabaseSync,
+  spec: KeysetSpec<Row>,
+  request: KeysetRequest,
+  partitions: readonly Partition[],
+  build: (plan: KeysetPlan, partition: Partition) => { sql: string; parameters: readonly SQLInputValue[] },
+  knownScope?: KeysetScope,
+): KeysetPage<Row> | KeysetRefusal {
+  const scope = knownScope ?? { databaseId: readDatabaseId(db) };
+  const plan = planKeyset(spec, request, scope);
+  if ("outcome" in plan) return plan;
+  const rows: Row[] = [];
+  for (const partition of partitions) {
+    const { sql, parameters } = build(plan, partition);
+    rows.push(...(db.prepare(sql).all(...parameters, plan.fetchLimit) as Row[]));
+  }
+  rows.sort(compareKeys(spec));
+  return finishKeyset(spec, plan, rows.slice(0, plan.fetchLimit), request, scope);
+}
+
 /** The defined option values only, so a filter hashes the same however a caller spelled the absent ones. */
 export function keysetFilterOf(options: object, omit: readonly string[] = []): KeysetFilter {
   const filter: Record<string, CursorFilterValue> = {};

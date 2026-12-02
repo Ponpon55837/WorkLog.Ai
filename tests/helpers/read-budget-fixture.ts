@@ -19,6 +19,8 @@ export interface ReadBudgetFixture {
   newestSessionId: string;
   summaryId: string;
   historyKnowledgeId: string;
+  /** The second page of the pending candidate list; the first read also warms the candidate backlog cache. */
+  candidateCursor: string;
   close(): void;
 }
 
@@ -111,6 +113,13 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
         knowledgeId: historyKnowledgeId,
         limit: READ_BUDGET_PAGE_SIZE,
       }),
+  },
+  {
+    // A later page: the backlog counts beside the list are cached per data revision and are not part of the page.
+    name: "candidates.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, root, candidateCursor }) =>
+      store.listKnowledgeCandidates({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE, cursor: candidateCursor }),
   },
   {
     name: "session.detail",
@@ -235,6 +244,32 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       question: `What should be known about hive ${index}?`,
     });
   }
+  // Pending candidates in proportion to the history size, under one completed request.
+  store.databaseHandle
+    .prepare(
+      `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at)
+       VALUES ('budget-candidate-request', ?, 'completed', '2026-03-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z')`,
+    )
+    .run(project.id);
+  const addCandidate = store.databaseHandle.prepare(
+    `INSERT INTO knowledge_candidates (id, request_id, project_id, kind, title, body, rationale, status, created_at)
+     VALUES (?, 'budget-candidate-request', ?, 'gotcha', ?, 'Synthetic hive candidate body.', 'Synthetic.', 'proposed', ?)`,
+  );
+  for (let index = 0; index < history; index += 1)
+    addCandidate.run(
+      `budget-candidate-${String(index).padStart(5, "0")}`,
+      project.id,
+      `Hive candidate ${index}`,
+      new Date(Date.UTC(2026, 2, 2, 0, 0, index)).toISOString(),
+    );
+  const firstCandidates = store.listKnowledgeCandidates({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE });
+  const candidateCursor =
+    firstCandidates.outcome === "knowledge_candidates" &&
+    firstCandidates.completeness.state === "partial" &&
+    "nextCursor" in firstCandidates.completeness
+      ? firstCandidates.completeness.nextCursor
+      : undefined;
+  if (!candidateCursor) throw new Error("Expected a second candidate page");
   return {
     store,
     root,
@@ -242,6 +277,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     newestSessionId,
     summaryId: report.summary.id,
     historyKnowledgeId,
+    candidateCursor,
     close() {
       store.close();
       rmSync(base, { recursive: true, force: true });

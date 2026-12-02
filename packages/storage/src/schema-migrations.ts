@@ -1259,10 +1259,20 @@ const MIGRATIONS: SchemaMigration[] = [
       UPDATE knowledge_audit SET sequence = numbered.n
       FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY knowledge_id ORDER BY occurred_at, rowid) AS n FROM knowledge_audit) AS numbered
       WHERE numbered.id = knowledge_audit.id;
+      -- A decided candidate always has a decision time, which its list orders by; every write sets one, so this only
+      -- covers a row that never had one.
+      UPDATE knowledge_candidates SET decided_at = created_at WHERE status <> 'proposed' AND decided_at IS NULL;
       UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_47_revision) WHERE singleton = 1;
       DROP TABLE temp.migration_47_revision;
       DROP INDEX IF EXISTS idx_knowledge_audit_knowledge_occurred;
       CREATE INDEX idx_knowledge_audit_knowledge_occurred ON knowledge_audit(knowledge_id, occurred_at DESC, sequence DESC, id DESC);
+      -- Candidate lists of one project in keyset order: one status by creation (pending) or by decision (decided), and the
+      -- Agent-reviewed list by decision. The status index keeps its name; its prefix also serves the exact list total.
+      DROP INDEX IF EXISTS idx_knowledge_candidates_project_status;
+      CREATE INDEX idx_knowledge_candidates_project_status ON knowledge_candidates(project_id, status, created_at DESC, id DESC);
+      CREATE INDEX idx_knowledge_candidates_project_status_decided ON knowledge_candidates(project_id, status, decided_at DESC, id DESC);
+      DROP INDEX IF EXISTS idx_knowledge_candidates_reviewed_by;
+      CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, id DESC);
     `,
   },
   {

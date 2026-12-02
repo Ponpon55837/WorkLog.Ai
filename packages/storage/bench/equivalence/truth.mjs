@@ -122,6 +122,20 @@ function hotspotTruth(groupBy) {
   };
 }
 
+/** Candidates of tracked projects in one status, newest first by the list's own time and then the larger ID. */
+function candidateTruth(status, time) {
+  return (db) => {
+    const ids = db
+      .prepare(
+        `SELECT c.id FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id
+         WHERE p.status = 'tracked' AND c.status = ? ORDER BY ${time} DESC, c.id DESC`,
+      )
+      .all(status)
+      .map((row) => row.id);
+    return { ids, facts: { total: ids.length } };
+  };
+}
+
 const target = (db, input) => ({ ids: [input.knowledgeId] });
 
 export const TRUTH = {
@@ -149,6 +163,8 @@ export const TRUTH = {
       .all(input.knowledgeId);
     return { ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)] };
   },
+  "candidates.pending": candidateTruth("proposed", "c.created_at"),
+  "candidates.rejected": candidateTruth("rejected", "c.decided_at"),
   "graph (first page to last page)": graphTruth,
   "graph (path search)": graphPathTruth,
   "sessions.walk (sort key updated)": (db, input) => ({ ids: liveSessions(db, input.projectId).map((row) => row.id) }),

@@ -26,6 +26,7 @@ let stagedGone: boolean;
 let knowledgeListMode: "normal" | "skipped" | "error";
 let knowledgeHistoryMode: "normal" | "missing";
 let knowledgeHistoryAuditNext = "audit-cursor";
+let candidatesNext = "candidates-2";
 let backfillPreviewMode: "normal" | "empty" | "error";
 let backfillCreateMode: "created" | "not-needed";
 let backfillCancelMode: "cancelled" | "not-cancellable";
@@ -193,9 +194,22 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
     };
   }
   if (url.pathname === "/api/knowledge/candidates") {
+    const cursor = url.searchParams.get("cursor");
+    if (cursor === "stale-candidates") return { outcome: "invalid_cursor", reason: "other_query" };
+    if (cursor === "candidates-2")
+      return {
+        outcome: "knowledge_candidates",
+        items: [{ id: "candidate-2" }],
+        completeness: { state: "complete" },
+        total: 2,
+        openRequests: [],
+        backlog: [],
+      };
     return {
       outcome: "knowledge_candidates",
       items: [{ id: "candidate-1" }],
+      completeness: { state: "partial", reason: "page_limit", nextCursor: candidatesNext },
+      total: 2,
       openRequests: [],
       backlog: [
         { projectId: "project-1", uncoveredSessions: 7, highValueSessions: 3 },
@@ -283,6 +297,7 @@ beforeEach(() => {
   knowledgeListMode = "normal";
   knowledgeHistoryMode = "normal";
   knowledgeHistoryAuditNext = "audit-cursor";
+  candidatesNext = "candidates-2";
   backfillPreviewMode = "normal";
   backfillCreateMode = "created";
   backfillCancelMode = "cancelled";
@@ -477,6 +492,11 @@ describe("resource stores", () => {
     await store.loadCandidates("/projects/alpha");
     await vi.waitFor(() => expect(store.candidates).toHaveLength(1));
     expect(store.candidatesLoading).toBe(false);
+    expect(store.candidateTotal).toBe(2);
+    expect(store.candidatesHasMore).toBe(true);
+    await store.loadMoreCandidates();
+    expect(store.candidates.map((candidate) => candidate.id)).toEqual(["candidate-1", "candidate-2"]);
+    expect(store.candidatesHasMore).toBe(false);
     await expect(store.cancelKnowledgeCandidateRequest("candidate-request-1")).resolves.toMatchObject({
       outcome: "knowledge_candidate_request_cancelled",
     });
@@ -527,8 +547,12 @@ describe("resource stores", () => {
     store.closeKnowledgeHistory();
 
     knowledgeListMode = "normal";
+    candidatesNext = "stale-candidates";
     await store.loadCandidates("/projects/alpha", true);
     expect(store.candidatesLoading).toBe(false);
+    await store.loadMoreCandidates();
+    expect(store.candidatesMoreError).toBe(t("knowledge.candidatesChangedReload"));
+    expect(store.candidates.map((candidate) => candidate.id)).toEqual(["candidate-1"]);
     await store.requestKnowledgeCandidates("/projects/alpha", "/projects/alpha");
     await vi.waitFor(() => expect(harness.count("/api/knowledge/candidates")).toBeGreaterThan(1));
     await store.decideKnowledgeCandidate(

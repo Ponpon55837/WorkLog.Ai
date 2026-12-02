@@ -1724,6 +1724,31 @@ describe("Work Intelligence REST API", () => {
     });
     const after = await requestJson(baseUrl, `/api/knowledge/candidates?projectRoot=${encodeURIComponent(root)}`);
     expect(after.body).toMatchObject({ backlog: [], openRequests: [{ status: "pending" }] });
+
+    // The list reads on by cursor and counts every pending candidate in total.
+    const request = (requested.body as { request: { id: string; sourceSessionIds: string[] } }).request;
+    store.submitKnowledgeCandidates({
+      requestId: request.id,
+      candidates: ["One", "Two", "Three"].map((title) => ({
+        sourceSessionId: request.sourceSessionIds[0]!,
+        kind: "gotcha" as const,
+        title: `Paged candidate ${title}`,
+        body: `${title} body.`,
+        rationale: "Paging fixture.",
+      })),
+    });
+    const listUrl = `/api/knowledge/candidates?projectRoot=${encodeURIComponent(root)}&limit=2`;
+    const first = await requestJson(baseUrl, listUrl);
+    expect(first.body).toMatchObject({ total: 3, items: { length: 2 }, completeness: { state: "partial" } });
+    const cursor = (first.body as { completeness: { nextCursor: string } }).completeness.nextCursor;
+    const second = await requestJson(baseUrl, `${listUrl}&cursor=${encodeURIComponent(cursor)}`);
+    expect(second.body).toMatchObject({ total: 3, items: { length: 1 }, completeness: { state: "complete" } });
+    const accepted = await requestJson(
+      baseUrl,
+      `/api/knowledge/candidates?projectRoot=${encodeURIComponent(root)}&status=accepted&cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(accepted.body).toMatchObject({ outcome: "invalid_cursor", reason: "other_query" });
+    expect((await requestJson(baseUrl, `${listUrl.replace("limit=2", "limit=0")}`)).status).toBe(400);
   });
 
   it("cancels an open Knowledge candidate request and rejects what cannot be cancelled", async () => {
