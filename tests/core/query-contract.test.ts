@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { COMPLETE, combineCompleteness, isComplete, type Completeness } from "../../packages/core/src/index.js";
+import {
+  COMPLETE,
+  combineCompleteness,
+  isComplete,
+  type Completeness,
+  type ScanCompleteness,
+} from "../../packages/core/src/index.js";
 
 const cursorPartial = (nextCursor: string): Completeness => ({ state: "partial", reason: "page_limit", nextCursor });
-const windowPartial: Completeness = {
+const windowPartial: ScanCompleteness & Completeness = {
   state: "partial",
   reason: "scan_window",
   unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
@@ -21,27 +27,26 @@ describe("completeness contract", () => {
     expect(Object.isFrozen(COMPLETE)).toBe(true);
   });
 
-  it("combines nothing and all-complete parts to complete", () => {
-    expect(combineCompleteness([])).toBe(COMPLETE);
-    expect(combineCompleteness([COMPLETE, COMPLETE])).toBe(COMPLETE);
+  it("returns the page completeness when no scan window was hit", () => {
+    expect(combineCompleteness(COMPLETE, [])).toBe(COMPLETE);
+    expect(combineCompleteness(COMPLETE, [COMPLETE])).toBe(COMPLETE);
+    expect(combineCompleteness(cursorPartial("a"), [COMPLETE])).toEqual(cursorPartial("a"));
   });
 
   it("ranks pending above partial above complete", () => {
-    expect(combineCompleteness([COMPLETE, cursorPartial("a"), pending])).toBe(pending);
-    expect(combineCompleteness([COMPLETE, cursorPartial("a")])).toEqual(cursorPartial("a"));
-    expect(combineCompleteness([windowPartial, COMPLETE])).toBe(windowPartial);
+    expect(combineCompleteness(pending, [windowPartial])).toBe(pending);
+    expect(combineCompleteness(COMPLETE, [windowPartial])).toBe(windowPartial);
   });
 
-  it("keeps the single cursor and never invents one", () => {
-    expect(combineCompleteness([COMPLETE, cursorPartial("only"), COMPLETE])).toEqual(cursorPartial("only"));
-    expect(combineCompleteness([windowPartial, windowPartial])).toBe(windowPartial);
+  it("carries a scan window next to the page cursor instead of throwing", () => {
+    const merged = combineCompleteness(cursorPartial("only"), [COMPLETE, windowPartial]);
+    expect(merged).toEqual({ ...cursorPartial("only"), unresumable: windowPartial.unresumable });
   });
 
-  it("refuses to merge two cursors", () => {
-    expect(() => combineCompleteness([cursorPartial("a"), cursorPartial("b")])).toThrow(/one at a time/);
-  });
-
-  it("refuses to hide an unresumable window behind a cursor", () => {
-    expect(() => combineCompleteness([cursorPartial("a"), windowPartial])).toThrow(/one at a time/);
+  it("keeps the first window and never invents a cursor", () => {
+    expect(combineCompleteness(COMPLETE, [windowPartial, windowPartial])).toBe(windowPartial);
+    expect(combineCompleteness(windowPartial, [windowPartial])).toBe(windowPartial);
+    const merged = combineCompleteness(COMPLETE, [windowPartial]);
+    expect("nextCursor" in merged).toBe(false);
   });
 });

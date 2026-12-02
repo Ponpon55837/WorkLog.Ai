@@ -1,17 +1,16 @@
-export type CompletenessState = "complete" | "partial" | "pending";
+export interface UnresumableWindow {
+  window: WindowId;
+  examined: number;
+  limit: number;
+}
 
-export type PartialReason = "page_limit" | "response_budget" | "work_budget" | "scan_window";
-
-export type WindowId = string;
+export type ScanCompleteness =
+  { state: "complete" } | { state: "partial"; reason: "scan_window" | "work_budget"; unresumable: UnresumableWindow };
 
 export type Completeness =
   | { state: "complete" }
-  | { state: "partial"; reason: PartialReason; nextCursor: string }
-  | {
-      state: "partial";
-      reason: "scan_window" | "work_budget";
-      unresumable: { window: WindowId; examined: number; limit: number };
-    }
+  | { state: "partial"; reason: PartialReason; nextCursor: string; unresumable?: UnresumableWindow }
+  | { state: "partial"; reason: "scan_window" | "work_budget"; unresumable: UnresumableWindow }
   | { state: "pending"; projection: string };
 
 export const COMPLETE: Completeness = Object.freeze({ state: "complete" });
@@ -20,16 +19,13 @@ export function isComplete(value: Completeness | undefined): boolean {
   return value === undefined || value.state === "complete";
 }
 
-/** Worst of several parts: pending > partial > complete. Two cursors, or a cursor next to an unresumable window, cannot be merged and throw. */
-export function combineCompleteness(parts: readonly Completeness[]): Completeness {
-  const pending = parts.find((part) => part.state === "pending");
-  if (pending) return pending;
-  const partial = parts.filter((part) => part.state === "partial");
-  if (partial.length === 0) return COMPLETE;
-  const withCursor = partial.filter((part) => "nextCursor" in part);
-  const unresumable = partial.filter((part) => "unresumable" in part);
-  if (withCursor.length > 1 || (withCursor.length === 1 && unresumable.length > 0)) {
-    throw new Error("Completeness parts with a cursor must be resolved one at a time.");
-  }
-  return withCursor[0] ?? unresumable[0] ?? COMPLETE;
+/** The page's own completeness plus the scan windows hit on the way; at most one cursor exists, so this never throws. */
+export function combineCompleteness(paged: Completeness, scans: readonly ScanCompleteness[]): Completeness {
+  if (paged.state === "pending") return paged;
+  const scan = scans.find((part) => part.state === "partial");
+  if (scan === undefined) return paged;
+  if (paged.state === "complete") return scan;
+  if ("unresumable" in paged && paged.unresumable !== undefined) return paged;
+  if ("nextCursor" in paged) return { ...paged, unresumable: (scan as { unresumable: UnresumableWindow }).unresumable };
+  return paged;
 }
