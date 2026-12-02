@@ -998,7 +998,7 @@ export class WorkIntelligenceStore {
     const items = discovery.candidates.map((candidate) => {
       const existing =
         candidate.decision === "eligible"
-          ? this.getSessionByIdempotencyKey(handoffImportIdempotencyKey(project.id, candidate.sourcePath))
+          ? this.getSessionByIdempotencyKey(handoffImportIdempotencyKey(project.id, candidate.sourcePath), project.id)
           : undefined;
       return toHandoffPreviewItem(candidate, existing);
     });
@@ -1300,8 +1300,9 @@ export class WorkIntelligenceStore {
     return this.outstandingItems.pendingForSessions(sessionIds);
   }
 
-  public getSessionByIdempotencyKey(idempotencyKey: string): WorkSessionRecord | undefined {
-    return this.sessions.getByIdempotencyKey(idempotencyKey);
+  /** Every caller in the product passes the project; omitting it (tests, diagnostics) matches the key across projects. */
+  public getSessionByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
+    return this.sessions.getByIdempotencyKey(idempotencyKey, projectId);
   }
 
   public getSessionById(sessionId: string): WorkSessionRecord | undefined {
@@ -1800,9 +1801,9 @@ export class WorkIntelligenceStore {
     if (!decision.allowed || !decision.project) return undefined;
     const existing = this.db
       .prepare(
-        "SELECT id, COALESCE(json_extract(verification_json, '$.status'), '') AS status FROM sessions WHERE idempotency_key = ?",
+        "SELECT id, COALESCE(json_extract(verification_json, '$.status'), '') AS status FROM sessions WHERE idempotency_key = ? AND project_id = ?",
       )
-      .get(input.idempotencyKey) as { id: string; status: string } | undefined;
+      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     const baseCommit = (existing && readSegmentBase(this.db, existing.id)?.headCommit) ?? context.baseCommit;
     return planChangedFileObservation(decision.project.rootPath, input, baseCommit);
@@ -1818,9 +1819,9 @@ export class WorkIntelligenceStore {
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
       .prepare(
-        "SELECT id, json_extract(verification_json, '$.status') AS status FROM sessions WHERE idempotency_key = ?",
+        "SELECT id, json_extract(verification_json, '$.status') AS status FROM sessions WHERE idempotency_key = ? AND project_id = ?",
       )
-      .get(input.idempotencyKey) as { id: string; status: string | null } | undefined;
+      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string | null } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     const stored = existing ? readBaselineFingerprint(this.db, existing.id) : undefined;
     if (startRecord ? stored : !stored) return undefined;
@@ -1924,7 +1925,15 @@ export class WorkIntelligenceStore {
 
     let linkedIds: string[] = [];
     const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
-      const existing = this.getSessionByIdempotencyKey(input.idempotencyKey);
+      const existing = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
+      if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
+        // The column is unique across projects: say the key is taken, and nothing about whose it is.
+        return {
+          outcome: "idempotency_conflict",
+          idempotencyKey: input.idempotencyKey,
+          reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
+        };
+      }
       const incomingSummary = sanitizedSummary.value.trim();
       // Only a start record is rewritten in place; a completed Session is never downgraded by a late retry.
       const rewritten =
@@ -2262,7 +2271,7 @@ export class WorkIntelligenceStore {
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
-      const session = this.getSessionByIdempotencyKey(input.idempotencyKey);
+      const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
       }

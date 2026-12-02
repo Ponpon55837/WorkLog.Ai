@@ -242,16 +242,26 @@ export class SessionRepository {
     return rows.map((row) => row.agent_client);
   }
 
-  public getByIdempotencyKey(idempotencyKey: string): WorkSessionRecord | undefined {
+  /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
+  public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
         `SELECT s.*, p.name AS project_name
          FROM sessions s
          JOIN projects p ON p.id = s.project_id
-         WHERE s.idempotency_key = ?`,
+         WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
       )
-      .get(idempotencyKey) as SessionRow | undefined;
+      .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
     return row ? this.mapSession(row) : undefined;
+  }
+
+  /** True when another project's Session holds the key; only the fact is read, never the record. */
+  public keyHeldByOtherProject(idempotencyKey: string, projectId: string): boolean {
+    return (
+      this.db
+        .prepare("SELECT 1 AS held FROM sessions WHERE idempotency_key = ? AND project_id <> ? LIMIT 1")
+        .get(idempotencyKey, projectId) !== undefined
+    );
   }
 
   public getById(sessionId: string): WorkSessionRecord | undefined {

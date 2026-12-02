@@ -67,5 +67,12 @@
     "file": "tests/redesign/open/issue-647.spec.ts",
     "name": "Next from a Session opened in a single-project report stays in that report after a cross-project search",
     "status": "open"
+  },
+  {
+    "issue": 660,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/fixed/issue-660.test.ts",
+    "name": "#660: a key already held by another project is a conflict that discloses nothing and writes nothing"
   }
 ]

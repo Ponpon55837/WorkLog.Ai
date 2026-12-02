@@ -1452,7 +1452,15 @@ export interface ReportSynthesisRequestCreatedResult {
   request: ReportSynthesisRequest;
 }
 
-export type CreateReportSynthesisRequestResult = ReportSynthesisRequestCreatedResult | SkippedReportResult;
+/** The key already belongs to a request of another scope; nothing of that request is returned. */
+export interface RequestIdempotencyConflictResult {
+  outcome: "idempotency_conflict";
+  idempotencyKey: string;
+  reason: string;
+}
+
+export type CreateReportSynthesisRequestResult =
+  ReportSynthesisRequestCreatedResult | RequestIdempotencyConflictResult | SkippedReportResult;
 
 export interface ReportSynthesisRequestDetailResult {
   outcome: "report_synthesis_request_detail";
@@ -1779,13 +1787,17 @@ export interface KnowledgeReviewHint {
   appliesTo?: string;
 }
 
+/**
+ * `sessionId`, `existingSummary` and `suggestedTool` describe a Session of the same project. A key held by another project
+ * carries none of them (nothing of that record is disclosed) and nothing is written.
+ */
 export interface FinalizeIdempotencyConflictResult {
   outcome: "idempotency_conflict";
   idempotencyKey: string;
-  sessionId: string;
-  existingSummary: string;
+  sessionId?: string;
+  existingSummary?: string;
   reason: string;
-  suggestedTool: "work_update_session_summary";
+  suggestedTool?: "work_update_session_summary";
 }
 
 export interface SkippedResult {
@@ -1951,6 +1963,7 @@ export interface MetadataBackfillRequestNotNeededResult {
 export type CreateMetadataBackfillRequestResult =
   | MetadataBackfillRequestCreatedResult
   | MetadataBackfillRequestNotNeededResult
+  | RequestIdempotencyConflictResult
   | SkippedResult
   | ProjectIdSkippedResult;
 

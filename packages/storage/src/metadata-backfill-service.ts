@@ -327,6 +327,14 @@ export class MetadataBackfillService {
         )
         .get(idempotencyKey) as MetadataBackfillRequestRow | undefined;
       if (existingRow) {
+        // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
+        if (existingRow.project_id !== (project?.id ?? null)) {
+          return {
+            outcome: "idempotency_conflict",
+            idempotencyKey,
+            reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+          };
+        }
         if (existingRow.status === "cancelled") {
           // A cancelled request must not block a later scan with the same deterministic source set.
           const retryIdempotencyKey = `${idempotencyKey}:retry:${randomUUID()}`;

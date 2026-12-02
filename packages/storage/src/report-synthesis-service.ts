@@ -271,6 +271,14 @@ export class ReportSynthesisService {
         )
         .get(idempotencyKey) as ReportSynthesisRequestRow | undefined;
       if (existingRow) {
+        // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
+        if (existingRow.project_id !== (project?.id ?? null)) {
+          return {
+            outcome: "idempotency_conflict",
+            idempotencyKey,
+            reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+          };
+        }
         return {
           outcome: "report_synthesis_request",
           duplicate: true,
