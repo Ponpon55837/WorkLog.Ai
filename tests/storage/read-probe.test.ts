@@ -82,6 +82,33 @@ describe("read probe", () => {
     expect(totals.executions).toBe(0);
   });
 
+  it("counts the rows a page read sorted before its LIMIT, and not a read the index orders", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT, status TEXT, at TEXT)");
+    db.exec("CREATE INDEX k_project_at ON k (project, at DESC, id DESC)");
+    const insert = db.prepare("INSERT INTO k (project, status, at) VALUES (?, ?, ?)");
+    for (let index = 0; index < 50; index += 1) insert.run("a", index % 2 ? "active" : "archived", `t${100 + index}`);
+    const sorted = "SELECT id FROM k WHERE project = ? AND status = ? ORDER BY substr(at, 2) DESC LIMIT ?";
+    const ordered = "SELECT id FROM k WHERE project = ? ORDER BY at DESC, id DESC LIMIT ? OFFSET ?";
+    // Only rows that tie on the index-ordered time are sorted, and the read still stops at the LIMIT.
+    const tieSorted = "SELECT id FROM k WHERE project = ? ORDER BY at DESC, id ASC LIMIT 5";
+    // The window total makes SQLite read every match too; the plan says so with the same full sort.
+    const windowed = "SELECT id, COUNT(*) OVER () AS total FROM k WHERE project = ?1 ORDER BY at DESC, id DESC LIMIT 5";
+    const { totals } = withReadProbe(db, () => {
+      db.prepare(sorted).all("a", "active", 5);
+      db.prepare(ordered).all("a", 5, 10);
+      db.prepare(tieSorted).all("a");
+      db.prepare(windowed).all("a");
+    });
+    expect(totals.bySql.get(sorted)).toMatchObject({ rows: 25, sortedRows: 20 });
+    expect(totals.bySql.get(ordered)).toMatchObject({ rows: 5, sortedRows: 0 });
+    expect(totals.bySql.get(tieSorted)).toMatchObject({ rows: 5, sortedRows: 0 });
+    expect(totals.bySql.get(windowed)).toMatchObject({ rows: 50, sortedRows: 45 });
+    expect(totals.sortedRows).toBe(65);
+    expect(totals.rows).toBe(25 + 5 + 5 + 50);
+  });
+
   it("cannot see a statement prepared before the probe started", () => {
     const db = setup();
     const early = db.prepare("SELECT id FROM t");

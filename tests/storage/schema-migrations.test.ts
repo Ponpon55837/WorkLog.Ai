@@ -136,6 +136,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (47, 'bounded-query-indexes', 'fixture')",
   ).run();
+  // Migration 49 likewise only adds indexes on columns these partial fixtures lack (knowledge.status); its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (49, 'candidate-context-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

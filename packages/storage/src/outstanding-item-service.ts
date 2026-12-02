@@ -179,15 +179,30 @@ function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
   };
 }
 
-function baseSelect(
-  where: string,
-  columns = `i.*, p.name AS project_name, s.title AS source_session_title,
-                 s.completed_at AS source_session_completed_at, ${CLOSED_BY_SQL} AS closed_by`,
-): string {
-  return `SELECT ${columns}
-          FROM outstanding_items i
+const ITEM_COLUMNS = `i.*, p.name AS project_name, s.title AS source_session_title,
+                 s.completed_at AS source_session_completed_at, ${CLOSED_BY_SQL} AS closed_by`;
+
+/**
+ * Which table the read walks. `planner` leaves the join order to SQLite. `items` pins the items as the outer loop, for a
+ * list in item order. `sessions` pins the source Sessions as the outer loop, in the order of one project's live-Session
+ * index, so a list in Session order stops at its LIMIT instead of sorting every matching item; its cost is the Sessions
+ * walked, so a status that few items have walks more of them. Without the pin, after ANALYZE of a small database the
+ * planner scans the projects first and sorts every match.
+ */
+function baseSelect(where: string, columns = ITEM_COLUMNS, walk: "planner" | "items" | "sessions" = "planner"): string {
+  const from = {
+    planner: `FROM outstanding_items i
           JOIN projects p ON p.id = i.project_id
-          JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
+          JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id`,
+    items: `FROM outstanding_items i
+          CROSS JOIN projects p ON p.id = i.project_id
+          CROSS JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id`,
+    sessions: `FROM sessions s
+          CROSS JOIN outstanding_items i ON i.source_session_id = s.id AND i.project_id = s.project_id
+          CROSS JOIN projects p ON p.id = i.project_id`,
+  }[walk];
+  return `SELECT ${columns}
+          ${from}
           WHERE p.status = 'tracked' AND s.voided_at IS NULL ${where}`;
 }
 
@@ -274,9 +289,13 @@ export class OutstandingItemService {
     const { where, params } = scope;
     const total = (this.db.prepare(baseSelect(where, "COUNT(*) AS count")).get(...params) as { count: number }).count;
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
+    // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
+    // every project before a rare status filled a page, so that list still sorts its matches (Phase 3 moves the order
+    // key onto the item).
+    const walk = scope.projectId ? "sessions" : "planner";
     const rows = this.db
       .prepare(
-        `${baseSelect(where)} ORDER BY s.completed_at DESC, i.source_session_id DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
+        `${baseSelect(where, ITEM_COLUMNS, walk)} ORDER BY s.completed_at DESC, s.id DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
       )
       .all(...params, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
     return {
@@ -308,7 +327,8 @@ export class OutstandingItemService {
       OUTSTANDING_BY_ID,
       { cursor: input.cursor, limit: input.limit, filter },
       (plan) => ({
-        sql: `${baseSelect(scope.where, "i.id AS id")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        // One project's IDs walk its items in ID order on (project, status, id).
+        sql: `${baseSelect(scope.where, "i.id AS id", scope.projectId ? "items" : "planner")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [...scope.params, ...plan.whereParameters],
       }),
     );

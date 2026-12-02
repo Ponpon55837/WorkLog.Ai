@@ -1321,6 +1321,20 @@ const MIGRATIONS: SchemaMigration[] = [
         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.id = a.id);
     `,
   },
+  {
+    version: 49,
+    name: "candidate-context-indexes",
+    sql: `
+      -- One project's Knowledge of one status, latest change first: the existing-Knowledge titles of a candidate request
+      -- and the Knowledge list page read the newest rows and stop at the LIMIT instead of sorting the whole status.
+      CREATE INDEX idx_knowledge_project_status_updated_id ON knowledge(project_id, status, updated_at DESC, id DESC);
+      -- Outstanding item IDs of one project and status in ID order: the select-all walk reads its page from the index.
+      CREATE INDEX idx_outstanding_items_project_status_id ON outstanding_items(project_id, status, id);
+      -- Requests left in processing: the stale-request check on every candidate read looks only at these.
+      CREATE INDEX idx_knowledge_candidate_requests_processing ON knowledge_candidate_requests(started_at)
+        WHERE status = 'processing';
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

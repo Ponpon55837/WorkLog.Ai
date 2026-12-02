@@ -52,6 +52,9 @@ import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
+const KNOWLEDGE_TITLES = { table: "knowledge", order: "updated_at" } as const;
+const PENDING_CANDIDATE_TITLES = { table: "knowledge_candidates", order: "created_at" } as const;
+const DECIDED_CANDIDATE_TITLES = { table: "knowledge_candidates", order: "decided_at" } as const;
 const EXISTING_KNOWLEDGE_CHAR_CAP = 12_000;
 const EXISTING_TITLE_LIMIT = 120;
 const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "archived", "rejected", "proposed"];
@@ -86,7 +89,12 @@ type RequestRow = {
   candidate_count: number;
 };
 
-type TitleRow = { kind: KnowledgeKind; title: string; total: number };
+type TitleRow = { kind: KnowledgeKind; title: string };
+/** Where one status's titles live and the time its index orders them by (migrations 47 and 49). */
+interface TitleSource {
+  table: "knowledge" | "knowledge_candidates";
+  order: "updated_at" | "created_at" | "decided_at";
+}
 type ExistingKnowledgeStatus = keyof ExistingKnowledge;
 interface ExistingKnowledgeEntry {
   status: ExistingKnowledgeStatus;
@@ -233,36 +241,20 @@ export function loadExistingKnowledge(
   db: DatabaseSync,
   projectId: string,
 ): { entries: ExistingKnowledgeEntry[]; omitted: number } {
-  const select = (sql: string, limit: number): TitleRow[] => db.prepare(sql).all(projectId, limit) as TitleRow[];
-  const groups: Array<{ status: ExistingKnowledgeStatus; rows: TitleRow[] }> = [
-    {
-      status: "active",
-      rows: select(
-        `SELECT kind, title, COUNT(*) OVER () AS total FROM knowledge
-         WHERE project_id = ? AND status = 'active' ORDER BY updated_at DESC, id ASC LIMIT ?`,
-        EXISTING_KNOWLEDGE_LIMITS.active,
-      ),
-    },
+  const groups = [
+    { status: "active", ...loadTitles(db, projectId, KNOWLEDGE_TITLES, "active", EXISTING_KNOWLEDGE_LIMITS.active) },
     {
       status: "archived",
-      rows: select(
-        `SELECT kind, title, COUNT(*) OVER () AS total FROM knowledge
-         WHERE project_id = ? AND status = 'archived' ORDER BY updated_at DESC, id ASC LIMIT ?`,
-        EXISTING_KNOWLEDGE_LIMITS.archived,
-      ),
+      ...loadTitles(db, projectId, KNOWLEDGE_TITLES, "archived", EXISTING_KNOWLEDGE_LIMITS.archived),
     },
     {
       status: "rejected",
-      rows: select(
-        `SELECT kind, title, COUNT(*) OVER () AS total FROM knowledge_candidates
-         WHERE project_id = ? AND status = 'rejected' ORDER BY decided_at DESC, id ASC LIMIT ?`,
-        EXISTING_KNOWLEDGE_LIMITS.rejected,
-      ),
+      ...loadTitles(db, projectId, DECIDED_CANDIDATE_TITLES, "rejected", EXISTING_KNOWLEDGE_LIMITS.rejected),
     },
-  ];
+  ] as const;
   return {
     entries: groups.flatMap(({ status, rows }) => rows.map((row) => toEntry(status, row))),
-    omitted: groups.reduce((sum, { rows }) => sum + omittedOf(rows), 0),
+    omitted: groups.reduce((sum, { omitted }) => sum + omitted, 0),
   };
 }
 
@@ -327,21 +319,42 @@ function shortenTitle(title: string): string {
   return title.length > EXISTING_TITLE_LIMIT && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-function omittedOf(rows: readonly TitleRow[]): number {
-  return Math.max(0, (rows[0]?.total ?? 0) - rows.length);
+/**
+ * The newest titles of one status, read in the order of the source's (project, status, time, id) index so the read stops
+ * at the limit. The rest are counted only when the page is full, on that index's (project, status) prefix.
+ */
+function loadTitles(
+  db: DatabaseSync,
+  projectId: string,
+  source: TitleSource,
+  status: string,
+  limit: number,
+): { rows: TitleRow[]; omitted: number } {
+  const rows = db
+    .prepare(
+      `SELECT kind, title FROM ${source.table} WHERE project_id = ? AND status = ?
+       ORDER BY ${source.order} DESC, id DESC LIMIT ?`,
+    )
+    .all(projectId, status, limit) as TitleRow[];
+  if (rows.length < limit) return { rows, omitted: 0 };
+  const { count } = db
+    .prepare(`SELECT COUNT(*) AS count FROM ${source.table} WHERE project_id = ? AND status = ?`)
+    .get(projectId, status) as { count: number };
+  return { rows, omitted: count - rows.length };
 }
 
 function loadProposedKnowledge(
   db: DatabaseSync,
   projectId: string,
 ): { entries: ExistingKnowledgeEntry[]; omitted: number } {
-  const rows = db
-    .prepare(
-      `SELECT kind, title, COUNT(*) OVER () AS total FROM knowledge_candidates
-       WHERE project_id = ? AND status = 'proposed' ORDER BY created_at DESC, id ASC LIMIT ?`,
-    )
-    .all(projectId, EXISTING_KNOWLEDGE_LIMITS.proposed) as TitleRow[];
-  return { entries: rows.map((row) => toEntry("proposed", row)), omitted: omittedOf(rows) };
+  const { rows, omitted } = loadTitles(
+    db,
+    projectId,
+    PENDING_CANDIDATE_TITLES,
+    "proposed",
+    EXISTING_KNOWLEDGE_LIMITS.proposed,
+  );
+  return { entries: rows.map((row) => toEntry("proposed", row)), omitted };
 }
 
 const REQUEST_SELECT = `SELECT r.*, p.name AS project_name

@@ -206,11 +206,14 @@ export class KnowledgeRepository {
         .get(...parameters) as { count: number }
     ).count;
     const pageInfo = this.buildPageInfo(page, pageSize, total, 200);
+    // CROSS JOIN pins Knowledge as the outer loop: one project's page then reads (project, status, updated_at, id) in
+    // order and stops at the LIMIT. After ANALYZE of a small database the planner otherwise scans the projects first
+    // and sorts every match.
     const rows = this.db
       .prepare(
         `SELECT ${columns}
          FROM knowledge k
-         JOIN projects p ON p.id = k.project_id
+         CROSS JOIN projects p ON p.id = k.project_id
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.id DESC
          LIMIT ? OFFSET ?`,
