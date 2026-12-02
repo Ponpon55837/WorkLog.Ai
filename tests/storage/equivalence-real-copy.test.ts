@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +56,23 @@ describe("real-copy mode refusals", () => {
     expect(() => assertRealCopyAllowed(join(home, "data.sqlite"), locations)).toThrow(
       /inside the repository or a live data folder/,
     );
+  });
+
+  it("resolves a symlinked parent of a live folder that does not exist yet", () => {
+    // The folders are named through a link, as macOS names the temp directory (/var is a link to /private/var).
+    const linked = join(directory, "linked");
+    symlinkSync(directory, linked, "dir");
+    const viaLink = liveLocations({ env: {}, home: join(linked, "home"), repositoryRoot: join(linked, "repo") });
+    const home = join(directory, "home", ".work-intelligence");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "data.sqlite"), "x");
+    expect(() => assertRealCopyAllowed(join(home, "data.sqlite"), viaLink)).toThrow(/live data folder/);
+    const configured = liveLocations({
+      env: { WORK_INTELLIGENCE_DB: join(linked, "copy.sqlite") },
+      home: join(linked, "home"),
+      repositoryRoot: join(linked, "repo"),
+    });
+    expect(() => assertRealCopyAllowed(copy, configured)).toThrow(/live database/);
   });
 
   it("refuses a file with a write-ahead log beside it", () => {

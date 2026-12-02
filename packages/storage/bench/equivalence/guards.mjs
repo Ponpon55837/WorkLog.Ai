@@ -1,15 +1,32 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 
+/** The real path of `path`; a part that does not exist yet is appended to the real path of its nearest existing ancestor. */
 function canonical(path) {
   const absolute = resolve(path);
-  return existsSync(absolute) ? realpathSync(absolute) : absolute;
+  const missing = [];
+  let existing = absolute;
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return absolute;
+    missing.unshift(existing.slice(parent.length).replace(/^[\\/]+/, ""));
+    existing = parent;
+  }
+  return join(realpathSync(existing), ...missing);
 }
 
+const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
+const comparable = (path) => (CASE_INSENSITIVE ? path.toLowerCase() : path);
+
 function inside(directory, path) {
-  const from = relative(directory, path);
+  const from = relative(comparable(directory), comparable(path));
   return from === "" || (!from.startsWith("..") && !isAbsolute(from));
+}
+
+function sameFile(left, right) {
+  return comparable(left) === comparable(right) || left.split(sep).join("/") === right.split(sep).join("/");
 }
 
 /** Where a live database can be: the configured file, the repository data folder, and the per-user data folder. */
@@ -28,7 +45,8 @@ export function assertRealCopyAllowed(path, locations) {
     throw new Error("--real-copy needs a file path.");
   const target = canonical(path);
   if (!existsSync(target) || !statSync(target).isFile()) throw new Error("The real copy must be an existing file.");
-  if (locations.files.includes(target)) throw new Error("Refused: this is the location of a live database.");
+  if (locations.files.some((file) => sameFile(file, target)))
+    throw new Error("Refused: this is the location of a live database.");
   if (locations.directories.some((directory) => inside(directory, target)))
     throw new Error("Refused: the file is inside the repository or a live data folder; copy it somewhere else first.");
   for (const suffix of ["-wal", "-shm", "-journal"])
