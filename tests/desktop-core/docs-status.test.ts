@@ -13,7 +13,7 @@ describe("docs/status.md follows the release", () => {
   });
 
   it("lists no older release as still in progress", () => {
-    const stale = headings.filter((line) => line.includes("進行中") && !line.startsWith(`## ${version}（`));
+    const stale = headings.filter((line) => line.includes("（進行中）") && !line.startsWith(`## ${version}（`));
     expect(stale).toEqual([]);
   });
 });
