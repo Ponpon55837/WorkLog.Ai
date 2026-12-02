@@ -1,0 +1,117 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+
+export const READ_BUDGET_PAGE_SIZE = 10;
+
+export interface ReadBudgetFixture {
+  store: WorkIntelligenceStore;
+  root: string;
+  projectId: string;
+  newestSessionId: string;
+  close(): void;
+}
+
+export interface ReadBudgetPath {
+  name: string;
+  items: number;
+  run(fixture: ReadBudgetFixture): unknown;
+}
+
+export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number })[] = [
+  {
+    name: "knowledge.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    phase: 3,
+    run: ({ store, projectId }) => store.searchKnowledge({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    name: "knowledge.search.compact",
+    items: READ_BUDGET_PAGE_SIZE,
+    phase: 3,
+    run: ({ store, projectId }) =>
+      store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: READ_BUDGET_PAGE_SIZE }),
+  },
+];
+
+export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
+  {
+    name: "sessions.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) =>
+      store.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    name: "outstanding.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) => store.listOutstandingItems({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    name: "agentReads.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) => store.listAgentReads({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    name: "session.detail",
+    items: 1,
+    run: ({ store, newestSessionId }) => store.getSessionDetail(newestSessionId),
+  },
+];
+
+/** Builds one tracked project whose history size is `history` Sessions, with Knowledge, Outstanding items and Agent reads in proportion. */
+export function createReadBudgetFixture(history: number): ReadBudgetFixture {
+  const root = mkdtempSync(join(tmpdir(), "work-intelligence-read-budget-"));
+  const store = new WorkIntelligenceStore(":memory:");
+  const project = store.addProject("Apiary", root);
+  store.updateProject(project.id, { status: "tracked" });
+  let newestSessionId = "";
+  for (let index = 0; index < history; index += 1) {
+    const result = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `budget-${index}`,
+      title: `Hive session ${index}`,
+      summary: `Tended frame ${index} of the apiary.`,
+      completedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      workSummary: {
+        outcomes: [`Outcome ${index}`],
+        scope: [`src/hive-${index % 20}.ts`],
+        decisions: [],
+        verification: ["pnpm test passed"],
+        nextSteps: index % 2 === 0 ? [`Inspect frame ${index}`] : [],
+      },
+      changedFiles: [`src/hive-${index % 20}.ts`, `src/frame-${index % 40}/index.ts`],
+      verification: { status: "passed", summary: "synthetic" },
+      events: [
+        {
+          type: "execution",
+          summary: `Step ${index}`,
+          occurredAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+        },
+      ],
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    newestSessionId = result.session.id;
+  }
+  for (let index = 0; index < Math.max(1, Math.floor(history / 3)); index += 1) {
+    store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `budget-knowledge-${index}`,
+      kind: "gotcha",
+      title: `Hive knowledge ${index}`,
+      body: "Synthetic hive knowledge body.",
+      appliesTo: [`src/hive-${index % 20}.ts`],
+    });
+    store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
+  }
+  return {
+    store,
+    root,
+    projectId: project.id,
+    newestSessionId,
+    close() {
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}

@@ -1,0 +1,38 @@
+import type { ReadProbeTotals } from "./read-probe.js";
+
+export interface ReadBudget {
+  readonly rowsPerItem: number;
+  readonly rowsFixed: number;
+  readonly bytesPerItem: number;
+  readonly bytesFixed: number;
+}
+
+/** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier measurement times 1.5, rounded up. */
+export const READ_BUDGETS = {
+  "sessions.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 900, bytesFixed: 500 },
+  "outstanding.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 400, bytesFixed: 500 },
+  "agentReads.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 250, bytesFixed: 500 },
+  "session.detail": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 1600, bytesFixed: 500 },
+} as const satisfies Record<string, ReadBudget>;
+
+export type ReadPathName = keyof typeof READ_BUDGETS;
+
+export interface ReadBudgetViolation {
+  rows?: { used: number; allowed: number };
+  bytes?: { used: number; allowed: number };
+}
+
+/** @internal test-only */
+export function budgetViolation(
+  name: ReadPathName,
+  items: number,
+  totals: Pick<ReadProbeTotals, "rows" | "bytes">,
+): ReadBudgetViolation | undefined {
+  const budget: ReadBudget = READ_BUDGETS[name];
+  const allowedRows = items * budget.rowsPerItem + budget.rowsFixed;
+  const allowedBytes = items * budget.bytesPerItem + budget.bytesFixed;
+  const violation: ReadBudgetViolation = {};
+  if (totals.rows > allowedRows) violation.rows = { used: totals.rows, allowed: allowedRows };
+  if (totals.bytes > allowedBytes) violation.bytes = { used: totals.bytes, allowed: allowedBytes };
+  return violation.rows || violation.bytes ? violation : undefined;
+}

@@ -1277,6 +1277,11 @@ export class WorkIntelligenceStore {
     return this.reportSynthesis.deleteReportSummary(summaryId);
   }
 
+  /** @internal test-only */
+  public get databaseHandle(): DatabaseSync {
+    return this.db;
+  }
+
   public listSessions(options: SessionListOptions = {}): WorkSessionRecord[] {
     return this.sessions.list(options);
   }
