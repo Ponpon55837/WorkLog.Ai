@@ -144,7 +144,12 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
       },
       signal?: AbortSignal,
     ): Promise<CreateReportSynthesisRequestResult> {
-      return client.write<CreateReportSynthesisRequestResult>("/api/reports/synthesis-requests", "POST", input, signal);
+      return client.write<CreateReportSynthesisRequestResult>(
+        "/api/reports/synthesis-requests",
+        "POST",
+        { ...input, timeZone: viewerTimeZone() },
+        signal,
+      );
     },
 
     retryReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<RetryReportSynthesisRequestResult> {

@@ -458,6 +458,10 @@ export function backupDatabase(
   return writeDatabaseBackup(db, databasePath, options, `${kind}-`);
 }
 
+/**
+ * One automatic backup per day of the machine's own calendar, read in the server's zone on purpose: the schedule
+ * belongs to the machine that keeps the database, not to whoever is viewing it, so no viewer zone applies here.
+ */
 export function isBackupDue(databasePath: string, directory?: string, now = new Date()): boolean {
   const latest = listDatabaseBackups(databasePath, directory).find((backup) => backup.kind === "automatic");
   return !latest || toLocalCalendarDate(latest.createdAt) !== toLocalCalendarDate(now);

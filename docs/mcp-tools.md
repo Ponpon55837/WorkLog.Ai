@@ -728,7 +728,7 @@ Graph 也回傳 `totalNodes`、`totalEdges`、`totalNodesByKind` 與 `truncation
 請處理我剛在 Work Intelligence 建立的報告提煉請求。
 ```
 
-也可以不開 Web UI，直接說「幫我整理這週的 Work Intelligence 報告」。沒有待處理的請求時，Agent 會用 `work_request_report_synthesis` 自己建立一筆（範圍與去重規則和頁面按鈕相同）。metadata 回補也一樣：沒有待處理請求時，Agent 會用 `work_request_metadata_backfill` 建立；沒有缺口時回傳 `metadata_backfill_not_needed`。
+也可以不開 Web UI，直接說「幫我整理這週的 Work Intelligence 報告」。沒有待處理的請求時，Agent 會用 `work_request_report_synthesis` 自己建立一筆（範圍與去重規則和頁面按鈕相同；MCP 不帶時區，日期依 server 時區）。每筆請求記住建立時的時區（`request.timeZone`）：Web 建立的請求用瀏覽器的時區，`work_get_report_context` 依這個時區取來源 Session，與 Web 報告一致。metadata 回補也一樣：沒有待處理請求時，Agent 會用 `work_request_metadata_backfill` 建立；沒有缺口時回傳 `metadata_backfill_not_needed`。
 
 Agent 會自行完成以下 implementation detail，使用者不需要知道工具名稱、requestId、JSON 或呼叫順序：
 

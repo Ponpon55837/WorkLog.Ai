@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { MAX_CUSTOM_REPORT_DAYS, REPORT_SECTION_KEYS } from "@work-intelligence/core";
+import { MAX_CUSTOM_REPORT_DAYS, REPORT_SECTION_KEYS, calendarDateIn } from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
   CreateReportSynthesisRequestInput,
@@ -33,7 +33,8 @@ import type {
   WorkReportPeriod,
   SessionListResult,
 } from "@work-intelligence/core";
-import { nowIso, toLocalCalendarDate } from "@work-intelligence/shared";
+import { nowIso } from "@work-intelligence/shared";
+import { readingZone } from "./query/calendar-range.js";
 import { getSourceReportEvidence } from "./report-source-evidence.js";
 import { createPageInfo } from "./pagination.js";
 import { getReportRange } from "./report-utils.js";
@@ -47,6 +48,7 @@ type ReportReaderOptions = {
   date?: string;
   from?: string;
   to?: string;
+  timeZone?: string;
   projectId?: string;
   evidencePage?: number;
   evidencePageSize?: number;
@@ -57,7 +59,7 @@ interface ReportSynthesisStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectById(projectId: string): PolicyDecision;
   getReport(options: ReportReaderOptions): ReportQueryResult;
-  listReportIds(options: { from: string; to: string; projectId?: string }): string[];
+  listReportIds(options: { from: string; to: string; projectId?: string; timeZone?: string }): string[];
   listReportSources(
     ids: readonly string[],
     options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
@@ -73,6 +75,7 @@ type ReportSynthesisRequestRow = {
   period: WorkReportPeriod;
   range_from: string;
   range_to: string;
+  time_zone: string | null;
   status: "pending" | "processing" | "completed" | "failed" | "cancelled";
   requested_at: string;
   started_at: string | null;
@@ -127,7 +130,10 @@ function parseJson<T>(value: string | null, fallback: T): T {
   }
 }
 
-function resolveSynthesisRange(input: { period: WorkReportPeriod; date?: string; from?: string; to?: string }): {
+function resolveSynthesisRange(
+  input: { period: WorkReportPeriod; date?: string; from?: string; to?: string },
+  timeZone: string,
+): {
   period: WorkReportPeriod;
   range: ReportRange;
 } {
@@ -148,7 +154,10 @@ function resolveSynthesisRange(input: { period: WorkReportPeriod; date?: string;
   if (input.period === "custom") {
     throw new Error("A custom report synthesis request needs both from and to dates.");
   }
-  return { period: input.period, range: getReportRange(input.period, input.date ?? toLocalCalendarDate()) };
+  return {
+    period: input.period,
+    range: getReportRange(input.period, input.date ?? calendarDateIn(timeZone, Date.now())),
+  };
 }
 
 function addSynthesisRangeFilter(
@@ -186,6 +195,7 @@ function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthes
     ...(row.project_name ? { projectName: row.project_name } : {}),
     period: row.period,
     range: { from: row.range_from, to: row.range_to },
+    timeZone: readingZone(row.time_zone ?? undefined),
     status: row.status,
     requestedAt: row.requested_at,
     ...(row.started_at ? { startedAt: row.started_at } : {}),
@@ -256,7 +266,9 @@ export class ReportSynthesisService {
       }
     }
 
-    const { period, range } = resolveSynthesisRange(input);
+    // The zone is fixed here and stored, so the Agent's context and the saved summary read the same days later.
+    const timeZone = readingZone(input.timeZone);
+    const { period, range } = resolveSynthesisRange(input, timeZone);
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
     const requestedAt = nowIso();
@@ -289,9 +301,9 @@ export class ReportSynthesisService {
       this.db
         .prepare(
           `INSERT INTO report_synthesis_requests (
-             id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+             id, idempotency_key, scope_type, project_id, period, range_from, range_to, time_zone,
              status, requested_at, source_session_ids_json
-           ) VALUES (@id, @idempotencyKey, @scopeType, @projectId, @period, @rangeFrom, @rangeTo,
+           ) VALUES (@id, @idempotencyKey, @scopeType, @projectId, @period, @rangeFrom, @rangeTo, @timeZone,
                      'pending', @requestedAt, @sourceSessionIds)`,
         )
         .run({
@@ -302,8 +314,9 @@ export class ReportSynthesisService {
           period,
           rangeFrom: range.from,
           rangeTo: range.to,
+          timeZone,
           requestedAt,
-          sourceSessionIds: JSON.stringify(this.store.listReportIds({ ...range, projectId: project?.id })),
+          sourceSessionIds: JSON.stringify(this.store.listReportIds({ ...range, projectId: project?.id, timeZone })),
         });
 
       const row = this.db
@@ -481,9 +494,9 @@ export class ReportSynthesisService {
       this.db
         .prepare(
           `INSERT INTO report_synthesis_requests (
-             id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+             id, idempotency_key, scope_type, project_id, period, range_from, range_to, time_zone,
              status, requested_at, source_session_ids_json
-           ) VALUES (@id, @idempotencyKey, @scopeType, @projectId, @period, @rangeFrom, @rangeTo,
+           ) VALUES (@id, @idempotencyKey, @scopeType, @projectId, @period, @rangeFrom, @rangeTo, @timeZone,
                      'pending', @requestedAt, @sourceSessionIds)`,
         )
         .run({
@@ -494,6 +507,7 @@ export class ReportSynthesisService {
           period: request.period,
           rangeFrom: request.range.from,
           rangeTo: request.range.to,
+          timeZone: request.timeZone,
           requestedAt,
           sourceSessionIds: JSON.stringify(request.sourceSessionIds),
         });
@@ -639,6 +653,7 @@ export class ReportSynthesisService {
         ...(request.period === "custom"
           ? { from: request.range.from, to: request.range.to }
           : { date: request.range.from }),
+        timeZone: request.timeZone,
         projectId: request.projectId,
         evidencePage: 1,
         evidencePageSize: maxEvidence,

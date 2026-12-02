@@ -138,9 +138,26 @@ export function dayBoundaries(timeZone: string, from: string, to: string): DayBo
   if (first === undefined || last === undefined || after === undefined || last < first) return undefined;
   const zone = canonicalTimeZone(timeZone);
   const days: CalendarDayStart[] = [];
-  for (let utc = first; utc <= last; utc += DAY_MS) {
+  let previous: number | undefined;
+  for (let utc = first; utc <= last + DAY_MS; utc += DAY_MS) {
     const date = new Date(utc).toISOString().slice(0, 10);
-    days.push({ date, start: dayStartIn(zone, date)! });
+    const start = nextDayStart(zone, date, previous);
+    if (utc <= last) days.push({ date, start: new Date(start).toISOString() });
+    previous = start;
   }
-  return { timeZone: zone, days, end: dayStartIn(zone, after)! };
+  return { timeZone: zone, days, end: new Date(previous!).toISOString() };
+}
+
+/**
+ * The start of `date` given the start of the day before: 24 hours later when that instant reads 00:00:00 on `date`, which
+ * holds unless the offset changed in between; a day across a change falls back to the full search. A long range then
+ * costs one `Intl` call a day.
+ */
+function nextDayStart(timeZone: string, date: string, previousStart: number | undefined): number {
+  if (previousStart !== undefined) {
+    const candidate = previousStart + DAY_MS;
+    const clock = wallClock(timeZone, candidate);
+    if (clock.date === date && clock.utcMs % DAY_MS === 0) return candidate;
+  }
+  return Date.parse(dayStartIn(timeZone, date)!);
 }

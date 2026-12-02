@@ -271,7 +271,7 @@ export class SessionRepository {
     };
   }
 
-  public listReportIds(options: Pick<SessionListOptions, "from" | "to" | "projectId">): string[] {
+  public listReportIds(options: Pick<SessionListOptions, "from" | "to" | "projectId" | "timeZone">): string[] {
     const { clauses, parameters } = this.buildFilter({ ...options, trackedOnly: true, inProgress: "exclude" });
     const rows = this.db
       .prepare(

@@ -499,7 +499,7 @@ Unit／integration 測試涵蓋：
 - Agent report synthesis request 的逾時回收、舊 Agent 寫入隔離、失敗請求 retry 與 UI 恢復流程
 - Reports 的 Evidence 類型／關鍵字篩選只更新證據區塊，不重新渲染整份報告；原始工作紀錄與來源證據提供 10／20／50／100／All 的局部分頁控制
 - project root 之外的 source path 會被拒絕
-- 日期邊界依讀取的 IANA 時區：storage 測試固定以 `TZ=UTC` 執行（`packages/storage/vitest.config.ts`），也就是 server 在 UTC；`tests/storage/calendar-zone.test.ts` 以 `Asia/Taipei` 的檢視者驗證 Sessions、熱度、熱點、未結項、日報（分桶與四小時時段）與 recall 都換成檢視者的日界，`tests/storage/timeline-cursor.test.ts` 驗證時間軸的列表與每日計數用同一組日界、不帶時區時在 `TZ=Asia/Taipei` 下走同一個函式，以及跨越紐約日光節約那天（23 小時）的分桶；`tests/core/day-boundaries.test.ts` 涵蓋 23／25 小時的日子與聖地牙哥跳過午夜的那天
+- 日期邊界依讀取的 IANA 時區：storage 測試固定以 `TZ=UTC` 執行（`packages/storage/vitest.config.ts`），也就是 server 在 UTC；`tests/storage/calendar-zone.test.ts` 以 `Asia/Taipei` 的檢視者驗證 Sessions、熱度、熱點、未結項、日報（分桶與四小時時段）與 recall 都換成檢視者的日界，報告提煉請求存下建立者的時區、Agent 的 Context 取到與 Web 報告相同的 Session（含取消、重試與 migration 50 之前的請求），`tests/storage/timeline-cursor.test.ts` 驗證時間軸的列表與每日計數用同一組日界、不帶時區時在 `TZ=Asia/Taipei` 下走同一個函式，以及跨越紐約日光節約那天（23 小時）的分桶；`tests/core/day-boundaries.test.ts` 涵蓋 23／25 小時的日子與聖地牙哥跳過午夜的那天
 - Session 列表把 `%`、`_` 當字面字元（Knowledge 搜尋共用同一個跳脫函式）
 - 檢索（`search-repository.test.ts`，全部使用虛構合成資料）：多關鍵字、兩字與較長中文詞、自然語句、raw handoff 切段與段落標題、路徑正規化與 changed files 異常降權、Knowledge references 的 commit SHA 分離、編輯／封存／專案狀態變更後索引同步、`termHits`、既有資料庫的索引回填，以及 context 的 `task`／`paths`
 - REST 拒絕非 loopback 的 `Host`（421）與不在白名單的 `Origin`（403）

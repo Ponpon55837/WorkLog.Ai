@@ -1430,6 +1430,8 @@ export interface ReportSynthesisRequest {
   projectName?: string;
   period: WorkReportPeriod;
   range: ReportRange;
+  /** The zone the range's calendar days belong to, stored when the request was created; every later read uses it. */
+  timeZone: string;
   status: ReportSynthesisStatus;
   requestedAt: string;
   startedAt?: string;
@@ -1473,6 +1475,8 @@ export interface CreateReportSynthesisRequestInput {
   date?: string;
   from?: string;
   to?: string;
+  /** The IANA zone whose calendar days the range names; the server's zone when absent. Stored on the request. */
+  timeZone?: string;
   projectId?: string;
   idempotencyKey?: string;
 }

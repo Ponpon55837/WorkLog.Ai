@@ -1335,6 +1335,13 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE status = 'processing';
     `,
   },
+  {
+    version: 50,
+    name: "report-request-time-zone",
+    // The IANA zone whose calendar days a report synthesis request's range names, set when it is created and exported
+    // with it. A request from before this version has none and is read in the server's zone, as it was created.
+    sql: `ALTER TABLE report_synthesis_requests ADD COLUMN time_zone TEXT;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

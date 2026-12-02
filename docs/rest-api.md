@@ -4,7 +4,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 
 正式模式的 Web 靜態檔使用 SPA fallback；`index.html` 不快取，Vite 雜湊 assets 可長期快取。CSP 禁止 inline／eval script，限定外部資源為同源（Vue 動態版面需要的 style attribute 另行允許）；另設 `X-Content-Type-Options`、`Referrer-Policy` 與禁止 frame 嵌入的標頭。靜態請求會拒絕 dot-segment、編碼後 traversal 與解析到 Web 根目錄之外的 symlink。
 
-日期參數（`from`、`to`、`date`）是某個 IANA 時區的日曆日期。1.8.0 起 Sessions 列表（含游標模式）、時間軸、工作熱度、熱點檔案、未結項列表與 ID、工作報告與報告匯出都接受 `timeZone`（IANA 名稱，例如 `Asia/Taipei`；固定 offset 如 `+08:00` 或不認得的名稱回 `400 invalid_input`），Web 一律送瀏覽器的時區；不帶時用 server 所在機器的 IANA 時區。區間的起訖與每天的分桶都由同一份「每天開始的時刻」計算（依 IANA 規則，日光節約那天是 23 或 25 小時），所以列表與計數一致。回應標出實際使用的時區：時間軸、熱度、熱點一律帶 `timeZone`，Sessions 與未結項只在有日期篩選時帶，報告沿用 `timezone`。帶游標的讀取，cursor 綁定時區，換時區回 `invalid_cursor`。
+日期參數（`from`、`to`、`date`）是某個 IANA 時區的日曆日期。1.8.0 起 Sessions 列表（含游標模式）、時間軸、工作熱度、熱點檔案、未結項列表與 ID、工作報告與報告匯出都接受 `timeZone`（IANA 名稱，例如 `Asia/Taipei`；固定 offset 如 `+08:00` 或不認得的名稱回 `400 invalid_input`），Web 一律送瀏覽器的時區；不帶時用 server 所在機器的 IANA 時區。區間的起訖與每天的分桶都由同一份「每天開始的時刻」計算（依 IANA 規則，日光節約那天是 23 或 25 小時），所以列表與計數一致。回應標出實際使用的時區：時間軸、熱度、熱點一律帶 `timeZone`，Sessions 與未結項只在有日期篩選時帶，報告沿用 `timezone`。帶游標的讀取，cursor 綁定時區，換時區回 `invalid_cursor`。建立報告提煉請求（`POST /api/reports/synthesis-requests`）也接受 `timeZone`：請求建立時存下這個時區（回應 `request.timeZone`），之後的重試與 Context 都用存下的時區、不看呼叫者；1.8.0 之前建立的請求沒有存時區，依 server 時區讀取。
 
 本文提到的 `work_*` MCP 名稱是 operation id；目前 MCP `tools/list` 公告四個 dispatcher，呼叫時要依 [MCP 工具參考](mcp-tools.md) 將 operation 與輸入包進 dispatcher envelope。
 

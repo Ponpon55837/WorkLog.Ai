@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { fixture } from "../helpers/repro-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /**
  * The server runs in UTC (the test environment). One Session completes at 2026-01-01 17:00 UTC, which is
@@ -82,6 +84,49 @@ describe("calendar dates are days of the reading zone", () => {
     });
     if (exported.outcome !== "report_export") throw new Error("Expected an export.");
     expect(exported.content).toContain("2026-01-02");
+  });
+
+  it("stores the viewer's zone on a report synthesis request, and the Agent's context reads the same days", () => {
+    const { f, sessionId } = seeded();
+    const created = f.store.createReportSynthesisRequest({
+      period: "day",
+      date: "2026-01-02",
+      timeZone: "Asia/Taipei",
+    });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+    expect(created.request.timeZone).toBe("Asia/Taipei");
+    expect(created.request.sourceSessionIds).toEqual([sessionId]);
+    const web = f.store.getReport({ period: "day", date: "2026-01-02", timeZone: "Asia/Taipei" });
+    if (web.outcome !== "report") throw new Error("Expected a report.");
+    // The Agent asks without a zone (MCP takes none); the request's stored zone decides the days.
+    const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
+    if (context.outcome !== "report_context") throw new Error("Expected a context.");
+    expect(context.report.timezone).toBe("Asia/Taipei");
+    expect(context.report.sessions.map((item) => item.id)).toEqual(web.sessions.map((item) => item.id));
+    expect(context.sessions.map((item) => item.id)).toEqual([sessionId]);
+    // A request without a zone is read in the server's (UTC here), where that Session is on 2026-01-01.
+    const serverDay = f.store.createReportSynthesisRequest({ period: "day", date: "2026-01-02" });
+    if (serverDay.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+    expect(serverDay.request).toMatchObject({ timeZone: "UTC", sourceSessionIds: [] });
+    expect(f.store.cancelReportSynthesisRequest(created.request.id).outcome).toBe("report_synthesis_request_cancelled");
+    const retried = f.store.retryReportSynthesisRequest(created.request.id);
+    if (retried.outcome !== "report_synthesis_request_retried") throw new Error("Expected a retried request.");
+    expect(retried.request.timeZone).toBe("Asia/Taipei");
+  });
+
+  it("reads a report synthesis request from before schema 50 in the server's zone", () => {
+    const { f } = seeded();
+    const created = f.store.createReportSynthesisRequest({ period: "day", date: "2026-01-01" });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+    undoMigrationsAfter(f.db, 49);
+    f.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(f.db);
+    f.db.exec("COMMIT");
+    expect(f.db.prepare("SELECT time_zone FROM report_synthesis_requests").get()).toEqual({ time_zone: null });
+    const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
+    if (context.outcome !== "report_context") throw new Error("Expected a context.");
+    expect(context.report.timezone).toBe("UTC");
+    expect(context.sessions.map((item) => item.id)).toEqual(created.request.sourceSessionIds);
   });
 
   it("dates recall in the server's zone for Agents and echoes the zone only when a range was given", () => {

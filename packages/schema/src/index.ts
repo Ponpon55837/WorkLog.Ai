@@ -881,6 +881,7 @@ export const createReportSynthesisRequestInputObjectSchema = z.object({
   date: calendarDateSchema.optional(),
   from: calendarDateSchema.optional(),
   to: calendarDateSchema.optional(),
+  timeZone: timeZoneSchema.optional(),
   projectId: z.string().trim().min(1).max(200).optional(),
   idempotencyKey: z.string().trim().min(1).max(300).optional(),
 });
@@ -903,9 +904,12 @@ export const createReportSynthesisRequestInputSchema = createReportSynthesisRequ
   checkCreateReportSynthesisRange,
 );
 
-export const mcpCreateReportSynthesisRequestInputObjectSchema = createReportSynthesisRequestInputObjectSchema.extend({
-  projectRoot: projectRootSchema.optional(),
-});
+// Agents read in the server's zone, so the MCP tool takes no zone.
+export const mcpCreateReportSynthesisRequestInputObjectSchema = createReportSynthesisRequestInputObjectSchema
+  .omit({ timeZone: true })
+  .extend({
+    projectRoot: projectRootSchema.optional(),
+  });
 export const mcpCreateReportSynthesisRequestInputSchema = mcpCreateReportSynthesisRequestInputObjectSchema.superRefine(
   checkCreateReportSynthesisRange,
 );
@@ -2312,6 +2316,8 @@ export const projectDataColumnDefaults: Partial<
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
   session_links: { removed_at: null, changed_at: null },
+  // A request from before 1.8 has no zone; it is read in the server's zone, as it was created.
+  report_synthesis_requests: { time_zone: null },
   knowledge_feedback: { reversed_at: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
@@ -2460,6 +2466,16 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
       addIssue({
         path: ["tables", table, index, "overlaps_json"],
         message: "Invalid knowledge candidate overlap advisory.",
+      });
+    if (
+      table === "report_synthesis_requests" &&
+      row.time_zone !== undefined &&
+      row.time_zone !== null &&
+      (typeof row.time_zone !== "string" || !isTimeZone(row.time_zone))
+    )
+      addIssue({
+        path: ["tables", table, index, "time_zone"],
+        message: "report_synthesis_requests.time_zone must be an IANA time zone name or null.",
       });
     const keys = Object.keys(row);
     const missingRequired = projectDataExportTableColumns[table].some(

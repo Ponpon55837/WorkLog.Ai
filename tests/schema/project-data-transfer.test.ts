@@ -326,6 +326,20 @@ describe("project data transfer schemas", () => {
     expect(projectDataExportSchema.safeParse(missingRequired).success).toBe(false);
   });
 
+  it("takes a report synthesis request's zone as an IANA name, and reads a request without one as created before 1.8", () => {
+    const zoned = validBundle();
+    rowAt(zoned, "report_synthesis_requests").time_zone = "Asia/Taipei";
+    expect(projectDataExportSchema.safeParse(zoned).success).toBe(true);
+    const legacy = validBundle();
+    delete rowAt(legacy, "report_synthesis_requests").time_zone;
+    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
+    for (const value of ["+08:00", "Mars/Olympus_Mons", 8]) {
+      const invalid = validBundle();
+      rowAt(invalid, "report_synthesis_requests").time_zone = value;
+      expect(projectDataExportSchema.safeParse(invalid).success, String(value)).toBe(false);
+    }
+  });
+
   it("accepts a stored candidate overlap advisory only in its stored form", () => {
     const withAdvisory = validBundle();
     rowAt(withAdvisory, "knowledge_candidates").overlaps_json = JSON.stringify([

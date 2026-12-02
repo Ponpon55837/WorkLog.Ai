@@ -255,7 +255,8 @@ export class TimelineRepository {
   /**
    * Counts over the whole range in SQL, never from listed rows. A Session counts on the day it completed in the reading
    * zone; one that started in the range and completed after it extends the day buckets to its completion day, as the
-   * stream lists it. Each day bucket is a range read between two day starts.
+   * stream lists it. Each day bucket is a range read between two day starts. The schema caps the range at 366 days;
+   * the extension past it is bounded by how long a Session of the range ran, and a day costs one `Intl` call.
    */
   private totals(options: TimelineOptions): TimelineTotals {
     const { boundaries } = options;

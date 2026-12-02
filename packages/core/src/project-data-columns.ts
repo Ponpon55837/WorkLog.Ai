@@ -191,6 +191,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "period",
     "range_from",
     "range_to",
+    "time_zone",
     "status",
     "requested_at",
     "started_at",
