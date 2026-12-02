@@ -879,7 +879,8 @@ export class AgentReviewService {
         overlaps: parseStoredOverlaps(rows.candidates.get(itemRows[index]!.item_id)!.overlaps_json) ?? [],
       })),
     );
-    // A candidate's overlaps were stored at its submission; its scope then tells whether that comparison was cut.
+    // Stored overlaps are not recomputed; the probe counts today's records in the submission's scope, so records that
+    // left the counted statuses since then can turn a cut comparison into a complete one (Phase 1, #551).
     const candidateScans = overlapScansOf(
       this.db,
       openCandidates.map((index) => {

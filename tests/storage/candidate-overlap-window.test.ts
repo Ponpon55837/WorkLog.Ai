@@ -55,3 +55,18 @@ describe("candidates.overlap window (#551)", () => {
     expect(context.overlapScan).toEqual(CUT);
   });
 });
+
+describe("candidates.overlap replay against current records (#551)", () => {
+  it("reports the scan of today's records, so a replay after records left the scope can say complete", () => {
+    const { f, input, submitted } = submitDuplicateOfOldest(1100);
+    expect(submitted.overlapScan).toEqual(CUT);
+    // 101 of the counted Knowledge leave the scope; the probe now counts 999 + the template = 1,000.
+    f.db.exec(
+      "DELETE FROM knowledge WHERE id IN (" + Array.from({ length: 101 }, (_, i) => `'rk-${i + 1}'`).join(",") + ")",
+    );
+    const replayed = f.store.submitKnowledgeCandidates(input);
+    if (replayed.outcome !== "knowledge_candidates_submitted") throw new Error("The replay was not accepted.");
+    expect(replayed.duplicate).toBe(true);
+    expect(replayed.overlapScan).toEqual({ state: "complete" });
+  });
+});

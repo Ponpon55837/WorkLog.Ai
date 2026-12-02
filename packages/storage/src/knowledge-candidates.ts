@@ -744,7 +744,8 @@ export class KnowledgeCandidateService {
           ? withOverlapList(candidate, legacyOverlaps.get(candidate.id))
           : storedOverlaps.get(candidate.id)!,
       ),
-      // The same scope as the first answer, so a replay says partial whenever the first one did.
+      // The same scope as the first answer, counted against today's records: once records leave the counted statuses,
+      // a replay can say complete where the first answer said partial (Phase 1, #551).
       overlapScan: combineCompleteness(COMPLETE, [overlapScanOf(this.db, scope)]),
       redactions: combineRedactionSummaries(...sanitized.map((candidate) => candidate.redactions)),
       ...nextField(this.existingNextRequest(request.projectId)),

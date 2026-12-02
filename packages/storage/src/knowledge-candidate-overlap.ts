@@ -80,7 +80,7 @@ function scanOf(cut: boolean): ScanCompleteness {
   return cut ? windowHit(OVERLAP_WINDOW_ID, OVERLAP_SCAN_LIMIT, OVERLAP_SCAN_LIMIT) : COMPLETE;
 }
 
-/** Whether a comparison in this scope would leave records unread, without reading them; for overlaps stored earlier. */
+/** Whether a comparison in this scope would leave today's records unread, without reading them; for overlaps stored earlier. */
 export function overlapScanOf(db: DatabaseSync, scope: OverlapScope): ScanCompleteness {
   const beyond = (sql: string, ...parameters: string[]) =>
     (
