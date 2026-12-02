@@ -1,6 +1,6 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
-import type { Completeness } from "./query-contract.js";
+import type { Completeness, ListPage } from "./query-contract.js";
 
 export * from "./applies-to.js";
 export * from "./attention.js";
@@ -1066,17 +1066,31 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
 export interface KnowledgeHistoryQuery {
   projectRoot: string;
   knowledgeId: string;
+  /** Rows per list and page (1–200, default 100). */
   limit?: number;
+  /** A `nextCursor` from either list; the answer is then that list's next page alone. */
+  cursor?: string;
 }
 
 export interface KnowledgeHistoryQueryResult {
   outcome: "knowledge_history";
   project: ProjectRecord;
   knowledge: KnowledgeRecord;
-  history: KnowledgeAuditRecord[];
-  /** Confirmations and contradictions, newest first (at most 100). */
-  feedback: KnowledgeFeedbackRecord[];
+  /** Audit rows, newest first. */
+  history: ListPage<KnowledgeAuditRecord>;
+  /** Live confirmations and contradictions, newest first. */
+  feedback: ListPage<KnowledgeFeedbackRecord>;
 }
+
+/** The next page of one list, answering a `cursor`. */
+export type KnowledgeHistoryPageResult =
+  | { outcome: "knowledge_history_page"; list: "history"; items: KnowledgeAuditRecord[]; completeness: Completeness }
+  | {
+      outcome: "knowledge_history_page";
+      list: "feedback";
+      items: KnowledgeFeedbackRecord[];
+      completeness: Completeness;
+    };
 
 export interface KnowledgeHistoryNotFoundResult {
   outcome: "not_found";
@@ -1088,7 +1102,11 @@ export interface KnowledgeHistorySkippedResult extends KnowledgeSkippedResult {
 }
 
 export type KnowledgeHistoryResult =
-  KnowledgeHistoryQueryResult | KnowledgeHistoryNotFoundResult | KnowledgeHistorySkippedResult;
+  | KnowledgeHistoryQueryResult
+  | KnowledgeHistoryPageResult
+  | KnowledgeHistoryNotFoundResult
+  | KnowledgeHistorySkippedResult
+  | { outcome: "invalid_cursor"; reason: string };
 
 export const GRAPH_NODE_KINDS = ["project", "session", "knowledge", "evidence", "file"] as const;
 export type GraphNodeKind = (typeof GRAPH_NODE_KINDS)[number];

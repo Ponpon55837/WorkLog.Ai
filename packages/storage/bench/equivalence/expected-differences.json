@@ -25,6 +25,23 @@
     },
     "phase": 1
   },
+  "knowledge.history": {
+    "allowed": ["old_dropped"],
+    "issue": "#659",
+    "why": "The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order).",
+    "exact": {
+      "W": {
+        "old_dropped": 42
+      },
+      "S": {
+        "old_dropped": 50
+      },
+      "M": {
+        "old_dropped": 50
+      }
+    },
+    "phase": 1
+  },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],
     "issue": "#651",

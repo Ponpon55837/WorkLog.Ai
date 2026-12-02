@@ -131,7 +131,7 @@ describe("withdrawing a Knowledge confirmation", () => {
     expect(after.lastConfirmedAt).toBeUndefined();
     expect(after.evidence?.confirmed ?? 0).toBe(0);
     const history = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId });
-    expect(history.outcome === "knowledge_history" && history.feedback).toEqual([]);
+    expect(history.outcome === "knowledge_history" && history.feedback.items).toEqual([]);
   });
 
   it("keeps the reversed row next to a later confirmation, which stands", () => {

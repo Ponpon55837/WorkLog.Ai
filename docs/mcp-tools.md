@@ -693,7 +693,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 ## `work_get_knowledge_history`
 
-查詢單筆 Knowledge 的不可變 audit history。必須提供同一個 tracked project 的 `projectRoot` 與 `knowledgeId`；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊最多 100 筆確認與推翻，附 Session id 與標題）。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+查詢單筆 Knowledge 的不可變 audit history。必須提供同一個 tracked project 的 `projectRoot` 與 `knowledgeId`；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 「工作知識」頁每筆記錄的「更多」選單都有「變更紀錄」，顯示同一套前後快照。
 

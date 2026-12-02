@@ -2197,6 +2197,44 @@ describe("Work Intelligence MCP server", () => {
     ).toMatchObject({ outcome: "skipped", projectStatus: "unregistered" });
   });
 
+  it("pages Knowledge history per list and leaves out a complete page's completeness", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("History project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const recorded = await callJson<{ knowledge: { id: string } }>(client, "work_record_knowledge", {
+      projectRoot: root,
+      idempotencyKey: "mcp-history-knowledge",
+      kind: "gotcha",
+      title: "History paging rule",
+      body: "Version one.",
+    });
+    const knowledgeId = recorded.knowledge.id;
+    for (const body of ["Version two.", "Version three."])
+      store.updateKnowledge({ projectRoot: root, knowledgeId, body });
+
+    type Page = {
+      items: Array<{ id: string; action?: string }>;
+      completeness?: { state: string; nextCursor?: string };
+    };
+    const first = await callJson<{ outcome: string; history: Page; feedback: Page }>(
+      client,
+      "work_get_knowledge_history",
+      { projectRoot: root, knowledgeId, limit: 2 },
+    );
+    expect(first.outcome).toBe("knowledge_history");
+    expect(first.history.items.map((entry) => entry.action)).toEqual(["updated", "updated"]);
+    expect(first.history.completeness).toMatchObject({ state: "partial", nextCursor: expect.any(String) });
+    expect(first.feedback).toEqual({ items: [] });
+    const next = await callJson<{ outcome: string; list: string } & Page>(client, "work_get_knowledge_history", {
+      projectRoot: root,
+      knowledgeId,
+      limit: 2,
+      cursor: first.history.completeness!.nextCursor,
+    });
+    expect(next).toMatchObject({ outcome: "knowledge_history_page", list: "history", items: [{ action: "created" }] });
+    expect(next.completeness).toBeUndefined();
+  });
+
   it("recalls Sessions and Knowledge and focuses context on a task and paths", async () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Recall project", root);

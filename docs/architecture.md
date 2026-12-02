@@ -101,8 +101,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `relatedWork.postings` | `related-work-service.ts` `POSTING_LIMIT` | 1,000 | 舊旗標 | 否 | 階段 2 |
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
-| `knowledge.feedbackHistory` | `knowledge-service.ts` `FEEDBACK_HISTORY_LIMIT` | 100 | 無 | 否 | 階段 1 |
-| `knowledge.auditHistory` | `knowledge-service.ts` `getKnowledgeHistory limit` | 200 | 無 | 否 | 階段 1 |
 | `agentReview.reviewedKnowledge` | `agent-review-service.ts` `REVIEWED_KNOWLEDGE_LIMIT` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |

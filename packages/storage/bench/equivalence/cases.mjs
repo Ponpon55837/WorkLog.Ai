@@ -256,9 +256,25 @@ const knowledgeCases = [
       return record ? { root: record.root, knowledgeId: record.id } : undefined;
     },
     (store, input) => {
-      const result = rows(store.getKnowledgeHistory({ projectRoot: input.root, knowledgeId: input.knowledgeId }));
+      const base = { projectRoot: input.root, knowledgeId: input.knowledgeId };
+      const first = rows(store.getKnowledgeHistory(base));
+      // The base returns two arrays; the branch returns two pages, each read on with its own cursor while it says partial.
+      const audit = [...(first.history.items ?? first.history)];
+      const feedback = [...(first.feedback.items ?? first.feedback)];
+      for (const [list, into] of [
+        ["history", audit],
+        ["feedback", feedback],
+      ]) {
+        for (let state = first[list].completeness; state?.state === "partial";) {
+          const next = rows(store.getKnowledgeHistory({ ...base, cursor: state.nextCursor }));
+          into.push(...next.items);
+          state = next.completeness;
+        }
+      }
+      // Rows that share a timestamp form one group: audit rows keep their write order (the sequence), feedback rows the ID.
       return {
-        ids: [...result.history.map((row) => `a:${row.id}`), ...result.feedback.map((row) => `f:${row.id}`)],
+        ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)],
+        groups: [...audit.map((row) => `a:${row.occurredAt}`), ...feedback.map((row) => `f:${row.occurredAt}`)],
       };
     },
   ),

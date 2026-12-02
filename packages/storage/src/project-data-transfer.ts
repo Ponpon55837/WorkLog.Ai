@@ -227,9 +227,13 @@ const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
 const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
-/** Import renumbers these, so the same row on two machines never agrees on them. */
+/**
+ * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number was
+ * backfilled per machine from its local row order (or is 0 from a format-1 file).
+ */
 const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   knowledge_page_versions: ["version"],
+  knowledge_audit: ["sequence"],
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = [

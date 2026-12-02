@@ -16,7 +16,6 @@ import type {
   KnowledgeEvidence,
   KnowledgeFeedbackCounts,
   KnowledgeFeedbackKind,
-  KnowledgeFeedbackRecord,
   KnowledgeHistoryQuery,
   KnowledgeHistoryResult,
   KnowledgeQuery,
@@ -62,8 +61,10 @@ import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
 } from "./sqlite-transaction.js";
-import { cleanList, parseJson, toKnowledge, toKnowledgeAudit } from "./session-record-codecs.js";
-import type { KnowledgeAuditRow, KnowledgeRow } from "./session-record-codecs.js";
+import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
+import { readDatabaseId } from "./query/keyset.js";
+import { cleanList, parseJson, toKnowledge } from "./session-record-codecs.js";
+import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
@@ -150,7 +151,6 @@ interface FeedbackTargetRow extends KnowledgeRow {
   reported_contradicted: number;
 }
 
-const FEEDBACK_HISTORY_LIMIT = 100;
 const IN_DOUBT_COLUMNS = `k.id, k.project_id, p.name AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
   k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
 const ACTIVE_TRACKED_SQL = "p.status = 'tracked' AND k.status = 'active'";
@@ -401,10 +401,11 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
   db.prepare(
     `INSERT INTO knowledge_audit (
        id, knowledge_id, project_id, action, before_json, after_json,
-       changed_fields_json, occurred_at
+       changed_fields_json, occurred_at, sequence
      ) VALUES (
        @id, @knowledgeId, @projectId, @action, @before, @after,
-       @changedFields, @occurredAt
+       @changedFields, @occurredAt,
+       COALESCE((SELECT MAX(sequence) FROM knowledge_audit WHERE knowledge_id = @knowledgeId), 0) + 1
      )`,
   ).run({
     id: audit.id,
@@ -1392,10 +1393,12 @@ export class KnowledgeService {
           `SELECT f.id, f.occurred_at, a.before_json,
                   EXISTS (SELECT 1 FROM knowledge_feedback later
                           WHERE later.knowledge_id = f.knowledge_id AND later.kind = 'manual_confirm'
-                            AND later.rowid > f.rowid AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
+                            AND (later.occurred_at > f.occurred_at
+                                 OR (later.occurred_at = f.occurred_at AND later.id > f.id))
+                            AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
            FROM knowledge_feedback f JOIN knowledge_audit a ON a.id = f.id
            WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND ${LIVE_FEEDBACK_SQL("f")}
-           ORDER BY f.occurred_at ASC, f.rowid ASC LIMIT 1`,
+           ORDER BY f.occurred_at ASC, f.id ASC LIMIT 1`,
         )
         .get(knowledgeId, confirmedSince) as
         { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
@@ -1439,47 +1442,27 @@ export class KnowledgeService {
       return { outcome: "not_found", knowledgeId: input.knowledgeId };
     }
 
-    const limit = Math.min(Math.max(input.limit ?? 100, 1), 200);
-    const auditRows = this.db
-      .prepare(
-        `SELECT *
-         FROM knowledge_audit
-         WHERE knowledge_id = ? AND project_id = ?
-         ORDER BY occurred_at DESC, rowid DESC
-         LIMIT ?`,
-      )
-      .all(input.knowledgeId, decision.project.id, limit) as KnowledgeAuditRow[];
-
-    const feedback = (
-      this.db
-        .prepare(
-          `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at
-           FROM knowledge_feedback f
-           LEFT JOIN sessions s ON s.id = f.session_id
-           WHERE f.knowledge_id = ? AND ${LIVE_FEEDBACK_SQL("f")}
-           ORDER BY f.occurred_at DESC, f.rowid DESC
-           LIMIT ?`,
-        )
-        .all(input.knowledgeId, FEEDBACK_HISTORY_LIMIT) as Array<{
-        id: string;
-        kind: KnowledgeFeedbackKind;
-        session_id: string | null;
-        session_title: string | null;
-        occurred_at: string;
-      }>
-    ).map((item): KnowledgeFeedbackRecord => ({
-      id: item.id,
-      kind: item.kind,
-      ...(item.session_id ? { sessionId: item.session_id } : {}),
-      ...(item.session_title ? { sessionTitle: item.session_title } : {}),
-      occurredAt: item.occurred_at,
-    }));
+    const scope = { databaseId: readDatabaseId(this.db) };
+    if (input.cursor !== undefined) {
+      const page = readHistoryCursorPage(
+        this.db,
+        input.knowledgeId,
+        decision.project.id,
+        { cursor: input.cursor, limit: input.limit },
+        scope,
+      );
+      return "outcome" in page ? page : { outcome: "knowledge_history_page", ...page };
+    }
+    const history = readAuditPage(this.db, input.knowledgeId, decision.project.id, { limit: input.limit }, scope);
+    if ("outcome" in history) return history;
+    const feedback = readFeedbackPage(this.db, input.knowledgeId, { limit: input.limit }, scope);
+    if ("outcome" in feedback) return feedback;
 
     return {
       outcome: "knowledge_history",
       project: decision.project,
       knowledge: this.withKnowledgeTrust(toKnowledge(row)),
-      history: auditRows.map(toKnowledgeAudit),
+      history,
       feedback,
     };
   }

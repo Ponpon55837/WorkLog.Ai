@@ -1502,6 +1502,7 @@ export const knowledgeHistoryQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
   knowledgeId: z.string().trim().min(1).max(200),
   limit: z.number().int().min(1).max(200).default(100),
+  cursor: cursorSchema.optional(),
 });
 
 export const graphQuerySchema = z.object({
@@ -2267,6 +2268,7 @@ const projectDataNumericColumns: Partial<Record<(typeof PROJECT_DATA_TABLES)[num
   knowledge_pages: ["version"],
   knowledge_page_versions: ["version"],
   session_diagrams: ["format_version"],
+  knowledge_audit: ["sequence"],
 };
 
 function omittedColumns(table: (typeof PROJECT_DATA_TABLES)[number]): Record<string, null> {
@@ -2288,6 +2290,8 @@ export const projectDataColumnDefaults: Partial<
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
   session_links: { removed_at: null, changed_at: null },
   knowledge_feedback: { reversed_at: null },
+  // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
+  knowledge_audit: { sequence: 0 },
   projects: { repository_url: null },
   evidence: { state_changed_at: null },
   session_diagrams: { format_version: 1, state_changed_at: null },

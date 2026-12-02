@@ -12,6 +12,8 @@ export const WINDOW_COUNTS = {
   pathSessions: 51,
   pendingItems: 120,
   presentationRevisions: 31,
+  historyAudit: 121,
+  historyFeedback: 121,
 };
 
 const WIDGET_PATH = "src/special/widget.ts";
@@ -231,6 +233,15 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     ],
   });
   if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not confirm the window rule.");
+  const historyProject = project("history");
+  const historyKnowledge = store.recordKnowledge({
+    projectRoot: historyProject.root,
+    idempotencyKey: "window-history-knowledge",
+    kind: "gotcha",
+    title: "Window history knowledge",
+    body: "Window history knowledge body.",
+  });
+  if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed the history Knowledge.");
   store.close();
   log("window projects seeded");
 
@@ -295,6 +306,20 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
         revision,
         new Date(BASE_MS + revision * 60_000).toISOString(),
       );
+
+    // Rows come in pairs that share one timestamp, inserted in ID order so rowid and ID agree on every tie.
+    const historyId = historyKnowledge.knowledge.id;
+    const pairStamp = (index) => new Date(BASE_MS + Math.floor(index / 2) * 60_000).toISOString();
+    const auditTemplate = templateRow(database, "SELECT * FROM knowledge_audit WHERE knowledge_id = ?", historyId);
+    const addAudit = copier(database, "knowledge_audit", auditTemplate);
+    for (let index = 1; index < WINDOW_COUNTS.historyAudit; index += 1)
+      addAudit({ id: `wka-${String(index).padStart(4, "0")}`, action: "updated", occurred_at: pairStamp(index) });
+    const addFeedback = database.prepare(
+      `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
+       VALUES (?, ?, ?, NULL, 'manual_confirm', ?)`,
+    );
+    for (let index = 0; index < WINDOW_COUNTS.historyFeedback; index += 1)
+      addFeedback.run(`wkf-${String(index).padStart(4, "0")}`, historyId, historyProject.id, pairStamp(index));
     database.exec("COMMIT");
   } finally {
     database.close();

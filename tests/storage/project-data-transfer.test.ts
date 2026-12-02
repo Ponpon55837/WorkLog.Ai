@@ -206,6 +206,7 @@ function createSource(): {
         after_json: JSON.stringify({ title: "新 Knowledge" }),
         changed_fields_json: JSON.stringify(["title"]),
         occurred_at: "2026-09-21T11:05:00.000Z",
+        sequence: 1,
       }),
     );
     insertRow(

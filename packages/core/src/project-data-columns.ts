@@ -148,6 +148,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "after_json",
     "changed_fields_json",
     "occurred_at",
+    "sequence",
   ],
   knowledge_feedback: ["id", "knowledge_id", "project_id", "session_id", "kind", "occurred_at", "reversed_at"],
   knowledge_candidate_requests: [

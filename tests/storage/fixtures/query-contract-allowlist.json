@@ -92,7 +92,7 @@
       "reason": "constant offset probe for the newest 200 focused Sessions (class D); removed in Phase 3"
     },
     "selectStar": {
-      "count": 8,
+      "count": 7,
       "reason": "Knowledge rows by id or by a bounded candidate set; list narrowed in Phase 1"
     }
   },

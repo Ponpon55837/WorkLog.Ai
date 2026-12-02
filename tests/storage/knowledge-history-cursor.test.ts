@@ -1,0 +1,157 @@
+import type { Completeness } from "../../packages/core/src/index.js";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { describe, expect, it } from "vitest";
+import { copyRows, fixture, seedKnowledge } from "../helpers/repro-fixture.js";
+import { capture, explain } from "../helpers/query-plan.js";
+
+const ID = "rk-0";
+
+function seeded(audits: number, feedback: number, options: { sequenced?: boolean; reversedEvery?: number } = {}) {
+  const f = fixture();
+  const { owner } = seedKnowledge(f, 2, false);
+  const projectId = (f.db.prepare("SELECT project_id FROM knowledge WHERE id = ?").get(ID) as { project_id: string })
+    .project_id;
+  const audit = copyRows(f.db, "knowledge_audit", {
+    id: "",
+    knowledge_id: ID,
+    project_id: projectId,
+    action: "updated",
+    before_json: "{}",
+    after_json: "{}",
+    changed_fields_json: "[]",
+    occurred_at: "",
+    sequence: 0,
+  });
+  const confirm = copyRows(f.db, "knowledge_feedback", {
+    id: "",
+    knowledge_id: ID,
+    project_id: projectId,
+    session_id: null,
+    kind: "manual_confirm",
+    occurred_at: "",
+    reversed_at: null,
+  });
+  f.db.exec("BEGIN");
+  // Every two rows share its timestamp with the next, so the sequence (or, at 0, the ID) decides the order inside a tie.
+  const stamp = (index: number) => new Date(Date.UTC(2026, 1, 1) + Math.floor(index / 2) * 1000).toISOString();
+  for (let index = 0; index < audits; index += 1)
+    audit({
+      id: `au-${String(index).padStart(5, "0")}`,
+      occurred_at: stamp(index),
+      sequence: options.sequenced ? index + 2 : 0,
+    });
+  for (let index = 0; index < feedback; index += 1)
+    confirm({
+      id: `fb-${String(index).padStart(5, "0")}`,
+      occurred_at: stamp(index),
+      reversed_at: options.reversedEvery && index % options.reversedEvery === 0 ? stamp(index + 1) : null,
+    });
+  f.db.exec("COMMIT");
+  return { f, root: owner.root };
+}
+
+type HistoryResult = ReturnType<WorkIntelligenceStore["getKnowledgeHistory"]>;
+
+function nextOf(completeness: Completeness): string | undefined {
+  return completeness.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+}
+
+function first(f: ReturnType<typeof fixture>, root: string, limit: number) {
+  const result = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit });
+  if (result.outcome !== "knowledge_history") throw new Error(`Expected history: ${result.outcome}`);
+  return result;
+}
+
+function walkList(
+  f: ReturnType<typeof fixture>,
+  root: string,
+  list: "history" | "feedback",
+  limit: number,
+): { ids: string[]; pages: number; sizes: number[] } {
+  const opening = first(f, root, limit)[list];
+  const ids = opening.items.map((item) => item.id);
+  const sizes = [opening.items.length];
+  let cursor = nextOf(opening.completeness);
+  while (cursor) {
+    const page: HistoryResult = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit, cursor });
+    if (page.outcome !== "knowledge_history_page" || page.list !== list) throw new Error(`Expected a ${list} page.`);
+    ids.push(...page.items.map((item) => item.id));
+    sizes.push(page.items.length);
+    cursor = nextOf(page.completeness);
+  }
+  return { ids, pages: sizes.length, sizes };
+}
+
+const expected = (prefix: string, count: number, keep: (index: number) => boolean = () => true) =>
+  Array.from({ length: count }, (_, index) => index)
+    .filter(keep)
+    .map((index) => `${prefix}-${String(index).padStart(5, "0")}`)
+    .reverse();
+
+describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackHistory)", () => {
+  it("walks every audit and feedback row once, newest first, each list on its own cursor", () => {
+    const { f, root } = seeded(450, 301);
+    const audits = walkList(f, root, "history", 200);
+    const feedback = walkList(f, root, "feedback", 100);
+    expect(audits.ids).toEqual(expected("au", 450));
+    expect(new Set(audits.ids).size).toBe(audits.ids.length);
+    expect(audits.pages).toBe(3);
+    expect(feedback.ids).toEqual(expected("fb", 301));
+    expect(feedback.pages).toBe(4);
+  });
+
+  it("orders audit rows of one millisecond by sequence before the ID", () => {
+    const { f, root } = seeded(6, 0, { sequenced: true });
+    // Reverse the IDs inside each tie, so only the sequence can keep insertion order.
+    f.db.exec("UPDATE knowledge_audit SET id = 'z' || id WHERE id IN ('au-00000', 'au-00002', 'au-00004')");
+    const ids = walkList(f, root, "history", 2).ids.filter((id) => id.includes("au-"));
+    expect(ids).toEqual(["au-00005", "zau-00004", "au-00003", "zau-00002", "au-00001", "zau-00000"]);
+  });
+
+  it("orders audit rows of one millisecond by the ID when they carry sequence 0 from a format-1 import", () => {
+    const { f, root } = seeded(6, 0);
+    f.db.exec("UPDATE knowledge_audit SET id = 'z' || id WHERE id IN ('au-00000', 'au-00002', 'au-00004')");
+    const ids = walkList(f, root, "history", 2).ids.filter((id) => id.includes("au-"));
+    expect(ids).toEqual(["zau-00004", "au-00005", "zau-00002", "au-00003", "zau-00000", "au-00001"]);
+  });
+
+  it("reads live feedback only, inside the keyset query, so no page comes back short", () => {
+    const { f, root } = seeded(0, 300, { reversedEvery: 3 });
+    const feedback = walkList(f, root, "feedback", 50);
+    expect(feedback.ids).toEqual(expected("fb", 300, (index) => index % 3 !== 0));
+    expect(feedback.sizes).toEqual([50, 50, 50, 50]);
+  });
+
+  it("refuses a cursor of another record or a malformed one", () => {
+    const { f, root } = seeded(150, 150);
+    const cursor = nextOf(first(f, root, 100).history.completeness);
+    expect(cursor).toBeDefined();
+    expect(f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: "rk-1", cursor })).toMatchObject({
+      outcome: "invalid_cursor",
+      reason: "other_query",
+    });
+    expect(f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, cursor: "not-a-cursor" })).toMatchObject({
+      outcome: "invalid_cursor",
+    });
+  });
+
+  it("reads each page through its keyset index without sorting, after ANALYZE", () => {
+    const { f, root } = seeded(600, 600, { sequenced: true });
+    f.db.exec("ANALYZE");
+    const opening = first(f, root, 50);
+    const historyCursor = nextOf(opening.history.completeness);
+    const feedbackCursor = nextOf(opening.feedback.completeness);
+    const calls = capture(f.db, /FROM knowledge_(audit|feedback) [af]\b/, () => {
+      first(f, root, 50);
+      f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
+      f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
+    });
+    // The first read pages both lists; the feedback cursor is tried against the audit list before its own.
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      const detail = explain(f.db, call);
+      expect(detail, call.sql).toMatch(/idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_id)/);
+      expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});

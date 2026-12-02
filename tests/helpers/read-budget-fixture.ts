@@ -18,6 +18,7 @@ export interface ReadBudgetFixture {
   projectId: string;
   newestSessionId: string;
   summaryId: string;
+  historyKnowledgeId: string;
   close(): void;
 }
 
@@ -99,6 +100,17 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     name: "report.presentationHistory",
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, summaryId }) => store.listReportPresentationHistory({ summaryId, limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    // Both lists of one Knowledge, a page of each.
+    name: "knowledge.history",
+    items: READ_BUDGET_PAGE_SIZE * 2,
+    run: ({ store, root, historyKnowledgeId }) =>
+      store.getKnowledgeHistory({
+        projectRoot: root,
+        knowledgeId: historyKnowledgeId,
+        limit: READ_BUDGET_PAGE_SIZE,
+      }),
   },
   {
     name: "session.detail",
@@ -191,6 +203,30 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       revision,
       new Date(Date.UTC(2026, 2, 1, 0, 0, revision)).toISOString(),
     );
+  const historyKnowledge = store.recordKnowledge({
+    projectRoot: root,
+    idempotencyKey: "budget-history-knowledge",
+    kind: "gotcha",
+    title: "Hive history knowledge",
+    body: "Synthetic hive history body.",
+  });
+  if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+  const historyKnowledgeId = historyKnowledge.knowledge.id;
+  const addAudit = store.databaseHandle.prepare(
+    `INSERT INTO knowledge_audit (id, knowledge_id, project_id, action, before_json, after_json, changed_fields_json, occurred_at)
+     SELECT ?, knowledge_id, project_id, 'updated', after_json, after_json, '["body"]', ? FROM knowledge_audit
+     WHERE knowledge_id = ? LIMIT 1`,
+  );
+  const addFeedback = store.databaseHandle.prepare(
+    `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
+     VALUES (?, ?, ?, NULL, 'manual_confirm', ?)`,
+  );
+  // The history Knowledge gains audit and feedback rows in proportion to the history size.
+  for (let index = 0; index < history; index += 1) {
+    const at = new Date(Date.UTC(2026, 1, 1, 0, 0, index)).toISOString();
+    addAudit.run(`budget-audit-${String(index).padStart(5, "0")}`, at, historyKnowledgeId);
+    addFeedback.run(`budget-feedback-${String(index).padStart(5, "0")}`, historyKnowledgeId, project.id, at);
+  }
   for (let index = 0; index < Math.max(1, Math.floor(history / 4)); index += 1) {
     store.requestKnowledgePageUpdate({
       projectRoot: root,
@@ -205,6 +241,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     projectId: project.id,
     newestSessionId,
     summaryId: report.summary.id,
+    historyKnowledgeId,
     close() {
       store.close();
       rmSync(base, { recursive: true, force: true });

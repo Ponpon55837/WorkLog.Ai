@@ -197,7 +197,7 @@ describe("Knowledge trust", () => {
       projectRoot: store.getProjectById(contradicted.projectId)!.rootPath,
       knowledgeId: contradicted.id,
     });
-    expect(history.outcome === "knowledge_history" && history.history[0]).toMatchObject({
+    expect(history.outcome === "knowledge_history" && history.history.items[0]).toMatchObject({
       action: "updated",
       changedFields: ["review"],
     });
@@ -217,7 +217,7 @@ describe("Knowledge trust", () => {
     expect(activeSearch.outcome === "knowledge" && activeSearch.items.map((item) => item.id)).toEqual([replacement.id]);
     const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: old.id });
     expect(history.outcome === "knowledge_history" && history.knowledge.status).toBe("archived");
-    expect(history.outcome === "knowledge_history" && history.history).toContainEqual(
+    expect(history.outcome === "knowledge_history" && history.history.items).toContainEqual(
       expect.objectContaining({ action: "archived", changedFields: ["status"] }),
     );
 

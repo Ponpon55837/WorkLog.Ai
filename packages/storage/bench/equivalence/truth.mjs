@@ -138,6 +138,17 @@ export const TRUTH = {
       .all(input.summaryId);
     return { ids: rows.map((row) => String(row.revision)), facts: { revision: rows[0]?.revision ?? 0 } };
   },
+  // The fixture is written by the base build, which has no audit sequence: the order of the writes is the rowid, which
+  // is what migration 47 numbers the steps from.
+  "knowledge.history": (db, input) => {
+    const audit = db
+      .prepare("SELECT id FROM knowledge_audit WHERE knowledge_id = ? ORDER BY occurred_at DESC, rowid DESC")
+      .all(input.knowledgeId);
+    const feedback = db
+      .prepare("SELECT id FROM knowledge_feedback WHERE knowledge_id = ? ORDER BY occurred_at DESC, id DESC")
+      .all(input.knowledgeId);
+    return { ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)] };
+  },
   "graph (first page to last page)": graphTruth,
   "graph (path search)": graphPathTruth,
   "sessions.walk (sort key updated)": (db, input) => ({ ids: liveSessions(db, input.projectId).map((row) => row.id) }),

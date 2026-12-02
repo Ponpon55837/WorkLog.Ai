@@ -86,13 +86,13 @@ describe("Knowledge evidence strength", () => {
     expect(item!.evidence!.lastConfirmedAt! > item!.evidence!.lastContradictedAt!).toBe(true);
 
     const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId });
-    expect(history.outcome === "knowledge_history" && history.feedback).toEqual([
+    expect(history.outcome === "knowledge_history" && history.feedback.items).toEqual([
       expect.objectContaining({ kind: "manual_confirm" }),
       expect.objectContaining({ kind: "contradicted", sessionId: third, sessionTitle: "Session third" }),
       expect.objectContaining({ kind: "applied", sessionId: second }),
       expect.objectContaining({ kind: "applied", sessionId: first }),
     ]);
-    expect(history.outcome === "knowledge_history" && history.feedback[0]?.sessionId).toBeUndefined();
+    expect(history.outcome === "knowledge_history" && history.feedback.items[0]?.sessionId).toBeUndefined();
   });
 
   it("backfills only certain feedback from the audit history when upgrading", () => {
@@ -122,7 +122,7 @@ describe("Knowledge evidence strength", () => {
 
     const upgraded = open();
     const history = upgraded.getKnowledgeHistory({ projectRoot: root, knowledgeId });
-    expect(history.outcome === "knowledge_history" && history.feedback.map((item) => item.kind)).toEqual([
+    expect(history.outcome === "knowledge_history" && history.feedback.items.map((item) => item.kind)).toEqual([
       "manual_confirm",
       "contradicted",
       "applied",

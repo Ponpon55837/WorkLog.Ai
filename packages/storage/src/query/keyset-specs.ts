@@ -17,6 +17,8 @@ export const WALK_KEY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   sessions: ["created_at", "id"],
   knowledge: ["created_at", "id"],
   outstanding_items: ["id"],
+  knowledge_audit: ["occurred_at", "sequence", "id"],
+  knowledge_feedback: ["occurred_at", "id"],
 };
 
 export interface SessionKeyRow {

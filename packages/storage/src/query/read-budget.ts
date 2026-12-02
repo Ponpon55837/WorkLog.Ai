@@ -22,6 +22,10 @@ export const READ_BUDGETS = {
   // Per item a revision, its time and its actor. Fixed: the report row and its source check, the database id and the
   // look-ahead row. Measured 15 rows and 1,088 bytes for 10 items at 40 and 400 revisions; times 1.5.
   "report.presentationHistory": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 60, bytesFixed: 1100 },
+  // Items are audit and feedback rows together (a page of each). An audit row holds two Knowledge snapshots, a feedback
+  // row only ids; the fixed part is the Knowledge row, the scope check, the database id and the two look-ahead rows.
+  // Measured 27 rows and 10,848 bytes for 10 + 10 items at 40 and 400 rows of history; times 1.5.
+  "knowledge.history": { rowsPerItem: 1, rowsFixed: 11, bytesPerItem: 750, bytesFixed: 1500 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

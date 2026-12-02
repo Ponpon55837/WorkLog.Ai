@@ -119,6 +119,7 @@ export const knowledgeRoutes: Route[] = [
         projectRoot: url.searchParams.get("projectRoot") ?? "",
         knowledgeId: params.knowledgeId,
         limit: numberParam(url, "limit"),
+        cursor: textParam(url, "cursor"),
       }),
       ({ store }, data) => store.getKnowledgeHistory(data),
     ),

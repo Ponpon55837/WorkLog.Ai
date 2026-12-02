@@ -765,7 +765,10 @@
     "copyDraftManually": "無法使用剪貼簿。請選取下面的文字自行複製。",
     "draftTextLabel": "草稿文字",
     "cannotMatchSections": "段落標題有重複，或無法在第 {version} 版找到對應的段落，所以沒有自動合併。請先複製草稿，再和最新版逐段核對。",
-    "decisionNoLongerInSummary": "已不在摘要中"
+    "decisionNoLongerInSummary": "已不在摘要中",
+    "loadMoreHistory": "載入更早的變更",
+    "loadMoreFeedback": "載入更早的確認紀錄",
+    "historyChangedReload": "開啟期間這份紀錄已變動，請關閉後重新開啟以載入其餘部分。"
   },
   "labels": {
     "agent": "Agent",

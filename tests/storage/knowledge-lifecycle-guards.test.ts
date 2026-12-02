@@ -75,9 +75,9 @@ describe("backfilled confirmation", () => {
     const after = historyOf(knowledge.id);
     expect(after.knowledge.lastConfirmedAt).toBe(confirmedAt);
     expect(after.knowledge.lastConfirmedSessionId).toBe(recent.session.id);
-    expect(after.feedback.filter((entry) => entry.kind === "applied")).toHaveLength(2);
+    expect(after.feedback.items.filter((entry) => entry.kind === "applied")).toHaveLength(2);
     expect(after.knowledge.evidence).toMatchObject({ confirmed: 2 });
-    expect(after.history.filter((entry) => entry.action === "updated")).toHaveLength(2);
+    expect(after.history.items.filter((entry) => entry.action === "updated")).toHaveLength(2);
   });
 
   it("moves forward for a later Session, and sets it when there was no confirmation", () => {
@@ -120,8 +120,8 @@ describe("backfilled applied feedback and a newer contradiction", () => {
       sessionId: contradicting.session.id,
       at: contradicting.session.completedAt,
     });
-    expect(after.feedback.filter((entry) => entry.kind === "applied")).toHaveLength(1);
-    expect(after.history.find((entry) => entry.occurredAt === "2029-12-31T00:00:00.000Z")).toMatchObject({
+    expect(after.feedback.items.filter((entry) => entry.kind === "applied")).toHaveLength(1);
+    expect(after.history.items.find((entry) => entry.occurredAt === "2029-12-31T00:00:00.000Z")).toMatchObject({
       action: "updated",
       changedFields: ["lastConfirmedAt"],
     });
@@ -135,7 +135,7 @@ describe("backfilled applied feedback and a newer contradiction", () => {
     finalize("later", { appliedKnowledgeIds: [knowledge.id] });
     const after = historyOf(knowledge.id);
     expect(after.knowledge.review).toBeUndefined();
-    expect(after.history[0]).toMatchObject({ action: "updated", changedFields: ["lastConfirmedAt", "review"] });
+    expect(after.history.items[0]).toMatchObject({ action: "updated", changedFields: ["lastConfirmedAt", "review"] });
   });
 });
 
@@ -149,7 +149,7 @@ describe("backfilled contradicted feedback and a newer confirmation", () => {
     const after = historyOf(knowledge.id);
     expect(after.knowledge.review).toBeUndefined();
     expect(after.knowledge.lastConfirmedAt).toBe(confirming.session.completedAt);
-    expect(after.feedback.filter((entry) => entry.kind === "contradicted")).toHaveLength(1);
+    expect(after.feedback.items.filter((entry) => entry.kind === "contradicted")).toHaveLength(1);
     expect(after.knowledge.evidence).toMatchObject({ confirmed: 1, contradicted: 1 });
   });
 
@@ -199,7 +199,7 @@ describe("restoring replaced Knowledge", () => {
     });
     const after = historyOf(older.id);
     expect(after.knowledge.status).toBe("archived");
-    expect(after.history.map((entry) => entry.action)).toEqual(["archived", "created"]);
+    expect(after.history.items.map((entry) => entry.action)).toEqual(["archived", "created"]);
 
     tick();
     expect(
@@ -218,7 +218,7 @@ describe("restoring replaced Knowledge", () => {
       outcome: "knowledge_updated",
       knowledge: { status: "active" },
     });
-    expect(historyOf(older.id).history[0]).toMatchObject({ action: "restored" });
+    expect(historyOf(older.id).history.items[0]).toMatchObject({ action: "restored" });
 
     tick();
     expect(store.updateKnowledge({ projectRoot: root, knowledgeId: older.id, status: "active" })).toMatchObject({

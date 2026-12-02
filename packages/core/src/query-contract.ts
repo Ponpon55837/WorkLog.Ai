@@ -36,6 +36,12 @@ export type Completeness =
     }
   | { state: "pending"; projection: string };
 
+/** A list embedded in a larger result that pages on its own; its `completeness.nextCursor` goes back as `cursor`. */
+export interface ListPage<Item> {
+  items: Item[];
+  completeness: Completeness;
+}
+
 export const COMPLETE: { readonly state: "complete" } = Object.freeze({ state: "complete" });
 
 export function isComplete(value: Completeness | undefined): boolean {

@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type {
+  Completeness,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
   KnowledgeAuditRecord,
@@ -46,6 +47,11 @@ const emptyPageInfo: PageInfo = {
 
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
+type KnowledgeHistoryList = "history" | "feedback";
+
+function nextCursorOf(completeness: Completeness | undefined): string | undefined {
+  return completeness?.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+}
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
@@ -62,6 +68,14 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const historyKnowledgeId = ref("");
   const historyProjectRoot = ref("");
   const historyEnabled = ref(false);
+  const historyPageRequest = ref<{ list: KnowledgeHistoryList; cursor: string } | undefined>();
+  const historyExtraAudit = ref<KnowledgeAuditRecord[]>([]);
+  const historyExtraFeedback = ref<KnowledgeFeedbackRecord[]>([]);
+  const historyAuditCursor = ref<string | undefined>();
+  const historyFeedbackCursor = ref<string | undefined>();
+  const historyPageLoading = ref(false);
+  const historyPageError = ref("");
+  const historyGeneration = ref(0);
   const candidateProjectRoot = ref<string | undefined>();
   const candidatesEnabled = ref(false);
   const candidatesQuietRefresh = ref(false);
@@ -112,6 +126,29 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       return useApi().client.getKnowledgeHistory(
         historyKnowledgeId.value,
         { projectRoot: historyProjectRoot.value, limit: 100 },
+        signal,
+      );
+    },
+  });
+  const historyPageQuery = useQuery({
+    key: () => [
+      ...queryKeys.knowledge.history,
+      historyKnowledgeId.value,
+      historyProjectRoot.value,
+      "page",
+      historyPageRequest.value?.list ?? "none",
+      historyPageRequest.value?.cursor ?? "none",
+    ],
+    enabled: false,
+    query: ({ signal }): Promise<KnowledgeHistoryResult> => {
+      const request = historyPageRequest.value;
+      if (!request || !historyKnowledgeId.value || !historyProjectRoot.value) {
+        throw new Error("A Knowledge history cursor is required before loading another page.");
+      }
+      // A cursor is bound to its list, so the answer is that list's next page alone.
+      return useApi().client.getKnowledgeHistory(
+        historyKnowledgeId.value,
+        { projectRoot: historyProjectRoot.value, cursor: request.cursor, limit: 100 },
         signal,
       );
     },
@@ -232,11 +269,19 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     return counts;
   });
   const knowledgeHistory = computed<KnowledgeAuditRecord[]>(() =>
-    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.history : [],
+    historyQuery.data.value?.outcome === "knowledge_history"
+      ? [...historyQuery.data.value.history.items, ...historyExtraAudit.value]
+      : [],
   );
   const knowledgeFeedback = computed<KnowledgeFeedbackRecord[]>(() =>
-    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.feedback : [],
+    historyQuery.data.value?.outcome === "knowledge_history"
+      ? [...historyQuery.data.value.feedback.items, ...historyExtraFeedback.value]
+      : [],
   );
+  const knowledgeHistoryHasMore = computed(() => Boolean(historyAuditCursor.value));
+  const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
+  const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
+  const knowledgeHistoryPageError = computed(() => historyPageError.value);
   const knowledgeHistoryLoading = computed(() => historyQuery.isLoading.value);
   const knowledgeHistoryError = computed(() => {
     if (historyQuery.error.value)
@@ -272,6 +317,21 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         : undefined,
     (loadedPage) => {
       if (loadedPage !== undefined && knowledgePage.value !== loadedPage) knowledgePage.value = loadedPage;
+    },
+  );
+
+  watch(
+    () => historyQuery.data.value,
+    (firstPage) => {
+      historyGeneration.value += 1;
+      historyExtraAudit.value = [];
+      historyExtraFeedback.value = [];
+      historyPageRequest.value = undefined;
+      historyPageLoading.value = false;
+      historyPageError.value = "";
+      const loaded = firstPage?.outcome === "knowledge_history" ? firstPage : undefined;
+      historyAuditCursor.value = nextCursorOf(loaded?.history.completeness);
+      historyFeedbackCursor.value = nextCursorOf(loaded?.feedback.completeness);
     },
   );
 
@@ -324,6 +384,42 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         return response.data.knowledge;
     } catch (error) {
       if (!useApi().isAbortError(error)) return;
+    }
+  }
+
+  async function loadMoreKnowledgeHistory(list: KnowledgeHistoryList): Promise<void> {
+    const cursor = list === "history" ? historyAuditCursor.value : historyFeedbackCursor.value;
+    if (!cursor || historyPageLoading.value) return;
+    const generation = historyGeneration.value;
+    historyPageError.value = "";
+    historyPageRequest.value = { list, cursor };
+    historyPageLoading.value = true;
+    await nextTick();
+    try {
+      const response = await historyPageQuery.refetch(true);
+      if (generation !== historyGeneration.value || response.status !== "success") return;
+      const page = response.data;
+      if (page.outcome === "invalid_cursor") {
+        historyPageError.value = t("knowledge.historyChangedReload");
+        return;
+      }
+      if (page.outcome !== "knowledge_history_page") {
+        historyPageError.value = page.outcome === "skipped" ? page.reason : t("knowledge.knowledgeGone");
+        return;
+      }
+      if (page.list === "history") {
+        historyExtraAudit.value = [...historyExtraAudit.value, ...page.items];
+        historyAuditCursor.value = nextCursorOf(page.completeness);
+      } else {
+        historyExtraFeedback.value = [...historyExtraFeedback.value, ...page.items];
+        historyFeedbackCursor.value = nextCursorOf(page.completeness);
+      }
+    } catch (error) {
+      if (generation === historyGeneration.value && !useApi().isAbortError(error)) {
+        historyPageError.value = errorMessage(error, t("knowledge.couldNotLoadTheKnowledge"));
+      }
+    } finally {
+      if (generation === historyGeneration.value) historyPageLoading.value = false;
     }
   }
 
@@ -390,6 +486,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     recordKnowledge,
     knowledgeHistory,
     knowledgeFeedback,
+    knowledgeHistoryHasMore,
+    knowledgeFeedbackHasMore,
+    knowledgeHistoryPageLoading,
+    knowledgeHistoryPageError,
+    loadMoreKnowledgeHistory,
     knowledgeHistoryLoading,
     knowledgeHistoryError,
     loadKnowledgeHistory,

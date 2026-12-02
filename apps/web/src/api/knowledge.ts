@@ -15,6 +15,12 @@ import type {
 import type { KnowledgeRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
 
+type KnowledgeHistoryOptions = {
+  projectRoot: string;
+  limit?: number;
+  cursor?: string;
+};
+
 export interface KnowledgeApi {
   recordKnowledge(input: RecordKnowledgeInput, signal?: AbortSignal): Promise<RecordKnowledgeResult>;
   listKnowledgeCandidates(
@@ -34,7 +40,7 @@ export interface KnowledgeApi {
   searchKnowledge(options?: KnowledgeRequest, signal?: AbortSignal): Promise<KnowledgeSearchResult>;
   getKnowledgeHistory(
     knowledgeId: string,
-    options: { projectRoot: string; limit?: number },
+    options: KnowledgeHistoryOptions,
     signal?: AbortSignal,
   ): Promise<KnowledgeHistoryResult>;
   updateKnowledge(
@@ -115,7 +121,7 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
 
     getKnowledgeHistory(
       knowledgeId: string,
-      options: { projectRoot: string; limit?: number },
+      options: KnowledgeHistoryOptions,
       signal?: AbortSignal,
     ): Promise<KnowledgeHistoryResult> {
       return client.request<KnowledgeHistoryResult>(

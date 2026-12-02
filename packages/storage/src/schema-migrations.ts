@@ -1247,6 +1247,22 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, id DESC);
       -- Walk order across projects.
       CREATE INDEX idx_sessions_created_id ON sessions(created_at DESC, id DESC);
+      -- Feedback of one Knowledge in keyset order (occurred_at, id); the ID tail replaces the rowid tie-break.
+      DROP INDEX IF EXISTS idx_knowledge_feedback_knowledge;
+      CREATE INDEX idx_knowledge_feedback_knowledge_occurred_id ON knowledge_feedback(knowledge_id, occurred_at DESC, id DESC);
+      -- The order of a Knowledge record's audit rows within one millisecond: each row is one before/after step. Exported
+      -- (format 2); existing rows are numbered once per Knowledge in (occurred_at, rowid) order. Not unique: an import
+      -- merges histories, and a row from a format-1 file gets 0 and falls back to its ID.
+      -- The numbering is not a data change, so the data revision (bumped per row by the trigger) is put back.
+      ALTER TABLE knowledge_audit ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
+      CREATE TEMP TABLE migration_47_revision AS SELECT data_revision FROM change_revisions WHERE singleton = 1;
+      UPDATE knowledge_audit SET sequence = numbered.n
+      FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY knowledge_id ORDER BY occurred_at, rowid) AS n FROM knowledge_audit) AS numbered
+      WHERE numbered.id = knowledge_audit.id;
+      UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_47_revision) WHERE singleton = 1;
+      DROP TABLE temp.migration_47_revision;
+      DROP INDEX IF EXISTS idx_knowledge_audit_knowledge_occurred;
+      CREATE INDEX idx_knowledge_audit_knowledge_occurred ON knowledge_audit(knowledge_id, occurred_at DESC, sequence DESC, id DESC);
     `,
   },
   {

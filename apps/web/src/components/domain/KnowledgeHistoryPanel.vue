@@ -18,8 +18,17 @@ import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
 const { knowledgeHistoryItem, closeKnowledgeHistory, knowledgeAuditFields } = useKnowledgeActions();
-const { knowledgeHistory, knowledgeFeedback, knowledgeHistoryLoading, knowledgeHistoryError } =
-  storeToRefs(useKnowledgeStore());
+const knowledgeStore = useKnowledgeStore();
+const {
+  knowledgeHistory,
+  knowledgeFeedback,
+  knowledgeHistoryLoading,
+  knowledgeHistoryError,
+  knowledgeHistoryHasMore,
+  knowledgeFeedbackHasMore,
+  knowledgeHistoryPageLoading,
+  knowledgeHistoryPageError,
+} = storeToRefs(knowledgeStore);
 const sessionsStore = useSessionsStore();
 const actionTone = { created: "success", updated: "accent", archived: "neutral", restored: "done" } as const;
 const feedbackVisual = {
@@ -77,6 +86,15 @@ function openFeedbackSession(sessionId: string): void {
           }}</time>
         </li>
       </ul>
+      <UiButton
+        v-if="knowledgeFeedbackHasMore"
+        size="sm"
+        variant="invisible"
+        data-testid="knowledge-feedback-more"
+        :disabled="knowledgeHistoryPageLoading"
+        @click="knowledgeStore.loadMoreKnowledgeHistory('feedback')"
+        >{{ t("knowledge.loadMoreFeedback") }}</UiButton
+      >
     </UiDisclosure>
     <UiSkeleton v-if="knowledgeHistoryLoading" variant="text" :count="4" />
     <UiFlash v-else-if="knowledgeHistoryError" tone="danger">{{ knowledgeHistoryError }}</UiFlash>
@@ -122,6 +140,17 @@ function openFeedbackSession(sessionId: string): void {
         </article>
       </template>
     </VirtualList>
+    <UiFlash v-if="knowledgeHistoryPageError" tone="danger">{{ knowledgeHistoryPageError }}</UiFlash>
+    <UiButton
+      v-if="!knowledgeHistoryLoading && !knowledgeHistoryError && knowledgeHistoryHasMore"
+      class="history__more"
+      size="sm"
+      variant="invisible"
+      data-testid="knowledge-history-more"
+      :disabled="knowledgeHistoryPageLoading"
+      @click="knowledgeStore.loadMoreKnowledgeHistory('history')"
+      >{{ t("knowledge.loadMoreHistory") }}</UiButton
+    >
   </UiSidePanel>
 </template>
 
@@ -155,6 +184,10 @@ function openFeedbackSession(sessionId: string): void {
   margin-inline-start: auto;
   color: var(--fg-muted);
   font-size: var(--text-xs);
+}
+
+.history__more {
+  margin-top: var(--space-2);
 }
 
 .history__list {

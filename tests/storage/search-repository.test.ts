@@ -385,13 +385,15 @@ describe("recall", () => {
       knowledgeId: contradictedKnowledge.knowledge.id,
     });
     const replacementHistory = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: replacement.knowledge.id });
-    expect(contradictionHistory.outcome === "knowledge_history" && contradictionHistory.feedback).toContainEqual(
+    expect(contradictionHistory.outcome === "knowledge_history" && contradictionHistory.feedback.items).toContainEqual(
       expect.objectContaining({ kind: "contradicted", sessionId: later }),
     );
     expect(
-      contradictionHistory.outcome === "knowledge_history" && contradictionHistory.history[0]?.after,
+      contradictionHistory.outcome === "knowledge_history" && contradictionHistory.history.items[0]?.after,
     ).toMatchObject({ sessionId: earlier, review: { sessionId: later, reason: "contradicted" } });
-    expect(replacementHistory.outcome === "knowledge_history" && replacementHistory.history[0]?.after).toMatchObject({
+    expect(
+      replacementHistory.outcome === "knowledge_history" && replacementHistory.history.items[0]?.after,
+    ).toMatchObject({
       sessionId: later,
       supersedesId: supersededKnowledge.knowledge.id,
     });

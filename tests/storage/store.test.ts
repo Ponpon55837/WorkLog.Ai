@@ -1928,6 +1928,7 @@ Result: PASSED
       throw new Error("Expected Knowledge to be recorded");
     }
 
+    // The clock is frozen: all three audit rows share one millisecond, and their sequence keeps the order of the writes.
     const archived = store.updateKnowledge({
       projectRoot: root,
       knowledgeId: created.knowledge.id,
@@ -1965,17 +1966,20 @@ Result: PASSED
     expect(history).toMatchObject({
       outcome: "knowledge_history",
       knowledge: { id: created.knowledge.id, status: "active" },
-      history: [
-        { action: "restored", changedFields: ["status"] },
-        { action: "archived", changedFields: ["title", "body", "tags", "references", "status"] },
-        { action: "created", changedFields: ["kind", "title", "body", "tags", "references", "status"] },
-      ],
+      history: {
+        items: [
+          { action: "restored", changedFields: ["status"] },
+          { action: "archived", changedFields: ["title", "body", "tags", "references", "status"] },
+          { action: "created", changedFields: ["kind", "title", "body", "tags", "references", "status"] },
+        ],
+        completeness: { state: "complete" },
+      },
     });
     if (history.outcome !== "knowledge_history") {
       throw new Error("Expected Knowledge audit history");
     }
-    expect(history.history[1]?.before).toMatchObject({ title: "Original title", status: "active" });
-    expect(history.history[1]?.after).toMatchObject({ title: "Updated title", status: "archived" });
+    expect(history.history.items[1]?.before).toMatchObject({ title: "Original title", status: "active" });
+    expect(history.history.items[1]?.after).toMatchObject({ title: "Updated title", status: "archived" });
 
     store.updateProject(project.id, { status: "paused" });
     expect(

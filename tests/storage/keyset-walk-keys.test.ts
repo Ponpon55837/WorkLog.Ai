@@ -28,6 +28,9 @@ function writesTo(text: string, table: string, column: string): boolean {
   return new RegExp(`INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+${table}\\b`, "i").test(text);
 }
 
+/** One-time backfills in a migration, which runs before any cursor of the new spec version can exist. */
+const MIGRATION_BACKFILLS = new Set(["schema-migrations.ts: knowledge_audit.sequence"]);
+
 describe("walk keys", () => {
   it("are columns no statement in the storage package ever updates", () => {
     const problems: string[] = [];
@@ -35,7 +38,8 @@ describe("walk keys", () => {
       const text = readFileSync(file, "utf8");
       for (const [table, columns] of Object.entries(WALK_KEY_COLUMNS)) {
         for (const column of columns) {
-          if (writesTo(text, table, column)) problems.push(`${file.replace(sourceRoot, "")}: ${table}.${column}`);
+          const problem = `${file.replace(sourceRoot, "")}: ${table}.${column}`;
+          if (writesTo(text, table, column) && !MIGRATION_BACKFILLS.has(problem)) problems.push(problem);
         }
       }
     }

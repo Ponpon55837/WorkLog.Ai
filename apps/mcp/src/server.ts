@@ -1282,12 +1282,12 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_history", {
     title: "Get Knowledge audit history",
     description:
-      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields). projectRoot is required so the policy gate runs before anything is read. Non-tracked projects are skipped quietly.",
+      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations, newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). projectRoot is required so the policy gate runs before anything is read. Non-tracked projects are skipped quietly.",
     inputShape: knowledgeHistoryQuerySchema.shape,
     schema: knowledgeHistoryQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge history query.",
-    run: (input) => store.getKnowledgeHistory(input),
+    run: (input) => omitWhenComplete(store.getKnowledgeHistory(input)),
   });
 
   registerStoreTool("work_request_knowledge_page_update", {

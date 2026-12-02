@@ -765,7 +765,10 @@
     "copyDraftManually": "The clipboard is unavailable. Select the text below and copy it by hand.",
     "draftTextLabel": "Draft text",
     "cannotMatchSections": "Section titles are duplicated, or a section cannot be found in version {version}, so the draft was not merged. Copy the draft, then compare it with the latest version section by section.",
-    "decisionNoLongerInSummary": "No longer in the summary"
+    "decisionNoLongerInSummary": "No longer in the summary",
+    "loadMoreHistory": "Load older changes",
+    "loadMoreFeedback": "Load older confirmations",
+    "historyChangedReload": "This history changed while it was open. Close and reopen it to load the rest."
   },
   "labels": {
     "agent": "Agent",

@@ -12,6 +12,8 @@ const NEW_COLUMNS = {
   knowledge_feedback: ["reversed_at"],
   session_links: ["removed_at", "changed_at"],
 } as const;
+/** Format 2 numbers each audit step of a Knowledge from 1; a format-1 row has no number and imports as 0. */
+const SEQUENCE_COLUMNS = { knowledge_audit: ["sequence"] } as const;
 
 const stores: WorkIntelligenceStore[] = [];
 const roots: string[] = [];
@@ -63,9 +65,15 @@ function source() {
 function asVersionOne(bundle: ProjectDataExport): ProjectDataExport {
   const copy = structuredClone(bundle);
   copy.formatVersion = 1;
-  for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
-    for (const row of copy.tables[table as keyof typeof NEW_COLUMNS]) for (const column of columns) delete row[column];
+  for (const [table, columns] of Object.entries({ ...NEW_COLUMNS, ...SEQUENCE_COLUMNS })) {
+    for (const row of copy.tables[table as keyof typeof copy.tables]) for (const column of columns) delete row[column];
   }
+  return copy;
+}
+
+function withSequence(bundle: ProjectDataExport, value: number): ProjectDataExport {
+  const copy = structuredClone(bundle);
+  for (const row of copy.tables.knowledge_audit) row.sequence = value;
   return copy;
 }
 
@@ -91,6 +99,15 @@ describe("project data format version", () => {
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) for (const column of columns) expect(row).toHaveProperty(column, null);
     }
+    // Recorded, then confirmed: the two audit steps are numbered in the order they were written.
+    expect(
+      bundle.tables.knowledge_audit
+        .map((row) => [row.action, row.sequence])
+        .sort((a, b) => Number(a[1]) - Number(b[1])),
+    ).toEqual([
+      ["created", 1],
+      ["updated", 2],
+    ]);
   });
 
   it.each(IMPORT_PATHS)("imports a version 1 file without the new columns (%s path)", (path) => {
@@ -103,8 +120,9 @@ describe("project data format version", () => {
     expect(result.additions.session_decisions).toBe(2);
     expect(result.additions.knowledge_feedback).toBe(1);
     expect(result.additions.session_links).toBe(1);
-    expect(rowsOf(target.exportProjectData({ type: "all" }))).toEqual(
-      rowsOf(store.exportProjectData({ type: "project", projectId })),
+    expect(target.exportProjectData({ type: "all" }).tables.knowledge_audit.map((row) => row.sequence)).toEqual([0, 0]);
+    expect(rowsOf(withSequence(target.exportProjectData({ type: "all" }), 0))).toEqual(
+      rowsOf(withSequence(store.exportProjectData({ type: "project", projectId }), 0)),
     );
   });
 

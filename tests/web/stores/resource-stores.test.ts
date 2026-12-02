@@ -25,6 +25,7 @@ let importChanged: boolean;
 let stagedGone: boolean;
 let knowledgeListMode: "normal" | "skipped" | "error";
 let knowledgeHistoryMode: "normal" | "missing";
+let knowledgeHistoryAuditNext = "audit-cursor";
 let backfillPreviewMode: "normal" | "empty" | "error";
 let backfillCreateMode: "created" | "not-needed";
 let backfillCancelMode: "cancelled" | "not-cancellable";
@@ -163,10 +164,32 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
   }
   if (url.pathname === "/api/knowledge/knowledge-1/history") {
     if (knowledgeHistoryMode === "missing") return { outcome: "not_found" };
+    const cursor = url.searchParams.get("cursor");
+    if (cursor === "stale") return { outcome: "invalid_cursor", reason: "other_query" };
+    if (cursor === "audit-cursor")
+      return {
+        outcome: "knowledge_history_page",
+        list: "history",
+        items: [{ id: "history-2" }],
+        completeness: { state: "complete" },
+      };
+    if (cursor === "feedback-cursor")
+      return {
+        outcome: "knowledge_history_page",
+        list: "feedback",
+        items: [{ id: "feedback-2", kind: "contradicted" }],
+        completeness: { state: "complete" },
+      };
     return {
       outcome: "knowledge_history",
-      history: [{ id: "history-1" }],
-      feedback: [{ id: "feedback-1", kind: "applied" }],
+      history: {
+        items: [{ id: "history-1" }],
+        completeness: { state: "partial", reason: "page_limit", nextCursor: knowledgeHistoryAuditNext },
+      },
+      feedback: {
+        items: [{ id: "feedback-1", kind: "applied" }],
+        completeness: { state: "partial", reason: "page_limit", nextCursor: "feedback-cursor" },
+      },
     };
   }
   if (url.pathname === "/api/knowledge/candidates") {
@@ -259,6 +282,7 @@ beforeEach(() => {
   exportFailure = false;
   knowledgeListMode = "normal";
   knowledgeHistoryMode = "normal";
+  knowledgeHistoryAuditNext = "audit-cursor";
   backfillPreviewMode = "normal";
   backfillCreateMode = "created";
   backfillCancelMode = "cancelled";
@@ -439,6 +463,17 @@ describe("resource stores", () => {
     await store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
     expect(store.knowledgeHistory).toHaveLength(1);
     expect(store.knowledgeFeedback).toEqual([{ id: "feedback-1", kind: "applied" }]);
+    expect(store.knowledgeHistoryHasMore).toBe(true);
+    expect(store.knowledgeFeedbackHasMore).toBe(true);
+    // Each list walks on its own cursor; loading one leaves the other list's cursor alone.
+    await store.loadMoreKnowledgeHistory("history");
+    expect(store.knowledgeHistory.map((entry) => entry.id)).toEqual(["history-1", "history-2"]);
+    expect(store.knowledgeHistoryHasMore).toBe(false);
+    expect(store.knowledgeFeedbackHasMore).toBe(true);
+    await store.loadMoreKnowledgeHistory("feedback");
+    expect(store.knowledgeFeedback.map((entry) => entry.id)).toEqual(["feedback-1", "feedback-2"]);
+    expect(store.knowledgeFeedbackHasMore).toBe(false);
+    expect(store.knowledgeHistory).toHaveLength(2);
     await store.loadCandidates("/projects/alpha");
     await vi.waitFor(() => expect(store.candidates).toHaveLength(1));
     expect(store.candidatesLoading).toBe(false);
@@ -482,6 +517,14 @@ describe("resource stores", () => {
     expect(store.knowledgeHistoryError).toBe(t("knowledge.knowledgeGone"));
     store.closeKnowledgeHistory();
     expect(store.knowledgeHistory).toEqual([]);
+
+    knowledgeHistoryMode = "normal";
+    knowledgeHistoryAuditNext = "stale";
+    await store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
+    await store.loadMoreKnowledgeHistory("history");
+    expect(store.knowledgeHistoryPageError).toBe(t("knowledge.historyChangedReload"));
+    expect(store.knowledgeHistory.map((entry) => entry.id)).toEqual(["history-1"]);
+    store.closeKnowledgeHistory();
 
     knowledgeListMode = "normal";
     await store.loadCandidates("/projects/alpha", true);

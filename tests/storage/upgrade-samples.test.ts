@@ -40,6 +40,7 @@ const BACKFILLED_COLUMNS = [
   "sessions.content_updated_at",
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
+  "knowledge_audit.sequence",
 ];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
@@ -189,7 +190,9 @@ describe("upgrading committed samples", () => {
           const addedColumns = (
             db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string; dflt_value: string | null }>
           ).filter((column) => !before.columns.includes(column.name));
-          for (const column of addedColumns.filter((entry) => entry.dflt_value !== null)) {
+          for (const column of addedColumns.filter(
+            (entry) => entry.dflt_value !== null && !BACKFILLED_COLUMNS.includes(`${table}.${entry.name}`),
+          )) {
             const count = db
               .prepare(`SELECT COUNT(*) AS count FROM "${table}" WHERE "${column.name}" IS NOT ${column.dflt_value}`)
               .get() as { count: number };
@@ -254,6 +257,19 @@ describe("upgrading committed samples", () => {
         }>
       ).map((row) => row.name),
     );
+    // Audit rows are numbered once per Knowledge, in the order they were written.
+    const numbering = withDatabase(location.databasePath, (db) => {
+      const rows = db
+        .prepare("SELECT knowledge_id, sequence FROM knowledge_audit ORDER BY knowledge_id, occurred_at, rowid")
+        .all() as Array<{ knowledge_id: string; sequence: number }>;
+      const next = new Map<string, number>();
+      return rows.filter((row) => {
+        const expected = (next.get(row.knowledge_id) ?? 0) + 1;
+        next.set(row.knowledge_id, expected);
+        return row.sequence !== expected;
+      }).length;
+    });
+    expect(numbering).toBe(0);
     expect(indexes).toEqual(
       expect.arrayContaining([
         "idx_sessions_project_completed_id",

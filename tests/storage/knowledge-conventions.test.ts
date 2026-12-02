@@ -64,7 +64,7 @@ describe("project conventions: marking", () => {
 
     const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: item.id });
     if (history.outcome !== "knowledge_history") throw new Error("Expected history.");
-    const entries = history.history.filter((entry) => entry.changedFields.includes("convention"));
+    const entries = history.history.items.filter((entry) => entry.changedFields.includes("convention"));
     expect(entries.map((entry) => entry.action)).toEqual(["updated", "updated"]);
   });
 
@@ -188,7 +188,7 @@ describe("project conventions: withdrawal", () => {
     expect(read(edited.id).conventionWithdrawal).toMatchObject({ by: "agent", reason: "agent_edit" });
     const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: edited.id });
     if (history.outcome !== "knowledge_history") throw new Error("Expected history.");
-    expect(history.history.some((entry) => entry.changedFields.includes("convention"))).toBe(true);
+    expect(history.history.items.some((entry) => entry.changedFields.includes("convention"))).toBe(true);
   });
 
   it("keeps a convention on a tags-only edit and on confirm, even when stored text would be redacted today", () => {

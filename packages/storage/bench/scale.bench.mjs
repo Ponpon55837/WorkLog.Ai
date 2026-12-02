@@ -70,7 +70,7 @@ const NON_EMPTY = {
   "session.detail": (result) => result.events.length > 0,
   "knowledge.list": (result) => result.items.length > 0,
   "knowledge.search.compact": (result) => result.items.length > 0,
-  "knowledge.history": (result) => result.history.length > 0,
+  "knowledge.history": (result) => result.history.items.length > 0,
   "outstanding.list": (result) => result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
@@ -173,7 +173,9 @@ function buildCases(context) {
     },
     {
       name: "knowledge.history",
-      items: 100,
+      budget: "knowledge.history",
+      // The newest 100 of the 150 audit rows plus the one feedback row of k-0-0.
+      items: 101,
       run: () => store.getKnowledgeHistory({ projectRoot: big.root, knowledgeId: refs.knowledge0 }),
     },
     {

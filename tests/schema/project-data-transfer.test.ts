@@ -239,6 +239,7 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
     row.omitted_count = 0;
   }
   if (table === "agent_review_request_items") row.position = 0;
+  if (table === "knowledge_audit") row.sequence = 1;
   if (table === "knowledge_pages" || table === "knowledge_page_versions") {
     row.version = 1;
   }

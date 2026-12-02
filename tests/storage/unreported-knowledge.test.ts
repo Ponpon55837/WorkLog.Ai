@@ -312,7 +312,9 @@ describe("reporting Knowledge after the save", () => {
     });
     const historyCount = (id: string) => {
       const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: id });
-      return history.outcome === "knowledge_history" ? history.history.length + history.feedback.length : -1;
+      return history.outcome === "knowledge_history"
+        ? history.history.items.length + history.feedback.items.length
+        : -1;
     };
     const historyBefore = [historyCount(used), historyCount(wrong)];
     const feedbackBefore = feedbackRows(store, sessionId);
