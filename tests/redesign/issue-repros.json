@@ -18,9 +18,8 @@
     "issue": 651,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-651.test.ts",
-    "name": "#651: a graph walk reaches every changed-file edge and the saved Session link",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-651.test.ts",
+    "name": "#651: a graph walk reaches every changed-file edge and the saved Session link"
   },
   {
     "issue": 616,

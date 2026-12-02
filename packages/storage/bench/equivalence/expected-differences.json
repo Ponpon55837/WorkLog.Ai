@@ -23,15 +23,7 @@
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 591
-      },
-      "S": {},
-      "M": {}
-    }
+    "phase": 1
   },
   "graph (path search)": {
     "allowed": ["old_dropped", "marker_added"],

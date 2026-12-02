@@ -406,7 +406,8 @@ export class GraphBuilder {
       Math.max(cursorRequested ? (options.pageSize ?? options.maxNodes ?? 180) : (options.maxNodes ?? 180), 1),
       500,
     );
-    const edgeLimit = Math.min(Math.max(options.maxEdges ?? 360, 1), 1_000);
+    // At least two so a page always holds a Session's `contains` edge and one relation: the walk never stalls.
+    const edgeLimit = Math.min(Math.max(options.maxEdges ?? 360, 2), 1_000);
 
     if (cursorRequested) {
       const knowledgeBySession = new Map<string, KnowledgeRecord[]>();
@@ -453,12 +454,17 @@ export class GraphBuilder {
         nodes.push(node);
         return true;
       };
+      // A page ends at the edge limit like it ends at the node limit: the cursor resumes at the relation that did not fit,
+      // so no edge is dropped between pages.
+      const edgeRoom = (): boolean => {
+        if (edges.length < edgeLimit) {
+          return true;
+        }
+        edgesTruncated = true;
+        return false;
+      };
       const addEdge = (edge: RecordedEdge): void => {
         if (edgeIds.has(edge.id) || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
-          return;
-        }
-        if (edges.length >= edgeLimit) {
-          edgesTruncated = true;
           return;
         }
         edgeIds.add(edge.id);
@@ -476,8 +482,11 @@ export class GraphBuilder {
           metadata: { rootPath: project.rootPath, status: project.status },
         });
       };
-      const addSessionNode = (session: GraphSession): boolean => {
+      const addSessionNode = (session: GraphSession, withContainsEdge: boolean): boolean => {
         const sessionNodeId = `session:${session.id}`;
+        if (withContainsEdge && !edgeRoom()) {
+          return false;
+        }
         if (
           !addNode({
             id: sessionNodeId,
@@ -495,12 +504,14 @@ export class GraphBuilder {
           return false;
         }
         const projectNodeId = `project:${session.projectId}`;
-        addEdge({
-          id: `contains:${session.projectId}:${session.id}`,
-          from: projectNodeId,
-          to: sessionNodeId,
-          kind: "contains",
-        });
+        if (withContainsEdge) {
+          addEdge({
+            id: `contains:${session.projectId}:${session.id}`,
+            from: projectNodeId,
+            to: sessionNodeId,
+            kind: "contains",
+          });
+        }
         if (!sourceSessionIdSet.has(session.id)) {
           sourceSessionIdSet.add(session.id);
           sourceSessionIds.push(session.id);
@@ -510,6 +521,7 @@ export class GraphBuilder {
       const addFileRelation = (session: GraphSession, file: string): boolean => {
         const fileNodeId = `file:${session.projectId}:${file}`;
         if (
+          !edgeRoom() ||
           !addNode({
             id: fileNodeId,
             kind: "file",
@@ -531,6 +543,7 @@ export class GraphBuilder {
       const addKnowledgeRelation = (item: KnowledgeRecord, parentId: string): boolean => {
         const knowledgeNodeId = `knowledge:${item.id}`;
         if (
+          !edgeRoom() ||
           !addNode({
             id: knowledgeNodeId,
             kind: "knowledge",
@@ -553,6 +566,7 @@ export class GraphBuilder {
       const addEvidenceRelation = (item: GraphEvidenceRow): boolean => {
         const evidenceNodeId = `evidence:${item.id}`;
         if (
+          !edgeRoom() ||
           !addNode({
             id: evidenceNodeId,
             kind: "evidence",
@@ -606,7 +620,7 @@ export class GraphBuilder {
           if (project) {
             addProjectContext(project);
           }
-          if (!addSessionNode(session)) {
+          if (!addSessionNode(session, relationOffset === 0)) {
             break;
           }
 
@@ -661,12 +675,10 @@ export class GraphBuilder {
       }
 
       // A link whose Sessions land on different pages is sent with either page; the client joins pages by node id.
+      // Link edges are not part of the edge limit, so a full page still carries the links of its Sessions. They are bounded by
+      // the links already read for the scope.
       addSessionLinkEdges(sessionLinks, (edge) => {
         if (edgeIds.has(edge.id) || (!nodeIds.has(edge.from) && !nodeIds.has(edge.to))) {
-          return;
-        }
-        if (edges.length >= edgeLimit) {
-          edgesTruncated = true;
           return;
         }
         edgeIds.add(edge.id);
