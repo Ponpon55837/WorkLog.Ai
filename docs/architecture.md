@@ -81,6 +81,48 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | FTS `MATCH`（recall、search、寬鬆搜尋） | 32 個 token | 索引驅動 | 與符合文件數成正比，不隨儲存文字長度重試 |
 | 回傳記錄的 JSON 欄位解析、metadata backfill 預覽、圖譜、時間軸、熱點 | 分頁或日期範圍 | 與合法歷史筆數成正比 | 未另設預算；見 1.6.27 發行說明「未納入」 |
 
+### 有界查詢：固定視窗一覽
+
+有些讀取只看「最新 N 筆」，再在 Node.js 裡過濾。這類固定視窗已逐一列在 `packages/storage/src/query/window-registry.ts`，下表由 `tests/storage/window-registry.test.ts` 與該登錄表逐列比對。後端重新設計（1.8.0，issue #659）以這張表追蹤每個視窗的停止訊號、是否能續讀，以及哪一個階段移除。階段 3 結束時，表中只留下附理由、刻意保留的項目。
+
+<!-- window-registry:start -->
+| 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
+| --- | --- | ---: | --- | --- | --- |
+| `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
+| `page.versions` | `knowledge-page-service.ts` `VERSION_HISTORY_LIMIT` | 50 | 無 | 否 | 階段 1 |
+| `knowledge.appliesTo.scan` | `applies-to-match.ts` `APPLIES_TO_SCAN_LIMIT` | 2,000 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
+| `timeline.sessions` | `timeline-repository.ts` `SESSION_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
+| `timeline.events` | `timeline-repository.ts` `EVENT_LIMIT` | 2,000 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `relatedWork.postings` | `related-work-service.ts` `POSTING_LIMIT` | 1,000 | 舊旗標 | 否 | 階段 2 |
+| `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `knowledge.feedbackHistory` | `knowledge-service.ts` `FEEDBACK_HISTORY_LIMIT` | 100 | 無 | 否 | 階段 1 |
+| `knowledge.auditHistory` | `knowledge-service.ts` `getKnowledgeHistory limit` | 200 | 無 | 否 | 階段 1 |
+| `agentReview.reviewedKnowledge` | `agent-review-service.ts` `REVIEWED_KNOWLEDGE_LIMIT` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
+| `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
+| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 | 無 | 否 | 階段 2 |
+| `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 無 | 否 | 保留 |
+| `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
+| `graph.pathSearch` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 | 無 | 否 | 階段 2，階段 1 加標記 |
+| `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
+<!-- window-registry:end -->
+
+欄位說明：
+
+- **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
+- **可續讀**：呼叫端能否從視窗之後繼續讀。目前只有改用游標的圖譜與知識頁的「之後的 Session」可以。
+- **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
+- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`search.continuation`、`candidates.existingTitles` 是刻意的批次大小或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+
+沒有列入登錄表的上限有兩類：
+
+- 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
+- 圖譜在每一頁讀入全部 Knowledge、Evidence 與 Session 連結，沒有視窗，是整表讀取，在階段 1 改為游標頁（#649）。
+
 ## 設計原則與驗收基準
 
 以下需求來自實際用 MCP 回填既有 handoff 的使用經驗，作為目前版本的設計與驗收基準：

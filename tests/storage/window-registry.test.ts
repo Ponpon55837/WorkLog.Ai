@@ -1,0 +1,83 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { WINDOW_REGISTRY, type WindowEntry } from "../../packages/storage/src/query/window-registry.js";
+
+const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const START = "<!-- window-registry:start -->";
+const END = "<!-- window-registry:end -->";
+
+function declaredLimit(source: string, constant: string): number | undefined {
+  const match = new RegExp(`const ${constant}\\s*=\\s*([0-9_]+)`).exec(source);
+  return match?.[1] === undefined ? undefined : Number(match[1].replaceAll("_", ""));
+}
+
+function renderRow(entry: WindowEntry): string {
+  const signal = { completeness: "completeness", "legacy-flag": "舊旗標", none: "無" }[entry.signal];
+  const removed = entry.removedIn === "kept" ? "保留" : `階段 ${entry.removedIn}`;
+  const marker = entry.markerIn === 1 ? "，階段 1 加標記" : "";
+  const file = entry.file.replace("packages/storage/src/", "");
+  return `| \`${entry.id}\` | \`${file}\` \`${entry.constant}\` | ${entry.limit.toLocaleString("en-US")} | ${signal} | ${entry.resumable ? "是" : "否"} | ${removed}${marker} |`;
+}
+
+function normalize(table: string): string {
+  return table
+    .split("\n")
+    .map((line) =>
+      line
+        .split("|")
+        .map((cell) => cell.trim().replace(/^(:?)-+(:?)$/, "$1---$2"))
+        .join("|"),
+    )
+    .join("\n");
+}
+
+function renderTable(): string {
+  return [
+    "| 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |",
+    "| --- | --- | ---: | --- | --- | --- |",
+    ...WINDOW_REGISTRY.map(renderRow),
+  ].join("\n");
+}
+
+describe("window registry", () => {
+  it("lists each window once, by a unique id", () => {
+    const ids = WINDOW_REGISTRY.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("matches the limit declared in source", () => {
+    for (const entry of WINDOW_REGISTRY) {
+      const source = readFileSync(join(repositoryRoot, entry.file), "utf8");
+      if (entry.expression !== undefined) {
+        expect(source, entry.id).toContain(entry.expression);
+      } else {
+        expect(declaredLimit(source, entry.constant), entry.id).toBe(entry.limit);
+      }
+    }
+  });
+
+  it("gives every silent window a marker in Phase 1, a removal by Phase 2, or a reason to keep it", () => {
+    for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.signal === "none")) {
+      const covered =
+        entry.markerIn === 1 || entry.removedIn === "kept" || (entry.removedIn !== 3 && entry.removedIn <= 2);
+      expect(covered, entry.id).toBe(true);
+    }
+  });
+
+  it("explains every window that is kept", () => {
+    for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.removedIn === "kept")) {
+      expect(entry.reason?.trim().length ?? 0, entry.id).toBeGreaterThan(10);
+    }
+  });
+
+  it("renders the table in docs/architecture.md", () => {
+    const doc = readFileSync(join(repositoryRoot, "docs", "architecture.md"), "utf8");
+    const start = doc.indexOf(START);
+    const end = doc.indexOf(END);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    expect(normalize(doc.slice(start + START.length, end).trim())).toBe(normalize(renderTable()));
+  });
+});
