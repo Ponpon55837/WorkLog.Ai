@@ -202,6 +202,10 @@ export class LaterChangeIndex {
     return low;
   }
 
+  public pathOf(pathId: number): string {
+    return this.paths[pathId]!;
+  }
+
   public indexOfSession(id: string): number | undefined {
     this.sessionIndexById ??= new Map(this.sessions.map((session, index) => [session.id, index]));
     return this.sessionIndexById.get(id);

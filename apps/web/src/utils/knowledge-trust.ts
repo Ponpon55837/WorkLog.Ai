@@ -46,6 +46,14 @@ export function knowledgeStaleNotes(
   };
 }
 
+export function knowledgeChangeGroups(item: Pick<KnowledgeRecord, "possiblyStale">): string[] {
+  const stale = item.possiblyStale;
+  return [
+    ...(stale?.directSessions ? [t("knowledge.directSessions", { count: stale.directSessions })] : []),
+    ...(stale?.areaSessions ? [t("knowledge.areaSessions", { count: stale.areaSessions })] : []),
+  ];
+}
+
 export function appliesToBreadthNotice(result: {
   warnings?: string[];
   appliesToBreadth?: { share: number; sessions: number; broad: boolean };

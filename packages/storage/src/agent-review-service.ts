@@ -952,6 +952,12 @@ export class AgentReviewService {
               possiblyStale: {
                 reason: record.possiblyStale.reason,
                 sessionCount: record.possiblyStale.sessionCount,
+                ...(record.possiblyStale.directSessions !== undefined
+                  ? { directSessions: record.possiblyStale.directSessions }
+                  : {}),
+                ...(record.possiblyStale.areaSessions !== undefined
+                  ? { areaSessions: record.possiblyStale.areaSessions }
+                  : {}),
               },
             }
           : {}),

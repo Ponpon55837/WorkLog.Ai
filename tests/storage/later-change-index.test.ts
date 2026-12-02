@@ -4,14 +4,20 @@ import { join, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeRecord, KnowledgeStaleness } from "../../packages/core/src/index.js";
-import { setAppliesToBudgetProbe, type AppliesToBudget } from "../../packages/storage/src/applies-to-match.js";
 import {
+  createAppliesToBudget,
+  setAppliesToBudgetProbe,
+  type AppliesToBudget,
+} from "../../packages/storage/src/applies-to-match.js";
+import {
+  LaterChangeIndex,
   setStalenessUnitLimits,
   STALENESS_HISTORY_UNIT_LIMIT,
   STALENESS_MATCH_UNIT_LIMIT,
 } from "../../packages/storage/src/later-change-index.js";
 import { normalizePath, pathMatchStrength, type PathContext } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 
 interface StoredSession {
   id: string;
@@ -286,13 +292,15 @@ describe("staleness index", () => {
         expect(item.stalenessUnchecked, `seed ${seed} ${item.title}`).toBeUndefined();
         const expected = referenceStaleness(item, sessions, contexts);
         const label = `seed ${seed} ${item.title} ${JSON.stringify(item.appliesTo)}`;
-        expect(item.possiblyStale, label).toEqual(expected.possiblyStale);
+        expect(withoutChangeLabels(item.possiblyStale), label).toEqual(expected.possiblyStale);
         expect(item.broadChangesSince, label).toEqual(expected.broadChangesSince);
         if (expected.possiblyStale) reasons.add(expected.possiblyStale.reason);
         if (expected.broadChangesSince) broadSeen += 1;
         const single = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: item.id });
         if (single.outcome !== "knowledge_history") throw new Error("Expected the history.");
-        expect(single.knowledge.possiblyStale, `seed ${seed} single ${item.title}`).toEqual(expected.possiblyStale);
+        expect(withoutChangeLabels(single.knowledge.possiblyStale), `seed ${seed} single ${item.title}`).toEqual(
+          expected.possiblyStale,
+        );
         expect(single.knowledge.broadChangesSince, `seed ${seed} single ${item.title}`).toEqual(
           expected.broadChangesSince,
         );
@@ -492,5 +500,15 @@ describe("staleness ceilings", () => {
     expect(cut.outcome === "knowledge" && cut.items[0]!.possiblyStale).toBeFalsy();
     expect(budgets[0]!.exhausted).toBe(true);
     expect(budgets[0]!.units).toBeLessThanOrEqual(budgets[0]!.limit);
+  });
+});
+
+describe("later change index path names", () => {
+  it("gives back the normalized path of each id it handed out", () => {
+    const index = new LaterChangeIndex([{ name: PROJECT_NAME, rootPath: "/work/synthetic" }], createAppliesToBudget());
+    index.add("s1", "Synthetic", "2030-01-01T00:00:00.000Z", JSON.stringify(["src/a.ts", "Lib\\B.ts"]));
+
+    const [first, second] = index.sessions[0]!.pathIds;
+    expect([index.pathOf(first!), index.pathOf(second!)]).toEqual(["src/a.ts", "lib/b.ts"]);
   });
 });

@@ -840,6 +840,10 @@ export interface KnowledgeStaleness {
   paths: string[];
   /** How many later Sessions with at most 20 changed files touched matching paths. */
   sessionCount: number;
+  /** Of `sessionCount`, the Sessions that changed a path this Knowledge mentions. Labels only; never part of the flag decision. */
+  directSessions?: number;
+  /** Of `sessionCount`, the Sessions that changed only other paths its `appliesTo` covers. */
+  areaSessions?: number;
   reason: KnowledgeStalenessReason;
   appliesToBreadth?: KnowledgeAppliesToBreadth;
 }
@@ -3299,15 +3303,18 @@ export interface AgentReviewSessionContext {
   otherDecisionsTruncated?: boolean;
 }
 
+export type KnowledgeChangeScope = "direct" | "area";
+
 export interface AgentReviewLaterSession {
   id: string;
   title: string;
   completedAt: string;
   paths: string[];
+  scope?: KnowledgeChangeScope;
 }
 
 export interface AgentReviewKnowledgeDoubt {
-  possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount">;
+  possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount" | "directSessions" | "areaSessions">;
   contradicted?: { sessionId?: string; sessionTitle?: string; at: string };
 }
 
