@@ -1,5 +1,6 @@
 import {
   batchUpdateOutstandingItemStatusInputSchema,
+  webOutstandingItemIdsQuerySchema,
   webOutstandingItemListQuerySchema,
   updateOutstandingItemStatusInputSchema,
   flattenInputError,
@@ -24,6 +25,24 @@ export const outstandingItemRoutes: Route[] = [
         to: textParam(url, "to"),
       }),
       ({ store }, data) => store.listOutstandingItems(data),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/outstanding-items/ids",
+    handler: validatedRoute(
+      webOutstandingItemIdsQuerySchema,
+      "Invalid outstanding item filters.",
+      ({ url }) => ({
+        projectId: textParam(url, "projectId"),
+        status: textParam(url, "status"),
+        closedBy: textParam(url, "closedBy"),
+        from: textParam(url, "from"),
+        to: textParam(url, "to"),
+        cursor: textParam(url, "cursor"),
+        limit: numberParam(url, "limit"),
+      }),
+      ({ store }, data) => store.listOutstandingItemIds(data),
     ),
   },
   {

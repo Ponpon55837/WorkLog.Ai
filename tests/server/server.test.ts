@@ -1238,6 +1238,23 @@ describe("Work Intelligence REST API", () => {
     const secondItem = remaining.body.items[0];
     if (!secondItem) throw new Error("Expected the remaining pending item.");
 
+    const walked = await requestJson<{
+      outcome: string;
+      itemIds: string[];
+      completeness: { state: string };
+    }>(baseUrl, `/api/outstanding-items/ids?projectId=${project.id}&status=pending&limit=5`);
+    expect(walked).toMatchObject({
+      status: 200,
+      body: { outcome: "outstanding_item_ids", itemIds: [secondItem.id], completeness: { state: "complete" } },
+    });
+    const badCursor = await requestJson<{ outcome: string }>(
+      baseUrl,
+      `/api/outstanding-items/ids?projectId=${project.id}&cursor=not-a-cursor`,
+    );
+    expect(badCursor).toMatchObject({ status: 200, body: { outcome: "invalid_cursor" } });
+    expect((await requestJson(baseUrl, "/api/outstanding-items/ids?limit=5001")).status).toBe(400);
+    expect((await requestJson(baseUrl, "/api/outstanding-items/ids?cursor=bad%20cursor")).status).toBe(400);
+
     const beforeBatchEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
       .outstanding_item_events;
     const batch = await requestJson<{

@@ -62,6 +62,7 @@ import { parseArchitectureDiagram } from "./architecture-diagram.js";
 import { reportPresentationStateSchema } from "./report-presentation.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
+import { cursorSchema } from "./cursor.js";
 export { cursorSchema } from "./cursor.js";
 export { flattenInputError } from "./union-errors.js";
 export {
@@ -508,20 +509,39 @@ const outstandingClosedByFilterSchema = z.preprocess(
   z.array(z.enum(OUTSTANDING_ITEM_CLOSED_BY)).min(1).max(OUTSTANDING_ITEM_CLOSED_BY.length),
 );
 
-export const webOutstandingItemListQuerySchema = outstandingItemListQuerySchema
-  .extend({
-    from: outstandingCalendarDateSchema.optional(),
-    to: outstandingCalendarDateSchema.optional(),
-    closedBy: outstandingClosedByFilterSchema.optional(),
-  })
-  .refine((value) => !value.closedBy || value.status !== "pending", {
-    message: "closedBy applies only to completed or not_needed items.",
-    path: ["closedBy"],
-  })
-  .refine((value) => !value.from || !value.to || value.from <= value.to, {
-    message: "The end date must be on or after the start date.",
-    path: ["to"],
-  });
+const webOutstandingItemFilterShape = {
+  from: outstandingCalendarDateSchema.optional(),
+  to: outstandingCalendarDateSchema.optional(),
+  closedBy: outstandingClosedByFilterSchema.optional(),
+};
+
+/** The rules both list reads share: a closer filter needs a closed status and the date range runs forwards. */
+function refineOutstandingFilters<
+  T extends z.ZodType<{ status: string; closedBy?: unknown; from?: string; to?: string }>,
+>(schema: T): T {
+  return schema
+    .refine((value) => !value.closedBy || value.status !== "pending", {
+      message: "closedBy applies only to completed or not_needed items.",
+      path: ["closedBy"],
+    })
+    .refine((value) => !value.from || !value.to || value.from <= value.to, {
+      message: "The end date must be on or after the start date.",
+      path: ["to"],
+    }) as T;
+}
+
+export const webOutstandingItemListQuerySchema = refineOutstandingFilters(
+  outstandingItemListQuerySchema.extend(webOutstandingItemFilterShape),
+);
+
+/** The same filters without paging, plus the select-all walk's cursor and page size (default and maximum 5,000). */
+export const webOutstandingItemIdsQuerySchema = refineOutstandingFilters(
+  outstandingItemListQuerySchema.omit({ page: true, pageSize: true }).extend({
+    ...webOutstandingItemFilterShape,
+    cursor: cursorSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(5_000).optional(),
+  }),
+);
 
 export const batchUpdateOutstandingItemStatusInputSchema = z
   .object({

@@ -201,7 +201,10 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     }
   }
 
-  /** Ids of every pending item matching the current filters, across all pages. */
+  /**
+   * Ids of every pending item matching the current filters. The walk follows the server's cursor over the item id, which no
+   * write changes, so an item completed meanwhile cannot move another one past a page boundary.
+   */
   async function listAllPendingIds(signal?: AbortSignal): Promise<string[]> {
     const scope = buildListScope(
       projectId.value,
@@ -212,15 +215,24 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
       to.value,
       closedFilter.value,
     );
+    const filter = {
+      projectId: scope.projectId,
+      status: scope.status,
+      closedBy: scope.closedBy,
+      from: scope.from,
+      to: scope.to,
+    };
     const ids = new Set<string>();
-    for (let current = 1; ; current += 1) {
-      const result = await useApi().client.listOutstandingItems(
-        { ...scope, page: current, pageSize: MAX_OUTSTANDING_ITEM_BATCH_SIZE },
-        signal,
-      );
-      if (result.outcome !== "outstanding_items") throw new Error(t("outstanding.couldNotLoadOpenItems"));
-      for (const item of result.items) if (item.status === "pending") ids.add(item.id);
-      if (!result.pageInfo.hasNext) return [...ids];
+    let cursor: string | undefined;
+    for (;;) {
+      const result = await useApi().client.listOutstandingItemIds({ ...filter, cursor }, signal);
+      if (result.outcome !== "outstanding_item_ids") throw new Error(t("outstanding.couldNotLoadOpenItems"));
+      for (const id of result.itemIds) ids.add(id);
+      const { completeness } = result;
+      if (completeness.state === "complete") return [...ids];
+      // A partial read without a cursor cannot be continued, so the selection would silently be short.
+      if (!("nextCursor" in completeness)) throw new Error(t("outstanding.couldNotLoadOpenItems"));
+      cursor = completeness.nextCursor;
     }
   }
 

@@ -527,21 +527,37 @@ const laterPhaseCases = [
   ),
 ];
 
+function stillPending(db, projectId, ids) {
+  const pending = new Set(
+    db
+      .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status = 'pending'")
+      .all(projectId)
+      .map((row) => row.id),
+  );
+  return ids.filter((id) => pending.has(id));
+}
+
+function completeInjected(store, input) {
+  const updated = store.updateOutstandingItemStatus(input.injectedId, "completed");
+  if (updated.outcome !== "outstanding_item_updated") throw new Error("The concurrent completion was not applied.");
+}
+
 /**
- * Select-all as the Web does it today: read the pending list page by page, a concurrent completion happens between the
- * first two reads, then the action applies to the IDs that are still pending. The case injects the completion itself.
+ * Select-all with a concurrent completion between the first two reads; the action then applies to the IDs that are still
+ * pending. The old Web read the list page by page (OFFSET moves when an item leaves the filter, so one item is never read);
+ * the branch follows the ID cursor. The case injects the completion itself.
  */
-const selectAllCase = both(
-  "outstanding.selectAll",
-  1,
-  "set",
-  (db) => {
+const selectAllCase = {
+  name: "outstanding.selectAll",
+  sincePhase: 1,
+  compare: "set",
+  select: (db) => {
     const project = projectWithMostPending(db);
     if (!project) return undefined;
     const injectedId = firstPendingItem(db, project.id);
     return injectedId ? { projectId: project.id, injectedId } : undefined;
   },
-  (store, input, { db }) => {
+  base: (store, input, { db }) => {
     const ids = [];
     for (let page = 1; ; page += 1) {
       const result = rows(
@@ -550,22 +566,28 @@ const selectAllCase = both(
       if (page === 1) {
         if (result.items[0]?.id !== input.injectedId)
           throw new Error("The injected item is not the first pending item.");
-        const updated = store.updateOutstandingItemStatus(input.injectedId, "completed");
-        if (updated.outcome !== "outstanding_item_updated")
-          throw new Error("The concurrent completion was not applied.");
+        completeInjected(store, input);
       }
       for (const item of result.items) ids.push(item.id);
       if (!result.pageInfo.hasNext) break;
     }
-    const pending = new Set(
-      db
-        .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status = 'pending'")
-        .all(input.projectId)
-        .map((row) => row.id),
-    );
-    return { ids: ids.filter((id) => pending.has(id)), facts: { injected: 1 } };
+    return { ids: stillPending(db, input.projectId, ids), facts: { injected: 1 } };
   },
-);
+  branch: (store, input, { db }) => {
+    const ids = [];
+    let cursor;
+    for (let page = 1; ; page += 1) {
+      const result = rows(
+        store.listOutstandingItemIds({ projectId: input.projectId, status: "pending", limit: PAGE, cursor }),
+      );
+      if (page === 1) completeInjected(store, input);
+      for (const id of result.itemIds) ids.push(id);
+      if (result.completeness.state === "complete") break;
+      cursor = result.completeness.nextCursor;
+    }
+    return { ids: stillPending(db, input.projectId, ids), facts: { injected: 1 } };
+  },
+};
 
 const WALK_PAGE = 20;
 const FAR_FUTURE = "2999-01-01T00:00:00.000Z";

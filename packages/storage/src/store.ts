@@ -153,8 +153,10 @@ import type {
   OutstandingItem,
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
+  ListOutstandingItemIdsInput,
   ListOutstandingItemsInput,
   OutstandingItemEventSource,
+  OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
   OutstandingItemStatus,
   UpdateOutstandingItemStatusResult,
@@ -1494,6 +1496,11 @@ export class WorkIntelligenceStore {
 
   public listOutstandingItems(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     return this.outstandingItems.list(input);
+  }
+
+  /** Item IDs in ID order for a select-all walk; `completeness.nextCursor` continues it. */
+  public listOutstandingItemIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {
+    return this.outstandingItems.listIds(input);
   }
 
   public batchUpdateOutstandingItemStatus(

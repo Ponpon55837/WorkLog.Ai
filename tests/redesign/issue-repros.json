@@ -10,9 +10,8 @@
     "issue": 653,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-653.test.ts",
-    "name": "#653: select-all keeps the item that was pending when the list was first read",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-653.test.ts",
+    "name": "#653: select-all keeps the item that was pending when the list was first read"
   },
   {
     "issue": 651,

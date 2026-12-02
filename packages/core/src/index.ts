@@ -356,6 +356,18 @@ export type OutstandingItemListQueryResult =
   | OutstandingItemListResult
   | { outcome: "skipped"; projectId?: string; projectRoot?: string; projectStatus: PolicyStatus; reason?: string };
 
+/** The list's filters without paging; `cursor` continues a walk and `limit` caps one page (default and maximum 5,000). */
+export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page" | "pageSize"> & {
+  cursor?: string;
+  limit?: number;
+};
+
+/** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that kept matching. */
+export type OutstandingItemIdsResult =
+  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness }
+  | { outcome: "invalid_cursor"; reason: string }
+  | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
+
 export interface UpdateOutstandingItemStatusInput {
   itemId: string;
   status: OutstandingItemStatus;

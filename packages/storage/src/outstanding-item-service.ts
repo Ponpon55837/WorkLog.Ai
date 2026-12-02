@@ -4,10 +4,12 @@ import type {
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
   FinalizeSessionInput,
+  ListOutstandingItemIdsInput,
   ListOutstandingItemsInput,
   OutstandingItem,
   OutstandingItemClosedBy,
   OutstandingItemEventSource,
+  OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
   OutstandingItemRejectionCode,
   OutstandingItemRejectionReason,
@@ -33,6 +35,9 @@ import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { createPageInfo } from "./pagination.js";
+import type { CursorFilterValue } from "./query/cursor-codec.js";
+import { runKeyset } from "./query/keyset.js";
+import { OUTSTANDING_BY_ID } from "./query/keyset-specs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export interface OutstandingItemFocus {
@@ -216,7 +221,12 @@ export class OutstandingItemService {
     private readonly dependencies: OutstandingItemDependencies,
   ) {}
 
-  public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
+  /** The tracked project, status, closer and date filter that `list` and `listIds` share. */
+  private resolveScope(
+    input: Omit<ListOutstandingItemsInput, "page" | "pageSize">,
+  ):
+    | { where: string; params: Array<string | number>; projectId?: string }
+    | Extract<OutstandingItemListQueryResult, { outcome: "skipped" }> {
     let projectId = input.projectId;
     if (input.projectRoot) {
       const policy = this.dependencies.checkProjectRoot(input.projectRoot);
@@ -261,6 +271,13 @@ export class OutstandingItemService {
       ...(input.from ? [calendarDayBound(input.from)] : []),
       ...(input.to ? [calendarDayBound(input.to, true)] : []),
     ];
+    return { where, params, ...(projectId ? { projectId } : {}) };
+  }
+
+  public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
+    const scope = this.resolveScope(input);
+    if ("outcome" in scope) return scope;
+    const { where, params } = scope;
     const total = (this.db.prepare(baseSelect(where, "COUNT(*) AS count")).get(...params) as { count: number }).count;
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     const rows = this.db
@@ -269,6 +286,38 @@ export class OutstandingItemService {
       )
       .all(...params, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
     return { outcome: "outstanding_items", items: rows.map(toOutstandingItem), pageInfo };
+  }
+
+  /**
+   * Item IDs for a select-all that must reach every item still matching at the end. The order is the item ID, which no write
+   * changes, so completing or reopening other items between two pages cannot move a matching item across the cursor.
+   */
+  public listIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {
+    const scope = this.resolveScope(input);
+    if ("outcome" in scope) return scope;
+    // The cursor is bound to the filter as resolved here: a root and its project id name the same walk.
+    const filter: Record<string, CursorFilterValue> = {
+      projectId: scope.projectId ?? null,
+      status: input.status ?? "pending",
+      closedBy: [...new Set(input.closedBy ?? [])],
+      from: input.from ?? null,
+      to: input.to ?? null,
+    };
+    const page = runKeyset(
+      this.db,
+      OUTSTANDING_BY_ID,
+      { cursor: input.cursor, limit: input.limit, filter },
+      (plan) => ({
+        sql: `${baseSelect(scope.where, "i.id AS id")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [...scope.params, ...plan.whereParameters],
+      }),
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    return {
+      outcome: "outstanding_item_ids",
+      itemIds: page.items.map((row) => row.id),
+      completeness: page.completeness,
+    };
   }
 
   public hasPending(projectId: string, excludeSourceSessionId?: string): boolean {

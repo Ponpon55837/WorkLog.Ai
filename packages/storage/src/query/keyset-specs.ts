@@ -32,7 +32,7 @@ export interface KnowledgeKeyRow {
   readonly id: string;
 }
 
-/** @internal test-only until the select-all ID walk (P1-3). */
+/** The ID of an outstanding item. */
 export interface OutstandingKeyRow {
   readonly id: string;
 }
@@ -88,7 +88,7 @@ export const KNOWLEDGE_BY_CREATED: KeysetSpec<KnowledgeKeyRow> = {
   maxLimit: 100,
 };
 
-/** @internal test-only until the select-all ID walk (P1-3). Walk order of outstanding items: the primary key. */
+/** Walk order of outstanding items: the primary key. */
 export const OUTSTANDING_BY_ID: KeysetSpec<OutstandingKeyRow> = {
   name: "outstanding.ids",
   version: 1,

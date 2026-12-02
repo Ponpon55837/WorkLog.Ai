@@ -295,29 +295,20 @@ describe("outstanding items store", () => {
     expect(listReads() - before).toBeLessThanOrEqual(2);
   });
 
-  it("lists the pending ids of every page for the current filters", async () => {
-    const pageOf = (page: number) => ({
-      outcome: "outstanding_items",
-      items: Array.from({ length: page === 3 ? 20 : 100 }, (_, index) => ({
-        ...outstandingItem,
-        id: `item-${page}-${index}`,
-      })),
-      pageInfo: {
-        page,
-        pageSize: 100,
-        total: 220,
-        totalPages: 3,
-        from: 1,
-        to: 100,
-        hasPrevious: page > 1,
-        hasNext: page < 3,
-        truncated: false,
-      },
-    });
+  it("walks the ID cursor to list every pending id for the current filters", async () => {
+    const pageOf = (cursor: string | null) => {
+      const page = cursor === null ? 1 : Number(cursor.replace("c", ""));
+      return {
+        outcome: "outstanding_item_ids",
+        itemIds: Array.from({ length: page === 3 ? 20 : 100 }, (_, index) => `item-${page}-${index}`),
+        completeness:
+          page === 3 ? { state: "complete" } : { state: "partial", reason: "limit", nextCursor: `c${page + 1}` },
+      };
+    };
     harness.setResponder((request) =>
-      isPendingTotalRead(request) || request.url.pathname !== "/api/outstanding-items"
-        ? responder(request)
-        : pageOf(Number(request.url.searchParams.get("page"))),
+      request.url.pathname === "/api/outstanding-items/ids"
+        ? pageOf(request.url.searchParams.get("cursor"))
+        : responder(request),
     );
     const store = useOutstandingItemsStore();
     store.projectId = "project-1";
@@ -327,13 +318,21 @@ describe("outstanding items store", () => {
     const ids = await store.listAllPendingIds(controller.signal);
 
     expect(ids).toHaveLength(220);
-    const reads = harness.calls.filter(
-      (call) => call.url.pathname === "/api/outstanding-items" && call.url.searchParams.get("pageSize") === "100",
-    );
-    expect(reads.map((call) => call.url.searchParams.get("page"))).toEqual(["1", "2", "3"]);
+    const reads = harness.calls.filter((call) => call.url.pathname === "/api/outstanding-items/ids");
+    expect(reads.map((call) => call.url.searchParams.get("cursor"))).toEqual([null, "c2", "c3"]);
     expect(reads.every((call) => call.signal === controller.signal)).toBe(true);
     expect(reads.every((call) => call.url.searchParams.get("projectId") === "project-1")).toBe(true);
     expect(reads.every((call) => call.url.searchParams.get("status") === "pending")).toBe(true);
     expect(reads.every((call) => call.url.searchParams.get("from") === "2026-09-01")).toBe(true);
+    expect(harness.calls.some((call) => call.url.searchParams.get("pageSize") === "100")).toBe(false);
+  });
+
+  it("fails the select-all when the walk ends without being complete", async () => {
+    harness.setResponder((request) =>
+      request.url.pathname === "/api/outstanding-items/ids"
+        ? { outcome: "outstanding_item_ids", itemIds: ["a"], completeness: { state: "partial", reason: "limit" } }
+        : responder(request),
+    );
+    await expect(useOutstandingItemsStore().listAllPendingIds()).rejects.toThrow();
   });
 });

@@ -1,6 +1,8 @@
 import type {
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
+  ListOutstandingItemIdsInput,
+  OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
   UpdateOutstandingItemStatusInput,
   UpdateOutstandingItemStatusResult,
@@ -13,6 +15,7 @@ export interface OutstandingItemsApi {
     input: BatchUpdateOutstandingItemStatusInput,
     signal?: AbortSignal,
   ): Promise<BatchUpdateOutstandingItemStatusResult>;
+  listOutstandingItemIds(input: ListOutstandingItemIdsInput, signal?: AbortSignal): Promise<OutstandingItemIdsResult>;
   listOutstandingItems(
     options?: OutstandingItemsRequest,
     signal?: AbortSignal,
@@ -35,6 +38,21 @@ export function createOutstandingItemsApi(client: ApiTransport): OutstandingItem
           pageSize: options.pageSize === "all" ? 0 : options.pageSize,
           from: options.from,
           to: options.to,
+        }),
+        { signal },
+      );
+    },
+
+    listOutstandingItemIds(input: ListOutstandingItemIdsInput, signal?: AbortSignal) {
+      return client.request<OutstandingItemIdsResult>(
+        appendQuery("/api/outstanding-items/ids", {
+          projectId: input.projectId,
+          status: input.status,
+          closedBy: input.closedBy?.join(","),
+          from: input.from,
+          to: input.to,
+          cursor: input.cursor,
+          limit: input.limit,
         }),
         { signal },
       );

@@ -166,8 +166,9 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session |
 | GET      | `/api/context`                                   | Agent context query（含 `pendingRequests`：等待 Agent 的報告整理與 metadata 回補請求）；形狀與 MCP `work_get_context` 相同，帶 `projectRoot` 時專案只在頂層 `project` 出現、`projects` 為空，`omitted` 是精簡指標 |
 | GET      | `/api/outstanding-items`                         | 分頁列出 tracked 專案的未結項；可帶 `projectId`、`status`、`page`、`pageSize`              |
+| GET      | `/api/outstanding-items/ids`                     | 依項目 ID 順序列出符合篩選的項目 ID（「全選」用）；可帶同一組篩選、`cursor`、`limit`（至多 5,000） |
 | PATCH    | `/api/outstanding-items/:itemId`                 | Web 更新未結項狀態（pending／completed／not_needed），追加狀態稽核紀錄                   |
-| PATCH    | `/api/outstanding-items/batch`                   | 一次更新 1–100 個不同項目；整批同一交易、逐筆稽核，可帶 expectedStatus 保護復原 |
+| PATCH    | `/api/outstanding-items/batch`                   | 一次更新 1–100 個不同項目；整批同一交易、逐筆稽核，可帶 expectedStatus 保護復原；項目已被改過時整批回傳 `409` 並列出 `invalidItemIds`，Web 排除這些 ID 後重送並在提示中計為略過 |
 | GET      | `/api/search?q=...`                              | Work history search（與 MCP `work_recall` 同一個排序引擎，只查 Session，最多 20 筆；可帶 `from`／`to`）   |
 | GET      | `/api/backfill/metadata/preview?projectRoot=...` | 唯讀掃描 metadata 缺口                                                                 |
 | GET/POST | `/api/backfill/metadata-requests`                | 建立或查詢 Agent metadata 回補請求                                                     |
@@ -204,6 +205,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 - 每筆資料帶穩定 `id`、文字、狀態、來源 Session id／標題、專案及建立／更新時間。來源 Session 被作廢後不再出現在清單中。
 - `from`／`to` 是來源 Session 完成日期的含首尾日篩選（`YYYY-MM-DD`，伺服器時區）；非法日曆日期或倒置範圍回傳 `400 invalid_input`。MCP 既有清單參數保持不變。
 - 已完成與不再需要的項目帶選填的 `closedBy`，由讓它進入目前狀態的最新稽核事件推得：`source_session`（Agent 更新來源 Session 自己的 nextSteps 時移除）、`later_session`（其他 Session 的 finalize 結案）、`user`（Web 操作，包含在 Web 編輯 Session 工作摘要而移除；雖記錄該 Session 為 actor，但視為人的決定）、`cleanup_review`（Agent 提交整理判定時直接結案，稽核事件 source 為 `agent`，連到 request 與 proposal；使用者可在 Web 重新開啟）、`migration`（遷移回填）。待處理項目與找不到事件者沒有此欄位。`GET` 可帶 `closedBy`（單一值或逗號分隔的多個值，例如 `later_session,user`）只保留這些結案方式；未知值、重複空值，或搭配 `status=pending` 回傳 `400 invalid_input`。MCP 清單不接受此參數，只回傳欄位。
+- `GET /api/outstanding-items/ids` 使用 `GET /api/outstanding-items` 的篩選（`projectId`、`status`、`closedBy`、`from`、`to`），不分頁，回傳 `{ outcome: "outstanding_item_ids", itemIds, completeness }`，依項目 ID 排序。ID 不會被任何寫入改變，所以「全選」跟著 `completeness.nextCursor` 讀到 `complete` 時，中途被別處完成的項目不會讓其他項目漏掉；走到一半才新增的項目可能不在其中，需要重新全選。`cursor` 綁定篩選，換篩選或亂寫的 cursor 回傳 `{ outcome: "invalid_cursor", reason }`（200）。整理請求保護的項目仍會列出：保護只限制 Agent 的寫入，Web 人工更新照舊可用。
 - Web 可呼叫 `PATCH /api/outstanding-items/:itemId`，JSON body 為 `{ "status": "completed" }`、`{ "status": "not_needed" }` 或 `{ "status": "pending" }`。狀態轉換會追加稽核事件；恢復為 `pending` 可重新開啟。這個 API 不提供建立或刪除項目的能力。
 - 專案不是 tracked 時回傳 `skipped`；無效的篩選或狀態回傳 `400 invalid_input`。找不到項目回傳 `not_found`，不揭露其他專案是否曾有該項目。
 - `PATCH /api/outstanding-items/batch` body 為 `{ "itemIds": ["id1", "id2"], "status": "completed" }`。ID 必須非空且不重複，每批最多 100；不存在或來源已作廢時整批回傳 `400 invalid_input`。含未啟用記錄的專案時整批 `skipped`，不讀內容、不部分更新。成功回傳 `outstanding_items_updated`，`updatedItemIds` 僅包含實際變更者；相同狀態不新增稽核。
