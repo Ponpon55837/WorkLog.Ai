@@ -1,0 +1,100 @@
+name: Scale bench
+
+# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). Never part of main's PR time.
+# GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
+# the M tier runs on branch pushes and the L tier runs when the head commit message contains [scale-l].
+# After the merge, narrow `push` to `pull_request` with the same paths.
+on:
+  push:
+    branches: [claude/backend-redesign-1.8]
+    paths:
+      - packages/storage/**
+      - packages/core/**
+      - packages/schema/**
+      - .github/workflows/scale-bench.yml
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Tiers to run (S,M or S,L)
+        type: choice
+        options: ["S,M", "S,L"]
+        default: "S,M"
+
+concurrency:
+  group: scale-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scale-m:
+    name: Scale tiers S and M
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,M')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - run: pnpm run test:performance:scale -- --tier=S,M --report=scale-report-m.json
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-report-m
+          path: scale-report-m.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  scale-l:
+    name: Scale tiers S and L
+    if: >-
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[scale-l]')) ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - run: pnpm run test:performance:scale -- --tier=S,L --report=scale-report-l.json
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-report-l
+          path: scale-report-l.json
+          if-no-files-found: warn
+          retention-days: 30
