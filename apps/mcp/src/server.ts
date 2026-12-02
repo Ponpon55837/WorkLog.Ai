@@ -1301,7 +1301,7 @@ export function createWorkIntelligenceMcpServer(
     schema: saveKnowledgePageInputSchema,
     validationNotes: [
       "Each section must cite at least one source Session, unless its content is exactly 資料不足 and sourceSessionIds is empty.",
-      "The merged page is limited to 12 sections and 8,000 content characters; remove what no longer holds first, then offer a custom page; never shorten still-true text.",
+      "The merged page is limited to 12 sections and 8,000 content characters; split only when this save is refused: remove what no longer holds, then offer a custom page; never shorten still-true text.",
       "Pass sections, or upsertSections and/or removeHeadings (with reviewToken), never both.",
     ],
     annotations: ADDITIVE_IDEMPOTENT,

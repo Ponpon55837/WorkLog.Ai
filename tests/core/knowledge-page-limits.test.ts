@@ -67,10 +67,14 @@ describe("knowledgePageLimits", () => {
 });
 
 describe("KNOWLEDGE_PAGE_SPLIT_GUIDANCE", () => {
-  it("removes what no longer belongs before proposing a custom page, and never shortens still-true text", () => {
-    const remove = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("First drop outdated text");
-    const split = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("then ask the user before moving these to a custom page");
-    expect(remove).toBe(0);
+  it("splits only after a refused save, removes outdated text first, and never shortens still-true text", () => {
+    const hint = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("keep saving");
+    const refused = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("a save is refused for size");
+    const remove = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("dropping outdated text");
+    const split = KNOWLEDGE_PAGE_SPLIT_GUIDANCE.indexOf("ask the user before a custom page");
+    expect(hint).toBeGreaterThanOrEqual(0);
+    expect(refused).toBeGreaterThan(hint);
+    expect(remove).toBeGreaterThan(refused);
     expect(split).toBeGreaterThan(remove);
     expect(KNOWLEDGE_PAGE_SPLIT_GUIDANCE).toContain("Never trim true text.");
   });
