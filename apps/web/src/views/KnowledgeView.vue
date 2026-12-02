@@ -51,6 +51,7 @@ import { useKnowledgeKindCountsStore } from "../stores/knowledge-kind-counts";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { knowledgeKindLabels, knowledgeStatusLabels, listPageSizeOptions } from "../utils/labels";
+import { stalenessUncheckedCount } from "../utils/knowledge-trust";
 import { knowledgeKindVisual } from "../utils/status";
 import { filterChip } from "../utils/filter-chips";
 import { t } from "../i18n";
@@ -176,6 +177,7 @@ const knowledgeFilterChips = computed(() => {
   }
   return chips;
 });
+const stalenessUncheckedOnPage = computed(() => stalenessUncheckedCount(knowledgeItems.value));
 const isAgentView = computed(() => reviewFilter.value === "agent");
 const selectedProjectRoot = computed(
   () => trackedProjects.value.find((project) => project.id === knowledgeProjectId.value)?.rootPath,
@@ -398,6 +400,13 @@ onBeforeUnmount(() => {
     data-testid="knowledge-search-incomplete"
   >
     {{ t("common.searchSkippedRecords", { count: knowledgeSkippedRecords }) }}
+  </UiFlash>
+  <UiFlash
+    v-if="tab === 'list' && !isAgentView && stalenessUncheckedOnPage > 0"
+    tone="attention"
+    data-testid="knowledge-staleness-unchecked-notice"
+  >
+    {{ t("knowledge.stalenessUncheckedNotice", { count: stalenessUncheckedOnPage }) }}
   </UiFlash>
 
   <KnowledgeCandidateEditorDialog :project-root="selectedProjectRoot" />

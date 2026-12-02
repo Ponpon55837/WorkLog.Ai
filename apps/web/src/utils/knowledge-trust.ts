@@ -54,6 +54,13 @@ export function knowledgeChangeGroups(item: Pick<KnowledgeRecord, "possiblyStale
   ];
 }
 
+/** Counts the records whose staleness check did not finish; a record that is also possibly stale is already flagged. */
+export function stalenessUncheckedCount(
+  items: readonly Pick<KnowledgeRecord, "stalenessUnchecked" | "possiblyStale">[],
+): number {
+  return items.filter((item) => item.stalenessUnchecked && !item.possiblyStale).length;
+}
+
 export function appliesToBreadthNotice(result: {
   warnings?: string[];
   appliesToBreadth?: { share: number; sessions: number; broad: boolean };

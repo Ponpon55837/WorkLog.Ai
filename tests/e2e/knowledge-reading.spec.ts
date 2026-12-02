@@ -209,6 +209,124 @@ test.describe("Knowledge reading", () => {
     await expect(row).not.toContainText("#mooring");
   });
 
+  for (const theme of ["dark", "light"] as const) {
+    for (const width of [1280, 375]) {
+      test(`shows staleness not checked on the row and above the page ${theme} ${width} @cross-browser`, async ({
+        page,
+        request,
+      }) => {
+        const suffix = `${theme}${width}${harbor.id.slice(0, 6)}`;
+        const titles = {
+          unchecked: `Fictional unchecked tide habit ${suffix}`,
+          both: `Fictional doubly flagged tide habit ${suffix}`,
+          plain: `Fictional checked tide habit ${suffix}`,
+        };
+        for (const [name, title] of Object.entries(titles)) {
+          const created = await request.post("/api/knowledge", {
+            data: {
+              projectRoot: harbor.root,
+              idempotencyKey: `knowledge-staleness-${name}-${suffix}`,
+              kind: "pattern",
+              title,
+              body: "Read the tide table before leaving the pier and note the slack water window.",
+            },
+          });
+          expect(created.ok()).toBeTruthy();
+        }
+        const archivedTitle = `Fictional archived tide habit ${suffix}`;
+        const archived = await request.post("/api/knowledge", {
+          data: {
+            projectRoot: harbor.root,
+            idempotencyKey: `knowledge-staleness-archived-${suffix}`,
+            kind: "pattern",
+            title: archivedTitle,
+            body: "Archived note about an old tide table.",
+          },
+        });
+        const archivedId = ((await archived.json()) as { knowledge: { id: string } }).knowledge.id;
+        expect(
+          (
+            await request.patch(`/api/knowledge/${archivedId}`, {
+              data: { projectRoot: harbor.root, status: "archived" },
+            })
+          ).ok(),
+        ).toBeTruthy();
+
+        await page.route("**/api/knowledge?*", async (route) => {
+          const response = await route.fetch();
+          const body = (await response.json()) as { items: { title: string }[] };
+          body.items = body.items.map((item) => {
+            if (item.title === titles.unchecked || item.title === archivedTitle) {
+              return { ...item, stalenessUnchecked: true };
+            }
+            if (item.title === titles.both) {
+              return {
+                ...item,
+                stalenessUnchecked: true,
+                possiblyStale: {
+                  sessionId: "fictional-session",
+                  sessionTitle: "Fictional tide change",
+                  completedAt: "2030-01-02T00:00:00.000Z",
+                  paths: ["docs/tides.md"],
+                  sessionCount: 1,
+                  reason: "applies_to_changed",
+                },
+              };
+            }
+            return item;
+          });
+          await route.fulfill({ response, json: body });
+        });
+        await page.addInitScript((value: string) => localStorage.setItem("work-intelligence:theme", value), theme);
+        await page.setViewportSize({ width, height: 900 });
+
+        await page.goto(`/knowledge/list?project=${harbor.id}&q=${encodeURIComponent(`tide habit ${suffix}`)}`);
+        const row = (title: string) => page.getByTestId("knowledge-row").filter({ hasText: title });
+        const unchecked = row(titles.unchecked);
+        await expect(unchecked).toBeVisible();
+        await expect(unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
+        await expect(unchecked.getByTestId("knowledge-staleness-unchecked")).toHaveText(
+          tt("knowledge.stalenessUncheckedReason"),
+        );
+        await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveText(
+          tt("knowledge.stalenessUncheckedNotice", { count: 1 }),
+        );
+
+        const both = row(titles.both);
+        await expect(both.getByText(tt("status.possiblyStale"), { exact: true })).toBeVisible();
+        await expect(both.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
+        await expect(both.getByTestId("knowledge-staleness-unchecked")).toHaveCount(0);
+        const plain = row(titles.plain);
+        await expect(plain).toBeVisible();
+        await expect(plain.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
+        await expect(plain.getByTestId("knowledge-staleness-unchecked")).toHaveCount(0);
+
+        const title = unchecked.getByText(titles.unchecked, { exact: true });
+        const label = unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true });
+        const [titleBox, labelBox, rowBox] = await Promise.all([
+          title.boundingBox(),
+          label.boundingBox(),
+          unchecked.boundingBox(),
+        ]);
+        expect(titleBox!.width).toBeGreaterThan(80);
+        expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+        await page.goto(
+          `/knowledge/list?project=${harbor.id}&status=archived&q=${encodeURIComponent(`tide habit ${suffix}`)}`,
+        );
+        const archivedRow = row(archivedTitle);
+        await expect(archivedRow.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
+        await expect(archivedRow.getByTestId("knowledge-staleness-unchecked")).toBeVisible();
+
+        await page.unroute("**/api/knowledge?*");
+        await page.goto(`/knowledge/list?project=${harbor.id}&q=${encodeURIComponent(titles.plain)}`);
+        await expect(row(titles.plain)).toBeVisible();
+        await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveCount(0);
+      });
+    }
+  }
+
   test("creates a custom page in a project chosen inside the dialog", async ({ page, request }) => {
     await page.goto("/knowledge/pages");
     const create = page.getByRole("button", { name: tt("knowledge.customKnowledgePage") });

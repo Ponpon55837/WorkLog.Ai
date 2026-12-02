@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.28] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.28.md).
+
+### Fixed
+
+- The Web Knowledge list now shows when a record's staleness check did not finish (#641). Records with `stalenessUnchecked` (the match budget ran out, or an `appliesTo` entry was skipped) looked exactly like records that were checked and unchanged, so they read as still valid. They now carry a **Staleness not checked** label (attention tone) in the place of **Possibly stale**, with a visible explanation, and the list shows a notice counting such records on the current page; a record that is also possibly stale shows only **Possibly stale**, and archived records show it too. No API, MCP or schema change (schema stays 46); there is no filter or cross-page count for it.
+
 ## [1.7.27] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.27.md).

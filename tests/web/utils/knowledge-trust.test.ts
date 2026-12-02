@@ -3,6 +3,7 @@ import {
   appliesToBreadthNotice,
   knowledgeChangeGroups,
   knowledgeStaleNotes,
+  stalenessUncheckedCount,
   trustCells,
 } from "../../../apps/web/src/utils/knowledge-trust.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
@@ -92,5 +93,26 @@ describe("knowledge change groups", () => {
     ]);
     expect(knowledgeChangeGroups(stale({}))).toEqual([]);
     expect(knowledgeChangeGroups({})).toEqual([]);
+  });
+});
+
+describe("staleness unchecked count", () => {
+  const stale = {
+    sessionId: "s1",
+    sessionTitle: "Change",
+    completedAt: "2026-01-01T00:00:00.000Z",
+    paths: ["src/a.ts"],
+    sessionCount: 1,
+    reason: "applies_to_changed" as const,
+  };
+
+  it("counts only the records on the given page that carry the flag", () => {
+    expect(stalenessUncheckedCount([])).toBe(0);
+    expect(stalenessUncheckedCount([{}, {}])).toBe(0);
+    expect(stalenessUncheckedCount([{ stalenessUnchecked: true }, {}, { stalenessUnchecked: true }])).toBe(2);
+  });
+
+  it("leaves out a record already shown as possibly stale", () => {
+    expect(stalenessUncheckedCount([{ stalenessUnchecked: true, possiblyStale: stale }])).toBe(0);
   });
 });
