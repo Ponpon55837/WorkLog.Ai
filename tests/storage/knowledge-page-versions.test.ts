@@ -110,4 +110,17 @@ describe("page version list and by-ID read", () => {
     expect(f.store.listVersionSummaries({ pageId }).outcome).not.toBe("knowledge_page_version_list");
     expect(f.store.getKnowledgePageVersion({ pageId, versionId: "rv-2" }).outcome).not.toBe("knowledge_page_version");
   });
+
+  it("refuses a cursor whose version row was renumbered by an import", () => {
+    const { f, pageId } = pageWithVersions(60);
+    const full = f.store.listKnowledgePageVersions(pageId);
+    const cursor = full.outcome === "knowledge_page_versions" ? cursorOf(full.completeness) : undefined;
+    if (cursor === undefined) throw new Error("expected partial");
+    // The row the cursor stood on (version 11) now carries another number.
+    f.db.prepare("UPDATE knowledge_page_versions SET version = 1000 WHERE page_id = ? AND version = 11").run(pageId);
+    expect(f.store.listVersionSummaries({ pageId, cursor })).toMatchObject({
+      outcome: "invalid_cursor",
+      reason: "version_renumbered",
+    });
+  });
 });

@@ -1121,7 +1121,7 @@ export class KnowledgePageService {
                WHERE id IN (SELECT value FROM json_each(?)) AND voided_at IS NULL ORDER BY completed_at DESC`,
             )
             .all(JSON.stringify(cited)) as Array<{ id: string; title: string }>);
-    const completeness = completenessAfter(this.db, pageId, versions[versions.length - 1]?.version);
+    const completeness = completenessAfter(this.db, pageId, versions[versions.length - 1]);
     return { outcome: "knowledge_page_versions", page, versions, versionCount, sources, completeness };
   }
 

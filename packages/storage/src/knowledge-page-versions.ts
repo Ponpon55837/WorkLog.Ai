@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Completeness, KnowledgePageVersionSummary } from "@work-intelligence/core";
 import { COMPLETE } from "@work-intelligence/core";
+import { decodeCursor } from "./query/cursor-codec.js";
 import { cursorForRow, readDatabaseId, runKeyset, type KeysetSpec } from "./query/keyset.js";
 
 const VERSION_PAGE_DEFAULT = 50;
@@ -16,11 +17,15 @@ interface SummaryRow {
   content_chars: number;
 }
 
-/** One page's versions, newest first. `version` is unique per page, so it is the whole key. */
+/** One page's versions, newest first. */
 const PAGE_VERSIONS_BY_VERSION: KeysetSpec<SummaryRow> = {
   name: "page.versions",
-  version: 1,
-  columns: [{ sql: "v.version", direction: "desc", kind: "integer", read: (row) => row.version }],
+  version: 2,
+  columns: [
+    { sql: "v.version", direction: "desc", kind: "integer", read: (row) => row.version },
+    // The row ID is the identity of a version: an import renumbers `version`, so a cursor also proves which row it stood on.
+    { sql: "v.id", direction: "desc", kind: "id", read: (row) => row.id },
+  ],
   defaultLimit: VERSION_PAGE_DEFAULT,
   maxLimit: VERSION_PAGE_MAX,
 };
@@ -35,6 +40,21 @@ export function readVersionSummaries(
   pageId: string,
   request: { cursor?: string; limit?: number },
 ): VersionSummaryPage {
+  if (request.cursor !== undefined) {
+    const decoded = decodeCursor(request.cursor, {
+      name: PAGE_VERSIONS_BY_VERSION.name,
+      version: PAGE_VERSIONS_BY_VERSION.version,
+      kinds: ["integer", "id"],
+    });
+    if (typeof decoded !== "string") {
+      const [version, id] = decoded.values;
+      const row = db
+        .prepare("SELECT version FROM knowledge_page_versions WHERE id = ? AND page_id = ?")
+        .get(id!, pageId) as { version: number } | undefined;
+      // The version the cursor stood on was renumbered or removed: a resumed walk could skip or repeat versions.
+      if (row?.version !== version) return { outcome: "invalid_cursor", reason: "version_renumbered" };
+    }
+  }
   const page = runKeyset(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
     sql: `SELECT v.id, v.version, v.title, v.author, v.created_at,
                    json_array_length(v.sections_json) AS section_count, length(v.sections_json) AS content_chars
@@ -57,11 +77,15 @@ export function readVersionSummaries(
 }
 
 /** Partial with a cursor after the oldest version a read returned while older ones remain; otherwise complete. */
-export function completenessAfter(db: DatabaseSync, pageId: string, oldestReturned: number | undefined): Completeness {
-  if (oldestReturned === undefined || oldestReturned <= 1) return COMPLETE;
+export function completenessAfter(
+  db: DatabaseSync,
+  pageId: string,
+  oldestReturned: { id: string; version: number } | undefined,
+): Completeness {
+  if (oldestReturned === undefined || oldestReturned.version <= 1) return COMPLETE;
   const nextCursor = cursorForRow(
     PAGE_VERSIONS_BY_VERSION,
-    { version: oldestReturned } as SummaryRow,
+    { version: oldestReturned.version, id: oldestReturned.id } as SummaryRow,
     { pageId },
     { databaseId: readDatabaseId(db) },
   );
