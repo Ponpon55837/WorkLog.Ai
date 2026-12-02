@@ -6,6 +6,10 @@
 
 - 最後更新：2026-12-02
 
+## 1.7.25（拼錯 operation 名稱時回短錯誤並建議相近名稱）
+
+- dispatcher 收到不存在的 operation 名稱時，不再回列出全部 operation 的長驗證錯誤，改回短的 `UNKNOWN_OPERATION`，列出同一個 dispatcher 內最多 3 個相近名稱；只在別的 dispatcher 有相近名稱時指出該用哪一個。`tools/list` 不變，資料庫維持 schema 46。詳見 [1.7.25 更新說明](releases/1.7.25.md)。
+
 ## 1.7.24（「需要處理」檢查全部 Knowledge，不再只看最近更新的 200 筆）
 
 - 「需要處理」與 Agent 審查改用同一份可能過時與待審查的 Knowledge 清單，涵蓋範圍內全部 active Knowledge；過時判斷預算用完時標為部分檢查，不再回報完整。資料庫維持 schema 46。詳見 [1.7.24 更新說明](releases/1.7.24.md)。
