@@ -406,6 +406,7 @@ export const knowledgeConventionVisual = visual("accent", BookmarkCheck, "knowle
 
 export const knowledgeTrustVisual = {
   possiblyStale: visual("attention", Clock3, "status.possiblyStale"),
+  stalenessUnchecked: visual("attention", CircleDashed, "status.stalenessUnchecked"),
   needsReview: visual("danger", CircleAlert, "status.needsReview"),
 } satisfies Record<string, StatusVisual>;
 

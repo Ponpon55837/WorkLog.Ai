@@ -37,6 +37,7 @@ import {
   hotspotRiskVisual,
   knowledgeKindVisual,
   knowledgeStatusVisual,
+  knowledgeTrustVisual,
   metadataGapStatus,
   metadataGapsOf,
   mcpReconnectStatusVisual,
@@ -120,6 +121,11 @@ describe("status and label maps", () => {
     });
     expect(metadataGapStatus.changed_files.label).toBe(t("status.fileMetadataMissing"));
     expect(knowledgeStatusVisual.archived.label).toBe(t("status.archived"));
+    expect(knowledgeTrustVisual.stalenessUnchecked).toMatchObject({
+      tone: "attention",
+      label: t("status.stalenessUnchecked"),
+    });
+    expect(knowledgeTrustVisual.possiblyStale.label).toBe(t("status.possiblyStale"));
     expect(knowledgeKindVisual.gotcha.label).toBe(t("status.gotcha"));
     expect(executionStatusVisual.label).toBe(t("common.completedStatus"));
     expect(verificationOf({})).toBe("not_supplied");

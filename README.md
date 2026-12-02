@@ -59,7 +59,7 @@ Codex can save that a report fix passed the UTC test and that the daylight-savin
 
 A Session describes one change. If its lesson applies more broadly, an Agent can propose a Knowledge candidate that cites the source Session. On the **Work knowledge** page, check the evidence and choose **Accept**, **Edit and accept** or **Reject**. You can also explicitly ask an Agent to review pending items.
 
-When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. You can mark it **Still valid**, edit it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#工作知識)
+When a later Session changes the files an entry applies to, or reports that it no longer holds, the entry is flagged **Possibly stale** or **Needs review**. If the staleness check did not finish for an entry, it is flagged **Staleness not checked** instead, and a notice above the list counts those on the current page; this does not mean it is still valid. You can mark it **Still valid**, edit it or archive it. An Agent you ask to review it can also write a new entry that replaces it; the old entry is archived. Archiving deletes nothing, and each entry keeps its change history. [Knowledge review guide (Traditional Chinese)](docs/user-guide.md#工作知識)
 
 ![A candidate cites a source Session and becomes Knowledge when accepted. When it is flagged as possibly stale or needing review, you can mark it still valid, replace it or archive it.](docs/images/en-US/knowledge-lifecycle.svg)
 

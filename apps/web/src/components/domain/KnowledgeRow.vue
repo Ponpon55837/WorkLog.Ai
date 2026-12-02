@@ -51,6 +51,7 @@ const detailsId = useId();
 
 const expanded = ref(false);
 
+const stalenessUnchecked = computed(() => Boolean(props.item.stalenessUnchecked && !props.item.possiblyStale));
 const staleNotes = computed(() => knowledgeStaleNotes(props.item));
 const changeGroups = computed(() => knowledgeChangeGroups(props.item));
 const hasChips = computed(
@@ -119,6 +120,7 @@ const actions = computed(() => [
       <StatusLabel v-if="item.status !== 'active'" :status="knowledgeStatusVisual[item.status]" />
       <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
       <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
+      <StatusLabel v-else-if="stalenessUnchecked" :status="knowledgeTrustVisual.stalenessUnchecked" />
     </template>
     <p v-if="item.review" class="knowledge-row__reason knowledge-row__reason--danger">
       {{
@@ -140,6 +142,9 @@ const actions = computed(() => [
           t("knowledge.sessionsChangedThesePathsSince", { sessionCount: item.possiblyStale.sessionCount })
         }}</template
       >{{ t("common.sentenceEnd") }}
+    </p>
+    <p v-if="stalenessUnchecked" class="knowledge-row__reason" data-testid="knowledge-staleness-unchecked">
+      {{ t("knowledge.stalenessUncheckedReason") }}
     </p>
     <p v-if="conventionWithdrawalNote" class="knowledge-row__reason" data-testid="convention-withdrawn">
       {{ conventionWithdrawalNote }}
