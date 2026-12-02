@@ -1,0 +1,206 @@
+{
+  "packages/storage/src/agent-read-audit-service.ts": {
+    "offset": {
+      "count": 2,
+      "reason": "Agent reads page (class B) and retention delete (class D)"
+    },
+    "selectStar": {
+      "count": 1,
+      "reason": "audit rows of one page"
+    }
+  },
+  "packages/storage/src/agent-review-service.ts": {
+    "offset": {
+      "count": 2,
+      "reason": "review requests page (class B) and snapshot items by position (class C)"
+    },
+    "selectStar": {
+      "count": 10,
+      "reason": "snapshot, decision and Knowledge rows of one review request"
+    }
+  },
+  "packages/storage/src/attention-service.ts": {
+    "selectStar": {
+      "count": 3,
+      "reason": "attention source rows inside a bounded window; replaced in Phase 3"
+    }
+  },
+  "packages/storage/src/context-recall-service.ts": {
+    "windows": {
+      "constants": ["RECENT_DECISION_LIMIT"],
+      "reason": "recent decisions shown in a context block; a display cap"
+    }
+  },
+  "packages/storage/src/diagram-service.ts": {
+    "selectStar": {
+      "count": 4,
+      "reason": "diagrams of one Session or by id"
+    }
+  },
+  "packages/storage/src/graph-builder.ts": {
+    "offset": {
+      "count": 1,
+      "reason": "graph Sessions window by offset (class A); converted in Phase 1 (P1-4)"
+    },
+    "selectStar": {
+      "count": 2,
+      "reason": "graph reads of Knowledge and Evidence; replaced by keyset pages in Phase 1 (P1-4)"
+    }
+  },
+  "packages/storage/src/hotspot-repository.ts": {
+    "selectStar": {
+      "count": 1,
+      "reason": "windowed rank over an already grouped set"
+    }
+  },
+  "packages/storage/src/knowledge-candidates.ts": {
+    "selectStar": {
+      "count": 2,
+      "reason": "candidate and request rows are read by id or by a bounded list"
+    },
+    "windows": {
+      "constants": ["LIMIT 200", "LIMIT 200"],
+      "reason": "decided and pending candidate lists, newest 200"
+    }
+  },
+  "packages/storage/src/knowledge-page-service.ts": {
+    "selectStar": {
+      "count": 4,
+      "reason": "Knowledge page rows by id, slug or project"
+    },
+    "windows": {
+      "constants": ["LIMIT 200"],
+      "reason": "newest 200 Knowledge pages of tracked projects"
+    }
+  },
+  "packages/storage/src/knowledge-repository.ts": {
+    "offset": {
+      "count": 1,
+      "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
+    },
+    "selectStar": {
+      "count": 1,
+      "reason": "RECORD_COLUMNS for Knowledge rows by id or one page; the list is narrowed in Phase 1"
+    }
+  },
+  "packages/storage/src/knowledge-service.ts": {
+    "offset": {
+      "count": 1,
+      "reason": "constant offset probe for the newest 200 focused Sessions (class D); removed in Phase 3"
+    },
+    "selectStar": {
+      "count": 8,
+      "reason": "Knowledge rows by id or by a bounded candidate set; list narrowed in Phase 1"
+    }
+  },
+  "packages/storage/src/metadata-backfill-service.ts": {
+    "selectStar": {
+      "count": 9,
+      "reason": "backfill request and Session rows by id"
+    }
+  },
+  "packages/storage/src/outstanding-cleanup-service.ts": {
+    "offset": {
+      "count": 4,
+      "reason": "cleanup requests and proposals pages (class B), snapshot items by position (class C), later Sessions page (class A, P1-3)"
+    },
+    "selectStar": {
+      "count": 7,
+      "reason": "snapshot, proposal and Session rows of one cleanup request; list columns in Phase 1 (P1-3)"
+    },
+    "windows": {
+      "constants": ["COMPLETED_AFTER_REQUEST_LIMIT"],
+      "reason": "Sessions completed after a cleanup request, newest only"
+    }
+  },
+  "packages/storage/src/outstanding-item-service.ts": {
+    "offset": {
+      "count": 1,
+      "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
+    },
+    "selectStar": {
+      "count": 3,
+      "reason": "Outstanding item rows by id or one page; the list is narrowed in Phase 1 (P1-9)"
+    }
+  },
+  "packages/storage/src/project-repository.ts": {
+    "selectStar": {
+      "count": 3,
+      "reason": "projects table: a handful of rows, read whole"
+    }
+  },
+  "packages/storage/src/related-work-service.ts": {
+    "selectStar": {
+      "count": 1,
+      "reason": "wrapper over a posting subquery"
+    }
+  },
+  "packages/storage/src/report-presentation-service.ts": {
+    "windows": {
+      "constants": ["LIMIT 20"],
+      "reason": "revision history of one report, newest 20"
+    }
+  },
+  "packages/storage/src/report-service.ts": {
+    "selectStar": {
+      "count": 2,
+      "reason": "Evidence rows of one frozen report source set"
+    },
+    "windows": {
+      "constants": ["REPORT_PENDING_DECISION_LIMIT"],
+      "reason": "pending decisions shown in a report"
+    }
+  },
+  "packages/storage/src/report-source-evidence.ts": {
+    "selectStar": {
+      "count": 2,
+      "reason": "Evidence rows of one frozen report source set"
+    }
+  },
+  "packages/storage/src/report-synthesis-service.ts": {
+    "selectStar": {
+      "count": 16,
+      "reason": "report request and summary rows by id or one page"
+    }
+  },
+  "packages/storage/src/schema-migrations.ts": {
+    "selectStar": {
+      "count": 1,
+      "reason": "migration copy of a shipped table"
+    }
+  },
+  "packages/storage/src/session-agent-read-service.ts": {
+    "selectStar": {
+      "count": 7,
+      "reason": "children of one Session read by session_id"
+    }
+  },
+  "packages/storage/src/session-decision-service.ts": {
+    "selectStar": {
+      "count": 3,
+      "reason": "decision rows by id or one page"
+    }
+  },
+  "packages/storage/src/session-record-service.ts": {
+    "selectStar": {
+      "count": 16,
+      "reason": "single Session by id and its child rows"
+    }
+  },
+  "packages/storage/src/session-repository.ts": {
+    "offset": {
+      "count": 2,
+      "reason": "Sessions page-number list (class B) and frozen report source list (class C)"
+    },
+    "selectStar": {
+      "count": 6,
+      "reason": "Session list and by-id reads; list columns decided by the byte probe in Phase 1"
+    }
+  },
+  "packages/storage/src/store.ts": {
+    "selectStar": {
+      "count": 4,
+      "reason": "by-id and by-id-set reads"
+    }
+  }
+}

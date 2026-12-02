@@ -124,4 +124,34 @@ export default [
       ],
     },
   },
+  {
+    // Editor feedback for the query contract. The per-file counts live in tests/storage/query-contract-inventory.test.ts;
+    // a file listed in `ignores` has an allowlisted OFFSET with a reason in tests/storage/fixtures/query-contract-allowlist.json.
+    files: ["packages/storage/src/**/*.ts"],
+    ignores: [
+      "packages/storage/src/agent-read-audit-service.ts",
+      "packages/storage/src/agent-review-service.ts",
+      "packages/storage/src/graph-builder.ts",
+      "packages/storage/src/knowledge-repository.ts",
+      "packages/storage/src/knowledge-service.ts",
+      "packages/storage/src/outstanding-cleanup-service.ts",
+      "packages/storage/src/outstanding-item-service.ts",
+      "packages/storage/src/session-repository.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TemplateElement[value.raw=/\\bOFFSET\\s+(\\?|\\d|\\$)/i]",
+          message:
+            "Use the keyset helper in packages/storage/src/query instead of OFFSET, or allowlist the file with a reason.",
+        },
+        {
+          selector: "Literal[value=/\\bOFFSET\\s+(\\?|\\d|\\$)/i]",
+          message:
+            "Use the keyset helper in packages/storage/src/query instead of OFFSET, or allowlist the file with a reason.",
+        },
+      ],
+    },
+  },
 ];
