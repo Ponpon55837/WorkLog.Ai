@@ -41,12 +41,56 @@ describe("dispatcher mismatch errors", () => {
     });
   });
 
-  it("still rejects an operation that no dispatcher serves", async () => {
+  it("answers an operation that no dispatcher serves with a short error and no other dispatcher's names", async () => {
     const client = await connect();
     const result = await callTool(client, "work_read", "work_does_not_exist");
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("Invalid arguments for tool work_read");
+    expect(result.text.length).toBeLessThanOrEqual(400);
+    const body = JSON.parse(result.text);
+    expect(body).toEqual({
+      code: "UNKNOWN_OPERATION",
+      error: 'Unknown operation "work_does_not_exist" for work_read.',
+      index: "work-intelligence://agent/tool-contracts",
+    });
+    expect(result.text).not.toContain("work_finalize_session");
   });
+
+  it("suggests the nearest operation of the same dispatcher", async () => {
+    const client = await connect();
+    const result = await callTool(client, "work_read", "work_get_contex");
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.text).suggestions[0]).toBe("work_get_context");
+  });
+
+  it("suggests operations that share name tokens", async () => {
+    const client = await connect();
+    const result = await callTool(client, "work_read", "work_list_knowledge");
+    expect(JSON.parse(result.text).suggestions).toContain("work_search_knowledge");
+    expect(result.text.length).toBeLessThanOrEqual(400);
+  });
+
+  it("points a misspelled name of another dispatcher at that dispatcher", async () => {
+    const client = await connect();
+    const result = await callTool(client, "work_read", "work_finalize_sesion");
+    expect(JSON.parse(result.text)).toEqual({
+      code: "UNKNOWN_OPERATION",
+      error: "work_finalize_session is served by work_write_idempotent; call that dispatcher.",
+      dispatcher: "work_write_idempotent",
+    });
+  });
+
+  it.each(["work_get_context".padEnd(200, "x"), 'work_"x"\nwork_get_context', "work_x\n"])(
+    "does not echo an unsafe operation name",
+    async (name) => {
+      const client = await connect();
+      const result = await callTool(client, "work_read", name);
+      expect(result.isError).toBe(true);
+      expect(result.text.length).toBeLessThanOrEqual(400);
+      const body = JSON.parse(result.text);
+      expect(body.error).toBe("Unknown operation for work_read.");
+      expect(result.text).not.toContain(name);
+    },
+  );
 
   it("keeps advertising only the operations of each dispatcher", async () => {
     const client = await connect();
