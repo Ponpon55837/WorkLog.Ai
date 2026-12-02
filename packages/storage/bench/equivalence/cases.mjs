@@ -57,7 +57,49 @@ function both(name, sincePhase, compare, select, run) {
   return { name, sincePhase, compare, select, base: run, branch: run };
 }
 
+/** The same Sessions in the same order, read by page number (the Web) and by cursor (Agents and REST). */
+function sessionCursorCase(name, select, scope) {
+  return {
+    name,
+    sincePhase: 1,
+    compare: "sequence",
+    select,
+    base: (store, input) => ({
+      ids: walkPages(
+        (page) => store.listSessionsPage({ ...scope(input), trackedOnly: true, page, pageSize: PAGE }),
+        (item) => item.id,
+      ).ids,
+    }),
+    branch: (store, input) => {
+      const ids = [];
+      let cursor;
+      while (ids.length < WALK_LIMIT) {
+        const result = rows(
+          store.listSessionsByCursor({ ...scope(input), trackedOnly: true }, { cursor, limit: PAGE }),
+        );
+        for (const item of result.items) ids.push(item.id);
+        if (result.completeness.state === "complete") break;
+        cursor = result.completeness.nextCursor;
+      }
+      return { ids: ids.slice(0, WALK_LIMIT) };
+    },
+  };
+}
+
 const sessionListCases = [
+  sessionCursorCase(
+    "sessions.list (cursor)",
+    (db) => {
+      const project = largestSessionProject(db);
+      return project ? { projectId: project.id } : undefined;
+    },
+    (input) => ({ projectId: input.projectId }),
+  ),
+  sessionCursorCase(
+    "sessions.list (cursor, all projects)",
+    () => ({}),
+    () => ({}),
+  ),
   both(
     "sessions.list",
     1,

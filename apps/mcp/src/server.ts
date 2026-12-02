@@ -870,7 +870,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_sessions", {
     title: "List work sessions",
     description:
-      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Results are paged (pageSize up to 100) and include pageInfo.total; a projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
+      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Results are paged (pageSize up to 100) and include pageInfo.total; pass limit (up to 100) or cursor instead to read by cursor, which has no total and returns completeness.nextCursor until the list is complete; a projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
     inputShape: mcpListSessionsInputSchemaBase.shape,
     schema: mcpListSessionsInputSchema,
     validationNotes: [
@@ -879,6 +879,23 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid session list query.",
     run: (input) => {
+      // `cursor` or `limit` reads by cursor (page and pageSize are then ignored); without them it pages by number as before.
+      if (input.cursor !== undefined || input.limit !== undefined) {
+        const { page: _page, pageSize: _pageSize, ...scope } = input;
+        const result = store.listSessionsForAgentByCursor(scope);
+        if (result.outcome !== "sessions") return result;
+        const pendingItems = store.pendingOutstandingItemsForSessions(result.items.map((session) => session.id));
+        const digests = toSessionDigests(result.items, pendingItems);
+        const { project, items } =
+          input.projectRoot || input.projectId ? hoistItemProject(digests) : { project: undefined, items: digests };
+        return omitWhenComplete({
+          outcome: result.outcome,
+          ...(project ? { project } : {}),
+          items,
+          completeness: result.completeness,
+          ...(result.warnings ? { warnings: result.warnings } : {}),
+        });
+      }
       const result = store.listSessionsForAgent(input);
       if (result.outcome !== "sessions") return result;
       const pendingItems = store.pendingOutstandingItemsForSessions(result.items.map((session) => session.id));

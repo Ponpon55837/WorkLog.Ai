@@ -1141,6 +1141,21 @@ describe("Work Intelligence REST API", () => {
     ]);
     const none = await requestJson<{ items: unknown[] }>(baseUrl, "/api/sessions?agent=missing-client");
     expect(none.body.items).toEqual([]);
+
+    // Cursor mode: the same rows without a total; `completeness` always present on REST.
+    const byCursor = await requestJson<{ items: unknown[]; completeness: { state: string }; pageInfo?: unknown }>(
+      baseUrl,
+      "/api/sessions?limit=1",
+    );
+    expect(byCursor).toMatchObject({ status: 200, body: { completeness: { state: "partial" } } });
+    expect(byCursor.body.items).toHaveLength(1);
+    expect(byCursor.body.pageInfo).toBeUndefined();
+    expect((await requestJson(baseUrl, "/api/sessions?limit=1&page=2")).status).toBe(400);
+    expect((await requestJson(baseUrl, "/api/sessions?cursor=bad%20cursor")).status).toBe(400);
+    expect(await requestJson(baseUrl, "/api/sessions?cursor=abcdef")).toMatchObject({
+      status: 200,
+      body: { outcome: "invalid_cursor" },
+    });
   });
 
   it("lists, paginates, and updates outstanding items through the Web API", async () => {

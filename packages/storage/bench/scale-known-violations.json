@@ -1,12 +1,4 @@
 {
-  "sessions.list (all projects)": [
-    {
-      "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "Exact page-total COUNT grows with the table. Phase 1 only verifies the count runs on a covering index; per-project counters come in Phase 3 and the Web keeps exact totals."
-    }
-  ],
   "sessions.list (query)": [
     {
       "gate": "growth",

@@ -980,6 +980,15 @@ export interface PageInfo {
   truncated: boolean;
 }
 
+/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`, with no total. */
+export interface SessionCursorListResult {
+  outcome: "sessions";
+  items: WorkSessionRecord[];
+  completeness: Completeness;
+  warnings?: string[];
+  searchSkippedRecords?: number;
+}
+
 export interface SessionListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
@@ -3837,6 +3846,13 @@ export interface AmbiguousCommitShaResult {
 
 export type SessionListQueryResult =
   SessionListResult | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult;
+
+export type SessionCursorListQueryResult =
+  | SessionCursorListResult
+  | { outcome: "invalid_cursor"; reason: string }
+  | SkippedResult
+  | ProjectIdSkippedResult
+  | AmbiguousCommitShaResult;
 
 export type DatabaseBackupKind =
   "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";

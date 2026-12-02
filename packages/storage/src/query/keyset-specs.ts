@@ -38,7 +38,7 @@ export interface OutstandingKeyRow {
 }
 
 /**
- * @internal test-only until the Sessions cursor list (P1-7). Display order, newest completion first. Not for exhaustive walks:
+ * Display order, newest completion first. Not for exhaustive walks:
  * `completed_at` is rewritten on completion.
  */
 export const SESSIONS_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {

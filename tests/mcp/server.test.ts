@@ -1224,6 +1224,24 @@ describe("Work Intelligence MCP server", () => {
       items: [{ title: "First" }],
     });
 
+    // By cursor: no total, and completeness appears only while the list is not complete.
+    const cursorFirst = await callJson<{
+      items: Array<{ title: string }>;
+      pageInfo?: unknown;
+      completeness?: { state: string; nextCursor?: string };
+    }>(client, "work_list_sessions", { projectRoot: root, limit: 1 });
+    expect(cursorFirst.items).toHaveLength(1);
+    expect(cursorFirst.pageInfo).toBeUndefined();
+    expect(cursorFirst.completeness).toMatchObject({ state: "partial", nextCursor: expect.any(String) });
+    const cursorLast = await callJson<{ items: Array<{ title: string }>; completeness?: unknown }>(
+      client,
+      "work_list_sessions",
+      { projectRoot: root, limit: 1, cursor: cursorFirst.completeness!.nextCursor },
+    );
+    expect(cursorLast.items).toHaveLength(1);
+    expect(cursorLast.items[0]!.title).not.toBe(cursorFirst.items[0]!.title);
+    expect(cursorLast.completeness).toBeUndefined();
+
     const compact = await callJson<{
       items: Array<{
         title: string;

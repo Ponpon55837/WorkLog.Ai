@@ -4,7 +4,12 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
-const INDEXES = ["idx_sessions_project_completed_id", "idx_sessions_project_created_id", "idx_sessions_created_id"];
+const INDEXES = [
+  "idx_sessions_project_completed_id",
+  "idx_sessions_project_created_id",
+  "idx_sessions_project_voided_completed",
+  "idx_sessions_created_id",
+];
 
 function names(db: DatabaseSync): string[] {
   return (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map(
