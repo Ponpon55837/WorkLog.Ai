@@ -18,7 +18,7 @@ export class DataRevisionCache<T> {
     private readonly maxKeys = MAX_CACHED_KEYS,
   ) {}
 
-  public get(key: string, compute: () => T): T {
+  public get(key: string, compute: () => T, cacheable: (value: T) => boolean = () => true): T {
     const revisionKey = this.db.isTransaction ? undefined : this.readRevisionKey();
     if (revisionKey === undefined) {
       return compute();
@@ -31,6 +31,7 @@ export class DataRevisionCache<T> {
       return this.values.get(key)!;
     }
     const value = compute();
+    if (!cacheable(value)) return value;
     if (this.values.size >= this.maxKeys) this.values.clear();
     this.values.set(key, value);
     return value;

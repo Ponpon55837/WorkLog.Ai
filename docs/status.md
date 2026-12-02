@@ -6,6 +6,10 @@
 
 - 最後更新：2026-12-02
 
+## 1.7.24（「需要處理」檢查全部 Knowledge，不再只看最近更新的 200 筆）
+
+- 「需要處理」與 Agent 審查改用同一份可能過時與待審查的 Knowledge 清單，涵蓋範圍內全部 active Knowledge；過時判斷預算用完時標為部分檢查，不再回報完整。資料庫維持 schema 46。詳見 [1.7.24 更新說明](releases/1.7.24.md)。
+
 ## 1.7.23（收尾寫入不再成為下一件工作的開始時間與 Git 基準）
 
 - 下一件工作的開工記錄，開始時間與 Git 基準改取第一次開頭讀取（`work_get_context`、`work_recall`、`work_search`、`work_get_file_history`、`work_get_project_status`），寫入與知識、報告、清單讀取不再開始新的一段；Agent 一開始就寫入時，開工記錄沒有伺服器觀察值，完成時沿用開工記錄自己的時間。資料庫維持 schema 46。詳見 [1.7.23 更新說明](releases/1.7.23.md)。

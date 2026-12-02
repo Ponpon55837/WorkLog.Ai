@@ -691,6 +691,7 @@ export class WorkIntelligenceStore {
       pagesCitingSessions: (projectId, sessionIds) => this.knowledgePages.pagesCitingSessions(projectId, sessionIds),
       pendingPages: (projectId) => this.knowledgePages.pendingForProject(projectId),
       withKnowledgeTrustMany: (items) => this.knowledgeService.withKnowledgeTrustMany(items),
+      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
       laterSessionsOf: (items, limit) => this.knowledgeService.laterSessionsOf(items, limit),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
@@ -702,7 +703,8 @@ export class WorkIntelligenceStore {
         if (kind === "synthesis") this.reportSynthesis.listReportSynthesisRequests({ limit: 1 });
         else this.metadataBackfillService.listMetadataBackfillRequests({ limit: 1 });
       },
-      knowledge: (projectId) => this.searchKnowledge({ projectId, pageSize: 200 }),
+      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+      knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
