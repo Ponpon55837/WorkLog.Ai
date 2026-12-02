@@ -21,6 +21,7 @@ export function createSessionDecisionsApi(client: ApiTransport): SessionDecision
         appendQuery("/api/session-decisions", {
           projectRoot: options.projectRoot,
           status: options.status,
+          retired: options.retired,
           limit: options.limit,
         }),
         { signal },

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   PROJECT_DATA_EXPORT_COLUMNS,
+  PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
   type ProjectDataExport,
   type ProjectDataExportScope,
@@ -402,7 +403,7 @@ export function buildProjectDataExport(
 ): ProjectDataExport {
   return {
     format: "work-intelligence-export",
-    formatVersion: 1,
+    formatVersion: PROJECT_DATA_FORMAT_VERSION,
     schemaVersion: LATEST_SCHEMA_VERSION,
     exportedAt: nowIso(),
     scope,

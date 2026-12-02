@@ -34,7 +34,12 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   const limit = ref(MAX_LISTED_DECISIONS);
 
   function listScope(): ListSessionDecisionsInput {
-    return { projectRoot: projectRoot.value, status: status.value, limit: limit.value };
+    return {
+      projectRoot: projectRoot.value,
+      status: status.value,
+      ...(status.value === "agent_reviewed" ? { retired: "include" as const } : {}),
+      limit: limit.value,
+    };
   }
 
   const listQuery = useQuery<SessionDecisionListQueryResult>({

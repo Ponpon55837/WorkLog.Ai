@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow } from "@work-intelligence/core";
 import { hydrateRow } from "./project-data-spill.js";
+import { isLiveDecision } from "./query/validity.js";
+import { DECISION_VERDICT_SQL } from "./session-decision-service.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 
 const POSITION_OFFSET = 1_000_000;
@@ -22,6 +24,10 @@ export interface DecisionSetPlan {
   /** Local rows whose (session, position) slot an imported row may take. */
   releasedLocalIds: Set<string>;
   removeIds: string[];
+  /** Local rows with a verdict that the imported set no longer contains: kept, retired, moved to this position. */
+  retireIds: Map<string, number>;
+  /** Imported rows whose retired state and position stay local because the local Session stays. */
+  localStateIds: Set<string>;
   repoints: Array<{ from: string; to: string }>;
   /** Imported rows that must end as add, update or skip for the Session's local rows to be removed. */
   landings: Array<{ sessionId: string; ids: string[] }>;
@@ -33,6 +39,8 @@ interface LocalDecision {
   position: number;
   text: string;
   review_status: string;
+  retired_at: string | null;
+  verdict: number;
 }
 
 export function emptyDecisionSets(): DecisionSetPlan {
@@ -43,13 +51,15 @@ export function emptyDecisionSets(): DecisionSetPlan {
     movedIds: new Map(),
     releasedLocalIds: new Set(),
     removeIds: [],
+    retireIds: new Map(),
+    localStateIds: new Set(),
     repoints: [],
     landings: [],
   };
 }
 
 export function decisionSetsWrite(plan: DecisionSetPlan): boolean {
-  return plan.removeIds.length > 0 || plan.movedIds.size > 0;
+  return plan.removeIds.length > 0 || plan.movedIds.size > 0 || plan.retireIds.size > 0;
 }
 
 /** `sessionSources` maps a Session id to its imported row when the import updates it, or to null when the local row stays. */
@@ -83,8 +93,10 @@ export function planDecisionSets(
   const localBySession = new Map<string, LocalDecision[]>();
   for (const decision of db
     .prepare(
-      `SELECT id, session_id, position, text, review_status FROM session_decisions
-       WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY position ASC, id ASC`,
+      `SELECT d.id, d.session_id, d.position, d.text, d.review_status, d.retired_at,
+              ${DECISION_VERDICT_SQL("d")} AS verdict
+       FROM session_decisions d
+       WHERE d.session_id IN (SELECT value FROM json_each(?)) ORDER BY d.position ASC, d.id ASC`,
     )
     .all(sessionIds) as unknown as LocalDecision[]) {
     const list = localBySession.get(decision.session_id);
@@ -92,23 +104,31 @@ export function planDecisionSets(
     else localBySession.set(decision.session_id, [decision]);
   }
 
-  for (const [sessionId, imported] of importedBySession) {
+  for (const [sessionId, importedAll] of importedBySession) {
     if (!localSummaries.has(sessionId)) continue;
-    const local = localBySession.get(sessionId) ?? [];
-    imported.sort((left, right) => Number(left.position) - Number(right.position));
+    const localAll = localBySession.get(sessionId) ?? [];
+    importedAll.sort((left, right) => Number(left.position) - Number(right.position));
     const source = sessionSources.get(sessionId);
-    const hasIssue = imported.some((row) => issueOf({ ...row }));
+    const hasIssue = importedAll.some((row) => issueOf({ ...row }));
     if (hasIssue) continue;
     // A row both machines hold whose content differs with no comparable review time follows the Session, also when
     // the other machine's Session added or dropped decisions around it.
-    const localIds = new Set(local.map((decision) => decision.id));
-    for (const row of imported) {
-      if (localIds.has(String(row.id))) (source ? plan.followUpdateIds : plan.followKeepIds).add(String(row.id));
+    const localById = new Map(localAll.map((decision) => [decision.id, decision]));
+    for (const row of importedAll) {
+      if (localById.has(String(row.id))) (source ? plan.followUpdateIds : plan.followKeepIds).add(String(row.id));
     }
+    const slots = retiredSlots(plan, importedAll, localAll, localById, Boolean(source));
+    const imported = importedAll.filter((row) => {
+      const existing = localById.get(String(row.id));
+      return isLiveDecision(existing && !source ? existing : row);
+    });
+    const local = localAll.filter(isLiveDecision);
     if (sameSlots(imported, local)) continue;
     const summary = source ? hydrateRow(source).work_summary_json : localSummaries.get(sessionId);
     const target = parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions;
-    if (target) planSession(plan, sessionId, imported, local, target, filePreferenceIds);
+    if (target) {
+      planSession(plan, sessionId, { imported, local, target, filePreferenceIds, importedAll, slot: slots, localById });
+    }
   }
   return plan;
 }
@@ -125,7 +145,7 @@ export function failedDecisionSessions(
 }
 
 /** Re-points a removed row's attention preference to its replacement, then removes and moves rows. */
-export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan): void {
+export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, now: string): void {
   const repoint = db.prepare(
     "UPDATE OR IGNORE attention_preferences SET source_id = ? WHERE kind = 'decision' AND source_id = ?",
   );
@@ -135,14 +155,60 @@ export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan): void
       JSON.stringify(plan.removeIds),
     );
   }
-  if (plan.movedIds.size > 0) {
+  const moving = [...plan.movedIds.keys(), ...plan.retireIds.keys()];
+  if (moving.length > 0) {
     db.prepare(
       `UPDATE session_decisions SET position = position + ${POSITION_OFFSET}
        WHERE id IN (SELECT value FROM json_each(?))`,
-    ).run(JSON.stringify([...plan.movedIds.keys()]));
+    ).run(JSON.stringify(moving));
     const statement = db.prepare("UPDATE session_decisions SET position = ? WHERE id = ?");
     for (const [id, position] of plan.movedIds) statement.run(position, id);
+    const retire = db.prepare(
+      "UPDATE session_decisions SET position = ?, retired_at = COALESCE(retired_at, ?) WHERE id = ?",
+    );
+    for (const [id, position] of plan.retireIds) retire.run(position, now, id);
   }
+}
+
+/**
+ * Retired rows sit after every live slot. Imported retired rows that are new here, local retired rows the import does
+ * not carry whose slot an imported row needs, and rows the winning Session retires all take a slot above every
+ * position either machine uses. A local retired row in a free slot stays, so the same file imported twice writes nothing.
+ */
+function retiredSlots(
+  plan: DecisionSetPlan,
+  imported: ProjectDataRow[],
+  local: readonly LocalDecision[],
+  localById: ReadonlyMap<string, LocalDecision>,
+  importedSessionWins: boolean,
+): () => number {
+  let next =
+    Math.max(-1, ...local.map((decision) => decision.position), ...imported.map((row) => Number(row.position))) + 1;
+  const slot = () => next++;
+  const importedIds = new Set(imported.map((row) => String(row.id)));
+  const importedPositions = new Set(imported.map((row) => Number(row.position)));
+  for (const decision of local) {
+    if (!isLiveDecision(decision) && !importedIds.has(decision.id) && importedPositions.has(decision.position)) {
+      plan.movedIds.set(decision.id, slot());
+    }
+  }
+  for (const row of imported) {
+    const id = String(row.id);
+    const existing = localById.get(id);
+    if (!existing) {
+      if (!isLiveDecision(row)) row.position = slot();
+      continue;
+    }
+    if (!importedSessionWins) {
+      plan.localStateIds.add(id);
+      continue;
+    }
+    if (!isLiveDecision(row)) {
+      row.position = isLiveDecision(existing) ? slot() : existing.position;
+      if (isLiveDecision(existing)) plan.releasedLocalIds.add(id);
+    }
+  }
+  return slot;
 }
 
 function sameSlots(imported: readonly ProjectDataRow[], local: readonly LocalDecision[]): boolean {
@@ -155,14 +221,20 @@ function sameTexts(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((text, index) => text === right[index]);
 }
 
-function planSession(
-  plan: DecisionSetPlan,
-  sessionId: string,
-  imported: readonly ProjectDataRow[],
-  local: readonly LocalDecision[],
-  target: readonly string[],
-  filePreferenceIds: ReadonlySet<string>,
-): void {
+interface SessionSets {
+  imported: readonly ProjectDataRow[];
+  local: readonly LocalDecision[];
+  target: readonly string[];
+  filePreferenceIds: ReadonlySet<string>;
+  /** Every imported row of the Session, retired ones included. */
+  importedAll: readonly ProjectDataRow[];
+  slot: () => number;
+  /** Every local row of the Session, retired ones included. */
+  localById: ReadonlyMap<string, LocalDecision>;
+}
+
+function planSession(plan: DecisionSetPlan, sessionId: string, sets: SessionSets): void {
+  const { imported, local, target, filePreferenceIds } = sets;
   const importedTexts = imported.map((row) => String(hydrateRow(row).text));
   const importedMatches =
     sameTexts(importedTexts, target) && imported.every((row, index) => Number(row.position) === index);
@@ -172,7 +244,7 @@ function planSession(
   );
   const localById = new Map(local.map((decision) => [decision.id, decision]));
   if (importedMatches && !localMatches) {
-    replaceSet(plan, sessionId, imported, importedTexts, local, localById);
+    replaceSet(plan, sessionId, importedTexts, sets);
     return;
   }
   if (!localMatches) return;
@@ -195,6 +267,7 @@ function planSession(
       counterpart &&
       counterpart.position === Number(row.position) &&
       counterpart.review_status === "pending" &&
+      !counterpart.verdict &&
       row.review_status !== "pending" &&
       !importedIds.has(counterpart.id)
     ) {
@@ -212,10 +285,8 @@ function planSession(
 function replaceSet(
   plan: DecisionSetPlan,
   sessionId: string,
-  imported: readonly ProjectDataRow[],
   importedTexts: readonly string[],
-  local: readonly LocalDecision[],
-  localById: ReadonlyMap<string, LocalDecision>,
+  { imported, local, importedAll, slot, localById }: SessionSets,
 ): void {
   const sharedTextsDiffer = imported.some((row, index) => {
     const existing = localById.get(String(row.id));
@@ -226,9 +297,12 @@ function replaceSet(
   );
   if (sharedTextsDiffer || newlyRedacted) return;
   const importedIds = new Set(imported.map((row) => String(row.id)));
+  const carriedIds = new Set(importedAll.map((row) => String(row.id)));
   for (const decision of local) {
     plan.releasedLocalIds.add(decision.id);
-    if (!importedIds.has(decision.id)) plan.removeIds.push(decision.id);
+    if (carriedIds.has(decision.id)) continue;
+    if (decision.verdict) plan.retireIds.set(decision.id, slot());
+    else plan.removeIds.push(decision.id);
   }
   for (const row of imported) {
     const id = String(row.id);

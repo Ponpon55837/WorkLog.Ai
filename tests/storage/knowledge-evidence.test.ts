@@ -107,7 +107,14 @@ describe("Knowledge evidence strength", () => {
     store.close();
 
     const database = new DatabaseSync(databasePath);
-    database.exec("DROP TABLE knowledge_feedback; DELETE FROM schema_migrations WHERE version = 17;");
+    // Rewind to before version 17; version 48 then adds the kept-state columns back, as on a real upgrade.
+    database.exec(`
+      DROP TABLE knowledge_feedback;
+      ALTER TABLE session_decisions DROP COLUMN retired_at;
+      ALTER TABLE session_links DROP COLUMN removed_at;
+      ALTER TABLE session_links DROP COLUMN changed_at;
+      DELETE FROM schema_migrations WHERE version IN (17, 48);
+    `);
     expect((database.prepare("SELECT COUNT(*) AS count FROM knowledge_audit").get() as { count: number }).count).toBe(
       5,
     );

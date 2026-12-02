@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { UnreportedKnowledge } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 interface UnreportedKnowledgeFocus {
   projectId: string;
@@ -51,7 +52,8 @@ export function findUnreportedKnowledge(
        SELECT k.id, k.title, COUNT(*) OVER () AS total
        FROM reads CROSS JOIN knowledge k ON k.id = reads.knowledge_id
        WHERE k.project_id = @projectId AND k.status = 'active'
-         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = @sessionId)
+         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
+                         WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND ${LIVE_FEEDBACK_SQL("f")})
          AND k.id NOT IN (SELECT value FROM json_each(@excludedIds))
        ORDER BY reads.read_at DESC, k.id ASC
        LIMIT @limit`,

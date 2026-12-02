@@ -57,6 +57,9 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
+import { settleReversedConfirmations } from "./knowledge-service.js";
+import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
@@ -191,6 +194,8 @@ const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> 
   outstanding_cleanup_proposals: ["created_at", "decided_at"],
   agent_review_requests: ["requested_at", "started_at", "completed_at"],
   agent_review_request_items: ["decided_at", "overturned_at"],
+  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
+  session_links: ["created_at", "changed_at"],
 };
 
 /** Columns the product itself rewrites (knowledge.session_id, knowledge_candidates.knowledge_id) are deliberately absent. */
@@ -205,6 +210,7 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
   agent_review_submissions: ["request_id"],
   agent_review_request_items: ["request_id", "item_kind", "item_id"],
+  session_links: ["session_id", "related_session_id"],
 };
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set(["content", "newer_content"]);
 const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw_snapshots: ["source_path"] };
@@ -213,6 +219,9 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   void_audit: ["occurred_at", "action"],
   knowledge_pages: ["update_requested_at"],
   knowledge_page_versions: ["created_at"],
+  session_decisions: ["retired_at"],
+  knowledge_feedback: ["reversed_at"],
+  session_links: ["removed_at", "changed_at"],
 };
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
@@ -1911,6 +1920,54 @@ function compareVoidState(
   return localAt === undefined || versionTime(importedAt) > versionTime(localAt) ? "update" : "keep";
 }
 
+const DECISION_REVIEW_COLUMNS = [
+  "review_status",
+  "reviewed_at",
+  "knowledge_id",
+  "reviewed_by",
+  "review_reason",
+  "review_request_id",
+] as const;
+
+/** An imported pending copy never clears a verdict this machine holds. */
+/**
+ * A withdrawn confirmation stays withdrawn on both computers, so this needs no clock: the row keeps the earlier
+ * withdrawal time of the two, and a file without the column never brings a local withdrawal back. Returns true when
+ * the rows differ only in that state and the row is planned here.
+ */
+function planFeedbackReversal(current: ProjectDataRow, row: ProjectDataRow, addPlan: AddPlan): boolean {
+  const reversals = [current, row].filter((side) => !isLiveFeedback(side)).map((side) => String(side.reversed_at));
+  row.reversed_at = reversals.length > 0 ? reversals.sort()[0]! : null;
+  if (!equalRows("knowledge_feedback", current, row, ["reversed_at"])) return false;
+  addPlan("knowledge_feedback", row, (current.reversed_at ?? null) === row.reversed_at ? "skip" : "update");
+  return true;
+}
+
+/** Link and unlink can alternate, so the later change wins (`VERSION_TIME_FIELDS`); at the same time, removed wins. */
+function linkTieOrder(current: ProjectDataRow, row: ProjectDataRow): "keep" | "update" | undefined {
+  if (versionRank("session_links", current) !== versionRank("session_links", row)) return undefined;
+  if (isLiveLink(current) === isLiveLink(row)) return undefined;
+  return isLiveLink(row) ? "keep" : "update";
+}
+
+/** The verdict definition is `DECISION_VERDICT_SQL`: the local row is read through it, the imported row through its twin. */
+function keepLocalVerdict(db: DatabaseSync, current: ProjectDataRow, row: ProjectDataRow): void {
+  const local = db
+    .prepare(`SELECT ${DECISION_VERDICT_SQL("d")} AS verdict FROM session_decisions d WHERE d.id = ?`)
+    .get(String(current.id)) as { verdict: number } | undefined;
+  const value = (column: (typeof DECISION_REVIEW_COLUMNS)[number] | "origin") =>
+    projectDataColumnValue("session_decisions", row, column) as string | number | null | undefined;
+  const importedVerdict = rowCarriesVerdict({
+    reviewed_at: value("reviewed_at"),
+    knowledge_id: value("knowledge_id"),
+    review_request_id: value("review_request_id"),
+    origin: value("origin"),
+    review_status: value("review_status"),
+  });
+  if (!local?.verdict || importedVerdict) return;
+  for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2557,6 +2614,17 @@ function makePlan(
         }
         continue;
       }
+      if (current && table === "session_decisions" && decisionSets.localStateIds.has(id)) {
+        // The local Session stays, so whether this decision is still in its summary stays local too.
+        row.retired_at = current.retired_at ?? null;
+        if (!isLiveDecision(current)) row.position = current.position ?? null;
+      }
+      if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
+      const linkTie = current && table === "session_links" ? linkTieOrder(current, row) : undefined;
+      if (linkTie === "keep") {
+        addPlan(table, row, "keep");
+        continue;
+      }
       if (current) {
         const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
         planExistingRow(
@@ -2565,10 +2633,11 @@ function makePlan(
           moved ? { ...current, position: row.position ?? null } : current,
           row,
           strategy,
-          moved
-            ? (rowTable, plannedRow, disposition, reason, category) =>
-                addPlan(rowTable, plannedRow, disposition === "skip" ? "update" : disposition, reason, category)
-            : addPlan,
+          (rowTable, plannedRow, disposition, reason, category) => {
+            // An update that would put a reviewed decision back to pending keeps the local review fields.
+            if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(db, current, plannedRow);
+            addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
+          },
           importedSessionCompletedAt,
           (projectId) => {
             conventionsWithdrawn += 1;
@@ -2576,7 +2645,7 @@ function makePlan(
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
           decisionSets.releasedLocalIds,
-          table === "session_decisions" && decisionSets.followUpdateIds.has(id),
+          (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
         );
         continue;
@@ -2677,6 +2746,7 @@ function makePlan(
       autoRemaps,
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
+      retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
     },
   });
   return {
@@ -2695,7 +2765,10 @@ function makePlan(
     pageVersionRenumbers: renumbering.localRenumbers,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
-    replacedLocal: decisionSets.removeIds.length > 0 ? { session_decisions: decisionSets.removeIds.length } : {},
+    replacedLocal:
+      decisionSets.removeIds.length + decisionSets.retireIds.size > 0
+        ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
+        : {},
     conventionsWithdrawn,
   };
 }
@@ -2905,7 +2978,7 @@ export class ProjectDataTransferService {
       const changed = planWritesData(plan);
       if (changed && !planned.backedUp) return undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets);
+      applyDecisionSets(this.db, plan.decisionSets, nowIso());
       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
       const updateStatements = new Map<ProjectDataTable, InsertStatement>();
       for (const table of TABLE_ORDER) {
@@ -2945,6 +3018,14 @@ export class ProjectDataTransferService {
       syncCurrentReportSummaries(
         this.db,
         written("report_summaries").map((entry) => entry.row),
+      );
+      settleReversedConfirmations(
+        this.db,
+        [
+          ...written("knowledge").map((entry) => String(entry.row.id)),
+          ...written("knowledge_feedback").map((entry) => String(entry.row.knowledge_id)),
+        ],
+        nowIso(),
       );
       markAddedPagesReviewed(
         this.db,

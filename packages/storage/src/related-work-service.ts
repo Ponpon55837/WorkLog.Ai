@@ -5,6 +5,7 @@ import { parseChangedFiles } from "./session-record-codecs.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { LIVE_LINK_SQL } from "./query/validity.js";
 
 type Source = {
   id: string;
@@ -66,8 +67,8 @@ export class RelatedWorkService {
       JOIN sessions s ON s.id=sp.doc_id
       WHERE sp.project_id=? AND sp.path=? AND sp.doc_id<>?
         AND s.project_id=? AND s.voided_at IS NULL AND s.changed_files_confirmed=1 AND json_array_length(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json)='array' THEN s.changed_files_json ELSE '[]' END) BETWEEN 1 AND 20
-        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.session_id=? AND l.related_session_id=s.id)
-        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.related_session_id=? AND l.session_id=s.id)
+        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.session_id=? AND l.related_session_id=s.id AND ${LIVE_LINK_SQL("l")})
+        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.related_session_id=? AND l.session_id=s.id AND ${LIVE_LINK_SQL("l")})
       ORDER BY sp.doc_date DESC, sp.doc_id LIMIT ?)`,
     );
     const values = [...focus].flatMap((p) => [

@@ -177,6 +177,7 @@ describe("custom report synthesis migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
         INSERT INTO schema_migrations (version, name, applied_at)
         VALUES
           (1, 'search-index', '2026-09-01T00:00:00.000Z'),
@@ -195,7 +196,7 @@ describe("custom report synthesis migration", () => {
           created_at TEXT NOT NULL DEFAULT '2026-09-01T00:00:00.000Z',
           updated_at TEXT
         );
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE search_chunks (
           id INTEGER PRIMARY KEY,
           doc_type TEXT NOT NULL,
@@ -213,6 +214,8 @@ describe("custom report synthesis migration", () => {
           id TEXT PRIMARY KEY,
           knowledge_id TEXT NOT NULL,
           project_id TEXT NOT NULL,
+          action TEXT NOT NULL DEFAULT 'updated',
+          before_json TEXT,
           after_json TEXT NOT NULL,
           changed_fields_json TEXT NOT NULL DEFAULT '[]',
           occurred_at TEXT NOT NULL
@@ -328,6 +331,7 @@ describe("custom report synthesis migration", () => {
         "reviewed_by",
         "review_reason",
         "review_request_id",
+        "retired_at",
       ]);
       expect(
         db
@@ -390,6 +394,7 @@ describe("custom report synthesis migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
         CREATE TABLE projects (id TEXT PRIMARY KEY);
         CREATE TABLE sessions (
           id TEXT PRIMARY KEY,
@@ -398,7 +403,7 @@ describe("custom report synthesis migration", () => {
           created_at TEXT NOT NULL DEFAULT '2026-09-01T00:00:00.000Z',
           updated_at TEXT
         );
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE search_chunks (
           id INTEGER PRIMARY KEY,
           doc_type TEXT NOT NULL,
@@ -416,6 +421,8 @@ describe("custom report synthesis migration", () => {
           id TEXT PRIMARY KEY,
           knowledge_id TEXT NOT NULL,
           project_id TEXT NOT NULL,
+          action TEXT NOT NULL DEFAULT 'updated',
+          before_json TEXT,
           after_json TEXT NOT NULL,
           changed_fields_json TEXT NOT NULL DEFAULT '[]',
           occurred_at TEXT NOT NULL
@@ -461,6 +468,26 @@ describe("custom report synthesis migration", () => {
           version INTEGER PRIMARY KEY,
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
+        );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
+        CREATE TABLE knowledge_audit (
+          id TEXT PRIMARY KEY,
+          knowledge_id TEXT,
+          project_id TEXT,
+          action TEXT,
+          before_json TEXT,
+          after_json TEXT,
+          changed_fields_json TEXT,
+          occurred_at TEXT
+        );
+        CREATE TABLE knowledge_feedback (
+          id TEXT PRIMARY KEY,
+          knowledge_id TEXT,
+          project_id TEXT,
+          session_id TEXT,
+          kind TEXT,
+          occurred_at TEXT
         );
         CREATE TABLE projects (
           id TEXT PRIMARY KEY,
@@ -667,6 +694,26 @@ describe("outstanding cleanup review migration", () => {
           version INTEGER PRIMARY KEY,
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
+        );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
+        CREATE TABLE knowledge_audit (
+          id TEXT PRIMARY KEY,
+          knowledge_id TEXT,
+          project_id TEXT,
+          action TEXT,
+          before_json TEXT,
+          after_json TEXT,
+          changed_fields_json TEXT,
+          occurred_at TEXT
+        );
+        CREATE TABLE knowledge_feedback (
+          id TEXT PRIMARY KEY,
+          knowledge_id TEXT,
+          project_id TEXT,
+          session_id TEXT,
+          kind TEXT,
+          occurred_at TEXT
         );
         CREATE TABLE projects (id TEXT PRIMARY KEY);
         CREATE TABLE sessions (

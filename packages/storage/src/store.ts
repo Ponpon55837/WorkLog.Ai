@@ -2296,6 +2296,10 @@ export class WorkIntelligenceStore {
         if (problem) {
           return [`${id}: ${problem}`];
         }
+        // A finalize that reports the same Session again does not undo a person's unlink.
+        if (this.sessionRecords.linkRemovedByPerson(sessionId, id)) {
+          return [`${id}: The link was removed by a person and was not restored.`];
+        }
         this.writeSessionLink(sessionId, id, relation, "agent", createdAt);
         linkedSessionIds.add(id);
         return [];

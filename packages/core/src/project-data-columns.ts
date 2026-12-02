@@ -50,7 +50,16 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
   ],
   void_audit: ["id", "target_type", "target_id", "session_id", "project_id", "action", "reason", "occurred_at"],
   session_verification_updates: ["id", "session_id", "source", "previous_json", "resulting_json", "created_at"],
-  session_links: ["id", "session_id", "related_session_id", "relation", "source", "created_at"],
+  session_links: [
+    "id",
+    "session_id",
+    "related_session_id",
+    "relation",
+    "source",
+    "created_at",
+    "removed_at",
+    "changed_at",
+  ],
   knowledge: [
     "id",
     "project_id",
@@ -85,6 +94,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "reviewed_by",
     "review_reason",
     "review_request_id",
+    "retired_at",
   ],
   knowledge_pages: [
     "id",
@@ -139,7 +149,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "changed_fields_json",
     "occurred_at",
   ],
-  knowledge_feedback: ["id", "knowledge_id", "project_id", "session_id", "kind", "occurred_at"],
+  knowledge_feedback: ["id", "knowledge_id", "project_id", "session_id", "kind", "occurred_at", "reversed_at"],
   knowledge_candidate_requests: [
     "id",
     "project_id",

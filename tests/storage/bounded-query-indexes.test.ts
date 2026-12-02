@@ -31,7 +31,9 @@ describe("bounded-query-indexes migration", () => {
       db.exec("COMMIT");
       expect(names(db)).toEqual(expect.arrayContaining(INDEXES));
       expect(revision()).toEqual(before);
-      expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toMatchObject({ version: 47 });
+      expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 47").get()).toMatchObject({
+        version: 47,
+      });
     } finally {
       db.close();
     }

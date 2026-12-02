@@ -35,6 +35,7 @@ import {
   type ReportEventRow,
   type ReportTimelineRow,
 } from "./report-utils.js";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 interface ReportStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
@@ -571,7 +572,7 @@ export class ReportReadService {
          CROSS JOIN sessions s ON s.id = d.session_id
          CROSS JOIN projects p ON p.id = d.project_id
          WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
-           AND d.origin = 'agent_autonomous'
+           AND d.origin = 'agent_autonomous' AND ${LIVE_DECISION_SQL("d")}
            AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}`,
       )
       .get(from, to, ...scopeParams) as { total: number; pending: number | null };
@@ -584,7 +585,7 @@ export class ReportReadService {
          CROSS JOIN sessions s ON s.id = d.session_id
          CROSS JOIN projects p ON p.id = d.project_id
          WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
-           AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
+           AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
            AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ${REPORT_PENDING_DECISION_LIMIT}`,

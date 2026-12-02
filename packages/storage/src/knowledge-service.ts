@@ -65,6 +65,7 @@ import {
 import { cleanList, parseJson, toKnowledge, toKnowledgeAudit } from "./session-record-codecs.js";
 import type { KnowledgeAuditRow, KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -378,6 +379,140 @@ function inDoubtWith(
 
 const STALENESS_CACHE_KEYS = 512;
 
+interface KnowledgeAuditInput {
+  knowledge: KnowledgeRecord;
+  before?: KnowledgeRecord;
+  action: KnowledgeAuditAction;
+  changedFields: string[];
+  occurredAt: string;
+}
+
+function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
+  const audit: KnowledgeAuditRecord = {
+    id: randomUUID(),
+    knowledgeId: input.knowledge.id,
+    projectId: input.knowledge.projectId,
+    action: input.action,
+    ...(input.before ? { before: input.before } : {}),
+    after: input.knowledge,
+    changedFields: [...new Set(input.changedFields)],
+    occurredAt: input.occurredAt,
+  };
+  db.prepare(
+    `INSERT INTO knowledge_audit (
+       id, knowledge_id, project_id, action, before_json, after_json,
+       changed_fields_json, occurred_at
+     ) VALUES (
+       @id, @knowledgeId, @projectId, @action, @before, @after,
+       @changedFields, @occurredAt
+     )`,
+  ).run({
+    id: audit.id,
+    knowledgeId: audit.knowledgeId,
+    projectId: audit.projectId,
+    action: audit.action,
+    before: audit.before ? JSON.stringify(audit.before) : null,
+    after: JSON.stringify(audit.after),
+    changedFields: JSON.stringify(audit.changedFields),
+    occurredAt: audit.occurredAt,
+  });
+  return audit.id;
+}
+
+function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow | undefined {
+  return db
+    .prepare(
+      `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
+       WHERE k.id = ?`,
+    )
+    .get(knowledgeId) as KnowledgeRow | undefined;
+}
+
+/** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
+function revertConfirmation(
+  db: DatabaseSync,
+  current: KnowledgeRecord,
+  beforeJson: string,
+  updatedAt: string,
+): KnowledgeRecord {
+  const projectId = current.projectId;
+  const before = JSON.parse(beforeJson) as KnowledgeRecord;
+  const baselineSession = before.lastConfirmedSessionId
+    ? db
+        .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
+        .get(before.lastConfirmedSessionId, projectId)
+    : undefined;
+  const next: KnowledgeRecord = { ...current, updatedAt };
+  delete next.lastConfirmedAt;
+  delete next.lastConfirmedSessionId;
+  if (before.lastConfirmedAt) next.lastConfirmedAt = before.lastConfirmedAt;
+  if (baselineSession) next.lastConfirmedSessionId = before.lastConfirmedSessionId;
+  if (!current.review && before.review) next.review = before.review;
+  const conventionWithdrawn =
+    !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
+  db.prepare(
+    `UPDATE knowledge SET updated_at = ?, last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
+       convention_confirmed_at = ?, convention_withdrawal_json = ?
+     WHERE id = ? AND project_id = ?`,
+  ).run(
+    updatedAt,
+    next.lastConfirmedAt ?? null,
+    next.lastConfirmedSessionId ?? null,
+    next.review ? JSON.stringify(next.review) : null,
+    next.conventionConfirmedAt ?? null,
+    next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+    current.id,
+    projectId,
+  );
+  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
+  insertKnowledgeAuditRow(db, {
+    knowledge: next,
+    before: current,
+    action: "updated",
+    changedFields: [
+      "lastConfirmedAt",
+      ...(!current.review && next.review ? ["review"] : []),
+      ...(conventionWithdrawn ? ["convention"] : []),
+    ],
+    occurredAt: updatedAt,
+  });
+  return next;
+}
+
+/**
+ * After an import: a Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on
+ * the other computer. Such a Knowledge goes back to its state before that confirmation, as a withdrawal does.
+ * Returns how many Knowledge items changed.
+ */
+export function settleReversedConfirmations(db: DatabaseSync, knowledgeIds: readonly string[], now: string): number {
+  if (knowledgeIds.length === 0) return 0;
+  const rows = db
+    .prepare(
+      `SELECT k.id, a.before_json
+       FROM knowledge k
+       JOIN knowledge_feedback f
+         ON f.knowledge_id = k.id AND f.kind = 'manual_confirm' AND f.reversed_at IS NOT NULL
+        AND f.occurred_at = k.last_confirmed_at
+       JOIN knowledge_audit a ON a.id = f.id AND a.before_json IS NOT NULL
+       WHERE k.id IN (SELECT value FROM json_each(?)) AND k.last_confirmed_session_id IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM knowledge_feedback later
+           WHERE later.knowledge_id = k.id AND later.kind <> 'contradicted' AND ${LIVE_FEEDBACK_SQL("later")}
+             AND later.occurred_at >= f.occurred_at
+         )
+       ORDER BY k.id`,
+    )
+    .all(JSON.stringify([...new Set(knowledgeIds)])) as Array<{ id: string; before_json: string }>;
+  const settled = new Set<string>();
+  for (const row of rows) {
+    if (settled.has(row.id)) continue;
+    settled.add(row.id);
+    const knowledge = knowledgeRowById(db, row.id);
+    if (knowledge) revertConfirmation(db, toKnowledge(knowledge), row.before_json, now);
+  }
+  return settled.size;
+}
+
 export class KnowledgeService {
   private readonly stalenessResults: DataRevisionCache<StalenessSignals | null>;
   private readonly inDoubtResults: DataRevisionCache<InDoubtResult>;
@@ -416,10 +551,11 @@ export class KnowledgeService {
       .prepare(
         `SELECT k.*, p.name AS project_name,
            EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied') AS reported_applied,
+                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied'
+                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_applied,
            EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted')
-             AS reported_contradicted
+                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted'
+                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_contradicted
          FROM knowledge k JOIN projects p ON p.id = k.project_id
          WHERE k.project_id = @projectId AND k.id IN (SELECT value FROM json_each(@ids))`,
       )
@@ -497,7 +633,7 @@ export class KnowledgeService {
          JOIN sessions s ON s.id = f.session_id AND s.project_id = f.project_id
          JOIN projects p ON p.id = f.project_id AND p.status = 'tracked'
          JOIN knowledge k ON k.id = f.knowledge_id AND k.project_id = f.project_id
-         WHERE f.kind = 'applied' AND s.voided_at IS NULL AND k.status = 'active'
+         WHERE f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL("f")} AND s.voided_at IS NULL AND k.status = 'active'
            AND f.session_id IN (SELECT value FROM json_each(?))
            AND NOT EXISTS (
              SELECT 1 FROM knowledge successor
@@ -747,9 +883,9 @@ export class KnowledgeService {
                 SUM(kind = 'contradicted') AS contradicted,
                 MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
                 MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM knowledge_feedback
-         WHERE knowledge_id IN (SELECT value FROM json_each(?))
-         GROUP BY knowledge_id`,
+         FROM knowledge_feedback f
+         WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}
+         GROUP BY f.knowledge_id`,
       )
       .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as EvidenceRow[];
     for (const row of rows) {
@@ -1248,22 +1384,17 @@ export class KnowledgeService {
     confirmedSince: string,
   ): WithdrawnConfirmation | undefined {
     return runImmediateSqlTransaction(this.db, (): WithdrawnConfirmation | undefined => {
-      const row = this.db
-        .prepare(
-          `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE k.id = ? AND k.project_id = ?`,
-        )
-        .get(knowledgeId, projectId) as KnowledgeRow | undefined;
-      if (!row) return undefined;
+      const row = knowledgeRowById(this.db, knowledgeId);
+      if (row?.project_id !== projectId) return undefined;
       const current = toKnowledge(row);
       const confirmation = this.db
         .prepare(
           `SELECT f.id, f.occurred_at, a.before_json,
                   EXISTS (SELECT 1 FROM knowledge_feedback later
                           WHERE later.knowledge_id = f.knowledge_id AND later.kind = 'manual_confirm'
-                            AND later.rowid > f.rowid) AS confirmed_again
+                            AND later.rowid > f.rowid AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
            FROM knowledge_feedback f JOIN knowledge_audit a ON a.id = f.id
-           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ?
+           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND ${LIVE_FEEDBACK_SQL("f")}
            ORDER BY f.occurred_at ASC, f.rowid ASC LIMIT 1`,
         )
         .get(knowledgeId, confirmedSince) as
@@ -1276,50 +1407,10 @@ export class KnowledgeService {
       if (!confirmation?.before_json || !stillLatest) {
         return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
       }
-      const before = JSON.parse(confirmation.before_json) as KnowledgeRecord;
-      const baselineSession = before.lastConfirmedSessionId
-        ? this.db
-            .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
-            .get(before.lastConfirmedSessionId, projectId)
-        : undefined;
       const updatedAt = nowIso();
-      const next: KnowledgeRecord = { ...current, updatedAt };
-      delete next.lastConfirmedAt;
-      delete next.lastConfirmedSessionId;
-      if (before.lastConfirmedAt) next.lastConfirmedAt = before.lastConfirmedAt;
-      if (baselineSession) next.lastConfirmedSessionId = before.lastConfirmedSessionId;
-      if (!current.review && before.review) next.review = before.review;
-      const conventionWithdrawn =
-        !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-      this.db
-        .prepare(
-          `UPDATE knowledge SET updated_at = ?, last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
-             convention_confirmed_at = ?, convention_withdrawal_json = ?
-           WHERE id = ? AND project_id = ?`,
-        )
-        .run(
-          updatedAt,
-          next.lastConfirmedAt ?? null,
-          next.lastConfirmedSessionId ?? null,
-          next.review ? JSON.stringify(next.review) : null,
-          next.conventionConfirmedAt ?? null,
-          next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-          knowledgeId,
-          projectId,
-        );
-      this.db.prepare("DELETE FROM knowledge_feedback WHERE id = ?").run(confirmation.id);
-      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
-      this.insertKnowledgeAudit({
-        knowledge: next,
-        before: current,
-        action: "updated",
-        changedFields: [
-          "lastConfirmedAt",
-          ...(!current.review && next.review ? ["review"] : []),
-          ...(conventionWithdrawn ? ["convention"] : []),
-        ],
-        occurredAt: updatedAt,
-      });
+      const next = revertConfirmation(this.db, current, confirmation.before_json, updatedAt);
+      // The row stays as reversed so an import from another computer cannot bring the confirmation back.
+      this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };
     });
   }
@@ -1365,7 +1456,7 @@ export class KnowledgeService {
           `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at
            FROM knowledge_feedback f
            LEFT JOIN sessions s ON s.id = f.session_id
-           WHERE f.knowledge_id = ?
+           WHERE f.knowledge_id = ? AND ${LIVE_FEEDBACK_SQL("f")}
            ORDER BY f.occurred_at DESC, f.rowid DESC
            LIMIT ?`,
         )
@@ -1426,45 +1517,8 @@ export class KnowledgeService {
     });
   }
 
-  private insertKnowledgeAudit(input: {
-    knowledge: KnowledgeRecord;
-    before?: KnowledgeRecord;
-    action: KnowledgeAuditAction;
-    changedFields: string[];
-    occurredAt: string;
-  }): string {
-    const audit: KnowledgeAuditRecord = {
-      id: randomUUID(),
-      knowledgeId: input.knowledge.id,
-      projectId: input.knowledge.projectId,
-      action: input.action,
-      ...(input.before ? { before: input.before } : {}),
-      after: input.knowledge,
-      changedFields: [...new Set(input.changedFields)],
-      occurredAt: input.occurredAt,
-    };
-
-    this.db
-      .prepare(
-        `INSERT INTO knowledge_audit (
-           id, knowledge_id, project_id, action, before_json, after_json,
-           changed_fields_json, occurred_at
-         ) VALUES (
-           @id, @knowledgeId, @projectId, @action, @before, @after,
-           @changedFields, @occurredAt
-         )`,
-      )
-      .run({
-        id: audit.id,
-        knowledgeId: audit.knowledgeId,
-        projectId: audit.projectId,
-        action: audit.action,
-        before: audit.before ? JSON.stringify(audit.before) : null,
-        after: JSON.stringify(audit.after),
-        changedFields: JSON.stringify(audit.changedFields),
-        occurredAt: audit.occurredAt,
-      });
-    return audit.id;
+  private insertKnowledgeAudit(input: KnowledgeAuditInput): string {
+    return insertKnowledgeAuditRow(this.db, input);
   }
 
   private insertFeedback(

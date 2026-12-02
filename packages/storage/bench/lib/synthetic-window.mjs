@@ -176,6 +176,61 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     promptVersion: "window-v1",
   });
   if (report.outcome !== "report_summary_saved") throw new Error("Could not save the report.");
+
+  // #661: three decisions, two of them reviewed, for the decisions.rewrite case.
+  const decisionProject = project("decisions");
+  const decisionSession = finalize(decisionProject, "d-0", {
+    title: "Reviewed decisions Session",
+    completedAt: at(160),
+    files: ["src/decisions/file.ts"],
+    decisions: ["Confirmed window decision", "Rejected window decision", "Unreviewed window decision"].map((text) => ({
+      text,
+      origin: "agent_autonomous",
+    })),
+  });
+  const decisionIds = (store.getSessionDetail(decisionSession)?.decisions ?? []).map((decision) => decision.id);
+  ["confirmed", "rejected"].forEach((reviewStatus, index) => {
+    const reviewed = store.reviewSessionDecision({
+      decisionId: decisionIds[index],
+      projectRoot: decisionProject.root,
+      reviewStatus,
+    });
+    if (reviewed.outcome !== "session_decision_reviewed") throw new Error("Could not review a window decision.");
+  });
+
+  // #662: a Knowledge item that an Agent review confirmed, for the feedback.withdrawThenImport case.
+  const trustProject = project("trust");
+  const trusted = store.recordKnowledge({
+    projectRoot: trustProject.root,
+    idempotencyKey: "window-trusted-knowledge",
+    kind: "gotcha",
+    title: "Window confirmed rule",
+    body: "Window confirmed rule body.",
+    appliesTo: ["src/trust/rule.ts"],
+  });
+  if (trusted.outcome !== "knowledge_recorded") throw new Error("Could not record the confirmed rule.");
+  const contradicting = store.finalizeSession({
+    projectRoot: trustProject.root,
+    idempotencyKey: "t-0",
+    title: "Contradicting Session",
+    summary: "Window fixture Session t-0.",
+    completedAt: at(170),
+    workSummary: workSummary(),
+    changedFiles: ["src/trust/rule.ts"],
+    verification: { status: "passed", summary: "synthetic" },
+    contradictedKnowledgeIds: [trusted.knowledge.id],
+  });
+  if (contradicting.outcome !== "finalized") throw new Error("Could not finalize the contradicting Session.");
+  const request = store.requestAgentReview({ projectRoot: trustProject.root, idempotencyKey: "window-review" });
+  if (request.outcome !== "agent_review_request") throw new Error("Could not open the window review request.");
+  const submitted = store.submitAgentReviewVerdicts({
+    requestId: request.request.id,
+    idempotencyKey: "window-review-submit",
+    verdicts: [
+      { itemKind: "knowledge", itemId: trusted.knowledge.id, verdict: "confirm", reason: "Still holds in the window." },
+    ],
+  });
+  if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not confirm the window rule.");
   store.close();
   log("window projects seeded");
 

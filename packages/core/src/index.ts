@@ -295,6 +295,8 @@ export interface SessionDecisionRecord {
   reviewedBy?: ReviewActor;
   reviewReason?: string;
   reviewRequestId?: string;
+  /** Set when a rewrite of the Session summary no longer contains this reviewed decision; the verdict is kept. */
+  retiredAt?: string;
   sessionTitle?: string;
   sessionCompletedAt?: string;
 }
@@ -435,6 +437,8 @@ export type ResolveOutstandingItemsResult =
 export interface ListSessionDecisionsInput {
   projectRoot?: string;
   status?: "pending" | "all" | "agent_reviewed";
+  /** Decisions no longer in their Session summary: left out by default. */
+  retired?: "exclude" | "include" | "only";
   limit?: number;
 }
 
@@ -4096,9 +4100,12 @@ export type ProjectDataRow = Record<string, ProjectDataValue>;
 
 export type ProjectDataExportScope = { type: "all" } | { type: "project"; projectId: string };
 
+/** Version 2 (1.8.0) adds columns 1.7.x refuses; a 1.8 build imports versions 1 and 2. */
+export const PROJECT_DATA_FORMAT_VERSION = 2;
+
 export interface ProjectDataExport {
   format: "work-intelligence-export";
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   schemaVersion: number;
   exportedAt: string;
   scope: ProjectDataExportScope;

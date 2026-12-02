@@ -56,6 +56,8 @@ const commitLink = computed(() =>
     : undefined,
 );
 const voidedEvidenceCount = computed(() => props.detail.evidence.filter((item) => item.voided).length);
+const liveDecisions = computed(() => props.detail.decisions.filter((item) => !item.retiredAt));
+const retiredDecisions = computed(() => props.detail.decisions.filter((item) => item.retiredAt));
 
 function openDiagram(id: string): void {
   void router.replace({ query: { ...route.query, session: session.value.id, diagram: id } });
@@ -233,20 +235,43 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
         </template>
       </VirtualList>
     </UiDisclosure>
-    <UiDisclosure
-      v-if="detail.decisions.length"
-      :title="t('session.decisionsAndSources')"
-      :count="detail.decisions.length"
-    >
+    <UiDisclosure v-if="liveDecisions.length" :title="t('session.decisionsAndSources')" :count="liveDecisions.length">
       <VirtualList
-        :items="detail.decisions"
-        :enabled="detail.decisions.length > 4"
+        :items="liveDecisions"
+        :enabled="liveDecisions.length > 4"
         :estimate-item-height="96"
         max-height="min(38vh, 360px)"
         :label="t('session.sessionDecisionsAndSourcesList')"
       >
         <template #default="{ item }">
           <div class="session-panel__item" data-testid="session-decision">
+            <div class="session-panel__item-head">
+              <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
+              <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{
+                decisionStatusLabel(item.reviewStatus)
+              }}</UiLabel>
+            </div>
+            <p>{{ item.text }}</p>
+          </div>
+        </template>
+      </VirtualList>
+    </UiDisclosure>
+    <UiDisclosure
+      v-if="retiredDecisions.length"
+      :title="t('session.retiredDecisions')"
+      :hint="t('session.retiredDecisionsHint')"
+      data-testid="session-retired-decisions"
+      :count="retiredDecisions.length"
+    >
+      <VirtualList
+        :items="retiredDecisions"
+        :enabled="retiredDecisions.length > 4"
+        :estimate-item-height="96"
+        max-height="min(38vh, 360px)"
+        :label="t('session.retiredDecisionsList')"
+      >
+        <template #default="{ item }">
+          <div class="session-panel__item" data-testid="session-retired-decision">
             <div class="session-panel__item-head">
               <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
               <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{

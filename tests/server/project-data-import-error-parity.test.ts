@@ -236,7 +236,7 @@ const CASES: ParityCase[] = [
   {
     name: "wrong formatVersion",
     body: (bundle) => requestWith(bundle, (copy) => Object.assign(copy, { formatVersion: 99 })),
-    expected: { status: 400, code: "invalid_input", message: "匯入檔格式錯誤：Invalid input: expected 1" },
+    expected: { status: 400, code: "invalid_input", message: "匯入檔格式錯誤：Invalid option: expected one of 1|2" },
   },
   {
     name: "missing tables",

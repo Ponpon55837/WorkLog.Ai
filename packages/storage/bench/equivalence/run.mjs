@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { classify, judge } from "./classify.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { CASES } from "./cases.mjs";
+import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
 import { formatTable, formatTotals } from "./printer.mjs";
 
@@ -29,6 +30,7 @@ const SHOWN = [
   "truth",
   "equal",
   "old_dropped",
+  "old_extra",
   "old_duplicated",
   "tie_reorder",
   "marker_added",
@@ -374,6 +376,14 @@ export async function main() {
   const never = [...emptyOn].filter(([, count]) => count === tiers.length).map(([name]) => name);
   for (const name of never) console.log(`  ${name}: empty on every tier`);
   if (never.length > 0) failed = true;
+  // E5 check 3(c): a file exported by this build is refused by the base build, which stays byte-identical.
+  if (!caseFilter) {
+    const format = checkBaseRefusesBranchExport({ baseRoot, branchRoot: repositoryRoot });
+    console.log(
+      `format check: export version ${format.formatVersion}, base refused ${format.refused}, base unchanged ${format.unchanged}`,
+    );
+    if (format.refused !== 1 || format.unchanged !== 1) failed = true;
+  }
   if (failed && checkMode) process.exitCode = 1;
 }
 

@@ -12,6 +12,7 @@ import type {
   WorkSummaryDecisionOrigin,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export interface SessionDecisionDraft {
@@ -32,9 +33,56 @@ export type SessionDecisionRow = {
   reviewed_by: ReviewActor | null;
   review_reason: string | null;
   review_request_id: string | null;
+  retired_at?: string | null;
   session_title?: string;
   session_completed_at?: string;
 };
+
+const REWRITE_POSITION_OFFSET = 1_000_000;
+
+/**
+ * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
+ * in an open Agent review request. Such a row is never deleted by a rewrite or an import; it is retired instead.
+ * A non-autonomous decision is confirmed by default, which is not a verdict.
+ */
+export function DECISION_VERDICT_SQL(alias: string): string {
+  return `(${alias}.reviewed_at IS NOT NULL OR ${alias}.knowledge_id IS NOT NULL OR ${alias}.review_request_id IS NOT NULL
+    OR (${alias}.origin = 'agent_autonomous' AND ${alias}.review_status <> 'pending')
+    OR EXISTS (SELECT 1 FROM agent_review_request_items i JOIN agent_review_requests r ON r.id = i.request_id
+               WHERE i.item_kind = 'decision' AND i.item_id = ${alias}.id
+                 AND r.status IN ('pending', 'processing', 'failed')))`;
+}
+
+type VerdictValue = string | number | null | undefined;
+
+/**
+ * The in-memory form of `DECISION_VERDICT_SQL` for a decision row that is not stored here, such as an imported row, so
+ * it has no open-request clause. `tests/storage/session-decisions-rewrite.test.ts` checks that the two agree.
+ */
+export function rowCarriesVerdict(row: {
+  reviewed_at?: VerdictValue;
+  knowledge_id?: VerdictValue;
+  review_request_id?: VerdictValue;
+  origin?: VerdictValue;
+  review_status?: VerdictValue;
+}): boolean {
+  const set = (value: VerdictValue) => value !== null && value !== undefined;
+  return (
+    set(row.reviewed_at) ||
+    set(row.knowledge_id) ||
+    set(row.review_request_id) ||
+    (row.origin === "agent_autonomous" && row.review_status !== "pending")
+  );
+}
+
+/** Re-serialisation, not rewording: Unicode NFC, trimmed, white space collapsed, one trailing full stop dropped. */
+function normalizeDecisionText(text: string): string {
+  return text
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.。]$/u, "");
+}
 
 interface SessionDecisionDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -54,6 +102,7 @@ export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
     ...(row.review_status !== "pending" && row.reviewed_at ? { reviewedBy: row.reviewed_by ?? "user" } : {}),
     ...(row.review_reason ? { reviewReason: row.review_reason } : {}),
     ...(row.review_request_id ? { reviewRequestId: row.review_request_id } : {}),
+    ...(row.retired_at ? { retiredAt: row.retired_at } : {}),
     ...(row.session_title ? { sessionTitle: row.session_title } : {}),
     ...(row.session_completed_at ? { sessionCompletedAt: row.session_completed_at } : {}),
   };
@@ -64,56 +113,87 @@ export function replaceSessionDecisions(
   sessionId: string,
   projectId: string,
   decisions: SessionDecisionDraft[],
+  now = nowIso(),
 ): void {
   const existing = db
     .prepare(
-      `SELECT id, text, origin, review_status, reviewed_at, knowledge_id, reviewed_by, review_reason, review_request_id
-       FROM session_decisions WHERE session_id = ? ORDER BY position ASC, id ASC`,
+      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, ${DECISION_VERDICT_SQL("d")} AS verdict
+       FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
     )
     .all(sessionId) as Array<{
     id: string;
     text: string;
     origin: SessionDecisionRecord["origin"];
-    review_status: SessionDecisionReviewStatus;
-    reviewed_at: string | null;
-    knowledge_id: string | null;
-    reviewed_by: ReviewActor | null;
-    review_reason: string | null;
-    review_request_id: string | null;
+    position: number;
+    retired_at: string | null;
+    verdict: number;
   }>;
-  const existingByText = new Map<string, typeof existing>();
-  for (const row of existing) {
-    const matches = existingByText.get(row.text) ?? [];
-    matches.push(row);
-    existingByText.set(row.text, matches);
-  }
+  // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation.
+  const candidates = [...existing].sort(
+    (left, right) =>
+      right.verdict - left.verdict ||
+      Number(left.retired_at !== null) - Number(right.retired_at !== null) ||
+      left.position - right.position,
+  );
+  const used = new Set<string>();
+  const take = (matches: (row: (typeof existing)[number]) => boolean) => {
+    const found = candidates.find((row) => !used.has(row.id) && matches(row));
+    if (found) used.add(found.id);
+    return found;
+  };
+  const matched = decisions.map((decision) => take((row) => row.text === decision.text));
+  decisions.forEach((decision, index) => {
+    if (matched[index]) return;
+    const normalized = normalizeDecisionText(decision.text);
+    matched[index] = take((row) => normalizeDecisionText(row.text) === normalized);
+  });
+  const unmatched = existing.filter((row) => !used.has(row.id));
+  const dropped = unmatched.filter((row) => !row.verdict).map((row) => row.id);
+  const retired = unmatched.filter((row) => row.verdict);
 
-  db.prepare("DELETE FROM session_decisions WHERE session_id = ?").run(sessionId);
+  if (dropped.length > 0) {
+    db.prepare("DELETE FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))").run(
+      JSON.stringify(dropped),
+    );
+  }
+  // (session_id, position) is unique: kept rows move above every real position before taking their final one.
+  db.prepare(
+    `UPDATE session_decisions SET position = position + ${REWRITE_POSITION_OFFSET}
+     WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))`,
+  ).run(sessionId, JSON.stringify(dropped));
+  const keep = db.prepare(
+    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, retired_at = NULL WHERE id = ?",
+  );
+  const retire = db.prepare(
+    "UPDATE session_decisions SET position = ?, retired_at = COALESCE(retired_at, ?) WHERE id = ?",
+  );
   const insert = db.prepare(
-    `INSERT INTO session_decisions (
-       id, session_id, project_id, position, text, origin, review_status, reviewed_at, knowledge_id,
-       reviewed_by, review_reason, review_request_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   decisions.forEach((decision, position) => {
-    const previous = existingByText.get(decision.text)?.shift();
-    // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
-    const origin = decision.origin === "unspecified" && previous ? previous.origin : decision.origin;
+    const previous = matched[position];
+    if (previous) {
+      // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
+      keep.run(
+        position,
+        decision.text,
+        decision.origin === "unspecified" ? previous.origin : decision.origin,
+        previous.id,
+      );
+      return;
+    }
     insert.run(
-      previous?.id ?? randomUUID(),
+      randomUUID(),
       sessionId,
       projectId,
       position,
       decision.text,
-      origin,
-      previous?.review_status ?? (decision.origin === "agent_autonomous" ? "pending" : "confirmed"),
-      previous?.reviewed_at ?? null,
-      previous?.knowledge_id ?? null,
-      previous?.reviewed_by ?? null,
-      previous?.review_reason ?? null,
-      previous?.review_request_id ?? null,
+      decision.origin,
+      decision.origin === "agent_autonomous" ? "pending" : "confirmed",
     );
   });
+  retired.forEach((row, index) => retire.run(decisions.length + index, now, row.id));
 }
 
 export class SessionDecisionService {
@@ -138,6 +218,13 @@ export class SessionDecisionService {
     }
     const projectFilter = projectId ? "AND d.project_id = ?" : "";
     const scopeParams = projectId ? [projectId] : [];
+    const retired = input.retired ?? "exclude";
+    const retiredFilter =
+      retired === "exclude"
+        ? `AND ${LIVE_DECISION_SQL("d")}`
+        : retired === "only"
+          ? `AND NOT ${LIVE_DECISION_SQL("d")}`
+          : "";
     const pendingCount = (
       this.db
         .prepare(
@@ -146,7 +233,8 @@ export class SessionDecisionService {
            JOIN projects p ON p.id = d.project_id
            JOIN sessions s ON s.id = d.session_id
            WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' ${projectFilter}`,
+             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
+             ${projectFilter}`,
         )
         .get(...scopeParams) as { count: number }
     ).count;
@@ -165,6 +253,7 @@ export class SessionDecisionService {
          JOIN sessions s ON s.id = d.session_id
          WHERE p.status = 'tracked' AND s.voided_at IS NULL
            ${statusFilter}
+           ${retiredFilter}
            ${projectFilter}
          ORDER BY ${
            status === "agent_reviewed"
@@ -186,7 +275,7 @@ export class SessionDecisionService {
            JOIN projects p ON p.id = d.project_id
            JOIN sessions s ON s.id = d.session_id
            WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
+             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
              ${projectId ? "AND d.project_id = ?" : ""}`,
         )
         .get(...(projectId ? [projectId] : [])) as { count: number }

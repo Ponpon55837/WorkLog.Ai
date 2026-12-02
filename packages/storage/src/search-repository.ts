@@ -40,6 +40,7 @@ import { nextCalendarDate } from "./session-repository.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 
 type DocType = "session" | "knowledge";
 
@@ -887,8 +888,8 @@ export class SearchRepository {
     );
     const links = this.db
       .prepare(
-        `SELECT session_id AS later, related_session_id AS earlier FROM session_links
-         WHERE relation = 'continues'
+        `SELECT l.session_id AS later, l.related_session_id AS earlier FROM session_links l
+         WHERE l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
            AND session_id IN (SELECT value FROM json_each(?))
            AND related_session_id IN (SELECT value FROM json_each(?))`,
       )
@@ -1018,9 +1019,9 @@ export class SearchRepository {
                 SUM(kind <> 'contradicted') AS confirmed,
                 MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
                 MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM knowledge_feedback
-         WHERE knowledge_id IN (SELECT value FROM json_each(?))
-         GROUP BY knowledge_id`,
+         FROM knowledge_feedback f
+         WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}
+         GROUP BY f.knowledge_id`,
       )
       .all(JSON.stringify(knowledgeIds)) as Array<{
       knowledge_id: string;

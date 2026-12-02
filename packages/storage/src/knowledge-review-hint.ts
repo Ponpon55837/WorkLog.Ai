@@ -23,6 +23,7 @@ import { LIST_SEARCH_CHARGE_FUNCTION, registerListSearchFunctions, runListSearch
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 export interface KnowledgeReviewFocus {
   projectId: string;
@@ -218,7 +219,8 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
        FROM knowledge k
        WHERE k.project_id = ? AND k.status = 'active' AND k.applies_to_json <> '[]'
          AND (k.session_id IS NULL OR k.session_id <> ?)
-         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
+                         WHERE f.knowledge_id = k.id AND f.session_id = ? AND ${LIVE_FEEDBACK_SQL("f")})
        ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
     )
     .iterate(

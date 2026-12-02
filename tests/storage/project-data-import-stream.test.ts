@@ -221,7 +221,7 @@ describe("streaming import reader, every split of a small envelope", () => {
       expectSameAtEveryOffset(`{"bundle":${bare},"projectId":${value}}`, "request");
       expectSameAtEveryOffset(`{"bundle":${bare},"remap":[${value}]}`, "request");
     }
-    expect(formatVersion).toBe(1);
+    expect(formatVersion).toBe(2);
   });
 
   it("reads a literal at the very end of the input the same, split at every offset", () => {

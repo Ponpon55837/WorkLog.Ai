@@ -495,7 +495,7 @@ Agent 不知道現在幾點，所以時間欄位一律不可以估計，系統�
 
 ## `work_link_sessions`
 
-連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，新的 relation 會取代舊的；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回傳的 `linkWarnings`，不影響 Session 保存。
+連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，新的 relation 會取代舊的；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回傳的 `linkWarnings`，不影響 Session 保存。使用者已用 `linked: false` 移除的關聯，finalize 再帶同一個 Session 也不會恢復，`linkWarnings` 會說明它已被人移除；只有再呼叫 `work_link_sessions` 才會重新連結。
 
 關聯會出現在 `work_get_session` 的 `links`（從該 Session 看是 `continues`／`continued_by`／`related`，已作廢的會標 `voided`）、`work_recall` Session hit 的 `related`（不含已作廢）與圖譜的 `session_link` 連線（分頁取回時，只要一端在該頁就會送出這條連線，另一端的 Session 節點可能在其他頁；合併各頁後即可畫出）。只在使用者或記錄本身能確認關係時才連結。
 
@@ -597,7 +597,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 - `supersedesId`：記錄新 Knowledge 時指定它取代的舊 Knowledge（同專案），舊的會自動封存並留下 audit；找不到時只在 `warnings` 提示，不影響保存。
 - finalize 的 `appliedKnowledgeIds`：這次工作用到且仍然有效的 Knowledge，最後確認時間移到這筆 Session，並清除「需要檢視」。`contradictedKnowledgeIds`：這次工作發現已不成立的 Knowledge，會帶 `review`（`contradicted`、Session、時間）。找不到的 id 列在 `knowledgeWarnings`。所有變更都寫入 Knowledge audit。保存後可用 `work_update_session_metadata` 帶同樣兩個欄位補報，同一 Session 重複回報不會再寫入。
 - `work_get_context` 的 `recentKnowledge` 與 `work_recall` 的 Knowledge hit 會帶 `possiblyStale`／`needsReview` 旗標；使用前應先打開原文確認。精簡形狀（`recentKnowledge`、`relevant.knowledge`、`relevant.supplements`、`omitted.entries`、`work_search_knowledge` 的 relaxed 項目）只帶 `possiblyStale: true`；`staleReason: "broad_applies_to"`（只在 `appliesTo` 太寬時）與 `broadChangesSince`（只在大於 0 時）另附，不展開 `appliesToBreadth`。`staleReason` 為 broad 時仍要打開原文核對，只是較弱的訊號。
-- **證據強度**：每次 `appliedKnowledgeIds`、`contradictedKnowledgeIds` 與手動確認（`work_update_knowledge` 的 `confirm: true`）都另存一筆回饋。Knowledge 讀取結果帶 `evidence`（`confirmed`、`contradicted` 與各自最近的時間），`work_recall` 的 Knowledge hit 帶 `evidence: { confirmed, contradicted }`。排序時每次確認加 4%（最多 5 次），最近一次推翻比最近一次確認還新時分數乘 0.7。升級到 schema 17 時，只從 Knowledge audit 回填能確定的紀錄（Session 確認、Session 推翻與手動確認），其他變更不回填。
+- **證據強度**：每次 `appliedKnowledgeIds`、`contradictedKnowledgeIds` 與手動確認（`work_update_knowledge` 的 `confirm: true`）都另存一筆回饋。Knowledge 讀取結果帶 `evidence`（`confirmed`、`contradicted` 與各自最近的時間），`work_recall` 的 Knowledge hit 帶 `evidence: { confirmed, contradicted }`。排序時每次確認加 4%（最多 5 次），最近一次推翻比最近一次確認還新時分數乘 0.7。升級到 schema 17 時，只從 Knowledge audit 回填能確定的紀錄（Session 確認、Session 推翻與手動確認），其他變更不回填。撤回的確認（例如使用者推翻 Agent 的「仍成立」）保留為已撤回，不計入 `evidence` 與排序，匯入另一台電腦仍有的同一筆確認也不會讓它恢復。
 
 ## Knowledge 候選：`work_request_knowledge_candidates` / `work_get_knowledge_candidate_context` / `work_submit_knowledge_candidates`
 
