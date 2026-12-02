@@ -1251,12 +1251,36 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 48,
     name: "kept-record-states",
     // A reviewed decision, a withdrawn confirmation and a removed link stay as rows with a state, so an import from
-    // another computer cannot bring them back. ADD COLUMN only: no table rebuild, no backfill.
+    // another computer cannot bring them back. ADD COLUMN only: no table rebuild.
+    //
+    // Repair: before this version a withdrawal deleted the manual confirmation's feedback row. Such a confirmation is
+    // still recognisable: its audit row (same ID as the feedback row) set lastConfirmedAt to its own time with no
+    // confirming Session, and no feedback row has that ID. It is put back as reversed, at the time of the audit row that
+    // took that confirmation back, so the next import from the other computer lands on a reversed row. An audit row
+    // whose feedback row was never imported looks the same and is also put back as reversed, which counts for nothing.
     sql: `
       ALTER TABLE session_decisions ADD COLUMN retired_at TEXT;
       ALTER TABLE knowledge_feedback ADD COLUMN reversed_at TEXT;
       ALTER TABLE session_links ADD COLUMN removed_at TEXT;
       ALTER TABLE session_links ADD COLUMN changed_at TEXT;
+      INSERT OR IGNORE INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, reversed_at)
+      SELECT a.id, a.knowledge_id, a.project_id, NULL, 'manual_confirm', a.occurred_at,
+             COALESCE(
+               (SELECT MIN(w.occurred_at) FROM knowledge_audit w
+                WHERE w.knowledge_id = a.knowledge_id AND w.action = 'updated' AND w.occurred_at >= a.occurred_at
+                  AND w.id <> a.id AND json_valid(w.before_json) AND json_valid(w.after_json)
+                  AND json_extract(w.before_json, '$.lastConfirmedAt') = a.occurred_at
+                  AND COALESCE(json_extract(w.after_json, '$.lastConfirmedAt'), '') <> a.occurred_at),
+               a.occurred_at)
+      FROM knowledge_audit a
+      JOIN knowledge k ON k.id = a.knowledge_id AND k.project_id = a.project_id
+      WHERE a.action = 'updated' AND json_valid(a.after_json) AND json_valid(a.changed_fields_json)
+        AND EXISTS (SELECT 1 FROM json_each(a.changed_fields_json) WHERE value = 'lastConfirmedAt')
+        AND json_extract(a.after_json, '$.lastConfirmedAt') = a.occurred_at
+        AND json_extract(a.after_json, '$.lastConfirmedSessionId') IS NULL
+        AND (a.before_json IS NULL OR NOT json_valid(a.before_json)
+             OR COALESCE(json_extract(a.before_json, '$.lastConfirmedAt'), '') <> a.occurred_at)
+        AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.id = a.id);
     `,
   },
 ];
