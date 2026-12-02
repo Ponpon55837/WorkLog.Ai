@@ -252,6 +252,18 @@ export class SessionRecordService {
     return undefined;
   }
 
+  /** True when a person removed the link between the two Sessions (in either direction) and it was not linked again. */
+  public linkRemovedByPerson(sessionId: string, relatedSessionId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total, SUM(CASE WHEN ${LIVE_LINK_SQL("l")} THEN 1 ELSE 0 END) AS live
+         FROM session_links l
+         WHERE (l.session_id = ? AND l.related_session_id = ?) OR (l.session_id = ? AND l.related_session_id = ?)`,
+      )
+      .get(sessionId, relatedSessionId, relatedSessionId, sessionId) as { total: number; live: number | null };
+    return row.total > 0 && (row.live ?? 0) === 0;
+  }
+
   public writeSessionLink(
     sessionId: string,
     relatedSessionId: string,

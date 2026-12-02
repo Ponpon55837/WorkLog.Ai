@@ -143,7 +143,7 @@ describe("removing a Session link", () => {
     expect(f.store.getSessionDetail(later)?.links).toHaveLength(1);
   });
 
-  it("does not let a finalize that reports the same continuation bring a removed link back", () => {
+  it("does not let a finalize that reports the same continuation bring a removed link back, and warns", () => {
     const f = fixture();
     const owner = f.project("continuation");
     const earlier = f.finalize(owner, "parent", { completedAt: at(1), files: ["src/a.ts"] });
@@ -164,10 +164,41 @@ describe("removing a Session link", () => {
     unlink(f.store, started.session.id, earlier);
 
     tick();
-    expect(start("passed").outcome).toBe("finalized");
+    const finished = start("passed");
+    if (finished.outcome !== "finalized") throw new Error("Expected a finalized Session.");
 
+    expect(finished.linkWarnings).toEqual([`${earlier}: The link was removed by a person and was not restored.`]);
     expect(links(f.db)).toEqual([expect.objectContaining({ removed_at: expect.any(String) })]);
     expect(f.store.getSessionDetail(started.session.id)?.links ?? []).toEqual([]);
+  });
+
+  it("does not let a finalize bring back a link a person removed in the other direction", () => {
+    const f = fixture();
+    const owner = f.project("other-direction");
+    const finish = (status: "in_progress" | "passed", relatedSessionIds: string[] = []) =>
+      f.store.finalizeSession({
+        projectRoot: owner.root,
+        idempotencyKey: "open",
+        title: "Open",
+        summary: status === "in_progress" ? "Started." : "Finished.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: ["src/open.ts"],
+        verification: { status },
+        relatedSessionIds,
+      });
+    const started = finish("in_progress");
+    if (started.outcome !== "finalized") throw new Error("Expected a start record.");
+    const other = f.finalize(owner, "other", { completedAt: at(1), files: ["src/other.ts"] });
+    link(f.store, other, started.session.id, "related");
+    unlink(f.store, other, started.session.id);
+
+    tick();
+    const finished = finish("passed", [other]);
+
+    expect(finished).toMatchObject({
+      linkWarnings: [`${other}: The link was removed by a person and was not restored.`],
+    });
+    expect(links(f.db)).toEqual([expect.objectContaining({ session_id: other, removed_at: expect.any(String) })]);
   });
 
   it("deletes a Session that has a removed link and counts the row", () => {
