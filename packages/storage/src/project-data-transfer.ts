@@ -59,6 +59,7 @@ import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
+import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
@@ -1949,16 +1950,21 @@ function linkTieOrder(current: ProjectDataRow, row: ProjectDataRow): "keep" | "u
   return isLiveLink(row) ? "keep" : "update";
 }
 
-function keepLocalVerdict(current: ProjectDataRow, row: ProjectDataRow): void {
-  const localVerdict =
-    current.review_status !== "pending" ||
-    (current.knowledge_id ?? null) !== null ||
-    (current.review_request_id ?? null) !== null;
-  const importedVerdict =
-    row.review_status !== "pending" ||
-    (projectDataColumnValue("session_decisions", row, "knowledge_id") ?? null) !== null ||
-    (projectDataColumnValue("session_decisions", row, "review_request_id") ?? null) !== null;
-  if (!localVerdict || importedVerdict) return;
+/** The verdict definition is `DECISION_VERDICT_SQL`: the local row is read through it, the imported row through its twin. */
+function keepLocalVerdict(db: DatabaseSync, current: ProjectDataRow, row: ProjectDataRow): void {
+  const local = db
+    .prepare(`SELECT ${DECISION_VERDICT_SQL("d")} AS verdict FROM session_decisions d WHERE d.id = ?`)
+    .get(String(current.id)) as { verdict: number } | undefined;
+  const value = (column: (typeof DECISION_REVIEW_COLUMNS)[number] | "origin") =>
+    projectDataColumnValue("session_decisions", row, column) as string | number | null | undefined;
+  const importedVerdict = rowCarriesVerdict({
+    reviewed_at: value("reviewed_at"),
+    knowledge_id: value("knowledge_id"),
+    review_request_id: value("review_request_id"),
+    origin: value("origin"),
+    review_status: value("review_status"),
+  });
+  if (!local?.verdict || importedVerdict) return;
   for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
 }
 
@@ -2629,7 +2635,7 @@ function makePlan(
           strategy,
           (rowTable, plannedRow, disposition, reason, category) => {
             // An update that would put a reviewed decision back to pending keeps the local review fields.
-            if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(current, plannedRow);
+            if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(db, current, plannedRow);
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
           importedSessionCompletedAt,

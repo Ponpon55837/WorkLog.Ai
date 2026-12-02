@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkSummaryDecisionInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
@@ -377,5 +378,34 @@ describe("decision verdicts across computers", () => {
     expect(fresh.exportProjectData({ type: "all" }).tables.session_decisions).toEqual(
       a.store.exportProjectData({ type: "all" }).tables.session_decisions,
     );
+  });
+});
+
+describe("the decision verdict definition", () => {
+  it("has an in-memory twin that agrees with the SQL form, and a default confirmation is not a verdict", () => {
+    const m = machine("verdict-twin");
+    const cases = [
+      { origin: "agent_autonomous", review_status: "pending", verdict: false },
+      { origin: "agent_autonomous", review_status: "confirmed", verdict: true },
+      { origin: "agent_autonomous", review_status: "rejected", verdict: true },
+      { origin: "user_requested", review_status: "confirmed", verdict: false },
+      { origin: "unspecified", review_status: "confirmed", verdict: false },
+      { origin: "user_requested", review_status: "confirmed", reviewed_at: "2030-01-01T00:00:00.000Z", verdict: true },
+      { origin: "user_requested", review_status: "promoted", knowledge_id: "k-1", verdict: true },
+      { origin: "agent_autonomous", review_status: "pending", review_request_id: "r-1", verdict: true },
+    ];
+    for (const { verdict, ...row } of cases) {
+      const full = { reviewed_at: null, knowledge_id: null, review_request_id: null, ...row };
+      const stored = m.db
+        .prepare(
+          `WITH d (id, origin, review_status, reviewed_at, knowledge_id, review_request_id) AS (VALUES ('x', ?, ?, ?, ?, ?))
+           SELECT ${DECISION_VERDICT_SQL("d")} AS verdict FROM d`,
+        )
+        .get(full.origin, full.review_status, full.reviewed_at, full.knowledge_id, full.review_request_id) as {
+        verdict: number;
+      };
+      expect([row, Boolean(stored.verdict)]).toEqual([row, verdict]);
+      expect([row, rowCarriesVerdict(full)]).toEqual([row, verdict]);
+    }
   });
 });

@@ -53,6 +53,28 @@ export function DECISION_VERDICT_SQL(alias: string): string {
                  AND r.status IN ('pending', 'processing', 'failed')))`;
 }
 
+type VerdictValue = string | number | null | undefined;
+
+/**
+ * The in-memory form of `DECISION_VERDICT_SQL` for a decision row that is not stored here, such as an imported row, so
+ * it has no open-request clause. `tests/storage/session-decisions-rewrite.test.ts` checks that the two agree.
+ */
+export function rowCarriesVerdict(row: {
+  reviewed_at?: VerdictValue;
+  knowledge_id?: VerdictValue;
+  review_request_id?: VerdictValue;
+  origin?: VerdictValue;
+  review_status?: VerdictValue;
+}): boolean {
+  const set = (value: VerdictValue) => value !== null && value !== undefined;
+  return (
+    set(row.reviewed_at) ||
+    set(row.knowledge_id) ||
+    set(row.review_request_id) ||
+    (row.origin === "agent_autonomous" && row.review_status !== "pending")
+  );
+}
+
 /** Re-serialisation, not rewording: Unicode NFC, trimmed, white space collapsed, one trailing full stop dropped. */
 function normalizeDecisionText(text: string): string {
   return text
