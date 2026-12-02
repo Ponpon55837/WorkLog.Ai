@@ -7,7 +7,7 @@ import { scanQueryContract, type QueryContractCounts } from "../helpers/query-co
 interface AllowlistEntry {
   offset?: { count: number; reason: string };
   selectStar?: { count: number; reason: string };
-  windows?: { constants: string[]; reason: string };
+  windows?: { constants: string[]; reason: string; registry?: string[]; displayCaps?: string[] };
 }
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");

@@ -28,7 +28,8 @@
   "packages/storage/src/context-recall-service.ts": {
     "windows": {
       "constants": ["RECENT_DECISION_LIMIT"],
-      "reason": "recent decisions shown in a context block; a display cap"
+      "reason": "recent decisions shown in a context block; a display cap",
+      "displayCaps": ["RECENT_DECISION_LIMIT"]
     }
   },
   "packages/storage/src/diagram-service.ts": {
@@ -60,7 +61,8 @@
     },
     "windows": {
       "constants": ["LIMIT 200", "LIMIT 200"],
-      "reason": "decided and pending candidate lists, newest 200"
+      "reason": "decided and pending candidate lists, newest 200",
+      "registry": ["candidates.decidedList", "candidates.pendingList"]
     }
   },
   "packages/storage/src/knowledge-page-service.ts": {
@@ -70,7 +72,8 @@
     },
     "windows": {
       "constants": ["LIMIT 200"],
-      "reason": "newest 200 Knowledge pages of tracked projects"
+      "reason": "newest 200 Knowledge pages of tracked projects",
+      "registry": ["page.list"]
     }
   },
   "packages/storage/src/knowledge-repository.ts": {
@@ -110,7 +113,8 @@
     },
     "windows": {
       "constants": ["COMPLETED_AFTER_REQUEST_LIMIT"],
-      "reason": "Sessions completed after a cleanup request, newest only"
+      "reason": "Sessions completed after a cleanup request, newest only",
+      "registry": ["cleanup.completedAfterRequest"]
     }
   },
   "packages/storage/src/outstanding-item-service.ts": {
@@ -138,7 +142,8 @@
   "packages/storage/src/report-presentation-service.ts": {
     "windows": {
       "constants": ["LIMIT 20"],
-      "reason": "revision history of one report, newest 20"
+      "reason": "revision history of one report, newest 20",
+      "registry": ["report.presentationHistory"]
     }
   },
   "packages/storage/src/report-service.ts": {
@@ -148,7 +153,8 @@
     },
     "windows": {
       "constants": ["REPORT_PENDING_DECISION_LIMIT"],
-      "reason": "pending decisions shown in a report"
+      "reason": "pending decisions shown in a report",
+      "displayCaps": ["REPORT_PENDING_DECISION_LIMIT"]
     }
   },
   "packages/storage/src/report-source-evidence.ts": {

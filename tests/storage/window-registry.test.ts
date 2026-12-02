@@ -72,6 +72,43 @@ describe("window registry", () => {
     }
   });
 
+  it("maps every window in the query-contract allowlist to a registry id or a declared display cap", () => {
+    const allowlist = JSON.parse(
+      readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "query-contract-allowlist.json"), "utf8"),
+    ) as Record<
+      string,
+      { windows?: { constants: string[]; reason: string; registry?: string[]; displayCaps?: string[] } }
+    >;
+    const byId = new Map(WINDOW_REGISTRY.map((entry) => [entry.id, entry]));
+    const problems: string[] = [];
+    const claimed = new Set<string>();
+    for (const [file, entry] of Object.entries(allowlist)) {
+      if (entry.windows === undefined) continue;
+      const { constants, registry = [], displayCaps = [] } = entry.windows;
+      if (registry.length + displayCaps.length !== constants.length) {
+        problems.push(
+          `${file}: ${constants.length} windows but ${registry.length} registry ids and ${displayCaps.length} display caps`,
+        );
+      }
+      for (const cap of displayCaps) {
+        if (!constants.includes(cap)) problems.push(`${file}: display cap ${cap} is not a window of the file`);
+      }
+      for (const id of registry) {
+        claimed.add(id);
+        if (byId.get(id)?.file !== file)
+          problems.push(`${file}: registry id ${id} is missing or lives in another file`);
+      }
+    }
+    for (const entry of WINDOW_REGISTRY) {
+      const scanned = allowlist[entry.file]?.windows;
+      const isLiteralOrConstant =
+        entry.expression?.includes("LIMIT") === true || scanned?.constants.includes(entry.constant);
+      if (isLiteralOrConstant && !claimed.has(entry.id))
+        problems.push(`${entry.id}: scanned by the ratchet but not claimed by the allowlist`);
+    }
+    expect(problems).toEqual([]);
+  });
+
   it("renders the table in docs/architecture.md", () => {
     const doc = readFileSync(join(repositoryRoot, "docs", "architecture.md"), "utf8");
     const start = doc.indexOf(START);

@@ -8,11 +8,11 @@ import {
 } from "../../packages/core/src/index.js";
 
 const cursorPartial = (nextCursor: string): Completeness => ({ state: "partial", reason: "page_limit", nextCursor });
-const windowPartial: ScanCompleteness & Completeness = {
-  state: "partial",
-  reason: "scan_window",
+const windowPartial = {
+  state: "partial" as const,
+  reason: "scan_window" as const,
   unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
-};
+} satisfies ScanCompleteness;
 const pending: Completeness = { state: "pending", projection: "search" };
 
 describe("completeness contract", () => {

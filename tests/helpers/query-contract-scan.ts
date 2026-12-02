@@ -22,7 +22,8 @@ function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".ts") ? [path] : [];
+    // The registry quotes SQL text as data; it is not a query.
+    return entry.name.endsWith(".ts") && entry.name !== "window-registry.ts" ? [path] : [];
   });
 }
 

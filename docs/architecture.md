@@ -104,11 +104,16 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `agentReview.reviewedKnowledge` | `agent-review-service.ts` `REVIEWED_KNOWLEDGE_LIMIT` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
-| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 | 無 | 否 | 階段 2 |
+| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 | 無 | 否 | 階段 2，階段 1 加標記 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 無 | 否 | 保留 |
 | `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
 | `graph.pathSearch` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 | 無 | 否 | 階段 2，階段 1 加標記 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
+| `page.list` | `knowledge-page-service.ts` `newest 200 Knowledge pages` | 200 | 舊旗標 | 否 | 階段 3 |
+| `candidates.decidedList` | `knowledge-candidates.ts` `decided candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `candidates.pendingList` | `knowledge-candidates.ts` `pending candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `report.presentationHistory` | `report-presentation-service.ts` `report presentation history` | 20 | 無 | 否 | 保留 |
+| `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 <!-- window-registry:end -->
 
 欄位說明：
@@ -116,10 +121,11 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
 - **可續讀**：呼叫端能否從視窗之後繼續讀。目前只有改用游標的圖譜與知識頁的「之後的 Session」可以。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`search.continuation`、`candidates.existingTitles` 是刻意的批次大小或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
-沒有列入登錄表的上限有兩類：
+沒有列入登錄表的上限有三類：
 
+- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/query-contract-allowlist.json` 標明並附理由；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
 - 圖譜在每一頁讀入全部 Knowledge、Evidence 與 Session 連結，沒有視窗，是整表讀取，在階段 1 改為游標頁（#649）。
 

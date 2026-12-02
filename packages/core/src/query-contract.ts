@@ -1,3 +1,9 @@
+export type CompletenessState = "complete" | "partial" | "pending";
+
+export type PartialReason = "page_limit" | "response_budget" | "work_budget" | "scan_window";
+
+export type WindowId = string;
+
 export interface UnresumableWindow {
   window: WindowId;
   examined: number;
@@ -13,7 +19,7 @@ export type Completeness =
   | { state: "partial"; reason: "scan_window" | "work_budget"; unresumable: UnresumableWindow }
   | { state: "pending"; projection: string };
 
-export const COMPLETE: Completeness = Object.freeze({ state: "complete" });
+export const COMPLETE: { readonly state: "complete" } = Object.freeze({ state: "complete" });
 
 export function isComplete(value: Completeness | undefined): boolean {
   return value === undefined || value.state === "complete";
