@@ -1,6 +1,8 @@
-import { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS, TRUTH } from "./truth.mjs";
+import { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS, TRUTH, confirmationIds, linkIds, reviewedDecisionIds } from "./truth.mjs";
 import {
+  agentConfirmedKnowledge,
   appliesToTarget,
+  cheapestSessionLink,
   duplicateTarget,
   fileHistoryPaths,
   firstPendingItem,
@@ -16,6 +18,7 @@ import {
   projectToFileInput,
   projectWithMostPending,
   relatedWorkSession,
+  reviewedDecisionSession,
   walkableSessionProject,
 } from "./selectors.mjs";
 
@@ -657,6 +660,112 @@ const sessionWalkCase = {
   },
 };
 
+/**
+ * #661: rewording one reviewed decision and dropping another. The old rewrite deletes both rows with their verdicts;
+ * the branch keeps them as retired. Projection: decision rows that still carry a verdict.
+ */
+const decisionRewriteCase = {
+  name: "decisions.rewrite",
+  sincePhase: 1,
+  compare: "set",
+  select: reviewedDecisionSession,
+  ...Object.fromEntries(
+    ["base", "branch"].map((role) => [
+      role,
+      (store, input, { db }) => {
+        const next = [];
+        let reworded = false;
+        let dropped = false;
+        for (const decision of input.decisions) {
+          if (decision.reviewed && !reworded) {
+            reworded = true;
+            next.push({ text: `${decision.text} Reworded by the equivalence case.`, origin: decision.origin });
+          } else if (decision.reviewed && !dropped) {
+            dropped = true;
+          } else {
+            next.push({ text: decision.text, origin: decision.origin });
+          }
+        }
+        const result = store.updateSessionWorkSummary(
+          {
+            sessionId: input.sessionId,
+            idempotencyKey: "equivalence-decisions-rewrite",
+            mode: "patch",
+            workSummary: { decisions: next },
+          },
+          "agent",
+        );
+        if (result.outcome !== "work_summary_updated") throw new Error(`The rewrite returned ${result.outcome}.`);
+        return { ids: reviewedDecisionIds(db, input.sessionId) };
+      },
+    ]),
+  ),
+};
+
+/**
+ * #662: the other computer is the state of this copy before the change, carried in by its own export. The old path
+ * deletes the withdrawn or removed row, so the import adds it back; the branch keeps the row in its removed state.
+ */
+function exportBeforeChange(store, projectId, change) {
+  const bundle = store.exportProjectData({ type: "project", projectId });
+  change();
+  store.importProjectData({ bundle, strategy: "newer-wins" });
+}
+
+const feedbackWithdrawCase = {
+  name: "feedback.withdrawThenImport",
+  sincePhase: 1,
+  compare: "set",
+  select: agentConfirmedKnowledge,
+  ...Object.fromEntries(
+    [
+      ["base", ""],
+      ["branch", "AND reversed_at IS NULL"],
+    ].map(([role, live]) => [
+      role,
+      (store, input, { db }) => {
+        exportBeforeChange(store, input.projectId, () => {
+          const result = store.overturnAgentReview({
+            projectRoot: input.root,
+            itemKind: "knowledge",
+            itemId: input.knowledgeId,
+          });
+          if (result.reviewedKnowledge?.action !== "confirmation_withdrawn")
+            throw new Error("The confirmation was not withdrawn.");
+        });
+        return { ids: confirmationIds(db, input.knowledgeId, live) };
+      },
+    ]),
+  ),
+};
+
+const linkRemoveCase = {
+  name: "links.removeThenImport",
+  sincePhase: 1,
+  compare: "set",
+  select: cheapestSessionLink,
+  ...Object.fromEntries(
+    [
+      ["base", ""],
+      ["branch", "AND removed_at IS NULL"],
+    ].map(([role, live]) => [
+      role,
+      (store, input, { db }) => {
+        exportBeforeChange(store, input.projectId, () => {
+          const result = store.linkSessions({
+            sessionId: input.sessionId,
+            relatedSessionId: input.relatedSessionId,
+            relation: "related",
+            linked: false,
+          });
+          if (result.outcome !== "session_link_updated") throw new Error(`The unlink returned ${result.outcome}.`);
+        });
+        return { ids: linkIds(db, input.sessionId, live) };
+      },
+    ]),
+  ),
+};
+
 const RAW_CASES = [
   ...sessionListCases,
   ...outstandingCases,
@@ -668,12 +777,23 @@ const RAW_CASES = [
   ...laterPhaseCases,
   overlapCase,
   selectAllCase,
-  // Last: it rewrites sort keys, which would move the oldest Session that the date-based cases select.
+  // Late: it rewrites sort keys, which would move the oldest Session that the date-based cases select.
   sessionWalkCase,
+  // After every read case: these change decisions, confirmations and links on the copy.
+  decisionRewriteCase,
+  feedbackWithdrawCase,
+  linkRemoveCase,
 ];
 
 /** These write, so a repeated run would measure a different database; the timing mode skips them. */
-const WRITE_CASES = new Set(["candidates.overlap", "outstanding.selectAll", "sessions.walk (sort key updated)"]);
+const WRITE_CASES = new Set([
+  "candidates.overlap",
+  "outstanding.selectAll",
+  "sessions.walk (sort key updated)",
+  "decisions.rewrite",
+  "feedback.withdrawThenImport",
+  "links.removeThenImport",
+]);
 
 export const CASES = RAW_CASES.map((entry) => ({
   ...entry,

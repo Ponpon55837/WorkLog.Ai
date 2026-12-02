@@ -17,6 +17,26 @@ describe("equivalence classifier", () => {
     expect(result.equal).toBe(0);
   });
 
+  it("counts rows the old path returned against the truth and the new path no longer returns", () => {
+    const result = classify({ base: rows(["a", "x"]), branch: rows(["a"]), truth: rows(["a"]) });
+    expect(result.old_extra).toBe(1);
+    expect(result.new_dropped).toBe(0);
+    expect(result.truth_disagrees_base).toBe(0);
+    expect(result.equal).toBe(0);
+    expect(classify({ base: rows(["a", "x"]), branch: rows(["a"]), truth: rows(["a", "x"]) })).toMatchObject({
+      old_extra: 0,
+      new_dropped: 1,
+    });
+    expect(classify({ base: rows(["a", "x"]), branch: rows(["a"]) })).toMatchObject({ old_extra: 0, new_dropped: 1 });
+    expect(
+      judge({
+        counts: classify({ base: rows(["a", "x"]), branch: rows(["a"]), truth: rows(["a"]) }),
+        entry: { allowed: ["old_extra"], exact: { W: { old_extra: 1 } } },
+        tier: "W",
+      }).ok,
+    ).toBe(true);
+  });
+
   it("counts rows both sides miss, which is the state before a conversion", () => {
     const result = classify({ base: rows(["a"]), branch: rows(["a"]), truth: rows(["a", "b"]) });
     expect(result.both_missed).toBe(1);

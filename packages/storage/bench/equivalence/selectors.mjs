@@ -253,3 +253,56 @@ export function projectSessionRange(db, projectId) {
     .get(projectId);
   return row?.at ? monthRange(row.at) : undefined;
 }
+
+/** The first tracked Session with at least two reviewed decisions, with its decisions in summary order (#661). */
+export function reviewedDecisionSession(db) {
+  const session = db
+    .prepare(
+      `SELECT d.session_id AS id FROM session_decisions d
+       JOIN sessions s ON s.id = d.session_id AND s.voided_at IS NULL
+       JOIN projects p ON p.id = s.project_id AND p.status = 'tracked'
+       WHERE d.reviewed_at IS NOT NULL
+       GROUP BY d.session_id HAVING COUNT(*) >= 2 ORDER BY d.session_id ASC LIMIT 1`,
+    )
+    .get();
+  if (!session) return undefined;
+  const decisions = db
+    .prepare("SELECT text, origin, reviewed_at FROM session_decisions WHERE session_id = ? ORDER BY position ASC")
+    .all(session.id)
+    .map((row) => ({ text: row.text, origin: row.origin, reviewed: row.reviewed_at !== null }));
+  return { sessionId: session.id, decisions };
+}
+
+/** A Knowledge item an Agent review confirmed and nobody overturned, with that confirmation's feedback row (#662). */
+export function agentConfirmedKnowledge(db) {
+  const item = db
+    .prepare(
+      `SELECT i.item_id AS knowledgeId, p.id AS projectId, p.root_path AS root FROM agent_review_request_items i
+       JOIN projects p ON p.id = i.project_id AND p.status = 'tracked'
+       JOIN knowledge k ON k.id = i.item_id AND k.status = 'active'
+       WHERE i.item_kind = 'knowledge' AND i.verdict = 'confirm' AND i.outcome = 'applied' AND i.overturned_at IS NULL
+       ORDER BY i.decided_at ASC, i.id ASC LIMIT 1`,
+    )
+    .get();
+  if (!item) return undefined;
+  const confirmation = db
+    .prepare(
+      `SELECT id FROM knowledge_feedback WHERE knowledge_id = ? AND kind = 'manual_confirm'
+       ORDER BY occurred_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(item.knowledgeId);
+  return confirmation ? { ...item, confirmationId: confirmation.id } : undefined;
+}
+
+/** A Session link in the tracked project with the fewest Sessions, so exporting the project stays cheap (#662). */
+export function cheapestSessionLink(db) {
+  return db
+    .prepare(
+      `SELECT l.id AS linkId, l.session_id AS sessionId, l.related_session_id AS relatedSessionId, p.id AS projectId
+       FROM session_links l
+       JOIN sessions s ON s.id = l.session_id
+       JOIN projects p ON p.id = s.project_id AND p.status = 'tracked'
+       ORDER BY (SELECT COUNT(*) FROM sessions c WHERE c.project_id = p.id) ASC, l.id ASC LIMIT 1`,
+    )
+    .get();
+}

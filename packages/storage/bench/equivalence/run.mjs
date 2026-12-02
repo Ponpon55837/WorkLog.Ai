@@ -30,6 +30,7 @@ const SHOWN = [
   "truth",
   "equal",
   "old_dropped",
+  "old_extra",
   "old_duplicated",
   "tie_reorder",
   "marker_added",

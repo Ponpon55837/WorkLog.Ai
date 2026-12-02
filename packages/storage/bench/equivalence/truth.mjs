@@ -153,6 +153,42 @@ export const TRUTH = {
       .map((row) => row.id),
     facts: { injected: 1 },
   }),
+  "decisions.rewrite": (db, input) => ({ ids: reviewedDecisionIds(db, input.sessionId) }),
+  "feedback.withdrawThenImport": (db, input) => ({
+    ids: confirmationIds(db, input.knowledgeId, "").filter((id) => id !== input.confirmationId),
+  }),
+  "links.removeThenImport": (db, input) => ({
+    ids: linkIds(db, input.sessionId, "").filter((id) => id !== input.linkId),
+  }),
 };
+
+/** Decision rows that carry a person's or an Agent's review; the columns exist in every schema the harness opens. */
+export function reviewedDecisionIds(db, sessionId) {
+  return db
+    .prepare(
+      `SELECT id FROM session_decisions
+       WHERE session_id = ? AND (reviewed_at IS NOT NULL OR knowledge_id IS NOT NULL OR review_request_id IS NOT NULL)
+       ORDER BY id ASC`,
+    )
+    .all(sessionId)
+    .map((row) => row.id);
+}
+
+/** `live` is the branch's kept-state condition, or "" where the column does not exist (base and the truth copy). */
+export function confirmationIds(db, knowledgeId, live) {
+  return db
+    .prepare(
+      `SELECT id FROM knowledge_feedback WHERE knowledge_id = ? AND kind <> 'contradicted' ${live} ORDER BY id ASC`,
+    )
+    .all(knowledgeId)
+    .map((row) => row.id);
+}
+
+export function linkIds(db, sessionId, live) {
+  return db
+    .prepare(`SELECT id FROM session_links WHERE (session_id = ? OR related_session_id = ?) ${live} ORDER BY id ASC`)
+    .all(sessionId, sessionId)
+    .map((row) => row.id);
+}
 
 export { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS };

@@ -216,5 +216,44 @@
       }
     },
     "phase": 1
+  },
+  "decisions.rewrite": {
+    "allowed": ["old_dropped"],
+    "issue": "#661",
+    "why": "The old rewrite deletes a reviewed decision whose wording changed or that left the summary, with its verdict; the branch keeps the row, retired. W only: the S and M generators have no reviewed decisions, so the case is skipped there.",
+    "exact": {
+      "W": {
+        "old_dropped": 2
+      }
+    },
+    "phase": 1
+  },
+  "feedback.withdrawThenImport": {
+    "allowed": ["old_extra"],
+    "issue": "#662",
+    "why": "The old withdrawal deletes the confirmation row, so an export from the other computer adds it back as a live confirmation; the branch keeps the row as reversed. W only: the S and M generators have no Agent-confirmed Knowledge.",
+    "exact": {
+      "W": {
+        "old_extra": 1
+      }
+    },
+    "phase": 1
+  },
+  "links.removeThenImport": {
+    "allowed": ["old_extra"],
+    "issue": "#662",
+    "why": "The old unlink deletes the row, so an export from the other computer adds the link back; the branch keeps the row as removed, and its removal is later than the link's creation.",
+    "exact": {
+      "W": {
+        "old_extra": 1
+      },
+      "S": {
+        "old_extra": 1
+      },
+      "M": {
+        "old_extra": 1
+      }
+    },
+    "phase": 1
   }
 }

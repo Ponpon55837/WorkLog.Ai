@@ -1,6 +1,7 @@
 export const CLASSES = [
   "equal",
   "old_dropped",
+  "old_extra",
   "old_duplicated",
   "tie_reorder",
   "fact_corrected",
@@ -68,13 +69,16 @@ export function classify({ base, branch, truth, compare = "set" }) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
     const t = inTruth?.has(id) ?? false;
-    if (b > 0 && n === 0) result.new_dropped += 1;
+    // The mirror of old_dropped: the old path returned an id the truth says must not be there, and the branch does not.
+    const oldExtra = b > 0 && n === 0 && inTruth !== undefined && !t;
+    if (oldExtra) result.old_extra += 1;
+    else if (b > 0 && n === 0) result.new_dropped += 1;
     if (n > 0 && b === 0) {
       if (t) result.old_dropped += 1;
       else result.new_extra += 1;
     }
     if (b === 0 && n === 0 && t) result.both_missed += 1;
-    if (b > 0 && inTruth !== undefined && !t) result.truth_disagrees_base += 1;
+    if (b > 0 && inTruth !== undefined && !t && !oldExtra) result.truth_disagrees_base += 1;
     if (b > 1 && n === 1) result.old_duplicated += b - 1;
     // Without a truth projection the same multiplicity on both sides is `equal`; a duplicate is only wrong when the truth holds the id once.
     const truthOnce = truthCounts?.get(id) === 1;
