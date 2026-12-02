@@ -572,4 +572,11 @@ const RAW_CASES = [
   selectAllCase,
 ];
 
-export const CASES = RAW_CASES.map((entry) => (TRUTH[entry.name] ? { ...entry, truth: TRUTH[entry.name] } : entry));
+/** These two write, so a repeated run would measure a different database; the timing mode skips them. */
+const WRITE_CASES = new Set(["candidates.overlap", "outstanding.selectAll"]);
+
+export const CASES = RAW_CASES.map((entry) => ({
+  ...entry,
+  ...(TRUTH[entry.name] ? { truth: TRUTH[entry.name] } : {}),
+  ...(WRITE_CASES.has(entry.name) ? { timed: false } : {}),
+}));

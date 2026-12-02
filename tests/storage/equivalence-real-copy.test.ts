@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  assertRealCopyAllowed,
+  assertSchemaSupported,
+  liveLocations,
+} from "../../packages/storage/bench/equivalence/guards.mjs";
+import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
+
+const runScript = join(process.cwd(), "packages", "storage", "bench", "equivalence", "run.mjs");
+
+describe("real-copy mode refusals", () => {
+  let directory = "";
+  let copy = "";
+  let locations: ReturnType<typeof liveLocations>;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "wi-real-copy-test-"));
+    copy = join(directory, "copy.sqlite");
+    const db = new DatabaseSync(copy);
+    db.exec("CREATE TABLE schema_migrations (version INTEGER); INSERT INTO schema_migrations VALUES (46), (48);");
+    db.close();
+    locations = liveLocations({ env: {}, home: join(directory, "home"), repositoryRoot: join(directory, "repo") });
+  });
+
+  afterEach(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("accepts a quiet synthetic copy outside every live location", () => {
+    expect(assertRealCopyAllowed(copy, locations)).toContain("copy.sqlite");
+  });
+
+  it("refuses a missing file and an option used as a path", () => {
+    expect(() => assertRealCopyAllowed(join(directory, "missing.sqlite"), locations)).toThrow(/existing file/);
+    expect(() => assertRealCopyAllowed("--reveal", locations)).toThrow(/file path/);
+  });
+
+  it("refuses the configured live database and the folders a live database can sit in", () => {
+    const live = liveLocations({
+      env: { WORK_INTELLIGENCE_DB: copy },
+      home: join(directory, "home"),
+      repositoryRoot: join(directory, "repo"),
+    });
+    expect(() => assertRealCopyAllowed(copy, live)).toThrow(/live database/);
+    const inRepository = liveLocations({ env: {}, home: join(directory, "home"), repositoryRoot: directory });
+    expect(() => assertRealCopyAllowed(copy, inRepository)).toThrow(/inside the repository/);
+    const home = join(directory, "home", ".work-intelligence");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "data.sqlite"), "x");
+    expect(() => assertRealCopyAllowed(join(home, "data.sqlite"), locations)).toThrow(
+      /inside the repository or a live data folder/,
+    );
+  });
+
+  it("refuses a file with a write-ahead log beside it", () => {
+    writeFileSync(`${copy}-wal`, "x");
+    expect(() => assertRealCopyAllowed(copy, locations)).toThrow(/write-ahead log/);
+  });
+
+  it("refuses a schema newer than the base build and reads the version of an older one", () => {
+    expect(() => assertSchemaSupported(copy, 46)).toThrow(/newer schema/);
+    expect(assertSchemaSupported(copy, 48)).toBe(48);
+  });
+
+  it("is refused by the command before any build is prepared, with no path in the message", () => {
+    writeFileSync(`${copy}-wal`, "x");
+    const refused = spawnSync(process.execPath, [runScript, "--real-copy", copy], { encoding: "utf8" });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("write-ahead log");
+    expect(refused.stderr).not.toContain(directory);
+    const revealed = spawnSync(process.execPath, [runScript, "--real-copy", copy, "--reveal", "x"], {
+      encoding: "utf8",
+    });
+    expect(revealed.status).toBe(1);
+    expect(revealed.stderr).toContain("--reveal is refused");
+  });
+});
+
+describe("real-copy printer", () => {
+  it("prints registered case names and integers only", () => {
+    const table = formatTable({ columns: ["base"], rows: [{ name: "a", cells: [3] }], allowedNames: ["a"] });
+    expect(table).toContain("a");
+    expect(() =>
+      formatTable({ columns: ["base"], rows: [{ name: "secret", cells: [3] }], allowedNames: ["a"] }),
+    ).toThrow();
+    expect(() =>
+      formatTable({ columns: ["base"], rows: [{ name: "a", cells: [1.5] }], allowedNames: ["a"] }),
+    ).toThrow();
+    expect(() => formatTotals({ projects: "x" as unknown as number })).toThrow();
+  });
+});

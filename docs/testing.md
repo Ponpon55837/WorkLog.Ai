@@ -393,6 +393,18 @@ W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置
 
 `expected-differences.json` 是 ledger：每個案例有 `issue`、`why`、`allowed`，以及 W／S／M 各層級必須「剛好」出現的筆數 `exact`（寫的是 Phase 1 修好之後的狀態）。分支尚未轉換時，這些列會顯示為 `both_missed`／`both_duplicated`，`--check` 因此以非零結束；失敗的列恰好是 Phase 1 要修的列，輸出就是 E2 的「前」。CI 的 `equivalence` job（`scale-bench.yml`）跑同一個指令；它每次都從 `base-ref.json` 的 commit 重新建置舊版（約 10 秒），沒有另外快取。
 
+### 真實資料副本與計時（只輸出彙總）
+
+```bash
+# 先在別處複製一份已關閉服務的資料庫（不能有 -wal / -shm 檔），不要放進 repo
+pnpm run evidence:real /path/to/copy.sqlite            # 等價性：案例名稱與整數
+pnpm run evidence:real /path/to/copy.sqlite --time     # E3 計時：每案例 p90（微秒）、列數、位元組
+```
+
+這個模式只輸出案例名稱與整數，由結構保證：ID 與分組都用「每次執行才產生、不落地」的鹽做雜湊；印表機只接受登錄過的案例名稱與整數；`--reveal` 一律拒絕；子行程的 stderr 在這個模式被丟棄。以下情況在建置任何東西之前就拒絕：路徑是正在使用的資料庫位置（`WORK_INTELLIGENCE_DB`、`<repo>/data/work-intelligence.sqlite`）、檔案在 repo 或 `~/.work-intelligence`／`WORK_INTELLIGENCE_CONFIG_DIR` 之內、旁邊有 `-wal`／`-shm`／`-journal`、或副本的 schema 比舊版建置新。工具先把副本複製到權限 0700 的私有暫存資料夾（結束時刪除），分支與舊版各自在自己的複本上執行。
+
+計時模式（`--time`）：3 輪、每輪輪流調換舊版與分支的先後；每個案例 1 次暖機加 15 次計時；表中是 3 輪 p90 的中位數；列數與位元組由 harness 自帶的讀取探針計算（舊版建置沒有 `withReadProbe`）；結尾列出分支升級後副本的 `integrityOk`（1 為通過）與 `foreignKeyViolations`。會寫入的兩個案例（`candidates.overlap`、`outstanding.selectAll`）不計時。小型資料庫上同一份程式碼的兩邊也會差到約兩倍，只有大型副本上的趨勢才有意義。
+
 單元測試：`tests/storage/equivalence-classify.test.ts`（分類器、ledger 判定、輸出器只接受案例名稱與整數）。
 
 ## 檢索品質回歸門檻
