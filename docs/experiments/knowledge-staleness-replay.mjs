@@ -3,6 +3,9 @@
 // Usage (from the repository root after `pnpm build`):
 //   node --experimental-sqlite docs/experiments/knowledge-staleness-replay.mjs <database> [--baseline <storage index.js>]
 //   node --experimental-sqlite docs/experiments/knowledge-staleness-replay.mjs --self-check   (synthetic fictional data)
+//   Optional: --stale-classes [--edit-threshold 0.2] [--min-age-hours 24] adds the `edited` and `drift` classes from
+//   in-place Knowledge edits; --sample <n> --sample-out <path outside the repository> [--seed 1] writes up to n edited
+//   verdicts (titles and bodies, mode 0600) to that file only.
 //
 // It replays recorded verdicts on Knowledge and asks the store whether each item would have been flagged possibly
 // stale at the moment of the verdict. A verdict is "still valid" (a manual confirmation, which Agent review
@@ -38,9 +41,20 @@
 // one JSON document of counts only; before printing, a leak scan checks it for every id, title and path read from the
 // database (Session and Knowledge titles and changed files included) and exits 2 without output on a hit.
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -54,7 +68,13 @@ const COMMON_TERM_SHARE = 0.2;
 const MAX_FOCUSED_FILES = 20;
 const BASIS_ORDER = ["exact", "mention-full", "mention-suffix", "mention-name"];
 const CLASSES = ["valid", "stale", "archived"];
+const STALE_CLASSES = ["edited", "drift"];
 const HALVES = ["all", "first", "second"];
+const LONG_BODY_CHARS = 4000;
+const SAMPLE_FIELD_CHARS = 1500;
+const IGNORED_FIELDS = new Set(["lastConfirmedAt", "tags", "review", "kind", "title"]);
+const IDENTIFIER_PATTERN = /[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z0-9]+_[A-Za-z0-9_]+/g;
+const TOKEN_PATTERN = /[\u3400-\u9fff\uf900-\ufaff]|[^\s\u3400-\u9fff\uf900-\ufaff]+/g;
 const GRID_HUBS = [0.05, 0.1, 0.15, 0.25, "off"];
 const GRID_SIZES = [8, 15, 30, "off"];
 const GRID_TAUS = [1, 2, 3, "off"];
@@ -62,14 +82,34 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const defaultStorage = join(repositoryRoot, "packages/storage/dist/index.js");
 
 function parseArguments(argv) {
-  const options = { database: undefined, baseline: undefined, selfCheck: false };
+  const options = {
+    database: undefined,
+    baseline: undefined,
+    selfCheck: false,
+    staleClasses: false,
+    editThreshold: 0.2,
+    minAgeHours: 24,
+    sample: 0,
+    sampleOut: undefined,
+    seed: 1,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === "--self-check") options.selfCheck = true;
     else if (value === "--baseline") options.baseline = resolve(argv[++index] ?? "");
+    else if (value === "--stale-classes") options.staleClasses = true;
+    else if (value === "--edit-threshold") options.editThreshold = Number(argv[++index]);
+    else if (value === "--min-age-hours") options.minAgeHours = Number(argv[++index]);
+    else if (value === "--sample") options.sample = Number(argv[++index]);
+    else if (value === "--sample-out") options.sampleOut = resolve(argv[++index] ?? "");
+    else if (value === "--seed") options.seed = Number(argv[++index]);
     else if (!options.database) options.database = resolve(value);
   }
   if (!options.database && !options.selfCheck) throw new Error("usage: knowledge-staleness-replay.mjs <database> [--baseline <storage>]");
+  const numbers = [options.editThreshold, options.minAgeHours, options.sample, options.seed];
+  if (numbers.some((number) => !Number.isFinite(number)) || options.sample < 0) throw new Error("invalid number option");
+  if (options.sample > 0 && (!options.sampleOut || !options.staleClasses))
+    throw new Error("--sample needs --sample-out and --stale-classes");
   return options;
 }
 
@@ -98,6 +138,213 @@ function readVerdicts(source) {
     .all()
     .map((row) => ({ ...row, verdict: "archived" }));
   return [...confirmations, ...supersedes, ...archives].sort((left, right) => left.at.localeCompare(right.at));
+}
+
+function levenshtein(left, right) {
+  let start = 0;
+  while (start < left.length && start < right.length && left[start] === right[start]) start += 1;
+  let leftEnd = left.length;
+  let rightEnd = right.length;
+  while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) {
+    leftEnd -= 1;
+    rightEnd -= 1;
+  }
+  const a = left.slice(start, leftEnd);
+  const b = right.slice(start, rightEnd);
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  let previous = Int32Array.from({ length: b.length + 1 }, (_, index) => index);
+  let current = new Int32Array(b.length + 1);
+  for (let row = 1; row <= a.length; row += 1) {
+    current[0] = row;
+    for (let column = 1; column <= b.length; column += 1) {
+      const cost = a[row - 1] === b[column - 1] ? 0 : 1;
+      current[column] = Math.min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + cost);
+    }
+    [previous, current] = [current, previous];
+  }
+  return previous[b.length];
+}
+
+function relativeEdit(before, after) {
+  const long = Math.max(before.length, after.length) > LONG_BODY_CHARS;
+  const left = long ? (before.match(TOKEN_PATTERN) ?? []) : before;
+  const right = long ? (after.match(TOKEN_PATTERN) ?? []) : after;
+  const size = Math.max(left.length, right.length);
+  return size === 0 ? 0 : levenshtein(left, right) / size;
+}
+
+function pathWordsOf(text, search) {
+  const words = new Set();
+  for (const word of splitWords(text)) {
+    const normalized = search.normalizePath(word);
+    if (isPathLike(normalized)) words.add(normalized);
+  }
+  return words;
+}
+
+function identifiersOf(text) {
+  return new Set((text.match(IDENTIFIER_PATTERN) ?? []).map((identifier) => identifier.replace(/\.+$/, "")).filter(Boolean));
+}
+
+function setsDiffer(left, right) {
+  if (left.size !== right.size) return true;
+  for (const value of left) if (!right.has(value)) return true;
+  return false;
+}
+
+function classifyEdit(row, options, search) {
+  const fields = stringsOf(parseJson(row.fields, []));
+  const before = parseJson(row.before, {});
+  const after = parseJson(row.after, {});
+  const meaningful = fields.filter((field) => !IGNORED_FIELDS.has(field));
+  if (!fields.some((field) => ["body", "appliesTo", "references"].includes(field)) || meaningful.length === 0) return { fieldsOnly: true };
+  const rule = { distance: null, identifiersChanged: false, pathsChanged: false };
+  if (fields.includes("body")) {
+    const beforeBody = typeof before.body === "string" ? before.body : "";
+    const afterBody = typeof after.body === "string" ? after.body : "";
+    rule.distance = Number(relativeEdit(beforeBody, afterBody).toFixed(4));
+    rule.identifiersChanged = setsDiffer(identifiersOf(beforeBody), identifiersOf(afterBody));
+    rule.pathsChanged = setsDiffer(pathWordsOf(beforeBody, search), pathWordsOf(afterBody, search));
+    if (rule.distance >= options.editThreshold || rule.identifiersChanged || rule.pathsChanged)
+      return { verdict: "edited", fields, before, after, rule };
+  }
+  if (fields.includes("appliesTo") || fields.includes("references")) return { verdict: "drift", fields, before, after, rule };
+  return { belowThreshold: true };
+}
+
+function readEditEvents(source, options, search) {
+  const created = new Map();
+  for (const row of source.prepare("SELECT knowledge_id AS id, occurred_at AS at FROM knowledge_audit WHERE action = 'created'").all())
+    created.set(row.id, row.at);
+  const createdAt = new Map(source.prepare("SELECT id, created_at AS at FROM knowledge").all().map((row) => [row.id, row.at]));
+  const rows = source
+    .prepare(
+      `SELECT knowledge_id AS knowledgeId, project_id AS projectId, occurred_at AS at, before_json AS before,
+              after_json AS after, changed_fields_json AS fields
+         FROM knowledge_audit WHERE action = 'updated' ORDER BY knowledge_id, occurred_at, id`,
+    )
+    .all();
+  const excluded = { fieldsOnly: 0, tooYoung: 0, belowThreshold: 0, notFirst: 0, sameClusterAsSupersede: 0 };
+  const events = [];
+  const qualified = new Set();
+  for (const row of rows) {
+    const result = classifyEdit(row, options, search);
+    if (result.fieldsOnly) {
+      excluded.fieldsOnly += 1;
+      continue;
+    }
+    const born = Date.parse(created.get(row.knowledgeId) ?? createdAt.get(row.knowledgeId) ?? row.at);
+    if (Date.parse(row.at) - born < options.minAgeHours * 3_600_000) {
+      excluded.tooYoung += 1;
+      continue;
+    }
+    if (result.belowThreshold) {
+      excluded.belowThreshold += 1;
+      continue;
+    }
+    if (qualified.has(row.knowledgeId)) {
+      excluded.notFirst += 1;
+      continue;
+    }
+    qualified.add(row.knowledgeId);
+    events.push({
+      knowledgeId: row.knowledgeId,
+      projectId: row.projectId,
+      at: row.at,
+      verdict: result.verdict,
+      before: result.before,
+      edit: { fields: result.fields, before: result.before, after: result.after, rule: result.rule },
+    });
+  }
+  return { events, seen: rows.length, excluded };
+}
+
+function dropNearBaseVerdicts(events, baseVerdicts, excluded) {
+  const replaced = baseVerdicts.filter((verdict) => verdict.verdict !== "valid");
+  return events.filter((event) => {
+    const drop = replaced.some(
+      (verdict) => verdict.knowledgeId === event.knowledgeId && Math.abs(Date.parse(verdict.at) - Date.parse(event.at)) <= CLUSTER_MS,
+    );
+    if (drop) excluded.sameClusterAsSupersede += 1;
+    return !drop;
+  });
+}
+
+function mergeBefore(rebuilt, before) {
+  if (rebuilt) return { ...rebuilt, ...before };
+  return typeof before.title === "string" && typeof before.body === "string" ? before : undefined;
+}
+
+function medianStaleTime(records) {
+  const times = records.filter((record) => record.cls === "stale").map((record) => record.at).sort((a, b) => a - b);
+  return times.length === 0 ? Infinity : times[Math.floor(times.length / 2)];
+}
+
+function staleClassesReport(candidates, baseVerdicts, kept, skippedNoBaseline) {
+  const split = medianStaleTime(baseVerdicts.map((verdict) => ({ cls: verdict.verdict, at: Date.parse(verdict.at) })));
+  const zero = () => Object.fromEntries(STALE_CLASSES.map((cls) => [cls, 0]));
+  const report = {
+    candidatesSeen: candidates.seen,
+    skippedNoBaseline,
+    excluded: candidates.excluded,
+    qualified: zero(),
+    halves: { first: zero(), second: zero() },
+  };
+  for (const verdict of kept) {
+    if (!STALE_CLASSES.includes(verdict.verdict)) continue;
+    report.qualified[verdict.verdict] += 1;
+    report.halves[Date.parse(verdict.at) < split ? "first" : "second"][verdict.verdict] += 1;
+  }
+  return report;
+}
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sampleEdits(kept, options) {
+  const edited = kept.filter((verdict) => verdict.verdict === "edited").sort((a, b) => a.at.localeCompare(b.at) || a.knowledgeId.localeCompare(b.knowledgeId));
+  const random = seededRandom(options.seed);
+  for (let index = edited.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [edited[index], edited[other]] = [edited[other], edited[index]];
+  }
+  const cut = (value) => (typeof value === "string" ? value.slice(0, SAMPLE_FIELD_CHARS) : "");
+  return edited.slice(0, options.sample).map(({ knowledgeId, at, edit }) => ({
+    knowledgeId,
+    occurredAt: at,
+    beforeTitle: edit.before.title ?? "",
+    afterTitle: edit.after.title ?? "",
+    beforeBody: cut(edit.before.body),
+    afterBody: cut(edit.after.body),
+    changedFields: edit.fields,
+    rule: edit.rule,
+  }));
+}
+
+function assertOutsideRepository(path) {
+  const parent = existsSync(dirname(path)) ? realpathSync(dirname(path)) : dirname(path);
+  const target = join(parent, basename(path));
+  const root = realpathSync(repositoryRoot);
+  if (target === root || target.startsWith(root + sep)) {
+    const error = new Error("sample path is inside the repository");
+    error.code = "SampleInsideRepository";
+    throw error;
+  }
+}
+
+function writeSample(path, sample) {
+  assertOutsideRepository(path);
+  writeFileSync(path, `${JSON.stringify(sample, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600);
 }
 
 function clusterVerdicts(verdicts) {
@@ -554,16 +801,15 @@ function aggregateFeatures(records) {
   };
 }
 
-function summarizeFeatures(records) {
-  const staleTimes = records.filter((record) => record.cls === "stale").map((record) => record.at).sort((a, b) => a - b);
-  const split = staleTimes.length === 0 ? Infinity : staleTimes[Math.floor(staleTimes.length / 2)];
+function summarizeFeatures(records, classes) {
+  const split = medianStaleTime(records);
   const inHalf = (record, half) => half === "all" || (half === "first") === record.at < split;
   const groupsOf = (half) =>
-    Object.fromEntries(CLASSES.map((cls) => [cls, records.filter((record) => record.cls === cls && inHalf(record, half))]));
+    Object.fromEntries(classes.map((cls) => [cls, records.filter((record) => record.cls === cls && inHalf(record, half))]));
   const halves = Object.fromEntries(HALVES.map((half) => [half, groupsOf(half)]));
   return {
     byClass: Object.fromEntries(
-      CLASSES.map((cls) => [cls, Object.fromEntries(HALVES.map((half) => [half, aggregateFeatures(halves[half][cls])]))]),
+      classes.map((cls) => [cls, Object.fromEntries(HALVES.map((half) => [half, aggregateFeatures(halves[half][cls])]))]),
     ),
     grid: gridPoints().map((point) => ({
       hub: point.hub,
@@ -580,25 +826,25 @@ function leaks(output, secrets) {
   return [...secrets].some((secret) => output.includes(secret));
 }
 
-async function replay(databasePath, builds, search) {
+async function replay(databasePath, builds, search, options = {}) {
   const directory = mkdtempSync(join(tmpdir(), "wi-staleness-replay-"));
   chmodSync(directory, 0o700);
   const ctx = { search, secrets: new Set() };
   const secrets = ctx.secrets;
   const source = new DatabaseSync(databasePath, { readOnly: true });
   try {
+    const classes = options.staleClasses ? [...CLASSES, ...STALE_CLASSES] : CLASSES;
+    const candidates = options.staleClasses ? readEditEvents(source, options, search) : undefined;
     const verdicts = readVerdicts(source);
-    const clusters = clusterVerdicts(verdicts);
+    const baseClusters = clusterVerdicts(verdicts);
+    const editVerdicts = candidates ? dropNearBaseVerdicts(candidates.events, verdicts, candidates.excluded) : [];
+    const clusters = [...baseClusters, ...clusterVerdicts(editVerdicts)];
+    let editSkippedNoBaseline = 0;
     const summary = Object.fromEntries(
-      Object.keys(builds).map((name) => [name, { valid: emptyTally(), stale: emptyTally(), archived: emptyTally() }]),
+      Object.keys(builds).map((name) => [name, Object.fromEntries(classes.map((cls) => [cls, emptyTally()]))]),
     );
-    const flaggedByBoth = {
-      valid: 0,
-      stale: 0,
-      archived: 0,
-      onlyBaseline: { valid: 0, stale: 0, archived: 0 },
-      onlyCurrent: { valid: 0, stale: 0, archived: 0 },
-    };
+    const zeroes = () => Object.fromEntries(classes.map((cls) => [cls, 0]));
+    const flaggedByBoth = { ...zeroes(), onlyBaseline: zeroes(), onlyCurrent: zeroes() };
     const featureRecords = [];
     let skippedNoBaseline = 0;
     for (const [index, cluster] of clusters.entries()) {
@@ -606,13 +852,16 @@ async function replay(databasePath, builds, search) {
       const wanted = new Map();
       const judged = [];
       for (const verdict of cluster.verdicts) {
-        const snapshot = snapshotBefore(source, verdict.knowledgeId, verdict.at);
+        const rebuilt = snapshotBefore(source, verdict.knowledgeId, verdict.at);
+        const snapshot = verdict.before ? mergeBefore(rebuilt, verdict.before) : rebuilt;
         if (!snapshot) {
-          skippedNoBaseline += 1;
+          if (verdict.edit) editSkippedNoBaseline += 1;
+          else skippedNoBaseline += 1;
           continue;
         }
         for (const value of [verdict.knowledgeId, verdict.projectId, snapshot.title, ...(snapshot.appliesTo ?? [])])
           addSecret(secrets, value);
+        addSecret(secrets, verdict.edit?.after?.title);
         snapshots.set(verdict.knowledgeId, snapshot);
         wanted.set(verdict.knowledgeId, verdict.projectId);
         judged.push(verdict);
@@ -652,16 +901,18 @@ async function replay(databasePath, builds, search) {
     const output = JSON.stringify(
       {
         verdicts: verdicts.length,
-        clusters: clusters.length,
+        clusters: baseClusters.length,
         skippedNoBaseline,
         summary,
         ...(builds.baseline ? { comparison: flaggedByBoth } : {}),
-        features: summarizeFeatures(featureRecords),
+        features: summarizeFeatures(featureRecords, classes),
+        ...(candidates ? { staleClasses: staleClassesReport(candidates, verdicts, editVerdicts, editSkippedNoBaseline) } : {}),
       },
       null,
       2,
     );
-    return { output, leaked: leaks(output, secrets), secrets };
+    const sample = options.sample > 0 ? sampleEdits(editVerdicts, options) : undefined;
+    return { output, leaked: leaks(output, secrets), secrets, sample };
   } finally {
     source.close();
     rmSync(directory, { recursive: true, force: true });
@@ -726,6 +977,123 @@ function seedSynthetic(Store, databasePath, base) {
   store.close();
 }
 
+function seedStaleClasses(Store, databasePath, base) {
+  const root = join(base, "fictional-reef");
+  mkdirSync(root, { recursive: true });
+  const store = new Store(databasePath);
+  let counter = 0;
+  const project = store.addProject("Fictional reef", root);
+  store.updateProject(project.id, { status: "tracked" });
+  const knowledge = (title, body, appliesTo, extra = {}) => {
+    tick();
+    const result = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `stale-classes-${counter++}`,
+      kind: "pattern",
+      title,
+      body,
+      appliesTo,
+      ...extra,
+    });
+    assert.equal(result.outcome, "knowledge_recorded");
+    return result.knowledge.id;
+  };
+  const update = (knowledgeId, changes) => {
+    tick();
+    assert.equal(store.updateKnowledge({ projectRoot: root, knowledgeId, ...changes }).outcome, "knowledge_updated");
+  };
+  const rewritten = knowledge("Heron pier rule", "Oil the hinge of the heron gate every morning before the tide.", ["src/pier/"]);
+  const renamed = knowledge("Otter raft rule", "Call `fooBarBaz` first and then rinse the deck with fresh water today.", ["src/raft/"]);
+  const successor = knowledge("Puffin cove rule", "Count the puffins at dusk.", ["src/cove/"]);
+  const moved = knowledge("Seal ledge rule", "Mark the ledge before the swell arrives.", ["src/ledge/"]);
+  const movedAndTweaked = knowledge("Gull perch rule", "Trim the perch rope every morning before the tide comes in.", ["src/perch/"]);
+  const retitled = knowledge("Crab trap rule", "Check each trap before dusk.", ["src/trap/"]);
+  const tweaked = knowledge("Eel weir rule", "Clear the weir of weed before the spring tide comes in.", ["src/weir/"]);
+  const young = knowledge("Newt pond rule", "Skim the pond at first light.", ["src/pond/"]);
+  const twice = knowledge("Wren nest rule", "Hang the nest box at head height by the fence.", ["src/nest/"]);
+  const confirmed = knowledge("Tern dune rule", "Walk the dune ridge only at low tide to spare the nests.", ["src/dune/"]);
+  const archived = knowledge("Moth lamp rule", "Dim the lamp when the moths gather.", ["src/lamp/"]);
+  update(rewritten, { body: "Replace the latch with a brass bolt after each storm, then grease it." });
+  update(renamed, { body: "Call `quuxZap` first and then rinse the deck with fresh water today." });
+  knowledge("Puffin cove rule revised", "Count the puffins twice at dusk.", [], { supersedesId: successor });
+  update(moved, { appliesTo: ["src/shoal/"] });
+  update(movedAndTweaked, { body: "Trim the perch rope every morning before the tide comes in now.", appliesTo: ["src/roost/"] });
+  update(retitled, { title: "Crab trap rule renamed", tags: ["tide"] });
+  update(tweaked, { body: "Clear the weir of weed before the spring tide comes in again." });
+  update(young, { body: "Drain the pond completely and refill it from the spring." });
+  update(twice, { body: "Move the nest box to the roof and paint it white after rain." });
+  update(twice, { body: "Remove the nest box entirely and plant reeds along the whole fence." });
+  update(confirmed, { confirm: true });
+  update(confirmed, { body: "Fence the dune ridge entirely and post a warden at the gate." });
+  update(confirmed, { confirm: true });
+  update(archived, { body: "Switch the lamp off at nightfall and cover it with a cloth sheet." });
+  update(archived, { status: "archived" });
+  store.close();
+  const db = new DatabaseSync(databasePath);
+  try {
+    const shift = db.prepare("UPDATE knowledge_audit SET occurred_at = ? WHERE id = ?");
+    const born = db.prepare("SELECT id, occurred_at AS at, knowledge_id AS knowledgeId FROM knowledge_audit WHERE action = 'created'").all();
+    for (const row of born) if (row.knowledgeId !== young) shift.run(new Date(Date.parse(row.at) - 3 * DAY_MS).toISOString(), row.id);
+  } finally {
+    db.close();
+  }
+  return { rewritten, renamed, moved, movedAndTweaked, retitled, tweaked, young, twice, archived };
+}
+
+function assertBaseClassesUnchanged(plain, flagged) {
+  for (const name of ["verdicts", "clusters", "skippedNoBaseline"]) assert.deepEqual(flagged[name], plain[name]);
+  for (const cls of CLASSES) assert.equal(flagged.comparison[cls], plain.comparison[cls]);
+  for (const side of ["onlyBaseline", "onlyCurrent"])
+    for (const cls of CLASSES) assert.equal(flagged.comparison[side][cls], plain.comparison[side][cls]);
+  for (const build of Object.keys(plain.summary))
+    for (const cls of CLASSES) assert.deepEqual(flagged.summary[build][cls], plain.summary[build][cls]);
+  for (const cls of CLASSES) assert.deepEqual(flagged.features.byClass[cls], plain.features.byClass[cls]);
+  assert.ok(plain.summary.current.valid.judged >= 2);
+}
+
+function assertStaleClasses(report, sample, secretsLeaked) {
+  assert.equal(secretsLeaked, false);
+  assert.deepEqual(report.staleClasses, {
+    candidatesSeen: 13,
+    skippedNoBaseline: 0,
+    excluded: { fieldsOnly: 3, tooYoung: 1, belowThreshold: 1, notFirst: 1, sameClusterAsSupersede: 1 },
+    qualified: { edited: 4, drift: 2 },
+    halves: { first: { edited: 2, drift: 0 }, second: { edited: 2, drift: 2 } },
+  });
+  for (const cls of ["valid", "stale", "archived", "edited", "drift"]) assert.ok(report.summary.current[cls]);
+  assert.equal(report.summary.current.edited.judged, 4);
+  assert.equal(report.summary.current.valid.judged, 2);
+  assert.equal(report.summary.current.drift.judged, 2);
+  assert.equal(report.summary.current.archived.judged, 1);
+  assert.equal(report.summary.current.stale.judged, 1);
+  assert.deepEqual(Object.keys(report.features.byClass), ["valid", "stale", "archived", "edited", "drift"]);
+  assert.equal(sample.length, 2);
+}
+
+function assertSampleFile(directory, sample) {
+  const path = join(directory, "sample.json");
+  writeSample(path, sample);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  const written = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(written.length, 2);
+  for (const entry of written) {
+    assert.deepEqual(Object.keys(entry), [
+      "knowledgeId",
+      "occurredAt",
+      "beforeTitle",
+      "afterTitle",
+      "beforeBody",
+      "afterBody",
+      "changedFields",
+      "rule",
+    ]);
+    assert.ok(entry.changedFields.includes("body"));
+  }
+  const insideRepository = join(repositoryRoot, "knowledge-staleness-sample-should-not-exist.json");
+  assert.throws(() => writeSample(insideRepository, sample), { code: "SampleInsideRepository" });
+  assert.equal(existsSync(insideRepository), false);
+}
+
 function assertShape(report) {
   const { features } = report;
   assert.deepEqual(Object.keys(features), ["byClass", "grid"]);
@@ -758,8 +1126,24 @@ async function selfCheck(Store, search) {
     assert.equal(leaked, false);
     assert.ok(leaks("x Polish dock gate hinge y", secrets));
     assert.ok(!output.includes("gate.ts"));
-    assertShape(JSON.parse(output));
-    return { selfCheck: "passed", features: Object.keys(JSON.parse(output).features) };
+    const plain = JSON.parse(output);
+    assertShape(plain);
+    assert.deepEqual(Object.keys(plain), ["verdicts", "clusters", "skippedNoBaseline", "summary", "features"]);
+    const classesPath = join(base, "stale-classes.sqlite");
+    seedStaleClasses(Store, classesPath, base);
+    const options = { staleClasses: true, editThreshold: 0.2, minAgeHours: 24, sample: 2, seed: 1 };
+    const builds = { current: Store, baseline: Store };
+    const without = await replay(classesPath, builds, search, {});
+    const withoutJson = JSON.parse(without.output);
+    assert.deepEqual(Object.keys(withoutJson), ["verdicts", "clusters", "skippedNoBaseline", "summary", "comparison", "features"]);
+    assert.deepEqual(Object.keys(withoutJson.summary.current), CLASSES);
+    const withClasses = await replay(classesPath, builds, search, options);
+    assertBaseClassesUnchanged(withoutJson, JSON.parse(withClasses.output));
+    assert.ok(!withClasses.output.includes("Heron pier rule"));
+    assert.ok(!withClasses.output.includes("brass bolt"));
+    assertStaleClasses(JSON.parse(withClasses.output), withClasses.sample, withClasses.leaked);
+    assertSampleFile(base, withClasses.sample);
+    return { selfCheck: "passed", features: Object.keys(plain.features), staleClasses: JSON.parse(withClasses.output).staleClasses };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -775,12 +1159,14 @@ async function main() {
   }
   const builds = { current: storage.WorkIntelligenceStore };
   if (options.baseline) builds.baseline = (await import(pathToFileURL(options.baseline).href)).WorkIntelligenceStore;
-  const { output, leaked } = await replay(options.database, builds, search);
+  if (options.sampleOut) assertOutsideRepository(options.sampleOut);
+  const { output, leaked, sample } = await replay(options.database, builds, search, options);
   if (leaked) {
     process.stderr.write("leak scan failed\n");
     process.exitCode = 2;
     return;
   }
+  if (sample) writeSample(options.sampleOut, sample);
   process.stdout.write(`${output}\n`);
 }
 
