@@ -423,7 +423,13 @@ pnpm run evidence:real /path/to/copy.sqlite --time     # E3 計時：每案例 p
 
 這個模式只輸出案例名稱與整數，由結構保證：ID 與分組都用「每次執行才產生、不落地」的鹽做雜湊；印表機只接受登錄過的案例名稱與整數；`--reveal` 一律拒絕；子行程的 stderr 在這個模式被丟棄。以下情況在建置任何東西之前就拒絕：路徑是正在使用的資料庫位置（`WORK_INTELLIGENCE_DB`、`<repo>/data/work-intelligence.sqlite`）、檔案在 repo 或 `~/.work-intelligence`／`WORK_INTELLIGENCE_CONFIG_DIR` 之內、旁邊有 `-wal`／`-shm`／`-journal`、或副本的 schema 比舊版建置新。工具先把副本複製到權限 0700 的私有暫存資料夾（結束時刪除），分支與舊版各自在自己的複本上執行。
 
-計時模式（`--time`）：3 輪、每輪輪流調換舊版與分支的先後；每個案例 1 次暖機加 15 次計時；表中是 3 輪 p90 的中位數；列數與位元組由 harness 自帶的讀取探針計算（舊版建置沒有 `withReadProbe`）；結尾列出分支升級後副本的 `integrityOk`（1 為通過）與 `foreignKeyViolations`。會寫入的兩個案例（`candidates.overlap`、`outstanding.selectAll`）不計時。小型資料庫上同一份程式碼的兩邊也會差到約兩倍，只有大型副本上的趨勢才有意義。
+計時模式（`--time`，E3）：7 輪，三個建置輪流調換順序——舊版、分支，以及第二份舊版（A/A，用同一份程式碼量出這台機器的雜訊）；每個建置整個過程只用一份資料庫副本；每輪每個案例 5 次暖機、40 次計時，取該輪中位數，一個建置取各輪中位數的最小值。判定：決定性的門檻是每個讀取的列數與位元組不得多於舊版（ledger 允許 `old_dropped` 且已不在 pending 的案例例外）；計時門檻只在分支比舊版慢 30% 以上、慢超過 5 ms、且差距大於 A/A 差距的 2 倍時失敗；舊版時間低於 5 ms 的讀取只回報不判定（`gate` 欄為 2）；`finalizeSession`（在 40 次寫入中計時）同樣判定，另加絕對上限 50 ms。表中另列 `aa_spread_us`（每個讀取的 A/A 差距）。結尾列出分支升級後副本的 `integrityOk`（1 為通過）與 `foreignKeyViolations`。會寫入的兩個案例（`candidates.overlap`、`outstanding.selectAll`）不計時；`finalizeSession` 的探針 Session 在所有建置寫入完全相同的資料。判定失敗時以非零結束（`gate` 為 1 的列數印在 `timingFailures`）。
+
+### ledger 的 pending 與重現的 open 狀態
+
+ledger 每個項目有 `phase`、`pending` 與 `before`（修正前每個層級「剛好」該出現的筆數）。`pending: true` 時 `--check` 比對 `before`；修正的那個 commit 刪除 `pending` 與 `before`，改由 `exact` 判定。真實副本模式把 `exact` 與 `before` 出現的類別都視為允許。`run.mjs --phase-end=<n>` 在還有該階段（或更早）的 pending 項目時拒絕結束。標記型項目（#612、#551）另有 `removedIn`，指出哪一階段移除該視窗。
+
+`tests/redesign/issue-repros.json` 的項目有 `status: "open"`：必須在舊版與分支「都因斷言失敗」；修正的 commit 把測試檔從 `tests/redesign/open/` 移到 `tests/redesign/fixed/`（vitest 檔由 storage 套件的 `pnpm test` 納入；Playwright 檔移到 `tests/e2e/`）、刪除 `status`，從此要求舊版失敗、分支通過。open 的測試不在任何套件的 `pnpm test` 內。`verify-issue-repros.mjs --phase-end <n>` 在還有 open 項目時拒絕。瀏覽器重現（`kind: "e2e"`）由本 checkout 執行，伺服器指向舊版建置（`WI_REPRO_BUILD_ROOT`）；Playwright 找不到瀏覽器時用 `WI_PLAYWRIGHT_CHROMIUM` 指定 Chromium 路徑。CI 的 `equivalence` job 也會執行 `verify:repros`。
 
 單元測試：`tests/storage/equivalence-classify.test.ts`（分類器、ledger 判定、輸出器只接受案例名稱與整數）。
 

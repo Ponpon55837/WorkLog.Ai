@@ -35,7 +35,7 @@ export default defineConfig({
   resolve: { alias: storageAliases },
   test: {
     setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, isolatedEnvironmentSetup],
-    include: ["tests/storage/**/*.test.ts"],
+    include: ["tests/storage/**/*.test.ts", "tests/redesign/fixed/**/*.test.ts"],
     testTimeout: storageTestTimeout,
     // Calendar dates follow the host time zone; pin it so date fixtures behave the same on every machine.
     env: { TZ: "UTC" },

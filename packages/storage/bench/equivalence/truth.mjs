@@ -2,6 +2,21 @@
  * What the data says, computed from the tables with plain SQL (a read-only handle) and no store code.
  * Each function takes the case input and returns a projection with the same ids as the case's own projection.
  */
+/** The store's own day bounds (hotspot-repository.ts), computed here so the truth does not import the code it checks. */
+function localDayStartIso(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return undefined;
+  const start = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(start.getTime()) ? undefined : start.toISOString();
+}
+
+function nextCalendarDate(date) {
+  const parsed = Date.parse(`${date}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed)) return `${date}\uffff`;
+  const next = new Date(parsed + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return localDayStartIso(next) ?? next;
+}
+
 const GRAPH_NODE_KINDS = ["project", "session", "file"];
 const GRAPH_EDGE_KINDS = ["contains", "changed_file", "session_link"];
 const HOTSPOT_LIMIT = 20;
@@ -54,12 +69,12 @@ function hotspotTruth(groupBy) {
     const filters = [];
     const parameters = [];
     if (input.from) {
-      filters.push("substr(s.completed_at, 1, 10) >= ?");
-      parameters.push(input.from);
+      filters.push("s.completed_at >= ?");
+      parameters.push(localDayStartIso(input.from) ?? input.from);
     }
     if (input.to) {
-      filters.push("substr(s.completed_at, 1, 10) <= ?");
-      parameters.push(input.to);
+      filters.push("s.completed_at < ?");
+      parameters.push(nextCalendarDate(input.to));
     }
     const rows = db
       .prepare(

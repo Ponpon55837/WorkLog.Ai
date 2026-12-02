@@ -17,11 +17,11 @@ const WIDGET_PATH = "src/special/widget.ts";
 const BASE_MS = Date.parse("2026-01-01T00:00:00.000Z");
 const TIE_DAY = "2026-11-20";
 
-function workSummary(nextSteps = []) {
+function workSummary(nextSteps = [], decisions = []) {
   return {
     outcomes: ["Window fixture outcome"],
     scope: ["src"],
-    decisions: [],
+    decisions,
     verification: ["pnpm test passed"],
     nextSteps,
   };
@@ -46,14 +46,14 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     store.updateProject(record.id, { status: "tracked" });
     return { id: record.id, root };
   };
-  const finalize = (owner, key, { title, completedAt, files, nextSteps }) => {
+  const finalize = (owner, key, { title, completedAt, files, nextSteps, decisions }) => {
     const result = store.finalizeSession({
       projectRoot: owner.root,
       idempotencyKey: key,
       title,
       summary: `Window fixture Session ${key}.`,
       completedAt,
-      workSummary: workSummary(nextSteps),
+      workSummary: workSummary(nextSteps, decisions),
       changedFiles: files,
       verification: { status: "passed", summary: "synthetic" },
       events: [{ type: "execution", summary: "Step", occurredAt: completedAt }],
@@ -144,6 +144,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     completedAt: at(130),
     files: ["src/pending/file.ts"],
     nextSteps: ["Pending step 0"],
+    decisions: [{ text: "Window decision awaiting confirmation", origin: "agent_autonomous" }],
   });
   store.close();
   log("window projects seeded");

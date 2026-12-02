@@ -213,3 +213,11 @@ export function relatedWorkSession(db) {
     .get(project.id);
   return row ? { sessionId: row.id } : undefined;
 }
+
+/** The calendar month of the newest live Session of one project (so a filtered list has rows in the project it asks about). */
+export function projectSessionRange(db, projectId) {
+  const row = db
+    .prepare("SELECT MAX(completed_at) AS at FROM sessions WHERE project_id = ? AND voided_at IS NULL")
+    .get(projectId);
+  return row?.at ? monthRange(row.at) : undefined;
+}

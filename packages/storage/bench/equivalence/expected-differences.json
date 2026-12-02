@@ -9,6 +9,15 @@
       },
       "S": {},
       "M": {}
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 10
+      },
+      "S": {},
+      "M": {}
     }
   },
   "graph (first page to last page)": {
@@ -18,6 +27,15 @@
     "exact": {
       "W": {
         "old_dropped": 591
+      },
+      "S": {},
+      "M": {}
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 591
       },
       "S": {},
       "M": {}
@@ -37,6 +55,19 @@
       "M": {
         "old_dropped": 1
       }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {
+        "both_missed": 1
+      },
+      "M": {
+        "both_missed": 1
+      }
     }
   },
   "hotspots (date range)": {
@@ -46,6 +77,15 @@
     "exact": {
       "W": {
         "old_duplicated": 2
+      },
+      "S": {},
+      "M": {}
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_duplicated": 2
       },
       "S": {},
       "M": {}
@@ -61,19 +101,38 @@
       },
       "S": {},
       "M": {}
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_duplicated": 2
+      },
+      "S": {},
+      "M": {}
     }
   },
   "knowledge.appliesTo (file history)": {
     "allowed": ["marker_added"],
     "issue": "#612",
-    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest. Proves nothing for Phase 1: the old read already reports appliesToScanTruncated, so no marker is added and the row stays both_missed until the scan is removed in phase 3.",
     "exact": {
       "W": {
         "both_missed": 1
       },
       "S": {},
       "M": {}
-    }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {},
+      "M": {}
+    },
+    "removedIn": 3
   },
   "knowledge.appliesTo (recall)": {
     "allowed": ["marker_added"],
@@ -86,7 +145,17 @@
       },
       "S": {},
       "M": {}
-    }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {},
+      "M": {}
+    },
+    "removedIn": 3
   },
   "knowledge.appliesTo (getContext)": {
     "allowed": ["marker_added"],
@@ -99,7 +168,17 @@
       },
       "S": {},
       "M": {}
-    }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {},
+      "M": {}
+    },
+    "removedIn": 3
   },
   "candidates.overlap": {
     "allowed": ["marker_added"],
@@ -115,7 +194,19 @@
         "both_missed": 1,
         "marker_added": 1
       }
-    }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {},
+      "M": {
+        "both_missed": 1
+      }
+    },
+    "removedIn": "2/3"
   },
   "outstanding.selectAll": {
     "allowed": ["old_dropped"],
@@ -130,6 +221,19 @@
       },
       "M": {
         "old_dropped": 1
+      }
+    },
+    "phase": 1,
+    "pending": true,
+    "before": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {
+        "both_missed": 1
+      },
+      "M": {
+        "both_missed": 1
       }
     }
   }

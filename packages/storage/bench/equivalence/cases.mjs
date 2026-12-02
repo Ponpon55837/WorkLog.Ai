@@ -12,6 +12,7 @@ import {
   newestSessionRange,
   newestSessionText,
   pathSearchInput,
+  projectSessionRange,
   projectWithMostPending,
   relatedWorkSession,
 } from "./selectors.mjs";
@@ -43,13 +44,9 @@ function walkPages(read, idOf) {
   return { ids: ids.slice(0, WALK_LIMIT), facts: { total } };
 }
 
-/** 1 when a result says it did not read everything: the shipped legacy flags, or the `completeness` field of later phases. */
+/** 1 when a result says it did not read everything: the shipped legacy flags, or `completeness.state` of the contract. */
 function partialOf(result) {
-  const completeness = result?.completeness;
-  return completeness?.partial ||
-    completeness?.unresumable ||
-    result?.appliesToScanTruncated ||
-    result?.existingKnowledgeOmitted
+  return result?.completeness?.state === "partial" || result?.appliesToScanTruncated || result?.existingKnowledgeOmitted
     ? 1
     : 0;
 }
@@ -90,7 +87,7 @@ const sessionListCases = [
     "sequence",
     (db) => {
       const project = largestSessionProject(db);
-      const range = newestSessionRange(db);
+      const range = project ? projectSessionRange(db, project.id) : undefined;
       return project && range ? { projectId: project.id, from: range.from, to: range.to } : undefined;
     },
     (store, input) =>
@@ -455,7 +452,9 @@ const laterPhaseCases = [
       return {
         ids: [
           ...result.sessions.map((session) => `s:${session.id}`),
-          ...result.knowledgeEvents.map((event) => `k:${event.knowledgeId}|${event.kind}`),
+          ...result.knowledgeEvents.map(
+            (event) => `k:${event.knowledgeId}|${event.kind}|${event.at}|${event.sessionId ?? ""}`,
+          ),
           ...result.links.map((link) => `l:${link.sessionId}|${link.relatedSessionId}`),
         ],
         facts: { truncated: result.truncated ? 1 : 0 },

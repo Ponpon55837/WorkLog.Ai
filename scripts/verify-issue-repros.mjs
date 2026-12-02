@@ -12,9 +12,13 @@ const args = process.argv.slice(2);
 const phaseIndex = args.indexOf("--phase");
 const phase = phaseIndex >= 0 ? Number(args[phaseIndex + 1]) : undefined;
 const baseOnly = args.includes("--base-only");
+const phaseEndIndex = args.indexOf("--phase-end");
+const phaseEnd = phaseEndIndex >= 0 ? Number(args[phaseEndIndex + 1]) : undefined;
 const NOT_AN_ASSERTION =
   /TypeError|ReferenceError|SyntaxError|Cannot find|Failed to resolve|is not a function|is not defined/;
 
+// eslint-disable-next-line no-control-regex -- Playwright colours its error messages
+const ANSI = /\u001b\[[0-9;]*m/g;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Files a test imports from tests/helpers or tests/fixtures that the base ref does not have are copied along with it. */
@@ -52,18 +56,75 @@ function runVitest(directory, file, name, workspace) {
   };
 }
 
+function runPlaywright(directory, file, name) {
+  const result = spawnSync(
+    "pnpm",
+    [
+      "exec",
+      "playwright",
+      "test",
+      "-c",
+      "tests/redesign/playwright.config.ts",
+      file,
+      "-g",
+      escapeRegExp(name),
+      "--reporter=json",
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+        ...(directory === root ? {} : { WI_REPRO_BUILD_ROOT: directory }),
+      },
+    },
+  );
+  let report;
+  try {
+    report = JSON.parse(result.stdout.slice(result.stdout.indexOf("{")));
+  } catch {
+    return { status: "error", assertion: false, detail: "no result" };
+  }
+  const specs = [];
+  const walk = (suite) => {
+    specs.push(...(suite.specs ?? []));
+    for (const child of suite.suites ?? []) walk(child);
+  };
+  for (const suite of report.suites ?? []) walk(suite);
+  const test = specs.flatMap((spec) => spec.tests ?? [])[0];
+  const outcome = test?.results?.[test.results.length - 1];
+  if (!outcome) return { status: "error", assertion: false, detail: "the named test did not run" };
+  const status = outcome.status === "passed" ? "passed" : "failed";
+  const message = (outcome.error?.message ?? "").replace(ANSI, "");
+  return {
+    status,
+    assertion:
+      status === "failed" && /^Error: expect\(/.test(message) && !/Test timeout|browserType\.launch/.test(message),
+    detail: message.split("\n")[0].slice(0, 160),
+  };
+}
+
+function runner(entry) {
+  return entry.kind === "e2e" ? (directory, file, name) => runPlaywright(directory, file, name) : runVitest;
+}
+
 function verify(entry, baseRoot, workspace) {
   if (entry.kind === "harness") return { base: "harness", branch: "harness", verdict: "harness (reviewer decides)" };
-  if (entry.kind !== "test")
-    return { base: "-", branch: "-", verdict: "NOT PROVEN: only kind test and harness are run here" };
-  const copied = [entry.file, ...supportFiles(entry.file, baseRoot)];
+  if (entry.kind !== "test" && entry.kind !== "e2e")
+    return { base: "-", branch: "-", verdict: "NOT PROVEN: unknown kind" };
+  const run = runner(entry);
+  const open = entry.status === "open";
+  // Browser reproductions run from this checkout against the base build (WI_REPRO_BUILD_ROOT); only vitest files are copied.
+  const copied = entry.kind === "e2e" ? [] : [entry.file, ...supportFiles(entry.file, baseRoot)];
   for (const path of copied) {
     mkdirSync(dirname(join(baseRoot, path)), { recursive: true });
     copyFileSync(join(root, path), join(baseRoot, path));
   }
   let base;
   try {
-    base = runVitest(baseRoot, entry.file, entry.name, workspace);
+    base = run(baseRoot, entry.file, entry.name, workspace);
   } finally {
     for (const path of copied) rmSync(join(baseRoot, path), { force: true });
   }
@@ -76,7 +137,18 @@ function verify(entry, baseRoot, workspace) {
       verdict: `NOT PROVEN: base ${baseLabel}${base.detail ? ` - ${base.detail}` : ""}`,
     };
   if (baseOnly) return { base: baseLabel, branch: "-", verdict: "fails on base by assertion", detail: base.detail };
-  const branch = runVitest(root, entry.file, entry.name, workspace);
+  const branch = run(root, entry.file, entry.name, workspace);
+  // An open entry is a reproduction of a problem not fixed yet: it must fail by assertion on both builds.
+  if (open)
+    return {
+      base: baseLabel,
+      branch: branch.status,
+      verdict:
+        branch.status === "failed" && branch.assertion
+          ? "open (fails on both by assertion)"
+          : "NOT OPEN: the branch no longer fails by assertion; flip the entry",
+      detail: base.detail,
+    };
   return {
     base: baseLabel,
     branch: branch.status,
@@ -87,7 +159,18 @@ function verify(entry, baseRoot, workspace) {
 
 const manifest = JSON.parse(readFileSync(join(root, "tests", "redesign", "issue-repros.json"), "utf8"));
 const entries = manifest.filter((entry) => phase === undefined || entry.phase === phase);
-const baseRoot = prepareBase({ log: (message) => console.error(message) });
+const openEntries = manifest.filter(
+  (entry) => entry.status === "open" && (phaseEnd === undefined || entry.phase <= phaseEnd),
+);
+if (phaseEnd !== undefined && openEntries.length > 0) {
+  for (const entry of openEntries) console.log(`#${entry.issue}: still open`);
+  console.error(`Phase ${phaseEnd} cannot end: ${openEntries.length} reproductions are still open.`);
+  process.exit(1);
+}
+const baseRoot = prepareBase({
+  log: (message) => console.error(message),
+  full: entries.some((entry) => entry.kind === "e2e"),
+});
 const workspace = mkdtempSync(join(tmpdir(), "wi-repros-"));
 let failed = false;
 try {
@@ -99,6 +182,7 @@ try {
     const accepted =
       result.verdict === "proven" ||
       result.verdict.startsWith("harness") ||
+      result.verdict.startsWith("open (") ||
       (baseOnly && result.verdict.startsWith("fails on base by"));
     if (!accepted) failed = true;
   }

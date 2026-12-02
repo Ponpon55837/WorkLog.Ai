@@ -67,8 +67,8 @@ function totalsOf(db) {
   };
 }
 
-const WARM_UP_RUNS = 1;
-const TIMED_RUNS = 15;
+const WARM_UP_RUNS = 5;
+const TIMED_RUNS = 40;
 const probe = { rows: 0, bytes: 0 };
 
 /** Counts the rows and bytes every statement returns. The base build has no read probe of its own, so the harness carries this one. */
@@ -111,15 +111,51 @@ async function timeCases(store, db) {
       await entry[role](store, input, context);
       samples.sort((a, b) => a - b);
       timing[entry.name] = {
-        p90us: Math.round(samples[Math.ceil(0.9 * samples.length) - 1] * 1000),
+        medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000),
         rows: probe.rows,
         bytes: probe.bytes,
       };
     } catch {
-      timing[entry.name] = { p90us: -1, rows: -1, bytes: -1 };
+      timing[entry.name] = { medianUs: -1, rows: -1, bytes: -1 };
     }
   }
+  timing.finalizeSession = timeFinalize(store, db);
   return timing;
+}
+
+/** The write path: one finalizeSession transaction per run in the project with the most Sessions, timed like a read. */
+function timeFinalize(store, db) {
+  const project = db
+    .prepare(
+      `SELECT p.root_path AS root FROM projects p JOIN sessions s ON s.project_id = p.id
+       WHERE p.status = 'tracked' GROUP BY p.id ORDER BY COUNT(*) DESC, p.id ASC LIMIT 1`,
+    )
+    .get();
+  if (!project) return { medianUs: -1, rows: -1, bytes: -1 };
+  // The keys and times depend only on how many probes the copy already holds, so every build writes identical rows.
+  const before = db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE title LIKE 'Timing probe %'").get().n;
+  const write = (run) => {
+    const index = before + run;
+    return store.finalizeSession({
+      projectRoot: project.root,
+      idempotencyKey: `equivalence-timing-${index}`,
+      title: `Timing probe ${index}`,
+      summary: "Equivalence timing probe.",
+      completedAt: new Date(Date.UTC(2030, 0, 1) + index * 1000).toISOString(),
+      workSummary: { outcomes: ["Probe"], scope: ["src"], decisions: [], verification: [], nextSteps: [] },
+      changedFiles: ["src/equivalence-timing.ts"],
+      verification: { status: "passed" },
+    });
+  };
+  for (let run = 0; run < WARM_UP_RUNS; run += 1) write(run);
+  const samples = [];
+  for (let run = 0; run < TIMED_RUNS; run += 1) {
+    const started = performance.now();
+    write(WARM_UP_RUNS + run);
+    samples.push(performance.now() - started);
+  }
+  samples.sort((a, b) => a - b);
+  return { medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000), rows: 0, bytes: 0 };
 }
 
 function integrityOf(db) {

@@ -16,6 +16,9 @@ export interface LedgerEntry {
   issue?: string;
   why?: string;
   exact?: Record<string, Record<string, number>>;
+  before?: Record<string, Record<string, number>>;
+  pending?: boolean;
+  phase?: number;
 }
 export declare function judge(input: {
   counts: Record<string, number>;

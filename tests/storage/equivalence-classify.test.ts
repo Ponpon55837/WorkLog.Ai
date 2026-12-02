@@ -34,8 +34,20 @@ describe("equivalence classifier", () => {
 
   it("separates duplicates the old path produced from duplicates that remain or are new", () => {
     expect(classify({ base: rows(["a", "b", "a", "b"]), branch: rows(["a", "b"]) }).old_duplicated).toBe(2);
-    expect(classify({ base: rows(["a", "b", "a", "b"]), branch: rows(["a", "b", "a", "b"]) }).both_duplicated).toBe(2);
+    expect(
+      classify({ base: rows(["a", "b", "a", "b"]), branch: rows(["a", "b", "a", "b"]), truth: rows(["a", "b"]) })
+        .both_duplicated,
+    ).toBe(2);
     expect(classify({ base: rows(["a", "b"]), branch: rows(["a", "b", "b"]) }).new_duplicated).toBe(1);
+  });
+
+  it("treats the same multiplicity on both sides as equal when there is no truth or the truth holds the id twice", () => {
+    const same = classify({ base: rows(["a", "a", "b"]), branch: rows(["a", "a", "b"]) });
+    expect(same.both_duplicated).toBe(0);
+    expect(same.equal).toBe(1);
+    const twice = classify({ base: rows(["a", "a"]), branch: rows(["a", "a"]), truth: rows(["a", "a"]) });
+    expect(twice.both_duplicated).toBe(0);
+    expect(twice.equal).toBe(1);
   });
 
   it("allows an order change only among rows that are tied on every key", () => {
@@ -94,6 +106,35 @@ describe("equivalence ledger", () => {
     const entry = { allowed: ["new_dropped"], exact: { S: { new_dropped: 1 } } };
     expect(judge({ counts: wrong, entry, tier: "S" })).toMatchObject({ forbidden: 1, ok: false });
     expect(judge({ counts: wrong, entry, real: true }).problems).toEqual(["forbidden:new_dropped"]);
+  });
+});
+
+describe("ledger pending state", () => {
+  const entry = {
+    pending: true,
+    phase: 1,
+    allowed: ["old_dropped"],
+    before: { W: { both_missed: 3 } },
+    exact: { W: { old_dropped: 3 } },
+  };
+  const counts = (extra: Record<string, number>) => ({ ...classify({ base: rows([]), branch: rows([]) }), ...extra });
+
+  it("judges a pending entry against its pre-fix counts and a flipped one against the post-fix counts", () => {
+    expect(judge({ counts: counts({ both_missed: 3 }), entry, tier: "W" }).ok).toBe(true);
+    expect(judge({ counts: counts({ old_dropped: 3 }), entry, tier: "W" }).ok).toBe(false);
+    const flipped = { ...entry, pending: false };
+    expect(judge({ counts: counts({ old_dropped: 3 }), entry: flipped, tier: "W" }).ok).toBe(true);
+    expect(judge({ counts: counts({ both_missed: 3 }), entry: flipped, tier: "W" }).ok).toBe(false);
+  });
+
+  it("allows on a real copy every class the ledger expects on a synthetic tier", () => {
+    expect(judge({ counts: counts({ both_missed: 2 }), entry, real: true }).ok).toBe(true);
+    expect(judge({ counts: counts({ both_duplicated: 2 }), entry, real: true }).ok).toBe(false);
+  });
+
+  it("lists the entries that keep a phase from ending", async () => {
+    const { pendingEntries } = await import("../../packages/storage/bench/equivalence/run.mjs");
+    expect(pendingEntries({ a: entry, b: { ...entry, pending: false }, c: { ...entry, phase: 2 } }, 1)).toEqual(["a"]);
   });
 });
 

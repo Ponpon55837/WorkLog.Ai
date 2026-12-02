@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const BUILD_PACKAGES = ["core", "project-policy", "shared", "schema", "storage"];
 const READY_MARKER = ".equivalence-base-ready";
+const FULL_MARKER = ".equivalence-base-full-ready";
 
 export function readBaseRef() {
   return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "base-ref.json"), "utf8"));
@@ -41,7 +42,8 @@ function commitPresent(ref) {
 }
 
 /** Builds the base ref into node_modules/.cache/wi-base/<sha>/ (or returns WI_EQUIVALENCE_BASE_ROOT) and returns its path. */
-export function prepareBase({ ref = readBaseRef().ref, log = () => {} } = {}) {
+/** `full` also installs and builds the whole workspace (server, web) for browser reproductions. */
+export function prepareBase({ ref = readBaseRef().ref, log = () => {}, full = false } = {}) {
   const override = process.env.WI_EQUIVALENCE_BASE_ROOT?.trim();
   if (override) {
     const root = resolve(override);
@@ -53,7 +55,10 @@ export function prepareBase({ ref = readBaseRef().ref, log = () => {} } = {}) {
   }
   const root = join(repositoryRoot, "node_modules", ".cache", "wi-base", ref);
   const marker = join(root, READY_MARKER);
-  if (existsSync(marker) && readFileSync(marker, "utf8").trim() === ref) return root;
+  const fullMarker = join(root, FULL_MARKER);
+  const storageReady = existsSync(marker) && readFileSync(marker, "utf8").trim() === ref;
+  const fullReady = existsSync(fullMarker) && readFileSync(fullMarker, "utf8").trim() === ref;
+  if (storageReady && (!full || fullReady)) return root;
   if (!commitPresent(ref)) {
     log(`fetching ${ref}`);
     run("git", ["fetch", "--depth=1", "origin", ref], repositoryRoot);
@@ -63,13 +68,21 @@ export function prepareBase({ ref = readBaseRef().ref, log = () => {} } = {}) {
     log(`creating worktree ${root}`);
     run("git", ["worktree", "add", "--detach", root, ref], repositoryRoot);
   }
-  log("installing dependencies");
-  run("pnpm", ["install", "--frozen-lockfile", "--filter", "@work-intelligence/storage..."], root);
-  for (const name of BUILD_PACKAGES) {
-    log(`building ${name}`);
-    run("pnpm", ["build"], join(root, "packages", name));
+  if (!storageReady) {
+    log("installing dependencies");
+    run("pnpm", ["install", "--frozen-lockfile", "--filter", "@work-intelligence/storage..."], root);
+    for (const name of BUILD_PACKAGES) {
+      log(`building ${name}`);
+      run("pnpm", ["build"], join(root, "packages", name));
+    }
+    writeFileSync(marker, `${ref}\n`);
   }
-  writeFileSync(marker, `${ref}\n`);
+  if (full) {
+    log("installing and building the whole workspace");
+    run("pnpm", ["install", "--frozen-lockfile"], root);
+    run("pnpm", ["build"], root);
+    writeFileSync(fullMarker, `${ref}\n`);
+  }
   return root;
 }
 

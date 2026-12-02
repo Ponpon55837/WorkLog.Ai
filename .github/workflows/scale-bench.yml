@@ -91,6 +91,12 @@ jobs:
       - name: Equivalence on tiers W, S and M
         run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
 
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
+      - name: Issue reproductions
+        run: pnpm run verify:repros -- --phase 1 2>&1 | tee -a equivalence-report.txt
+
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

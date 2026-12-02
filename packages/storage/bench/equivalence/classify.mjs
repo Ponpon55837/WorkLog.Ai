@@ -62,7 +62,8 @@ export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
   const inBase = counts(base.ids);
   const inBranch = counts(branch.ids);
-  const inTruth = truth ? new Set(truth.ids) : undefined;
+  const truthCounts = truth ? counts(truth.ids) : undefined;
+  const inTruth = truthCounts ? new Set(truthCounts.keys()) : undefined;
   for (const id of new Set([...inBase.keys(), ...inBranch.keys(), ...(inTruth ?? [])])) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
@@ -75,8 +76,10 @@ export function classify({ base, branch, truth, compare = "set" }) {
     if (b === 0 && n === 0 && t) result.both_missed += 1;
     if (b > 0 && inTruth !== undefined && !t) result.truth_disagrees_base += 1;
     if (b > 1 && n === 1) result.old_duplicated += b - 1;
-    if (b > 1 && n > 1) result.both_duplicated += n - 1;
-    if (b <= 1 && n > 1) result.new_duplicated += n - 1;
+    // Without a truth projection the same multiplicity on both sides is `equal`; a duplicate is only wrong when the truth holds the id once.
+    const truthOnce = truthCounts?.get(id) === 1;
+    if (b > 1 && n > 1 && truthOnce) result.both_duplicated += n - 1;
+    if (n > 1 && n > b && !(b > 1 && truthOnce)) result.new_duplicated += n - Math.max(b, 1);
   }
 
   if (compare === "sequence") {
@@ -135,14 +138,19 @@ export function judge({ counts: observed, entry, tier, real }) {
   const problems = [];
   const forbidden = FORBIDDEN_CLASSES.reduce((sum, name) => sum + observed[name], 0);
   for (const name of FORBIDDEN_CLASSES) if (observed[name] > 0) problems.push(`forbidden:${name}`);
-  const allowed = new Set(entry?.allowed ?? []);
+  const expected = entry?.pending ? entry.before : entry?.exact;
+  // A real copy may show any class the ledger expects on a synthetic tier (unconverted or marker-only rows included).
+  const allowed = new Set([
+    ...(entry?.allowed ?? []),
+    ...Object.values(expected ?? {}).flatMap((tierCounts) => Object.keys(tierCounts ?? {})),
+  ]);
   if (real) {
     for (const name of CLASSES) {
       if (name === "equal" || FORBIDDEN_CLASSES.includes(name)) continue;
       if (observed[name] > 0 && !allowed.has(name)) problems.push(`unlisted:${name}`);
     }
   } else {
-    const exact = entry?.exact?.[tier] ?? {};
+    const exact = expected?.[tier] ?? {};
     for (const name of CLASSES) {
       if (name === "equal" || FORBIDDEN_CLASSES.includes(name)) continue;
       const wanted = exact[name] ?? 0;

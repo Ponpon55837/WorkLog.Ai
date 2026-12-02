@@ -22,7 +22,7 @@ const revealCase = args.includes("--reveal") ? args[args.indexOf("--reveal") + 1
 const checkMode = args.includes("--check");
 const timeMode = args.includes("--time");
 const realCopy = args.includes("--real-copy") ? args[args.indexOf("--real-copy") + 1] : undefined;
-const TIME_ROUNDS = 3;
+const phaseEnd = option("phase-end") === undefined ? undefined : Number(option("phase-end"));
 const SHOWN = [
   "base",
   "branch",
@@ -34,6 +34,7 @@ const SHOWN = [
   "marker_added",
   "both_missed",
   "both_duplicated",
+  "empty",
   "forbidden",
   "mismatch",
 ];
@@ -81,6 +82,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
   let mismatched = 0;
   let threw = 0;
   const problems = [];
+  const empties = [];
   for (const entry of CASES) {
     if (caseFilter && !caseFilter.includes(entry.name)) continue;
     const b = base.cases[entry.name];
@@ -93,7 +95,10 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
     forbidden += verdict.forbidden;
     if (!verdict.ok) mismatched += 1;
     for (const problem of verdict.problems) problems.push({ name: entry.name, problem });
+    const empty = b.facts?.skipped || (b.ids.length === 0 && n.ids.length === 0 && (t?.ids.length ?? 0) === 0) ? 1 : 0;
+    if (empty) empties.push(entry.name);
     const cells = {
+      empty,
       base: b.ids.length,
       branch: n.ids.length,
       truth: t ? t.ids.length : -1,
@@ -103,7 +108,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
     };
     rows.push({ name: entry.name, cells: SHOWN.map((column) => cells[column]) });
   }
-  return { rows, forbidden, mismatched, threw, problems };
+  return { rows, forbidden, mismatched, threw, problems, empties };
 }
 
 function printProblems(problems) {
@@ -164,61 +169,120 @@ async function runSynthetic(tier, baseRoot) {
   }
 }
 
-const TIME_COLUMNS = ["base_us", "branch_us", "ratio_pct", "rows_base", "rows_branch", "bytes_base", "bytes_branch"];
+const TIME_COLUMNS = [
+  "base_us",
+  "branch_us",
+  "ratio_pct",
+  "aa_spread_us",
+  "rows_base",
+  "rows_branch",
+  "bytes_base",
+  "bytes_branch",
+  "gate",
+];
+const TIME_ROUNDS = 7;
+const NOT_GATED_BELOW_US = 5_000;
+const RATIO_LIMIT_PCT = 130;
+const ABSOLUTE_GAP_US = 5_000;
+const SPREAD_FACTOR = 2;
+const FINALIZE_LIMIT_US = 50_000;
+const GATE_OK = 0;
+const GATE_FAILED = 1;
+const GATE_NOT_GATED = 2;
 
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-/** E3: three rotated rounds, each on a fresh copy; one warm-up and fifteen timed runs per case; the median of the p90s. */
+/**
+ * E3. Seven rounds with a rotating order of three builds: the base, the branch and a second copy of the base (A/A, so
+ * the noise of the machine is measured on the same code). Each build keeps one database copy across rounds. A case
+ * reports the minimum of its per-round medians (5 warm-ups, 40 timed runs per round). The deterministic gate is rows and
+ * bytes per read; the timing gate fails only when the branch is slower by 30 %, by 5 ms and by more than twice the A/A
+ * spread. Reads whose base time is under 5 ms are reported, not gated. finalizeSession also has the 50 ms limit.
+ */
 function runTiming({ source, workspace, baseRoot, salt }) {
-  const rounds = [];
-  for (let round = 0; round < TIME_ROUNDS; round += 1) {
-    const order = round % 2 === 0 ? ["base", "branch"] : ["branch", "base"];
-    const result = {};
-    for (const role of order) {
-      const copy = join(workspace, `time-${round}-${role}.sqlite`);
-      copyFileSync(source, copy);
-      result[role] = runChild(role, {
-        buildRoot: role === "base" ? baseRoot : repositoryRoot,
-        databasePath: copy,
-        outputPath: join(workspace, `time-${round}-${role}.json`),
-        salt,
-        quiet: realCopy !== undefined,
-        time: true,
-      });
-    }
-    rounds.push(result);
+  const builds = [
+    { id: "base", role: "base", root: baseRoot },
+    { id: "branch", role: "branch", root: repositoryRoot },
+    { id: "aa", role: "base", root: baseRoot },
+  ];
+  for (const build of builds) {
+    build.copy = join(workspace, `time-${build.id}.sqlite`);
+    copyFileSync(source, build.copy);
+    build.rounds = [];
   }
+  for (let round = 0; round < TIME_ROUNDS; round += 1) {
+    const shift = round % builds.length;
+    for (const build of [...builds.slice(shift), ...builds.slice(0, shift)]) {
+      build.rounds.push(
+        runChild(build.role, {
+          buildRoot: build.root,
+          databasePath: build.copy,
+          outputPath: join(workspace, `time-${build.id}-${round}.json`),
+          salt,
+          quiet: realCopy !== undefined,
+          time: true,
+        }),
+      );
+    }
+  }
+  const [base, branch, aa] = builds;
+  const ledger = loadLedger();
+  const stat = (build, name) => {
+    const items = build.rounds.map((round) => round.timing[name]).filter((item) => item && item.medianUs >= 0);
+    if (items.length === 0) return undefined;
+    return {
+      medianUs: Math.min(...items.map((item) => item.medianUs)),
+      rows: items[items.length - 1].rows,
+      bytes: items[items.length - 1].bytes,
+    };
+  };
   const rows = [];
-  for (const entry of CASES) {
-    const per = (role) =>
-      rounds.map((round) => round[role].timing[entry.name]).filter((item) => item && item.p90us >= 0);
-    const base = per("base");
-    const branch = per("branch");
-    if (base.length === 0 || branch.length === 0) continue;
-    const baseUs = median(base.map((item) => item.p90us));
-    const branchUs = median(branch.map((item) => item.p90us));
-    const last = (list) => list[list.length - 1];
+  let failures = 0;
+  for (const name of [...CASES.map((entry) => entry.name), "finalizeSession"]) {
+    const b = stat(base, name);
+    const n = stat(branch, name);
+    const a = stat(aa, name);
+    if (!b || !n || !a) continue;
+    const spread = Math.abs(a.medianUs - b.medianUs);
+    const gap = n.medianUs - b.medianUs;
+    const dropped = ledger[name]?.pending !== true && (ledger[name]?.allowed ?? []).includes("old_dropped");
+    const grew = !dropped && (n.rows > b.rows || n.bytes > b.bytes);
+    let gate = GATE_OK;
+    if (b.medianUs < NOT_GATED_BELOW_US) gate = GATE_NOT_GATED;
+    else if (n.medianUs * 100 > RATIO_LIMIT_PCT * b.medianUs && gap > ABSOLUTE_GAP_US && gap > SPREAD_FACTOR * spread)
+      gate = GATE_FAILED;
+    if (name === "finalizeSession" && n.medianUs > FINALIZE_LIMIT_US) gate = GATE_FAILED;
+    if (grew) gate = GATE_FAILED;
+    if (gate === GATE_FAILED) failures += 1;
     rows.push({
-      name: entry.name,
+      name,
       cells: [
-        baseUs,
-        branchUs,
-        Math.round((branchUs / Math.max(baseUs, 1)) * 100),
-        last(base).rows,
-        last(branch).rows,
-        last(base).bytes,
-        last(branch).bytes,
+        b.medianUs,
+        n.medianUs,
+        Math.round((n.medianUs / Math.max(b.medianUs, 1)) * 100),
+        spread,
+        b.rows,
+        n.rows,
+        b.bytes,
+        n.bytes,
+        gate,
       ],
     });
   }
-  const finalBranch = rounds[rounds.length - 1].branch;
-  console.log(formatTable({ columns: TIME_COLUMNS, rows, allowedNames: CASES.map((entry) => entry.name) }));
+  const finalBranch = branch.rounds[branch.rounds.length - 1];
   console.log(
-    formatTotals({ integrityOk: finalBranch.integrityOk, foreignKeyViolations: finalBranch.foreignKeyViolations }),
+    formatTable({
+      columns: TIME_COLUMNS,
+      rows,
+      allowedNames: [...CASES.map((entry) => entry.name), "finalizeSession"],
+    }),
   );
+  console.log(
+    formatTotals({
+      timingFailures: failures,
+      integrityOk: finalBranch.integrityOk,
+      foreignKeyViolations: finalBranch.foreignKeyViolations,
+    }),
+  );
+  return failures + (finalBranch.integrityOk === 1 && finalBranch.foreignKeyViolations === 0 ? 0 : 1);
 }
 
 /** Aggregate-only run on a copy of a real database: refusals first, a private copy, salted hashes, integers only. */
@@ -238,8 +302,8 @@ async function runRealCopy(path, baseRoot) {
     }
     const schemaFrom = assertSchemaSupported(copies.base, readBaseRef().schemaVersion);
     if (timeMode) {
-      runTiming({ source: copies.base, workspace, baseRoot, salt });
-      return { forbidden: 0, mismatched: 0, threw: 0 };
+      const failures = runTiming({ source: copies.base, workspace, baseRoot, salt });
+      return { forbidden: failures, mismatched: 0, threw: 0 };
     }
     const run = (role, buildRoot) =>
       runChild(role, {
@@ -271,24 +335,45 @@ async function runRealCopy(path, baseRoot) {
   }
 }
 
+/** A phase cannot end while a ledger entry of that phase or an earlier one is still pending. */
+export function pendingEntries(ledger, phase) {
+  return Object.entries(ledger)
+    .filter(([, entry]) => entry.pending === true && (entry.phase ?? 1) <= phase)
+    .map(([name]) => name);
+}
+
 export async function main() {
+  if (phaseEnd !== undefined) {
+    const pending = pendingEntries(loadLedger(), phaseEnd);
+    if (pending.length > 0) {
+      for (const name of pending) console.log(`  ${name}: ledger entry is still pending`);
+      throw new Error(`Phase ${phaseEnd} cannot end: ${pending.length} ledger entries are still pending.`);
+    }
+  }
   if (realCopy !== undefined) {
     if (args.includes("--reveal")) throw new Error("--reveal is refused with --real-copy.");
     assertRealCopyAllowed(realCopy, liveLocations({ env: process.env, home: homedir(), repositoryRoot }));
   }
   const baseRoot = prepareBase({ log: (message) => console.error(message) });
   let failed = false;
+  const emptyOn = new Map();
   if (realCopy !== undefined) {
     const result = await runRealCopy(realCopy, baseRoot);
-    if ((result.forbidden > 0 || result.mismatched > 0 || result.threw > 0) && checkMode) process.exitCode = 1;
+    // A forbidden class or an error always fails a real-copy run; unlisted classes fail it with --check.
+    if (result.forbidden > 0 || result.threw > 0 || (checkMode && result.mismatched > 0)) process.exitCode = 1;
     return;
   }
   for (const tier of tiers) {
     if (!["W", "S", "M"].includes(tier)) throw new Error("--tier takes W, S and M, comma separated.");
     const result = await runSynthetic(tier, baseRoot);
     if (result.forbidden > 0 || result.mismatched > 0 || result.threw > 0) failed = true;
+    for (const name of result.empties ?? []) emptyOn.set(name, (emptyOn.get(name) ?? 0) + 1);
     console.log(formatTotals({ forbidden: result.forbidden, mismatched: result.mismatched, errors: result.threw }));
   }
+  // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it.
+  const never = [...emptyOn].filter(([, count]) => count === tiers.length).map(([name]) => name);
+  for (const name of never) console.log(`  ${name}: empty on every tier`);
+  if (never.length > 0) failed = true;
   if (failed && checkMode) process.exitCode = 1;
 }
 
