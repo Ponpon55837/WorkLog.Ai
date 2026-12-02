@@ -117,6 +117,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
+| `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 <!-- window-registry:end -->
 
 欄位說明：

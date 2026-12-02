@@ -326,4 +326,16 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: "kept",
     reason: "A sample of in-progress Sessions in a report; the exact total is returned next to it.",
   },
+  {
+    id: "sessions.searchRowBytes",
+    file: "packages/storage/src/list-search-scan.ts",
+    constant: "SESSION_SEARCH_ROW_BYTES",
+    expression: "SESSION_SEARCH_ROW_BYTES = 4 * 1024 * 1024",
+    limit: 4194304,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "A per-record byte cap of the Sessions text search; only a hand-written record above the write limits is skipped, counted as `searchSkippedRecords`. In `unresumable`, `examined` is the number of skipped records and `limit` the byte cap.",
+  },
 ];

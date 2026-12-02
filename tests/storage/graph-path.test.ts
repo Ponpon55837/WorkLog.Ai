@@ -217,37 +217,63 @@ describe("graph path search", () => {
     }
   });
 
-  it("is partial, never a false no-path, when a file-to-file search in a project of more than 10,000 Sessions runs out of scan budget", () => {
-    const f = fixture();
-    const owner = f.project("huge");
-    f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
-    f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
-    const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(owner.id) as Record<
-      string,
-      unknown
-    >;
-    const add = copyRows(f.db, "sessions", template);
-    f.db.exec("BEGIN");
-    for (let index = 0; index < 10_100; index += 1) {
-      const stamp = new Date(Date.UTC(2026, 0, 3) + index * 1_000).toISOString();
-      add({
-        id: `h-${index}`,
-        idempotency_key: `h-${index}`,
-        external_session_id: null,
-        completed_at: stamp,
-        created_at: stamp,
-        updated_at: stamp,
-        changed_files_json: "[]",
-      });
-    }
-    f.db.exec("COMMIT");
-    const result = f.store.getGraphPath({
-      projectId: owner.id,
-      from: `file:${owner.id}:src/a.ts`,
-      to: `file:${owner.id}:src/b.ts`,
-    }) as unknown as PathResult;
-    if (!result.found) expect(result.completeness.state).toBe("partial");
-  });
+  it.each([
+    ["no relation", false],
+    ["a saved link between the two Sessions", true],
+  ] as const)(
+    "is partial, never a false no-path, and a path it finds is made of recorded relations, in a project of more than 10,000 Sessions (%s)",
+    (_label, linked) => {
+      const f = fixture();
+      const owner = f.project("huge");
+      const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
+      const b = f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
+      if (linked) f.store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true });
+      const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(owner.id) as Record<
+        string,
+        unknown
+      >;
+      const add = copyRows(f.db, "sessions", template);
+      f.db.exec("BEGIN");
+      for (let index = 0; index < 10_100; index += 1) {
+        const stamp = new Date(Date.UTC(2026, 0, 3) + index * 1_000).toISOString();
+        add({
+          id: `h-${index}`,
+          idempotency_key: `h-${index}`,
+          external_session_id: null,
+          completed_at: stamp,
+          created_at: stamp,
+          updated_at: stamp,
+          changed_files_json: "[]",
+        });
+      }
+      f.db.exec("COMMIT");
+      const result = f.store.getGraphPath({
+        projectId: owner.id,
+        from: `file:${owner.id}:src/a.ts`,
+        to: `file:${owner.id}:src/b.ts`,
+      }) as unknown as PathResult & {
+        steps: Array<{
+          from: { id: string };
+          to: { id: string };
+          edge: { from: string; to: string; provenance: string };
+        }>;
+      };
+      // Each file read scans the project's Sessions, so at this size the search may stop on its scan budget (a known
+      // limit until the Phase 2 file index); it must then say partial.
+      if (!result.found) {
+        expect(result.completeness.state).toBe("partial");
+        return;
+      }
+      // A path found after a clipped read is still made of real recorded relations between the nodes it names.
+      expect(result.steps.length).toBeGreaterThan(0);
+      for (const step of result.steps) {
+        expect(step.edge.provenance).toBe("recorded");
+        expect([step.edge.from, step.edge.to].sort()).toEqual([step.from.id, step.to.id].sort());
+      }
+      expect(result.steps[0]?.from.id).toBe(`file:${owner.id}:src/a.ts`);
+      expect(result.steps.at(-1)?.to.id).toBe(`file:${owner.id}:src/b.ts`);
+    },
+  );
 
   it("returns the shorter of two routes that meet in the same search", () => {
     const f = fixture();

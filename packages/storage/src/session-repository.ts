@@ -6,7 +6,7 @@ import type {
   SessionVoidedFilter,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { parseListSearchTerms } from "@work-intelligence/core";
+import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
 import { localDayStartIso } from "@work-intelligence/shared";
 import {
   listSearchMoreGuard,
@@ -18,6 +18,7 @@ import {
 } from "./list-search-scan.js";
 import { keysetFilterOf, runKeyset } from "./query/keyset.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
+import { windowHit } from "./query/scan-window.js";
 
 export type SessionRow = {
   id: string;
@@ -199,7 +200,13 @@ export class SessionRepository {
     return {
       outcome: "sessions",
       items: (page.items as unknown as SessionRow[]).map(this.mapSession),
-      completeness: page.completeness,
+      // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
+      completeness:
+        scan && scan.overBound > 0
+          ? combineCompleteness(page.completeness, [
+              windowHit("sessions.searchRowBytes", scan.overBound, scan.maxRowBytes, "work_budget"),
+            ])
+          : page.completeness,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
     };

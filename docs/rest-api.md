@@ -191,7 +191,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 ## 列表搜尋上限
 
-`GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標：完成時間會被改寫。Web 列表仍用頁碼與 OFFSET。
+`GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。游標依顯示順序（完成時間新到舊）前進：讀取途中被再次完成的 Session 會換位置，可能在後面的頁重複出現或不再出現。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標。帶 `q` 時若有 Session 因超過每筆文字上限被略過（`searchSkippedRecords`），`completeness` 也是 `partial`，並在 `unresumable` 標出 `sessions.searchRowBytes`。Web 列表仍用頁碼與 OFFSET。
 
 `GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每筆記錄被搜尋的欄位超過單筆上限（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列）時不讀取、視為不符合（1.6.28 起 Session 的事件摘要只在詞沒有出現在 Session 本身的欄位、需要讀事件時才加總並檢查，所以一筆欄位在上限內、加上事件才超過的 Session，仍能以出現在欄位中的詞找到）；沒有總量上限，成本隨筆數線性成長。截短的詞與被略過的詞寫在回應的 `warnings: string[]`；略過超大記錄時另帶 `searchSkippedRecords: number`（Web 列表據此顯示「結果可能不完整」提示），HTTP 狀態仍是 200。一般查詢不會出現這些欄位，結果與 1.6.26 相同。
 

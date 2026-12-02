@@ -62,6 +62,10 @@ const NON_EMPTY = {
   "sessions.list": (result) => result.items.length > 0,
   "sessions.list (page 40)": (result) => result.items.length > 0,
   "sessions.list (all projects)": (result) => result.items.length > 0,
+  // Narrow filters over every project. A value that matches nothing is the worst case: the read walks the whole index.
+  "sessions.cursor (all projects, voided only)": (result) => result.items.length > 0,
+  "sessions.cursor (all projects, rare Agent)": (result) => result.outcome === "sessions" && result.items.length === 0,
+  "sessions.cursor (all projects, commit)": (result) => result.outcome === "sessions",
   "sessions.list (query)": (result) => result.items.length > 0,
   "session.detail": (result) => result.events.length > 0,
   "knowledge.list": (result) => result.items.length > 0,
@@ -127,6 +131,24 @@ function buildCases(context) {
       name: "sessions.list (all projects)",
       items: PAGE,
       run: () => store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: PAGE }),
+    },
+    {
+      name: "sessions.cursor (all projects, voided only)",
+      budget: "sessions.cursor (all projects, voided only)",
+      items: PAGE,
+      run: () => store.listSessionsByCursor({ trackedOnly: true, voided: "only" }, { limit: PAGE }),
+    },
+    {
+      name: "sessions.cursor (all projects, rare Agent)",
+      budget: "sessions.cursor (all projects, one Agent)",
+      items: PAGE,
+      run: () => store.listSessionsByCursor({ trackedOnly: true, agentClient: "absent-agent" }, { limit: PAGE }),
+    },
+    {
+      name: "sessions.cursor (all projects, commit)",
+      budget: "sessions.cursor (all projects, commit)",
+      items: PAGE,
+      run: () => store.listSessionsByCursor({ trackedOnly: true, commitSha: "abcdef1" }, { limit: PAGE }),
     },
     {
       name: "sessions.list (query)",

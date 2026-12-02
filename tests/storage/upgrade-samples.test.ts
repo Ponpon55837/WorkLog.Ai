@@ -238,6 +238,37 @@ describe("upgrading committed samples", () => {
     },
   );
 
+  it("adds the bounded-query indexes (migration 47) to the schema-46 sample without changing a row", () => {
+    const fixture = fixtures.find((candidate) => candidate.schemaVersion === 46);
+    expect(fixture, "schema-46.sqlite (1.7.20) is the source of the 46 -> 47 upgrade").toBeDefined();
+    const location = copyFixture(fixture!);
+    openStore(location).close();
+    const indexes = withDatabase(location.databasePath, (db) =>
+      (
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions'").all() as Array<{
+          name: string;
+        }>
+      ).map((row) => row.name),
+    );
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        "idx_sessions_project_completed_id",
+        "idx_sessions_project_created_id",
+        "idx_sessions_project_voided_completed",
+        "idx_sessions_created_id",
+      ]),
+    );
+    const oldColumns = new Map(Object.entries(fixture!.fingerprint).map(([table, value]) => [table, value.columns]));
+    const after = fingerprintDatabase(location.databasePath, { columnsByTable: oldColumns });
+    for (const [table, before] of Object.entries(fixture!.fingerprint)) {
+      expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
+        table,
+        rows: before.rows,
+        hash: before.hash,
+      });
+    }
+  });
+
   it("opens a sample at the latest schema as-is, with no migration and no backup", () => {
     const fixture = fixtures.find((candidate) => candidate.schemaVersion === LATEST_SCHEMA_VERSION);
     if (!fixture) return;
