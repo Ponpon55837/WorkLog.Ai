@@ -128,6 +128,7 @@ import { parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
+import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
   isTransientStartupFailure,
   McpStoreAccess,
@@ -393,14 +394,13 @@ function dispatcherForAnnotations(annotations: ToolAnnotations): ToolDispatcherD
   return dispatcher;
 }
 
-/** Parses every registered name, so a call to the wrong dispatcher reaches the handler and is told which one serves it. */
-function createDispatcherSchema(operations: readonly RegisteredStoreTool[], allNames: readonly string[]) {
+/** Parses any operation string, so a wrong or misspelled name reaches the handler and gets a short, targeted error. */
+function createDispatcherSchema(operations: readonly RegisteredStoreTool[]) {
   const [first, ...rest] = operations.map((operation) => operation.name);
-  const [firstAny, ...restAny] = allNames;
-  if (!first || !firstAny) throw new Error("MCP tool dispatcher cannot be empty.");
+  if (!first) throw new Error("MCP tool dispatcher cannot be empty.");
   return z
     .object({
-      operation: z.enum([firstAny, ...restAny] as [string, ...string[]]).meta({ enum: [first, ...rest] }),
+      operation: z.string().meta({ enum: [first, ...rest] }),
       arguments: z.record(z.string(), z.unknown()).optional(),
     })
     .strict();
@@ -409,7 +409,8 @@ function createDispatcherSchema(operations: readonly RegisteredStoreTool[], allN
 function registerToolDispatchers(server: McpServer, operations: Map<string, RegisteredStoreTool>): void {
   for (const dispatcher of TOOL_DISPATCHERS) {
     const members = [...operations.values()].filter((operation) => operation.dispatcherName === dispatcher.name);
-    const inputSchema = createDispatcherSchema(members, [...operations.keys()]);
+    const inputSchema = createDispatcherSchema(members);
+    const served = [...operations.values()];
     server.registerTool(
       dispatcher.name,
       {
@@ -431,18 +432,16 @@ function registerToolDispatchers(server: McpServer, operations: Map<string, Regi
           };
         }
         const operation = operations.get(parsed.data.operation);
-        if (!operation || operation.dispatcherName !== dispatcher.name) {
+        if (!operation) {
           return {
             isError: true,
-            ...textResult(
-              operation
-                ? {
-                    code: "UNKNOWN_OPERATION",
-                    error: `${operation.name} is served by ${operation.dispatcherName}; call that dispatcher.`,
-                    dispatcher: operation.dispatcherName,
-                  }
-                : { code: "UNKNOWN_OPERATION", error: "Operation is not available through this dispatcher." },
-            ),
+            ...textResult(describeUnknownOperation(parsed.data.operation, dispatcher.name, served)),
+          };
+        }
+        if (operation.dispatcherName !== dispatcher.name) {
+          return {
+            isError: true,
+            ...textResult(servedElsewhere(operation)),
           };
         }
         return operation.invoke(parsed.data.arguments ?? {});

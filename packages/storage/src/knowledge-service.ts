@@ -22,6 +22,7 @@ import type {
   KnowledgeQuery,
   KnowledgeQueryResult,
   KnowledgeRecord,
+  KnowledgeReview,
   KnowledgeSkippedResult,
   KnowledgeStaleness,
   PolicyDecision,
@@ -59,7 +60,7 @@ import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
 } from "./sqlite-transaction.js";
-import { cleanList, toKnowledge, toKnowledgeAudit } from "./session-record-codecs.js";
+import { cleanList, parseJson, toKnowledge, toKnowledgeAudit } from "./session-record-codecs.js";
 import type { KnowledgeAuditRow, KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
 
@@ -78,6 +79,35 @@ export interface KnowledgeServiceDependencies {
   getProjectById(projectId: string): ProjectRecord | undefined;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
 }
+
+type StalenessSubject = Pick<
+  KnowledgeRecord,
+  "id" | "projectId" | "appliesTo" | "createdAt" | "lastConfirmedAt" | "lastConfirmedSessionId" | "sessionId"
+>;
+
+export type InDoubtKnowledge = StalenessSubject &
+  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale">;
+
+export interface InDoubtResult {
+  items: InDoubtKnowledge[];
+  available: number;
+  unchecked: number;
+}
+
+type InDoubtRow = Pick<
+  KnowledgeRow,
+  | "id"
+  | "project_id"
+  | "project_name"
+  | "session_id"
+  | "title"
+  | "created_at"
+  | "updated_at"
+  | "applies_to_json"
+  | "last_confirmed_at"
+  | "last_confirmed_session_id"
+  | "review_json"
+>;
 
 interface ItemPatterns {
   patterns: string[];
@@ -108,6 +138,9 @@ interface FeedbackTargetRow extends KnowledgeRow {
 }
 
 const FEEDBACK_HISTORY_LIMIT = 100;
+const IN_DOUBT_COLUMNS = `k.id, k.project_id, p.name AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
+  k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
+const ACTIVE_TRACKED_SQL = "p.status = 'tracked' AND k.status = 'active'";
 
 export const CONVENTION_WITHDRAWN_WARNING =
   "This Knowledge was a user-confirmed project convention and this change withdrew it. Tell the user; they can confirm it again in the Web UI.";
@@ -125,13 +158,13 @@ function withdrawConvention(
 }
 
 /** A confirmation recorded for a Session that finished before the Knowledge existed does not move the baseline back. */
-function stalenessSince(knowledge: KnowledgeRecord): string {
+function stalenessSince(knowledge: StalenessSubject): string {
   return knowledge.lastConfirmedAt && knowledge.lastConfirmedAt > knowledge.createdAt
     ? knowledge.lastConfirmedAt
     : knowledge.createdAt;
 }
 
-function itemPatterns(knowledge: KnowledgeRecord, contexts: PathContext[], budget: AppliesToBudget): ItemPatterns {
+function itemPatterns(knowledge: StalenessSubject, contexts: PathContext[], budget: AppliesToBudget): ItemPatterns {
   const skippedBefore = budget.skippedEntries;
   const patterns = [
     ...new Set(normalizedAppliesTo(knowledge.appliesTo, contexts, budget).map((entry) => entry.pattern)),
@@ -154,7 +187,7 @@ function lowerBound(values: Int32Array, target: number): number {
 }
 
 function laterChanges(
-  knowledge: KnowledgeRecord,
+  knowledge: StalenessSubject,
   patterns: readonly string[],
   later: LaterChangeIndex,
   budget: AppliesToBudget,
@@ -197,7 +230,7 @@ function coveredPaths(
 
 /** "unchecked" when the budget ran out: a partial comparison can neither prove nor rule out staleness. */
 function knowledgeStaleness(
-  knowledge: KnowledgeRecord,
+  knowledge: StalenessSubject,
   { patterns, skipped }: ItemPatterns,
   later: LaterChangeIndex,
   window: BreadthWindow,
@@ -249,16 +282,55 @@ function knowledgeStaleness(
   };
 }
 
+function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    projectName: row.project_name ?? undefined,
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
+    title: row.title,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    appliesTo: parseJson<string[]>(row.applies_to_json ?? null, []),
+    ...(row.last_confirmed_at ? { lastConfirmedAt: row.last_confirmed_at } : {}),
+    ...(row.last_confirmed_session_id ? { lastConfirmedSessionId: row.last_confirmed_session_id } : {}),
+    ...(row.review_json
+      ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }
+      : {}),
+  };
+}
+
+function groupByProject<T extends { projectId: string }>(items: readonly T[]): Map<string, T[]> {
+  const byProject = new Map<string, T[]>();
+  for (const item of items) {
+    const group = byProject.get(item.projectId);
+    if (group) group.push(item);
+    else byProject.set(item.projectId, [item]);
+  }
+  return byProject;
+}
+
+function inDoubtWith(
+  candidate: InDoubtKnowledge,
+  staleness: StalenessSignals | "unchecked" | undefined,
+): InDoubtKnowledge | undefined {
+  const possiblyStale = staleness && staleness !== "unchecked" ? staleness.possiblyStale : undefined;
+  if (!candidate.review && !possiblyStale) return undefined;
+  return possiblyStale ? { ...candidate, possiblyStale } : candidate;
+}
+
 const STALENESS_CACHE_KEYS = 512;
 
 export class KnowledgeService {
   private readonly stalenessResults: DataRevisionCache<StalenessSignals | null>;
+  private readonly inDoubtResults: DataRevisionCache<InDoubtResult>;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgeServiceDependencies,
   ) {
     this.stalenessResults = new DataRevisionCache(db, STALENESS_CACHE_KEYS);
+    this.inDoubtResults = new DataRevisionCache(db);
   }
 
   public applyKnowledgeFeedback(
@@ -392,20 +464,7 @@ export class KnowledgeService {
 
   public withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[] {
     const evidence = this.evidenceFor(items.map((item) => item.id));
-    const byProject = new Map<string, KnowledgeRecord[]>();
-    for (const item of items) {
-      if (item.appliesTo.length === 0) {
-        continue;
-      }
-      const group = byProject.get(item.projectId);
-      if (group) {
-        group.push(item);
-      } else {
-        byProject.set(item.projectId, [item]);
-      }
-    }
-
-    const staleness = this.stalenessOf(byProject);
+    const staleness = this.stalenessOf(groupByProject(items.filter((item) => item.appliesTo.length > 0)));
     return items.map((item) => {
       const result = staleness.get(item.id);
       const counts = evidence.get(item.id);
@@ -417,15 +476,33 @@ export class KnowledgeService {
     });
   }
 
+  /** Active Knowledge of tracked projects that needs a person: a pending review, or Sessions that changed its appliesTo. */
+  public inDoubt(projectId?: string): InDoubtResult {
+    const limits = stalenessUnitLimits();
+    return this.inDoubtResults.get(
+      `${limits.history}:${limits.match}:${projectId ?? "*"}`,
+      () => this.readInDoubt(projectId, limits),
+      (result) => result.unchecked === 0,
+    );
+  }
+
+  public inDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
+         WHERE ${ACTIVE_TRACKED_SQL} AND k.project_id = ? AND k.id = ?`,
+      )
+      .get(projectId, id) as InDoubtRow | undefined;
+    if (!row) return undefined;
+    const candidate = toInDoubtCandidate(row);
+    const staleness =
+      candidate.appliesTo.length > 0 ? this.stalenessOf(new Map([[projectId, [candidate]]])).get(id) : undefined;
+    return inDoubtWith(candidate, staleness);
+  }
+
   public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {
     const result = new Map<string, AgentReviewLaterSession[]>();
-    const byProject = new Map<string, KnowledgeRecord[]>();
-    for (const item of items) {
-      if (item.appliesTo.length === 0) continue;
-      const group = byProject.get(item.projectId);
-      if (group) group.push(item);
-      else byProject.set(item.projectId, [item]);
-    }
+    const byProject = groupByProject(items.filter((item) => item.appliesTo.length > 0));
     const limits = stalenessUnitLimits();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
@@ -465,20 +542,13 @@ export class KnowledgeService {
   }
 
   /** Nothing is remembered from a call whose budget ran out: such answers depend on which records shared the budget. */
-  private stalenessOf(byProject: Map<string, KnowledgeRecord[]>): Map<string, StalenessSignals | "unchecked"> {
+  private stalenessOf(byProject: Map<string, StalenessSubject[]>): Map<string, StalenessSignals | "unchecked"> {
     const limits = stalenessUnitLimits();
     const keyOf = (id: string): string => `${limits.history}:${limits.match}:${id}`;
-    const items = new Map<string, KnowledgeRecord>();
+    const items = new Map<string, StalenessSubject>();
     for (const group of byProject.values()) for (const item of group) items.set(keyOf(item.id), item);
     const results = this.stalenessResults.getMany([...items.keys()], (missing) => {
-      const missingByProject = new Map<string, KnowledgeRecord[]>();
-      for (const key of missing) {
-        const item = items.get(key)!;
-        const group = missingByProject.get(item.projectId);
-        if (group) group.push(item);
-        else missingByProject.set(item.projectId, [item]);
-      }
-      const computed = this.computeStaleness(missingByProject, limits);
+      const computed = this.computeStaleness(groupByProject(missing.map((key) => items.get(key)!)), limits);
       const values = new Map<string, StalenessSignals | null>();
       for (const key of missing) {
         const result = computed.results.get(items.get(key)!.id);
@@ -496,7 +566,7 @@ export class KnowledgeService {
   }
 
   private computeStaleness(
-    byProject: Map<string, KnowledgeRecord[]>,
+    byProject: Map<string, StalenessSubject[]>,
     limits: ReturnType<typeof stalenessUnitLimits>,
   ): { results: Map<string, StalenessSignals | "unchecked">; complete: boolean } {
     const staleness = new Map<string, StalenessSignals | "unchecked">();
@@ -528,6 +598,36 @@ export class KnowledgeService {
       budget.skippedEntries === 0 &&
       ![...staleness.values()].includes("unchecked");
     return { results: staleness, complete };
+  }
+
+  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
+    const where = `${ACTIVE_TRACKED_SQL}${projectId ? " AND k.project_id = ?" : ""}`;
+    const parameters = projectId ? [projectId] : [];
+    const { available } = this.db
+      .prepare(`SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${where}`)
+      .get(...parameters) as { available: number };
+    const candidates = (
+      this.db
+        .prepare(
+          `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
+           WHERE ${where} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+           ORDER BY k.created_at ASC, k.id ASC`,
+        )
+        .all(...parameters) as InDoubtRow[]
+    ).map(toInDoubtCandidate);
+    const { results } = this.computeStaleness(
+      groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)),
+      limits,
+    );
+    const items: InDoubtKnowledge[] = [];
+    let unchecked = 0;
+    for (const candidate of candidates) {
+      const staleness = results.get(candidate.id);
+      if (staleness === "unchecked") unchecked += 1;
+      const item = inDoubtWith(candidate, staleness);
+      if (item) items.push(item);
+    }
+    return { items, available, unchecked };
   }
 
   public evidenceFor(knowledgeIds: readonly string[]): Map<string, KnowledgeEvidence> {

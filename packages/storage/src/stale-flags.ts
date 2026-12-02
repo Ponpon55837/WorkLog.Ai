@@ -21,7 +21,3 @@ export function staleFlags(source: StaleSource): StaleFlags {
       : {}),
   };
 }
-
-export function isKnowledgeInDoubt(item: { possiblyStale?: unknown; review?: unknown }): boolean {
-  return Boolean(item.review || item.possiblyStale);
-}

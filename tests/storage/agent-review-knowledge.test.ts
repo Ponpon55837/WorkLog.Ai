@@ -175,6 +175,22 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     expect(fixture.itemRow(stale)).toMatchObject({ source_session_id: null, outcome: null });
   });
 
+  it("holds the same Knowledge Attention lists for the project", () => {
+    const fixture = setup();
+    const stale = staleKnowledge(fixture, "stale");
+    const contradicted = fixture.record("contradicted", ["src/contradicted/**"]);
+    fixture.record("untouched", ["src/untouched/**"]);
+    fixture.record("plain");
+    fixture.finalize("contradicting", [], { contradictedKnowledgeIds: [contradicted] });
+    const attention = fixture.store.getAttention({ projectId: fixture.projectId, kind: "knowledge" });
+    if (attention.outcome !== "attention") throw new Error("Expected aggregate.");
+    const request = fixture.open();
+    const listed = fixture.context(request.id).items.map((item) => item.id);
+    expect(attention.items.map((item) => item.sourceId).sort()).toEqual([contradicted, stale].sort());
+    expect([...listed].sort()).toEqual(attention.items.map((item) => item.sourceId).sort());
+    expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: listed.length }] });
+  });
+
   it("answers agent_review_not_needed when only broad Sessions touched the Knowledge", () => {
     const fixture = setup();
     fixture.record("broad", ["src/broad/**"]);

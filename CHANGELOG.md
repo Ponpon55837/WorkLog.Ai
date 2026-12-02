@@ -4,6 +4,22 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.25] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.25.md).
+
+### Fixed
+
+- A misspelled or guessed operation name now gets a short `UNKNOWN_OPERATION` answer instead of a ~1,700-character validation error listing all 55 operations (#634). The dispatcher schema parsed `operation` against every registered name, so the MCP SDK rejected unknown names before the handler ran. It now parses any string (the advertised `enum` and the `tools/list` output stay byte-identical) and the handler replies with up to 3 `suggestions` from the same dispatcher (edit distance of 3 or less, else at least 2 shared name tokens, or one when it is half of a two-token name), or names the other dispatcher when only its operation is close, plus the `work-intelligence://agent/tool-contracts` index. The name is echoed only when it is at most 64 characters of letters, digits, `_` and `-`, and the response stays within 400 characters. The wrong-dispatcher answer is unchanged. The edit-distance helper moved from the Knowledge page service to `@work-intelligence/shared`.
+
+## [1.7.24] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.24.md).
+
+### Fixed
+
+- Attention now examines every active Knowledge record instead of the 200 most recently updated ones (#633). The Knowledge source was `searchKnowledge({ pageSize: 200 })`, ordered by `updated_at`, so the records least recently touched, which are the most likely to be stale, were never looked at, and without a project the 200 were shared by all projects. `KnowledgeService.inDoubt(projectId?)` now reads the active Knowledge of tracked projects that has `appliesTo` or a pending review in one query without `body`, builds one later-change index per project with one shared budget (the existing staleness unit limits), and returns the in-doubt records with `available` (active Knowledge in scope) and `unchecked` (records whose staleness the budget could not decide). Attention and Agent review use the same result, so both list the same Knowledge. Coverage is `examined = available - unchecked`; with any unchecked record the group is `partial` with `total: null` instead of `complete`, which also fixes records whose budget ran out being silently left out of a `complete` answer. A complete result is cached per scope by data revision and is not subject to the 512-record staleness cache limit; an incomplete one is never cached. Hiding or snoozing a Knowledge reminder judges only that record inside the write lock instead of recomputing the whole window, and works for records that used to fall outside it. New benchmark `getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)` (local p90 84 ms, limit 250 ms). No schema change (schema stays 46), no migration, and no change to which Knowledge counts as possibly stale (#530).
+
 ## [1.7.23] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.23.md).

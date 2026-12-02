@@ -166,6 +166,7 @@ Storage 的匯入效能測試以虛構資料組成 5,000 個 Session 與 50,000 
 | Session 列表（預設第一頁） | 200 ms |
 | Dashboard | 250 ms |
 | 提醒聚合（八類混合來源，每類最多 200 筆） | 500 ms |
+| 提醒聚合（600 筆帶 `appliesTo` 的 Knowledge × 5,000 個 Session，寫入後快取未命中：讀全部帶 `appliesTo` 的 active Knowledge、每專案建一次索引並共用預算，結果為 `complete` 且 `examined` 為 600；本機 p90 84 ms） | 250 ms |
 | 週報 | 750 ms |
 | 年報 | 1,500 ms |
 | 報告 Agent context（年度固定來源請求；第 1 頁含報告區塊，第 2 頁只含該頁 Session 與 evidence；第 2 頁本機 p90 38.9 ms） | 各 1,500 ms |
