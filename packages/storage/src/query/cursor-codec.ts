@@ -50,7 +50,7 @@ export function isValueOfKind(value: unknown, kind: CursorValueKind): value is C
   if (typeof value === "string")
     return (kind === "timestamp" || kind === "id") && value.length <= MAX_CURSOR_STRING_LENGTH;
   if (typeof value === "number") {
-    return Number.isFinite(value) && (kind === "timestamp" || (kind === "integer" && Number.isInteger(value)));
+    return kind === "integer" && Number.isSafeInteger(value);
   }
   return false;
 }
@@ -62,7 +62,10 @@ export function encodeCursor(parts: CursorParts, kinds: readonly CursorValueKind
       throw new Error("A cursor value is not allowed for its column.");
   });
   const payload = [CURSOR_FORMAT, parts.name, parts.version, parts.databaseHash, parts.filterHash, ...parts.values];
-  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  // A cursor the decoder would refuse must never be handed out.
+  if (encoded.length > MAX_CURSOR_LENGTH) throw new Error("The cursor is longer than the decoder accepts.");
+  return encoded;
 }
 
 export function decodeCursor(

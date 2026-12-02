@@ -159,8 +159,10 @@ export function runKeyset<Row>(
   spec: KeysetSpec<Row>,
   request: KeysetRequest,
   build: (plan: KeysetPlan) => { sql: string; parameters: readonly SQLInputValue[] },
+  /** A caller that already holds the database identity passes it, so it is not read on every page. */
+  knownScope?: KeysetScope,
 ): KeysetPage<Row> | KeysetRefusal {
-  const scope = { databaseId: readDatabaseId(db) };
+  const scope = knownScope ?? { databaseId: readDatabaseId(db) };
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
   const { sql, parameters } = build(plan);

@@ -130,22 +130,25 @@ describe("keyset helper", () => {
     }
   });
 
-  it("uses the expanded form for mixed directions and returns the unpaged rows", () => {
+  it("pages completed_at DESC, position ASC, id ASC across ties without gaps or repeats", () => {
     const db = setup(300, 7);
-    const spec = makeSpec({ name: "toy.mixed", columns: [completedAt, idColumn, positionAsc], maxLimit: 300 });
-    const plan = planKeyset(spec, { filter: FILTER, limit: 10 }, SCOPE);
-    if ("outcome" in plan) throw new Error("unexpected refusal");
+    const idAsc: KeysetColumn<Row> = { ...idColumn, direction: "asc" };
+    const spec = makeSpec({ name: "toy.mixed", columns: [completedAt, positionAsc, idAsc], maxLimit: 300 });
     const rows = walk(db, spec, 11);
-    const expected = db.prepare("SELECT id FROM sessions ORDER BY completed_at DESC, id DESC, position ASC").all() as {
+    const expected = db.prepare("SELECT id FROM sessions ORDER BY completed_at DESC, position ASC, id ASC").all() as {
       id: string;
     }[];
     expect(rows.map((row) => row.id)).toEqual(expected.map((row) => row.id));
+    expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+    // A tie group holds several positions, so the cursor must stop in the middle of one.
     const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
     if ("outcome" in first || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
     const second = planKeyset(spec, { cursor: first.completeness.nextCursor, filter: FILTER }, SCOPE);
     if ("outcome" in second) throw new Error("unexpected refusal");
     expect(second.whereSql).toContain(" OR ");
     expect(second.whereSql).toContain("position > ?");
+    expect(second.whereSql).toContain("id > ?");
+    expect(second.whereSql).toContain("completed_at < ?");
   });
 
   it("emits the row-value form and a plan without a temp b-tree for uniform directions", () => {
@@ -237,6 +240,30 @@ describe("keyset helper", () => {
     expect(() => cursorForRow(spec, row, FILTER, SCOPE)).toThrow();
     const fine = cursorForRow(spec, { ...row, id: "s1" }, { title: "Secret title" }, SCOPE);
     expect(Buffer.from(fine, "base64url").toString("utf8")).not.toContain("Secret title");
+  });
+
+  it("refuses to hand out a cursor the decoder would reject for length", () => {
+    const wide = makeSpec({ columns: [idColumn, { ...idColumn, sql: "project_id", read: (row) => row.project_id }] });
+    const row = { id: "x".repeat(200), project_id: "y".repeat(200), completed_at: "t", position: 0 };
+    expect(() => cursorForRow(wide, row, FILTER, SCOPE)).toThrow(/longer than the decoder accepts/);
+  });
+
+  it("takes a timestamp as text only", () => {
+    const numeric = makeSpec({
+      columns: [{ ...completedAt, read: () => 1_700_000_000_000 as unknown as string }, idColumn],
+    });
+    expect(() =>
+      cursorForRow(numeric, { id: "s1", project_id: "p1", completed_at: "t", position: 0 }, FILTER, SCOPE),
+    ).toThrow();
+  });
+
+  it("does not read the database identity when the caller supplies the scope", () => {
+    const db = setup(30);
+    db.exec("DROP TABLE change_revisions");
+    expect(() => runKeyset<Row>(db, makeSpec(), { limit: 5, filter: FILTER }, build)).toThrow();
+    const page = runKeyset<Row>(db, makeSpec(), { limit: 5, filter: FILTER }, build, SCOPE);
+    if ("outcome" in page) throw new Error("unexpected refusal");
+    expect(page.items).toHaveLength(5);
   });
 
   it("accepts its own cursors in the public input schema", () => {
