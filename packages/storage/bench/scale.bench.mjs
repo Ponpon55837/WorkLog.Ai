@@ -14,6 +14,11 @@ const tierArgument = args.find((argument) => argument.startsWith("--tier="))?.sl
 const tiers = tierArgument.split(",").filter(Boolean);
 const childTier = args.find((argument) => argument.startsWith("--child-tier="))?.slice("--child-tier=".length);
 const caseFilter = args.find((argument) => argument.startsWith("--case="))?.slice("--case=".length);
+const exactCases = args
+  .find((argument) => argument.startsWith("--cases="))
+  ?.slice("--cases=".length)
+  .split("|")
+  .filter(Boolean);
 const reportArgument = args.find((argument) => argument.startsWith("--report="))?.slice("--report=".length);
 const runsArgument = Number(args.find((argument) => argument.startsWith("--runs="))?.slice("--runs=".length) ?? 15);
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -63,7 +68,9 @@ const NON_EMPTY = {
   "outstanding.list": (result) => result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
-  "graph (next page)": (result) => result.nodes.length > 0,
+  "graph (next page)": (result, context) =>
+    result.nodes.some((node) => node.kind === "session" && !context.firstGraphSessionIds.has(node.id)) &&
+    result.pageInfo?.offset > 0,
   "graph (path search)": (result) => result.found === true && result.steps.length > 0,
   "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
   "fileHistory (cold file)": (result) => result.files.length > 0,
@@ -84,13 +91,13 @@ const NON_EMPTY = {
   "agentReview.pending": (result) => result.projects.length > 0,
 };
 
-function checkResult(entry, result) {
+function checkResult(entry, result, context) {
   const outcome = result?.outcome;
   if (result === undefined || outcome === "skipped" || outcome === "not_found" || outcome === "rejected") {
     throw new Error(`Case "${entry.name}" did not return data (${String(outcome)}).`);
   }
-  if (!entry.nonEmpty(result))
-    throw new Error(`Case "${entry.name}" returned an empty result, so it measured nothing.`);
+  if (!entry.nonEmpty(result, context))
+    throw new Error(`Case "${entry.name}" returned an empty result or the wrong page, so it measured nothing.`);
 }
 
 function buildCases(context) {
@@ -99,6 +106,9 @@ function buildCases(context) {
   const bigSession = store.getSessionById(refs.newestSessionIds[0]);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
+  context.firstGraphSessionIds = new Set(
+    graphFirst.nodes.filter((node) => node.kind === "session").map((node) => node.id),
+  );
   const cases = [
     {
       name: "sessions.list",
@@ -216,12 +226,13 @@ function buildCases(context) {
     entry.nonEmpty = NON_EMPTY[entry.name];
     if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
   }
+  if (exactCases) return cases.filter((entry) => exactCases.includes(entry.name));
   return caseFilter ? cases.filter((entry) => entry.name.includes(caseFilter)) : cases;
 }
 
 function measureCase(context, entry) {
   const first = entry.run();
-  checkResult(entry, first);
+  checkResult(entry, first, context);
   const warm = performance.now();
   entry.run();
   const runs = performance.now() - warm > SLOW_CASE_MS ? SLOW_CASE_RUNS : runsArgument;
@@ -390,142 +401,120 @@ function printTable(tier, summary) {
 
 async function measureTier(tier) {
   const workspace = mkdtempSync(join(tmpdir(), "work-intelligence-scale-"));
-  console.log(`Generating tier ${tier}...`);
-  const generated = await generateScaleDatabase({
-    tier,
-    directory: join(workspace, tier),
-    repositoryRoot,
-    log: (message) => console.log(`  ${message}`),
-  });
-  const request = generated.store.requestKnowledgeCandidates(generated.refs.projects[0].root);
-  if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
-  const context = {
-    store: generated.store,
-    refs: generated.refs,
-    candidateRequestId: request.request.id,
-    stats: generated.stats,
-  };
-  const cases = buildCases(context).map((entry) => measureCase(context, entry));
-  const finalize = measureFinalize(context);
-  const summary = {
-    stats: context.stats,
-    rssMb: round(process.memoryUsage().rss / 1048576, 0),
-    cases,
-    finalize,
-  };
-  printTable(tier, summary);
-  return {
-    summary,
-    remeasure(names) {
-      const wanted = new Set(names);
-      for (const entry of buildCases(context).filter((candidate) => wanted.has(candidate.name))) {
-        const again = measureCase(context, entry);
-        const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
-        if (index >= 0 && again.p90Ms < summary.cases[index].p90Ms) summary.cases[index] = again;
-      }
-      if (wanted.has("finalizeSession")) {
-        const again = measureFinalize(context);
-        if (again.p90Ms < summary.finalize.p90Ms) summary.finalize = again;
-      }
-      return summary;
-    },
-    close() {
-      context.store.close();
-      rmSync(workspace, { recursive: true, force: true });
-    },
-  };
-}
-
-/** One tier per child process, so RSS and JIT warm-up belong to that tier alone. */
-async function runChild() {
-  const tier = childTier;
-  let measured;
+  let store;
   try {
-    measured = await measureTier(tier);
-  } catch (error) {
-    process.send?.({ type: "error", message: error instanceof Error ? error.message : String(error) });
-    process.exit(1);
-  }
-  process.send?.({ type: "result", summary: measured.summary });
-  process.on("message", (message) => {
-    if (message.type === "remeasure") process.send?.({ type: "result", summary: measured.remeasure(message.names) });
-    if (message.type === "close") {
-      measured.close();
-      process.exit(0);
+    console.log(`Generating tier ${tier}...`);
+    const generated = await generateScaleDatabase({
+      tier,
+      directory: join(workspace, tier),
+      repositoryRoot,
+      log: (message) => console.log(`  ${message}`),
+    });
+    store = generated.store;
+    const request = store.requestKnowledgeCandidates(generated.refs.projects[0].root);
+    if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
+    const context = {
+      store,
+      refs: generated.refs,
+      candidateRequestId: request.request.id,
+      stats: generated.stats,
+    };
+    const cases = buildCases(context).map((entry) => measureCase(context, entry));
+    const finalize = measureFinalize(context);
+    const summary = {
+      stats: context.stats,
+      rssMb: round(process.memoryUsage().rss / 1048576, 0),
+      cases,
+      finalize,
+    };
+    printTable(tier, summary);
+    return summary;
+  } finally {
+    try {
+      store?.close();
+    } catch {
+      // The store may already be closed after a failed generation.
     }
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/** One tier per child process, so RSS and JIT warm-up belong to that tier alone. The child exits when it has reported. */
+async function runChild() {
+  try {
+    const summary = await measureTier(childTier);
+    process.send?.({ type: "result", summary }, () => process.exit(0));
+  } catch (error) {
+    process.send?.({ type: "error", message: error instanceof Error ? error.message : String(error) }, () =>
+      process.exit(1),
+    );
+  }
+}
+
+function measureInChild(tier, extraArguments = []) {
+  const passthrough = args.filter(
+    (argument) => !argument.startsWith("--tier=") && !argument.startsWith("--cases=") && argument !== "--check",
+  );
+  return new Promise((resolveSummary, rejectSummary) => {
+    const child = fork(fileURLToPath(import.meta.url), [`--child-tier=${tier}`, ...passthrough, ...extraArguments], {
+      stdio: "inherit",
+    });
+    let settled = false;
+    child.on("message", (message) => {
+      settled = true;
+      if (message.type === "error") rejectSummary(new Error(`Tier ${tier}: ${message.message}`));
+      else resolveSummary(message.summary);
+    });
+    child.on("exit", (code) => {
+      if (!settled) rejectSummary(new Error(`Tier ${tier} exited with code ${String(code)}.`));
+    });
   });
 }
 
-function startTier(tier) {
-  const passthrough = args.filter((argument) => !argument.startsWith("--tier=") && argument !== "--check");
-  const child = fork(fileURLToPath(import.meta.url), [`--child-tier=${tier}`, ...passthrough], { stdio: "inherit" });
-  const waiting = [];
-  let failure;
-  child.on("message", (message) => {
-    if (message.type === "error") failure = new Error(`Tier ${tier}: ${message.message}`);
-    waiting.shift()?.(message);
-  });
-  child.on("exit", (code) => {
-    if (code !== 0 && failure === undefined) failure = new Error(`Tier ${tier} exited with code ${String(code)}.`);
-    while (waiting.length > 0) waiting.shift()({ type: "error", message: failure?.message ?? "exited" });
-  });
-  const next = () =>
-    new Promise((resolveMessage) => {
-      waiting.push(resolveMessage);
-    });
-  return {
-    async result() {
-      const message = await next();
-      if (message.type === "error") throw failure ?? new Error(message.message);
-      return message.summary;
-    },
-    async remeasure(names) {
-      child.send({ type: "remeasure", names });
-      return this.result();
-    },
-    close() {
-      if (child.connected) child.send({ type: "close" });
-    },
-  };
+/** Runs the failed timing cases again in a fresh child (a new database of the same tier) and keeps the better p90. */
+async function remeasureTier(tier, summary, names) {
+  const caseNames = names.filter((name) => name !== "finalizeSession");
+  const again = await measureInChild(tier, [`--cases=${caseNames.join("|")}`]);
+  for (const entry of again.cases) {
+    const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
+    if (index >= 0 && entry.p90Ms < summary.cases[index].p90Ms) summary.cases[index] = entry;
+  }
+  if (names.includes("finalizeSession") && again.finalize.p90Ms < summary.finalize.p90Ms)
+    summary.finalize = again.finalize;
+  return summary;
 }
 
 async function main() {
   const results = {};
-  const workers = {};
-  try {
-    const finalizeByTier = {};
+  const finalizeByTier = {};
+  for (const tier of tiers) {
+    results[tier] = await measureInChild(tier);
+    finalizeByTier[tier] = results[tier].finalize;
+  }
+  let { failures, reported, staleTiming } = evaluate(results, finalizeByTier);
+  const retry = failures.filter((message) => message.includes("growth gate") || message.includes("write gate"));
+  if (retry.length > 0) {
+    console.log("\nRe-measuring failed timing cases once...");
+    const names = retry.map((message) => message.split(":")[0]);
     for (const tier of tiers) {
-      workers[tier] = startTier(tier);
-      results[tier] = await workers[tier].result();
+      results[tier] = await remeasureTier(tier, results[tier], names);
       finalizeByTier[tier] = results[tier].finalize;
     }
-    let { failures, reported, staleTiming } = evaluate(results, finalizeByTier);
-    const retry = failures.filter((message) => message.includes("growth gate") || message.includes("write gate"));
-    if (retry.length > 0) {
-      console.log("\nRe-measuring failed timing cases once...");
-      const names = retry.map((message) => message.split(":")[0]);
-      for (const tier of tiers) {
-        results[tier] = await workers[tier].remeasure(names);
-        finalizeByTier[tier] = results[tier].finalize;
-      }
-      ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
-    }
-    const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
-    writeFileSync(
-      reportPath,
-      `${JSON.stringify({ node: process.version, platform: process.platform, tiers, results, knownViolationsReported: reported, staleTimingEntries: staleTiming, failures }, null, 2)}\n`,
-    );
-    console.log(`\nReport written to ${reportPath}`);
-    for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
-    for (const message of staleTiming) console.log(`note: ${message}`);
-    if (failures.length > 0) {
-      for (const message of failures) console.error(`FAIL ${message}`);
-      if (checkMode) process.exitCode = 1;
-    } else {
-      console.log("Scale gates passed.");
-    }
-  } finally {
-    for (const worker of Object.values(workers)) worker.close();
+    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
+  }
+  const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
+  writeFileSync(
+    reportPath,
+    `${JSON.stringify({ node: process.version, platform: process.platform, tiers, results, knownViolationsReported: reported, staleTimingEntries: staleTiming, failures }, null, 2)}\n`,
+  );
+  console.log(`\nReport written to ${reportPath}`);
+  for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
+  for (const message of staleTiming) console.log(`note: ${message}`);
+  if (failures.length > 0) {
+    for (const message of failures) console.error(`FAIL ${message}`);
+    if (checkMode) process.exitCode = 1;
+  } else {
+    console.log("Scale gates passed.");
   }
 }
 

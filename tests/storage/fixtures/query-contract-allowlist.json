@@ -73,7 +73,7 @@
     "windows": {
       "constants": ["LIMIT 200"],
       "reason": "newest 200 Knowledge pages of tracked projects",
-      "registry": ["page.list"]
+      "registry": ["attention.pages"]
     }
   },
   "packages/storage/src/knowledge-repository.ts": {

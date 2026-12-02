@@ -104,16 +104,19 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `agentReview.reviewedKnowledge` | `agent-review-service.ts` `REVIEWED_KNOWLEDGE_LIMIT` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
-| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 | 無 | 否 | 階段 2，階段 1 加標記 |
+| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 / 100 | 無 | 否 | 階段 2，階段 1 加標記 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 無 | 否 | 保留 |
 | `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
 | `graph.pathSearch` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 | 無 | 否 | 階段 2，階段 1 加標記 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
-| `page.list` | `knowledge-page-service.ts` `newest 200 Knowledge pages` | 200 | 舊旗標 | 否 | 階段 3 |
+| `attention.pages` | `knowledge-page-service.ts` `newest 200 Knowledge pages (attentionPages)` | 200 | 舊旗標 | 否 | 階段 3 |
 | `candidates.decidedList` | `knowledge-candidates.ts` `decided candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `candidates.pendingList` | `knowledge-candidates.ts` `pending candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `report.presentationHistory` | `report-presentation-service.ts` `report presentation history` | 20 | 無 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
+| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
+| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |
+| `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 <!-- window-registry:end -->
 
 欄位說明：

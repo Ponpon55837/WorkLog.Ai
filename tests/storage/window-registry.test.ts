@@ -29,7 +29,10 @@ function renderRow(entry: WindowEntry): string {
   const removed = entry.removedIn === "kept" ? "保留" : `階段 ${entry.removedIn}`;
   const marker = entry.markerIn === 1 ? "，階段 1 加標記" : "";
   const file = entry.file.replace("packages/storage/src/", "");
-  return `| \`${entry.id}\` | \`${file}\` \`${entry.constant}\` | ${entry.limit.toLocaleString("en-US")} | ${signal} | ${entry.resumable ? "是" : "否"} | ${removed}${marker} |`;
+  const limits = [entry.limit, ...(entry.also?.map((extra) => extra.limit) ?? [])]
+    .map((limit) => limit.toLocaleString("en-US"))
+    .join(" / ");
+  return `| \`${entry.id}\` | \`${file}\` \`${entry.constant}\` | ${limits} | ${signal} | ${entry.resumable ? "是" : "否"} | ${removed}${marker} |`;
 }
 
 function normalize(table: string): string {
@@ -65,6 +68,10 @@ describe("window registry", () => {
         expect(source, entry.id).toContain(entry.expression);
       } else {
         expect(declaredLimit(source, entry.constant), entry.id).toBe(entry.limit);
+      }
+      for (const extra of entry.also ?? []) {
+        if (extra.expression !== undefined) expect(source, `${entry.id} ${extra.constant}`).toContain(extra.expression);
+        else expect(declaredLimit(source, extra.constant), `${entry.id} ${extra.constant}`).toBe(extra.limit);
       }
     }
   });
@@ -123,11 +130,16 @@ describe("window registry", () => {
   it("knows every module constant that looks like a read window", () => {
     const notWindows = JSON.parse(
       readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "not-read-window-constants.json"), "utf8"),
-    ) as { files: Record<string, string[]> };
+    ) as { categories: string[]; files: Record<string, Record<string, string>> };
     const allowlist = JSON.parse(
       readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "query-contract-allowlist.json"), "utf8"),
     ) as Record<string, { windows?: { displayCaps?: string[] } }>;
-    const registered = new Set(WINDOW_REGISTRY.map((entry) => `${entry.file}|${entry.constant}`));
+    const registered = new Set(
+      WINDOW_REGISTRY.flatMap((entry) => [
+        `${entry.file}|${entry.constant}`,
+        ...(entry.also ?? []).map((extra) => `${entry.file}|${extra.constant}`),
+      ]),
+    );
     const problems: string[] = [];
     const seen = new Set<string>();
     for (const path of storageSources(join(repositoryRoot, "packages", "storage", "src")).sort()) {
@@ -140,13 +152,15 @@ describe("window registry", () => {
         const known =
           registered.has(`${file}|${name}`) ||
           allowlist[file]?.windows?.displayCaps?.includes(name) === true ||
-          notWindows.files[file]?.includes(name) === true;
+          notWindows.files[file]?.[name] !== undefined;
         if (!known)
           problems.push(`${file}: ${name} is neither in the window registry nor in not-read-window-constants.json`);
       }
     }
     for (const [file, names] of Object.entries(notWindows.files)) {
-      for (const name of names) {
+      for (const [name, category] of Object.entries(names)) {
+        if (!notWindows.categories.includes(category))
+          problems.push(`${file}: ${name} has the category "${category}", which is not one of the allowed categories`);
         if (!seen.has(`${file}|${name}`))
           problems.push(`${file}: ${name} is listed as not a read window but no longer exists`);
         if (registered.has(`${file}|${name}`))

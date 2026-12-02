@@ -1,60 +1,102 @@
 {
-  "_comment": "Module constants named *_LIMIT, *_WINDOW or *_SCAN* that are not a fixed read window of the registry: input caps, display caps, text budgets and cache sizes. A new name has to be added to the registry or here, with a review of whether it can hide rows from a read.",
+  "_comment": "Module constants named *_LIMIT, *_WINDOW or *_SCAN* that are not a fixed read window of the registry. Each carries one category: input-cap, display-cap-with-count, ranked-top-n, work-budget, cache or text. A new name has to be added to the registry or here with a category, after a review of whether it can hide rows from a read.",
+  "categories": ["input-cap", "display-cap-with-count", "ranked-top-n", "work-budget", "cache", "text"],
+  "notes": {
+    "packages/storage/src/file-history-service.ts|ATTENTION_LIMIT": "Shows the first 3 failing Sessions of a file history; it inherits the file-history window (Phase 2), so it is not a separate window."
+  },
   "files": {
-    "packages/storage/src/agent-read-audit-service.ts": ["REFERENCE_LIMIT"],
-    "packages/storage/src/agent-review-service.ts": [
-      "BODY_LIMIT",
-      "KNOWLEDGE_REASON_LIMIT",
-      "RATIONALE_LIMIT",
-      "SESSION_OUTCOME_LIMIT",
-      "SESSION_TITLE_LIMIT",
-      "SIBLING_DECISION_LIMIT"
-    ],
-    "packages/storage/src/applies-to-match.ts": ["APPLIES_TO_MATCH_UNIT_LIMIT", "CACHE_LIMIT"],
-    "packages/storage/src/context-recall-service.ts": [
-      "CONTEXT_OMITTED_ID_LIMIT",
-      "CONTEXT_OMITTED_PATH_ENTRY_LIMIT",
-      "CONTEXT_PAGE_SECTION_LIMIT",
-      "CONTEXT_REVIEW_SOURCE_LIMIT",
-      "CONTEXT_SOURCE_SESSION_LIMIT",
-      "CONTEXT_SUPPLEMENT_LIMIT",
-      "CONTEXT_SUPPLEMENT_SOURCE_LIMIT",
-      "CONTINUED_OUTSTANDING_ITEM_LIMIT",
-      "INFERRED_POINTER_LIMIT",
-      "RECALL_DEFAULT_LIMIT",
-      "RECALL_MAX_LIMIT",
-      "RECENT_KNOWLEDGE_LIMIT",
-      "RELEVANT_LIMIT",
-      "SEARCH_LIMIT"
-    ],
-    "packages/storage/src/file-history-service.ts": ["ATTENTION_LIMIT", "DEFAULT_SESSION_LIMIT", "KNOWLEDGE_LIMIT"],
-    "packages/storage/src/graph-derivation.ts": ["CO_CHANGE_FILE_LIMIT"],
-    "packages/storage/src/handoff-parser.ts": ["FILE_TOKEN_SEPARATOR_SCAN_LIMIT"],
-    "packages/storage/src/inferred-task-paths.ts": ["SOURCE_SESSION_LIMIT"],
-    "packages/storage/src/knowledge-candidates.ts": ["EXISTING_KNOWLEDGE_LIMITS", "EXISTING_TITLE_LIMIT"],
-    "packages/storage/src/knowledge-page-service.ts": [
-      "CONTEXT_SESSION_LIMIT",
-      "DIGEST_REVIEW_SOURCE_LIMIT",
-      "DIGEST_SOURCE_SESSION_LIMIT",
-      "NOT_FOUND_SLUG_LIMIT",
-      "REVIEW_TOKEN_FIELD_LIMIT"
-    ],
-    "packages/storage/src/knowledge-review-hint.ts": ["KNOWLEDGE_TO_REVIEW_LIMIT", "MAX_SCAN_FRAGMENTS"],
-    "packages/storage/src/knowledge-search-service.ts": ["RELAXED_APPLIES_TO_LIMIT", "RELAXED_MATCH_LIMIT"],
-    "packages/storage/src/later-change-index.ts": [
-      "DIRECT_SCAN_PATTERNS",
-      "RECENT_RAW_LIMIT",
-      "STALENESS_HISTORY_UNIT_LIMIT",
-      "STALENESS_MATCH_UNIT_LIMIT"
-    ],
-    "packages/storage/src/outstanding-item-relevance.ts": ["RELATED_PENDING_UNIT_LIMIT"],
-    "packages/storage/src/outstanding-item-service.ts": ["RELATED_PENDING_LIMIT"],
-    "packages/storage/src/project-data-transfer.ts": ["CONFLICT_DETAIL_LIMIT", "CONFLICT_GROUP_SAMPLE_LIMIT"],
-    "packages/storage/src/project-repository.ts": ["MATCHING_PROJECT_LIMIT"],
-    "packages/storage/src/report-agent-view.ts": ["BLOCK_SOURCE_ID_LIMIT"],
-    "packages/storage/src/report-service.ts": ["REPORT_IN_PROGRESS_LIMIT"],
-    "packages/storage/src/search-repository.ts": ["PATH_SCAN_TRUNCATED_WARNING", "WEIGHTED_PATH_LIMIT"],
-    "packages/storage/src/search-text.ts": ["LOWERED_ROOT_LIMIT"],
-    "packages/storage/src/store.ts": ["REPORT_HOTSPOT_LIMIT"]
+    "packages/storage/src/agent-read-audit-service.ts": {
+      "REFERENCE_LIMIT": "display-cap-with-count"
+    },
+    "packages/storage/src/agent-review-service.ts": {
+      "BODY_LIMIT": "text",
+      "KNOWLEDGE_REASON_LIMIT": "text",
+      "RATIONALE_LIMIT": "text",
+      "SESSION_OUTCOME_LIMIT": "text",
+      "SESSION_TITLE_LIMIT": "text",
+      "SIBLING_DECISION_LIMIT": "text"
+    },
+    "packages/storage/src/applies-to-match.ts": {
+      "APPLIES_TO_MATCH_UNIT_LIMIT": "work-budget",
+      "CACHE_LIMIT": "cache"
+    },
+    "packages/storage/src/context-recall-service.ts": {
+      "CONTEXT_OMITTED_ID_LIMIT": "display-cap-with-count",
+      "CONTEXT_OMITTED_PATH_ENTRY_LIMIT": "display-cap-with-count",
+      "CONTEXT_PAGE_SECTION_LIMIT": "display-cap-with-count",
+      "CONTEXT_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
+      "CONTEXT_SOURCE_SESSION_LIMIT": "display-cap-with-count",
+      "CONTEXT_SUPPLEMENT_LIMIT": "ranked-top-n",
+      "CONTEXT_SUPPLEMENT_SOURCE_LIMIT": "display-cap-with-count",
+      "CONTINUED_OUTSTANDING_ITEM_LIMIT": "display-cap-with-count",
+      "INFERRED_POINTER_LIMIT": "ranked-top-n",
+      "RECALL_DEFAULT_LIMIT": "input-cap",
+      "RECALL_MAX_LIMIT": "input-cap",
+      "RECENT_KNOWLEDGE_LIMIT": "ranked-top-n",
+      "RELEVANT_LIMIT": "ranked-top-n",
+      "SEARCH_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/file-history-service.ts": {
+      "ATTENTION_LIMIT": "display-cap-with-count",
+      "DEFAULT_SESSION_LIMIT": "input-cap",
+      "KNOWLEDGE_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/graph-derivation.ts": {
+      "CO_CHANGE_FILE_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/handoff-parser.ts": {
+      "FILE_TOKEN_SEPARATOR_SCAN_LIMIT": "work-budget"
+    },
+    "packages/storage/src/inferred-task-paths.ts": {
+      "SOURCE_SESSION_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/knowledge-candidates.ts": {
+      "EXISTING_TITLE_LIMIT": "text"
+    },
+    "packages/storage/src/knowledge-page-service.ts": {
+      "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
+      "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count",
+      "NOT_FOUND_SLUG_LIMIT": "display-cap-with-count",
+      "REVIEW_TOKEN_FIELD_LIMIT": "text"
+    },
+    "packages/storage/src/knowledge-review-hint.ts": {
+      "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n",
+      "MAX_SCAN_FRAGMENTS": "work-budget"
+    },
+    "packages/storage/src/knowledge-search-service.ts": {
+      "RELAXED_APPLIES_TO_LIMIT": "ranked-top-n",
+      "RELAXED_MATCH_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/later-change-index.ts": {
+      "DIRECT_SCAN_PATTERNS": "work-budget",
+      "RECENT_RAW_LIMIT": "work-budget",
+      "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
+      "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
+    },
+    "packages/storage/src/outstanding-item-relevance.ts": {
+      "RELATED_PENDING_UNIT_LIMIT": "work-budget"
+    },
+    "packages/storage/src/outstanding-item-service.ts": {
+      "RELATED_PENDING_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/project-data-transfer.ts": {
+      "CONFLICT_DETAIL_LIMIT": "display-cap-with-count",
+      "CONFLICT_GROUP_SAMPLE_LIMIT": "display-cap-with-count"
+    },
+    "packages/storage/src/project-repository.ts": {
+      "MATCHING_PROJECT_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/report-agent-view.ts": {
+      "BLOCK_SOURCE_ID_LIMIT": "display-cap-with-count"
+    },
+    "packages/storage/src/search-repository.ts": {
+      "PATH_SCAN_TRUNCATED_WARNING": "text"
+    },
+    "packages/storage/src/search-text.ts": {
+      "LOWERED_ROOT_LIMIT": "text"
+    },
+    "packages/storage/src/store.ts": {
+      "REPORT_HOTSPOT_LIMIT": "ranked-top-n"
+    }
   }
 }

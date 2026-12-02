@@ -43,6 +43,28 @@ describe("completeness contract", () => {
     expect(merged).toEqual({ ...cursorPartial("only"), unresumable: windowPartial.unresumable });
   });
 
+  it("carries every scan window, the first one as the main window", () => {
+    const other = {
+      state: "partial" as const,
+      reason: "scan_window" as const,
+      unresumable: { window: "candidates.overlap", examined: 1000, limit: 1000 },
+    } satisfies ScanCompleteness;
+    const alone = combineCompleteness(COMPLETE, [windowPartial, COMPLETE, other]);
+    expect(alone).toEqual({
+      state: "partial",
+      reason: "scan_window",
+      unresumable: windowPartial.unresumable,
+      alsoUnresumable: [other.unresumable],
+    });
+    const withCursor = combineCompleteness(cursorPartial("c"), [windowPartial, other]);
+    expect(withCursor).toEqual({
+      ...cursorPartial("c"),
+      unresumable: windowPartial.unresumable,
+      alsoUnresumable: [other.unresumable],
+    });
+    expect(combineCompleteness(alone, [other])).toEqual(alone);
+  });
+
   it("keeps the first window and never invents a cursor", () => {
     expect(combineCompleteness(COMPLETE, [windowPartial, windowPartial])).toBe(windowPartial);
     expect(combineCompleteness(windowPartial, [windowPartial])).toBe(windowPartial);

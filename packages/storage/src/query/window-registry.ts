@@ -11,6 +11,8 @@ export interface WindowEntry {
   readonly removedIn: 1 | 2 | 3 | 4 | "kept";
   readonly markerIn?: 1;
   readonly reason?: string;
+  /** Further limits of the same read path (same file); each is checked against the source like the main one. */
+  readonly also?: readonly { readonly constant: string; readonly limit: number; readonly expression?: string }[];
 }
 
 /** Every fixed window that cuts a read to "the newest N". Phase 3 ends with this list empty except for entries kept with a reason. */
@@ -175,6 +177,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/search-repository.ts",
     constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
     limit: 2000,
+    also: [{ constant: "WEIGHTED_PATH_LIMIT", limit: 100 }],
     signal: "none",
     resumable: false,
     removedIn: 2,
@@ -226,9 +229,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A character budget for Agent context, reported as `existingKnowledgeOmitted`.",
   },
   {
-    id: "page.list",
+    id: "attention.pages",
     file: "packages/storage/src/knowledge-page-service.ts",
-    constant: "newest 200 Knowledge pages",
+    constant: "newest 200 Knowledge pages (attentionPages)",
     expression: "k.updated_at DESC, k.id DESC LIMIT 200",
     limit: 200,
     signal: "legacy-flag",
@@ -282,5 +285,43 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason: "A sample of the newest Sessions; the exact `total` is returned next to it.",
+  },
+  {
+    id: "candidates.existingTitleLists",
+    file: "packages/storage/src/knowledge-candidates.ts",
+    constant: "EXISTING_KNOWLEDGE_LIMITS",
+    expression: "{ active: 300, archived: 100, rejected: 50, proposed: 30 }",
+    limit: 300,
+    also: [
+      { constant: "EXISTING_KNOWLEDGE_LIMITS.archived", limit: 100, expression: "archived: 100" },
+      { constant: "EXISTING_KNOWLEDGE_LIMITS.rejected", limit: 50, expression: "rejected: 50" },
+      { constant: "EXISTING_KNOWLEDGE_LIMITS.proposed", limit: 30, expression: "proposed: 30" },
+    ],
+    signal: "legacy-flag",
+    resumable: false,
+    removedIn: 3,
+    markerIn: 1,
+    reason:
+      "Title lists of existing Knowledge shown to the Agent, per state; the cut is reported as `existingKnowledgeOmitted` and gets a completeness marker in Phase 1 (#551).",
+  },
+  {
+    id: "page.contextSessions",
+    file: "packages/storage/src/knowledge-page-service.ts",
+    constant: "CONTEXT_SESSION_LIMIT",
+    limit: 60,
+    signal: "legacy-flag",
+    resumable: false,
+    removedIn: 3,
+    reason: "LIMIT + 1 on the page-context Session reads; the cut is flagged as truncation (#620).",
+  },
+  {
+    id: "report.inProgress",
+    file: "packages/storage/src/report-service.ts",
+    constant: "REPORT_IN_PROGRESS_LIMIT",
+    limit: 20,
+    signal: "legacy-flag",
+    resumable: false,
+    removedIn: "kept",
+    reason: "A sample of in-progress Sessions in a report; the exact total is returned next to it.",
   },
 ];

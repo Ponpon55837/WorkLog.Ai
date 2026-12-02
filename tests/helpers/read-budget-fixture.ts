@@ -33,6 +33,12 @@ export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number }
     run: ({ store, projectId }) =>
       store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: READ_BUDGET_PAGE_SIZE }),
   },
+  {
+    name: "knowledgePages.list",
+    items: READ_BUDGET_PAGE_SIZE,
+    phase: 3,
+    run: ({ store }) => store.listKnowledgePages({}),
+  },
 ];
 
 export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
@@ -103,6 +109,14 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       appliesTo: [`src/hive-${index % 20}.ts`],
     });
     store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
+  }
+  for (let index = 0; index < Math.max(1, Math.floor(history / 4)); index += 1) {
+    store.requestKnowledgePageUpdate({
+      projectRoot: root,
+      slug: `hive-page-${index}`,
+      title: `Hive page ${index}`,
+      question: `What should be known about hive ${index}?`,
+    });
   }
   return {
     store,
