@@ -324,6 +324,17 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 
 `<before>`、`<after>` 可以是 JSON 報告、含標記的工作記錄，或沒有標記的舊記錄（改讀案例表）。輸出每個案例在各層級的 p90、L 級的列數與位元組「前 → 後」，以及從違反變為通過的門檻；任一案例 p90 超過 `1.25 × max(前, 2 ms)`、最大層級的列數增加、門檻從通過變為違反、後者的執行本身失敗，或（給 `--phase=<n>` 時）該階段以前的已知違規仍被回報或仍留在 `scale-known-violations.json`，就以非零結束。
 
+### 問題重現（E4）
+
+每個階段宣稱修好的問題，都要在 `tests/redesign/issue-repros.json` 有一筆重現：只用基準版（`3028c80a`）就存在的 API 寫成的 vitest 測試，在基準版必須「因斷言失敗」，修好之後在分支通過。這些測試放在 `tests/redesign/`，不屬於任何套件的 `pnpm test`，只由下面的腳本執行：
+
+```bash
+pnpm run verify:repros -- --phase 1              # 基準版失敗（斷言）且分支通過 → proven
+pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因斷言失敗（階段開始前）
+```
+
+腳本用 `prepare-base.mjs` 的基準建置，把測試檔（以及基準版沒有的 helper）複製進基準 worktree 單獨執行，並用 vitest 的 JSON 報告判斷：失敗訊息必須是 `AssertionError`；`TypeError`、找不到模組、型別錯誤都算「未證明」。`kind: "harness"` 的項目只列出，由審查者決定是否接受；`kind: "e2e"` 目前不由這個腳本執行（本環境沒有 Playwright 瀏覽器）。階段 1 的修正完成之前，分支一側會顯示「fails on base; not fixed on the branch yet」，這是預期的。
+
 ### 基準（CI 執行器）
 
 量測環境：GitHub Actions `ubuntu-latest`（Ubuntu 26.04，映像 20261122.9.1）、Node.js 24。數字取自 run 46877220151、commit 2fb14061 的工作記錄：S 與 L 取自 `Scale tiers S and L`，M 取自 `Scale tiers S and M`；`knowledge.search.compact` 取自該工作的重測。CI 的 JSON artifact 無法在開發環境下載，所以基準以記錄中的案例表為準；之後的執行用 `scale-compare.mjs` 直接讀記錄檔（見下）。本機數字只作為排查時的對照。

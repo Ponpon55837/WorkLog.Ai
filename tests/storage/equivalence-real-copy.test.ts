@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -11,7 +12,7 @@ import {
 } from "../../packages/storage/bench/equivalence/guards.mjs";
 import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
 
-const runScript = join(process.cwd(), "packages", "storage", "bench", "equivalence", "run.mjs");
+const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
 
 describe("real-copy mode refusals", () => {
   let directory = "";

@@ -1,0 +1,51 @@
+[
+  {
+    "issue": 655,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#655: lists every version of a page, not only the newest 50"
+  },
+  {
+    "issue": 653,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#653: select-all keeps the item that was pending when the list was first read"
+  },
+  {
+    "issue": 651,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#651: a graph walk reaches every changed-file edge and the saved Session link"
+  },
+  {
+    "issue": 616,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#616: a path through the oldest Session of a busy project is found"
+  },
+  {
+    "issue": 612,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#612: a Knowledge record outside the newest 2,000 is returned or the read says it is partial"
+  },
+  {
+    "issue": 551,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#551: the candidate overlap check finds the oldest duplicate or says it is partial"
+  },
+  {
+    "issue": 657,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/phase1-trust-repros.test.ts",
+    "name": "#657: two projects that tie on every sort key list each hotspot once"
+  }
+]

@@ -2,10 +2,11 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compareReports, parseReport } from "../../packages/storage/bench/scale-compare.mjs";
 
-const script = join(process.cwd(), "packages", "storage", "bench", "scale-compare.mjs");
+const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
 function report(overrides: { sP90?: number; lP90?: number; lRows?: number; violations?: string[] } = {}) {
   const entry = (p90: number, rows: number) => ({

@@ -56,6 +56,7 @@
     "test:e2e": "pnpm build && node scripts/run-e2e.mjs",
     "test:performance": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --check && pnpm exec node apps/server/bench/project-transfer.bench.mjs --check",
     "evidence:real": "node packages/storage/bench/equivalence/run.mjs --real-copy",
+    "verify:repros": "node scripts/verify-issue-repros.mjs",
     "test:equivalence": "node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M",
     "test:performance:scale": "pnpm exec node packages/storage/bench/scale.bench.mjs --check",
     "test:sqlite-stress": "pnpm exec vitest run --root . --config tests/stress/vitest.config.ts --disableConsoleIntercept",
