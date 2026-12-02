@@ -54,7 +54,7 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
     !query.error.value && query.data.value?.summaryId === summaryId.value ? query.data.value : null,
   );
   const state = computed(() => data.value?.state ?? emptyReportPresentation());
-  const history = computed(() => (data.value ? [...data.value.history, ...historyExtra.value] : []));
+  const history = computed(() => (data.value ? [...data.value.history.items, ...historyExtra.value] : []));
   const historyHasMore = computed(() => Boolean(historyCursor.value));
   const loading = computed(() => query.isLoading.value);
   const saving = computed(() => mutation.isLoading.value);
@@ -64,7 +64,7 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
     historyExtra.value = [];
     historyLoadingMore.value = false;
     historyError.value = "";
-    historyCursor.value = nextCursorOf(loaded?.historyCompleteness);
+    historyCursor.value = nextCursorOf(loaded?.history.completeness);
   });
 
   function setSummary(id: string): void {

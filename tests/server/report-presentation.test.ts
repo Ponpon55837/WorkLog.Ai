@@ -65,12 +65,11 @@ describe("report presentation REST boundary", () => {
     for (let revision = 1; revision <= 25; revision += 1)
       insert.run(`rp-${revision}`, summary.id, revision, new Date(Date.UTC(2026, 8, 10, 0, 0, revision)).toISOString());
     const first = (await (await fetch(url)).json()) as {
-      history: unknown[];
-      historyCompleteness: { state: string; nextCursor?: string };
+      history: { items: unknown[]; completeness: { state: string; nextCursor?: string } };
     };
-    expect(first.history).toHaveLength(20);
-    expect(first.historyCompleteness.state).toBe("partial");
-    const older = await fetch(`${url}/history?cursor=${first.historyCompleteness.nextCursor}`);
+    expect(first.history.items).toHaveLength(20);
+    expect(first.history.completeness.state).toBe("partial");
+    const older = await fetch(`${url}/history?cursor=${first.history.completeness.nextCursor}`);
     expect(older.status).toBe(200);
     expect(await older.json()).toMatchObject({
       outcome: "report_presentation_history",

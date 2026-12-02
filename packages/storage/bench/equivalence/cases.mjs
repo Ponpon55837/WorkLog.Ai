@@ -234,9 +234,10 @@ const knowledgeCases = [
     },
     (store, input) => {
       const first = store.getReportPresentation(input.summaryId);
-      const ids = first.history.map((item) => String(item.revision));
+      // The base returns an array; the branch a page object.
+      const ids = (first.history.items ?? first.history).map((item) => String(item.revision));
       // The base has no history cursor, so it stops after the newest 20 revisions.
-      let state = first.historyCompleteness;
+      let state = first.history.completeness;
       while (state?.state === "partial" && typeof store.listReportPresentationHistory === "function") {
         const next = rows(
           store.listReportPresentationHistory({ summaryId: input.summaryId, cursor: state.nextCursor }),

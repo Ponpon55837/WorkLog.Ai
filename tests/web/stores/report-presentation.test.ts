@@ -8,8 +8,7 @@ function result(summaryId: string, revision = 0) {
     summaryId,
     revision,
     state: { pinned: [], hidden: [], overrides: [] },
-    history: [],
-    historyCompleteness: { state: "complete" },
+    history: { items: [], completeness: { state: "complete" } },
   };
 }
 afterEach(async () => harness?.cleanup());
@@ -78,8 +77,10 @@ describe("report presentation scoped queries", () => {
           : { outcome: "invalid_cursor", reason: "malformed" };
       return {
         ...result("fixture", 2),
-        history: [{ revision: 2, createdAt: "2026-09-10T00:00:01.000Z", actor: "web" }],
-        historyCompleteness: { state: "partial", reason: "page_limit", nextCursor: "older" },
+        history: {
+          items: [{ revision: 2, createdAt: "2026-09-10T00:00:01.000Z", actor: "web" }],
+          completeness: { state: "partial", reason: "page_limit", nextCursor: "older" },
+        },
       };
     });
     const store = useReportPresentationStore();

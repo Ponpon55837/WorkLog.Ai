@@ -25,9 +25,8 @@ export interface ReportPresentation {
   revision: number;
   state: ReportPresentationState;
   updatedAt?: string;
-  /** The newest revisions; `historyCompleteness.nextCursor` reads older ones through the history read. */
-  history: ReportPresentationHistoryEntry[];
-  historyCompleteness: Completeness;
+  /** The newest revisions; `history.completeness.nextCursor` reads older ones through the history read. */
+  history: ReportPresentationHistoryPage;
 }
 export interface ReportPresentationHistoryEntry {
   revision: number;

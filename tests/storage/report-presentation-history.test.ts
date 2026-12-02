@@ -34,11 +34,13 @@ describe("report presentation history cursor (report.presentationHistory)", () =
     const { store, summaryId } = seeded(57);
     const first = store.getReportPresentation(summaryId);
     expect(first.revision).toBe(57);
-    expect(first.history.map((item) => item.revision)).toEqual(Array.from({ length: 20 }, (_, index) => 57 - index));
-    expect(first.historyCompleteness).toMatchObject({ state: "partial", reason: "page_limit" });
+    expect(first.history.items.map((item) => item.revision)).toEqual(
+      Array.from({ length: 20 }, (_, index) => 57 - index),
+    );
+    expect(first.history.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
 
-    const revisions = first.history.map((item) => item.revision);
-    let completeness = first.historyCompleteness;
+    const revisions = first.history.items.map((item) => item.revision);
+    let completeness = first.history.completeness;
     let pages = 0;
     while (completeness.state === "partial" && "nextCursor" in completeness) {
       const page = store.listReportPresentationHistory({ summaryId, cursor: completeness.nextCursor, limit: 15 });
@@ -53,9 +55,9 @@ describe("report presentation history cursor (report.presentationHistory)", () =
 
   it("answers complete at 20 revisions and refuses a cursor of another report", () => {
     const { store, summaryId } = seeded(20);
-    expect(store.getReportPresentation(summaryId).historyCompleteness).toEqual({ state: "complete" });
+    expect(store.getReportPresentation(summaryId).history.completeness).toEqual({ state: "complete" });
     const other = seeded(30);
-    const cut = other.store.getReportPresentation(other.summaryId).historyCompleteness;
+    const cut = other.store.getReportPresentation(other.summaryId).history.completeness;
     if (cut.state !== "partial" || !("nextCursor" in cut)) throw new Error("Expected a cursor");
     expect(store.listReportPresentationHistory({ summaryId, cursor: cut.nextCursor })).toMatchObject({
       outcome: "invalid_cursor",
@@ -68,7 +70,7 @@ describe("report presentation history cursor (report.presentationHistory)", () =
   it("reads a page through the (summary_id, revision) key without sorting, after ANALYZE", () => {
     const { store, summaryId } = seeded(60);
     store.databaseHandle.exec("ANALYZE");
-    const first = store.getReportPresentation(summaryId).historyCompleteness;
+    const first = store.getReportPresentation(summaryId).history.completeness;
     if (first.state !== "partial" || !("nextCursor" in first)) throw new Error("Expected a cursor");
     const calls = capture(store.databaseHandle, /FROM report_presentations\s+WHERE summary_id = \?/, () => {
       store.listReportPresentationHistory({ summaryId, cursor: first.nextCursor });

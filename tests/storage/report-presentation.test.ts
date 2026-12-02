@@ -53,7 +53,7 @@ describe("report presentation revisions", () => {
     expect(summary.highlights[0]!.title).toBe("Fictional outcome");
     expect(
       store.updateReportPresentation({ summaryId: summary.id, expectedRevision: 1, state: emptyReportPresentation() }),
-    ).toMatchObject({ revision: 2, history: [{ revision: 2 }, { revision: 1 }] });
+    ).toMatchObject({ revision: 2, history: { items: [{ revision: 2 }, { revision: 1 }] } });
   });
   it("validates block identity, duplicate keys, arbitrary fields, limits and redacts credentials", () => {
     const { store, summary } = fixture();
