@@ -1,0 +1,136 @@
+{
+  "knowledgePage.versions": {
+    "allowed": ["old_dropped"],
+    "issue": "#655",
+    "why": "The old read returned only the newest 50 versions of a page.",
+    "exact": {
+      "W": {
+        "old_dropped": 10
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "graph (first page to last page)": {
+    "allowed": ["old_dropped"],
+    "issue": "#651",
+    "why": "The old graph read dropped edges beyond the per-request edge window, so a page walk never reached every edge.",
+    "exact": {
+      "W": {
+        "old_dropped": 591
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "graph (path search)": {
+    "allowed": ["old_dropped", "marker_added"],
+    "issue": "#616",
+    "why": "The old path search looked only at the newest 50 Sessions of a project, so a path through an older Session was reported as not found.",
+    "exact": {
+      "W": {
+        "old_dropped": 1
+      },
+      "S": {
+        "old_dropped": 1
+      },
+      "M": {
+        "old_dropped": 1
+      }
+    }
+  },
+  "hotspots (date range)": {
+    "allowed": ["old_duplicated", "tie_reorder"],
+    "issue": "#657",
+    "why": "Rows that tie on every sort column (same path in two projects) were interleaved and repeated by the old ordering.",
+    "exact": {
+      "W": {
+        "old_duplicated": 2
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "hotspots (directory)": {
+    "allowed": ["old_duplicated", "tie_reorder"],
+    "issue": "#657",
+    "why": "Rows that tie on every sort column (same path in two projects) were interleaved and repeated by the old ordering.",
+    "exact": {
+      "W": {
+        "old_duplicated": 2
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "knowledge.appliesTo (file history)": {
+    "allowed": ["marker_added"],
+    "issue": "#612",
+    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "exact": {
+      "W": {
+        "both_missed": 1
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "knowledge.appliesTo (recall)": {
+    "allowed": ["marker_added"],
+    "issue": "#612",
+    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "exact": {
+      "W": {
+        "both_missed": 1,
+        "marker_added": 1
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "knowledge.appliesTo (getContext)": {
+    "allowed": ["marker_added"],
+    "issue": "#612",
+    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "exact": {
+      "W": {
+        "both_missed": 1,
+        "marker_added": 1
+      },
+      "S": {},
+      "M": {}
+    }
+  },
+  "candidates.overlap": {
+    "allowed": ["marker_added"],
+    "issue": "#551",
+    "why": "Candidate overlap compares only the newest 1,000 Knowledge of a project; Phase 1 reports it as partial instead of reading the rest.",
+    "exact": {
+      "W": {
+        "both_missed": 1,
+        "marker_added": 1
+      },
+      "S": {},
+      "M": {
+        "both_missed": 1,
+        "marker_added": 1
+      }
+    }
+  },
+  "outstanding.selectAll": {
+    "allowed": ["old_dropped"],
+    "issue": "#653",
+    "why": "Select-all applied to the pages read before a concurrent completion; the cursor read keeps one consistent list.",
+    "exact": {
+      "W": {
+        "old_dropped": 1
+      },
+      "S": {
+        "old_dropped": 1
+      },
+      "M": {
+        "old_dropped": 1
+      }
+    }
+  }
+}

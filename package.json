@@ -55,6 +55,7 @@
     "test:coverage": "pnpm --filter @work-intelligence/core test:coverage && pnpm --filter @work-intelligence/project-policy test:coverage && pnpm --filter @work-intelligence/shared test:coverage && pnpm --filter @work-intelligence/desktop-core test:coverage && pnpm --filter @work-intelligence/agent-setup test:coverage && pnpm --filter @work-intelligence/schema test:coverage && pnpm --filter @work-intelligence/storage test:coverage && pnpm --filter @work-intelligence/server test:coverage && pnpm --filter @work-intelligence/mcp test:coverage && pnpm --filter @work-intelligence/web test:coverage",
     "test:e2e": "pnpm build && node scripts/run-e2e.mjs",
     "test:performance": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --check && pnpm exec node apps/server/bench/project-transfer.bench.mjs --check",
+    "test:equivalence": "node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M",
     "test:performance:scale": "pnpm exec node packages/storage/bench/scale.bench.mjs --check",
     "test:sqlite-stress": "pnpm exec vitest run --root . --config tests/stress/vitest.config.ts --disableConsoleIntercept",
     "test:scripts": "pnpm exec vitest run --root . --config tests/scripts/vitest.config.ts",

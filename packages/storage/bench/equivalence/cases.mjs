@@ -43,6 +43,17 @@ function walkPages(read, idOf) {
   return { ids: ids.slice(0, WALK_LIMIT), facts: { total } };
 }
 
+/** 1 when a result says it did not read everything: the shipped legacy flags, or the `completeness` field of later phases. */
+function partialOf(result) {
+  const completeness = result?.completeness;
+  return completeness?.partial ||
+    completeness?.unresumable ||
+    result?.appliesToScanTruncated ||
+    result?.existingKnowledgeOmitted
+    ? 1
+    : 0;
+}
+
 function both(name, sincePhase, compare, select, run) {
   return { name, sincePhase, compare, select, base: run, branch: run };
 }
@@ -297,14 +308,14 @@ const appliesToCases = [
     const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
     return {
       ids: result.knowledge.map((item) => item.id).filter((id) => id === input.knowledgeId),
-      facts: { partial: result.appliesToScanTruncated ? 1 : 0 },
+      facts: { partial: partialOf(result) },
     };
   }),
   both("knowledge.appliesTo (recall)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.recall({ projectRoot: input.root, paths: [input.path], limit: 8 }));
     return {
       ids: result.hits.filter((hit) => hit.type === "knowledge" && hit.id === input.knowledgeId).map((hit) => hit.id),
-      facts: { knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1 },
+      facts: { partial: partialOf(result), knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1 },
     };
   }),
   both("knowledge.appliesTo (getContext)", 1, "set", appliesToSelect, (store, input) => {
@@ -312,14 +323,17 @@ const appliesToCases = [
     const items = result.relevant?.knowledge ?? [];
     return {
       ids: items.map((entry) => (entry.item ?? entry).id).filter((id) => id === input.knowledgeId),
-      facts: { knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1 },
+      facts: {
+        partial: partialOf(result),
+        knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+      },
     };
   }),
   both("knowledge.appliesTo (search)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.searchKnowledgeForAgent({ projectRoot: input.root, q: input.path, limit: 20 }));
     return {
       ids: result.items.map((item) => item.id).filter((id) => id === input.knowledgeId),
-      facts: { partial: result.appliesToScanTruncated ? 1 : 0, match: MATCH[result.match ?? "none"] ?? -1 },
+      facts: { partial: partialOf(result), match: MATCH[result.match ?? "none"] ?? -1 },
     };
   }),
 ];
@@ -348,7 +362,10 @@ const overlapCase = both(
     });
     if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error("The overlap probe was not accepted.");
     const overlaps = submitted.candidates[0]?.overlaps ?? [];
-    return { ids: overlaps.filter((overlap) => overlap.id === input.knowledgeId).map((overlap) => overlap.id) };
+    return {
+      ids: overlaps.filter((overlap) => overlap.id === input.knowledgeId).map((overlap) => overlap.id),
+      facts: { partial: partialOf(submitted.candidates[0]) || partialOf(submitted) },
+    };
   },
 );
 
