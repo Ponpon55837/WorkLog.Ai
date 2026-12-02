@@ -1,36 +1,554 @@
-import { largestSessionProject } from "./selectors.mjs";
+import {
+  appliesToTarget,
+  duplicateTarget,
+  fileHistoryPaths,
+  firstPendingItem,
+  graphProject,
+  largestKnowledgeProject,
+  largestSessionProject,
+  mostAuditedKnowledge,
+  mostVersionedPage,
+  newestSessionRange,
+  newestSessionText,
+  pathSearchInput,
+  projectWithMostPending,
+  relatedWorkSession,
+} from "./selectors.mjs";
 
 const PAGE = 100;
+const WALK_LIMIT = 2_500;
+const GRAPH_PAGE_SIZE = 180;
+const GRAPH_MAX_PAGES = 400;
+const FILE_HISTORY_PAGES = 3;
+const CONFIDENCE = { none: 0, low: 1, high: 2 };
+const MATCH = { none: 0, relaxed: 1, strict: 2 };
 
+function rows(result) {
+  if (result === undefined || ["skipped", "not_found", "rejected"].includes(result.outcome))
+    throw new Error(`A read did not return data (${String(result?.outcome)}).`);
+  return result;
+}
+
+/** Walks a page-number list the way the Web does, up to WALK_LIMIT rows. */
 function walkPages(read, idOf) {
   const ids = [];
-  for (let page = 1; ; page += 1) {
-    const result = read(page);
-    if (result.outcome !== "sessions" && result.outcome !== "knowledge" && result.outcome !== "outstanding_items")
-      throw new Error("A list read did not return rows.");
+  let total = 0;
+  for (let page = 1; ids.length < WALK_LIMIT; page += 1) {
+    const result = rows(read(page));
+    total = result.pageInfo.total;
     for (const item of result.items) ids.push(idOf(item));
     if (!result.pageInfo.hasNext) break;
   }
-  return ids;
+  return { ids: ids.slice(0, WALK_LIMIT), facts: { total } };
 }
 
-const sessionsList = (store, input) => ({
-  ids: walkPages(
-    (page) => store.listSessionsPage({ projectId: input.projectId, trackedOnly: true, page, pageSize: PAGE }),
-    (item) => item.id,
-  ),
-});
+function both(name, sincePhase, compare, select, run) {
+  return { name, sincePhase, compare, select, base: run, branch: run };
+}
 
-export const CASES = [
-  {
-    name: "sessions.list",
-    sincePhase: 1,
-    compare: "sequence",
-    select: (db) => {
+const sessionListCases = [
+  both(
+    "sessions.list",
+    1,
+    "sequence",
+    (db) => {
       const project = largestSessionProject(db);
       return project ? { projectId: project.id } : undefined;
     },
-    base: sessionsList,
-    branch: sessionsList,
+    (store, input) =>
+      walkPages(
+        (page) => store.listSessionsPage({ projectId: input.projectId, trackedOnly: true, page, pageSize: PAGE }),
+        (item) => item.id,
+      ),
+  ),
+  both(
+    "sessions.list (all projects)",
+    1,
+    "sequence",
+    () => ({}),
+    (store) =>
+      walkPages(
+        (page) => store.listSessionsPage({ trackedOnly: true, page, pageSize: PAGE }),
+        (item) => item.id,
+      ),
+  ),
+  both(
+    "sessions.list (filter)",
+    1,
+    "sequence",
+    (db) => {
+      const project = largestSessionProject(db);
+      const range = newestSessionRange(db);
+      return project && range ? { projectId: project.id, from: range.from, to: range.to } : undefined;
+    },
+    (store, input) =>
+      walkPages(
+        (page) =>
+          store.listSessionsPage({
+            projectId: input.projectId,
+            trackedOnly: true,
+            from: input.from,
+            to: input.to,
+            page,
+            pageSize: PAGE,
+          }),
+        (item) => item.id,
+      ),
+  ),
+  both(
+    "sessions.list (query)",
+    2,
+    "sequence",
+    (db) => {
+      const text = newestSessionText(db);
+      return text ? { query: text.word } : undefined;
+    },
+    (store, input) =>
+      walkPages(
+        (page) => store.listSessionsPage({ query: input.query, page, pageSize: PAGE }),
+        (item) => item.id,
+      ),
+  ),
+];
+
+const outstandingCases = [
+  both(
+    "outstanding.list",
+    1,
+    "sequence",
+    (db) => {
+      const project = projectWithMostPending(db);
+      return project ? { projectId: project.id } : undefined;
+    },
+    (store, input) =>
+      walkPages(
+        (page) => store.listOutstandingItems({ projectId: input.projectId, status: "pending", page, pageSize: PAGE }),
+        (item) => item.id,
+      ),
+  ),
+];
+
+const knowledgeCases = [
+  both(
+    "knowledge.list",
+    1,
+    "sequence",
+    (db) => {
+      const project = largestKnowledgeProject(db);
+      return project ? { projectId: project.id } : undefined;
+    },
+    (store, input) =>
+      walkPages(
+        (page) => store.searchKnowledge({ projectId: input.projectId, page, pageSize: PAGE }),
+        (item) => item.id,
+      ),
+  ),
+  both(
+    "knowledgePage.versions",
+    1,
+    "sequence",
+    (db) => {
+      const page = mostVersionedPage(db);
+      return page ? { pageId: page.id } : undefined;
+    },
+    (store, input) => {
+      const result = rows(store.listKnowledgePageVersions(input.pageId));
+      return { ids: result.versions.map((version) => version.id), facts: { versionCount: result.versionCount } };
+    },
+  ),
+  both(
+    "knowledge.history",
+    1,
+    "sequence",
+    (db) => {
+      const record = mostAuditedKnowledge(db);
+      return record ? { root: record.root, knowledgeId: record.id } : undefined;
+    },
+    (store, input) => {
+      const result = rows(store.getKnowledgeHistory({ projectRoot: input.root, knowledgeId: input.knowledgeId }));
+      return {
+        ids: [...result.history.map((row) => `a:${row.id}`), ...result.feedback.map((row) => `f:${row.id}`)],
+      };
+    },
+  ),
+];
+
+function graphProjection(store, input) {
+  const nodes = new Set();
+  const edges = new Set();
+  let cursor;
+  for (let pages = 0; pages < GRAPH_MAX_PAGES; pages += 1) {
+    const result = rows(store.getGraph({ projectId: input.projectId, pageSize: GRAPH_PAGE_SIZE, cursor }));
+    for (const node of result.nodes) nodes.add(`n:${node.id}`);
+    for (const edge of result.edges) edges.add(`e:${edge.kind}|${edge.from}|${edge.to}`);
+    if (!result.nextCursor) break;
+    cursor = result.nextCursor;
+  }
+  return { ids: [...nodes, ...edges] };
+}
+
+const graphCases = [
+  both(
+    "graph (first page to last page)",
+    1,
+    "set",
+    (db) => {
+      const project = graphProject(db);
+      return project ? { projectId: project.id } : undefined;
+    },
+    graphProjection,
+  ),
+  both(
+    "graph (path search)",
+    1,
+    "set",
+    (db) => pathSearchInput(db),
+    (store, input) => {
+      const result = rows(store.getGraphPath({ projectId: input.projectId, from: input.from, to: input.to }));
+      return { ids: result.found ? [`path:${input.from}|${input.to}`] : [] };
+    },
+  ),
+];
+
+function hotspotProjection(store, query) {
+  const result = rows(store.getHotspots({ limit: 20, ...query }));
+  return {
+    ids: result.items.map((item) => `${item.projectId}\n${item.path.toLowerCase()}`),
+    groups: result.items.map(
+      (item) => `${item.sessionCount}|${item.failedCount}|${item.notRunCount}|${item.lastChangedAt}`,
+    ),
+  };
+}
+
+const hotspotCases = [
+  both(
+    "hotspots (all time)",
+    1,
+    "sequence",
+    () => ({}),
+    (store) => hotspotProjection(store, {}),
+  ),
+  both(
+    "hotspots (date range)",
+    1,
+    "sequence",
+    (db) => {
+      const range = newestSessionRange(db);
+      return range ? { from: range.from, to: range.to } : undefined;
+    },
+    (store, input) => hotspotProjection(store, { from: input.from, to: input.to }),
+  ),
+  both(
+    "hotspots (directory)",
+    1,
+    "sequence",
+    (db) => {
+      const range = newestSessionRange(db);
+      return range ? { from: range.from, to: range.to } : undefined;
+    },
+    (store, input) => hotspotProjection(store, { from: input.from, to: input.to, groupBy: "directory" }),
+  ),
+];
+
+function fileHistoryProjection(store, root, path) {
+  const ids = [];
+  const facts = {};
+  let cursor;
+  for (let page = 0; page < FILE_HISTORY_PAGES; page += 1) {
+    const result = rows(store.getFileHistory({ projectRoot: root, paths: [path], limit: 10, cursor }));
+    const entry = result.files[0];
+    if (page === 0) {
+      for (const item of result.knowledge) ids.push(`k:${item.id}`);
+      facts.sessions = entry.totals.sessions;
+      facts.withDecisions = entry.totals.withDecisions;
+      facts.pendingItems = entry.totals.pendingItems;
+      facts.broadChanges = entry.totals.broadChanges;
+      facts.omittedOlder = entry.omitted.older;
+      facts.omittedAttention = entry.omitted.attention;
+      for (const [status, count] of Object.entries(entry.totals.verification)) facts[`verified_${status}`] = count;
+    }
+    for (const item of entry.recent) ids.push(`s:${item.id}`);
+    for (const item of entry.attention) ids.push(`a:${item.id}`);
+    if (!entry.nextCursor) break;
+    cursor = entry.nextCursor;
+  }
+  return { ids, facts };
+}
+
+const fileHistoryCases = ["hot", "cold"].map((kind) =>
+  both(
+    `fileHistory (${kind})`,
+    1,
+    "sequence",
+    (db) => {
+      const project = largestSessionProject(db);
+      const paths = project ? fileHistoryPaths(db, project.id) : undefined;
+      return paths ? { root: project.root, path: paths[kind] } : undefined;
+    },
+    (store, input) => fileHistoryProjection(store, input.root, input.path),
+  ),
+);
+
+const appliesToSelect = (db) => appliesToTarget(db);
+const appliesToCases = [
+  both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
+    const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
+    return {
+      ids: result.knowledge.map((item) => item.id),
+      facts: { partial: result.appliesToScanTruncated ? 1 : 0 },
+    };
+  }),
+  both("knowledge.appliesTo (recall)", 1, "set", appliesToSelect, (store, input) => {
+    const result = rows(store.recall({ projectRoot: input.root, paths: [input.path], limit: 8 }));
+    return {
+      ids: result.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+      facts: { knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1 },
+    };
+  }),
+  both("knowledge.appliesTo (getContext)", 1, "set", appliesToSelect, (store, input) => {
+    const result = rows(store.getContext(input.root, { paths: [input.path] }));
+    const items = result.relevant?.knowledge ?? [];
+    return {
+      ids: items.map((entry) => (entry.item ?? entry).id),
+      facts: { knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1 },
+    };
+  }),
+  both("knowledge.appliesTo (search)", 1, "set", appliesToSelect, (store, input) => {
+    const result = rows(store.searchKnowledgeForAgent({ projectRoot: input.root, q: input.path, limit: 20 }));
+    return {
+      ids: result.items.map((item) => item.id),
+      facts: { partial: result.appliesToScanTruncated ? 1 : 0, match: MATCH[result.match ?? "none"] ?? -1 },
+    };
+  }),
+];
+
+const overlapCase = both(
+  "candidates.overlap",
+  1,
+  "set",
+  (db) => duplicateTarget(db),
+  (store, input) => {
+    const request = store.requestKnowledgeCandidates(input.root);
+    if (request.outcome !== "knowledge_candidate_request") return { ids: [], facts: { skipped: 1 } };
+    const source = request.request.sourceSessionIds?.[0];
+    if (!source) return { ids: [], facts: { skipped: 1 } };
+    const submitted = store.submitKnowledgeCandidates({
+      requestId: request.request.id,
+      candidates: [
+        {
+          sourceSessionId: source,
+          kind: input.kind,
+          title: input.title,
+          body: input.body,
+          rationale: "Equivalence harness duplicate probe.",
+        },
+      ],
+    });
+    if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error("The overlap probe was not accepted.");
+    const overlaps = submitted.candidates[0]?.overlaps ?? [];
+    return { ids: overlaps.filter((overlap) => overlap.id === input.knowledgeId).map((overlap) => overlap.id) };
   },
+);
+
+const taskText = (db) => {
+  const text = newestSessionText(db);
+  return text ? { root: text.root, projectId: text.projectId, task: text.title, word: text.word } : undefined;
+};
+
+const laterPhaseCases = [
+  both("recall", 2, "sequence", taskText, (store, input) => {
+    const result = rows(store.recall({ q: input.task, projectRoot: input.root, limit: 8 }));
+    return {
+      ids: result.hits.map((hit) => `${hit.type}:${hit.id}`),
+      facts: {
+        confidence: CONFIDENCE[result.confidence] ?? -1,
+        knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1,
+      },
+    };
+  }),
+  both(
+    "relatedWork",
+    2,
+    "sequence",
+    (db) => relatedWorkSession(db),
+    (store, input) => {
+      const result = rows(store.getRelatedWork(input.sessionId));
+      return {
+        ids: result.items.map((item) => item.id),
+        facts: {
+          ready: result.state === "ready" ? 1 : 0,
+          examined: result.coverage.examined,
+          coveragePartial: result.coverage.partial ? 1 : 0,
+        },
+      };
+    },
+  ),
+  both(
+    "attention",
+    3,
+    "sequence",
+    () => ({}),
+    (store) => {
+      const ids = [];
+      let total = -1;
+      for (let page = 1; page <= 10; page += 1) {
+        const result = rows(store.getAttention({ page, pageSize: 100 }));
+        total = result.total ?? -1;
+        for (const item of result.items) ids.push(item.id);
+        if (!result.pageInfo.hasNext) break;
+      }
+      return { ids, facts: { total } };
+    },
+  ),
+  both(
+    "knowledgePages.list",
+    3,
+    "set",
+    () => ({}),
+    (store) => {
+      const result = rows(store.listKnowledgePages({}));
+      return { ids: result.items.map((item) => item.id) };
+    },
+  ),
+  both("getContext (task)", 3, "sequence", taskText, (store, input) => {
+    const result = rows(store.getContext(input.root, { task: input.task }));
+    return {
+      ids: [
+        ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
+        ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
+        ...result.recentSessions.map((entry) => `r:${(entry.item ?? entry).id}`),
+        ...result.pendingOutstandingItems.map((entry) => `o:${(entry.item ?? entry).id}`),
+      ],
+      facts: {
+        pendingTotal: result.pendingOutstandingItemsTotal,
+        pendingOmitted: result.pendingOutstandingItemsOmitted,
+        knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+      },
+    };
+  }),
+  both(
+    "timeline",
+    3,
+    "set",
+    (db) => newestSessionRange(db),
+    (store, input) => {
+      const result = rows(store.getTimeline({ from: input.from, to: input.to }));
+      return {
+        ids: [
+          ...result.sessions.map((session) => `s:${session.id}`),
+          ...result.knowledgeEvents.map((event) => `k:${event.knowledgeId}|${event.kind}`),
+          ...result.links.map((link) => `l:${link.sessionId}|${link.relatedSessionId}`),
+        ],
+        facts: { truncated: result.truncated ? 1 : 0 },
+      };
+    },
+  ),
+  both(
+    "report",
+    3,
+    "set",
+    (db) => {
+      const range = newestSessionRange(db);
+      return range ? { date: range.date } : undefined;
+    },
+    (store, input) => {
+      const result = rows(store.getReport({ period: "year", date: input.date }));
+      return {
+        ids: result.sessions.map((session) => session.id),
+        facts: {
+          sessions: result.totals.sessions,
+          events: result.totals.events,
+          changedFiles: result.totals.changedFiles,
+        },
+      };
+    },
+  ),
+  both(
+    "dashboard.summary",
+    3,
+    "sequence",
+    () => ({}),
+    (store) => {
+      const result = store.getDashboardSummary();
+      return {
+        ids: result.recentSessions.map((session) => session.id),
+        facts: {
+          trackedProjects: result.trackedProjects,
+          activeProjects: result.activeProjects,
+          finalizedSessions: result.finalizedSessions,
+          recordedEvents: result.recordedEvents,
+        },
+      };
+    },
+  ),
+  both(
+    "agentReview.pending",
+    3,
+    "set",
+    () => ({}),
+    (store) => {
+      const result = rows(store.listAgentReviewPending());
+      return {
+        ids: result.projects.map((project) => project.projectId),
+        facts: {
+          decisions: result.projects.reduce((sum, project) => sum + project.decisionCount, 0),
+          candidates: result.projects.reduce((sum, project) => sum + project.candidateCount, 0),
+          knowledge: result.projects.reduce((sum, project) => sum + project.knowledgeCount, 0),
+        },
+      };
+    },
+  ),
+];
+
+/**
+ * Select-all as the Web does it today: read the pending list page by page, a concurrent completion happens between the
+ * first two reads, then the action applies to the IDs that are still pending. The case injects the completion itself.
+ */
+const selectAllCase = both(
+  "outstanding.selectAll",
+  1,
+  "set",
+  (db) => {
+    const project = projectWithMostPending(db);
+    if (!project) return undefined;
+    const injectedId = firstPendingItem(db, project.id);
+    return injectedId ? { projectId: project.id, injectedId } : undefined;
+  },
+  (store, input, { db }) => {
+    const ids = [];
+    for (let page = 1; ; page += 1) {
+      const result = rows(
+        store.listOutstandingItems({ projectId: input.projectId, status: "pending", page, pageSize: PAGE }),
+      );
+      if (page === 1) {
+        if (result.items[0]?.id !== input.injectedId)
+          throw new Error("The injected item is not the first pending item.");
+        const updated = store.updateOutstandingItemStatus(input.injectedId, "completed");
+        if (updated.outcome !== "outstanding_item_updated")
+          throw new Error("The concurrent completion was not applied.");
+      }
+      for (const item of result.items) ids.push(item.id);
+      if (!result.pageInfo.hasNext) break;
+    }
+    const pending = new Set(
+      db
+        .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status = 'pending'")
+        .all(input.projectId)
+        .map((row) => row.id),
+    );
+    return { ids: ids.filter((id) => pending.has(id)), facts: { injected: 1 } };
+  },
+);
+
+export const CASES = [
+  ...sessionListCases,
+  ...outstandingCases,
+  ...knowledgeCases,
+  ...graphCases,
+  ...hotspotCases,
+  ...fileHistoryCases,
+  ...appliesToCases,
+  ...laterPhaseCases,
+  overlapCase,
+  selectAllCase,
 ];
