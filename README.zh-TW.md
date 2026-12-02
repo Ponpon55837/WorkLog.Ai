@@ -6,7 +6,7 @@
 
 Developer Work Intelligence，適用於 Codex 和 Claude Code。WorkLog.Ai 在本機保存專案改了什麼、為什麼這樣改，以及哪些檢查通過或失敗。下次再改同一個檔案，或換另一個 Agent 接手時，你可以直接問當時的決定和依據。
 
-[下載](#下載與安裝) · [第一筆 Session](#三步驟保存第一筆-session) · [如何運作](#如何運作) · [日常使用](#日常使用) · [資料與備份](#資料與備份) · [文件](#文件)
+[下載](#下載與安裝) · [第一筆 Session](#三步驟保存第一筆-session) · [如何運作](#如何運作) · [日常使用](#日常使用) · [Dashboard 操作示範](#dashboard-操作示範) · [資料與備份](#資料與備份) · [文件](#文件)
 
 ## 下載與安裝
 
@@ -79,25 +79,99 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 | 頁面 | 用途 |
 | --- | --- |
 | 工作總覽 | 查看近期工作與「需要處理」清單。 |
-| 工作歷程 | 依關鍵字、專案與完成日期搜尋 Session，點開後可以閱讀或編輯。未結項另有一份清單。 |
-| 工作知識 | 處理「待確認決策」與「候選」，查閱已接受的 Knowledge 與知識頁。 |
+| 工作歷程 | 依關鍵字、專案與完成日期搜尋 Session，點開後可以閱讀或編輯。 |
+| 未結項 | 查看後續事項、回看來源 Session，並將已處理的項目標記為完成。 |
 | 工作報告 | 依日、週、月、季、年或自訂區間，從已保存的 Session 產生報告，可下載 Markdown 或 JSON。 |
+| 工作知識 | 處理「待確認決策」與「候選」，查閱已接受的 Knowledge 與知識頁。 |
 | 工作圖譜 | 「關係圖」呈現 Session、Knowledge 與檔案的關聯，「時間軸」依專案排列，「熱點」列出被最多 Session 修改的檔案。 |
-| 用量 | 讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
 | 專案 | 加入專案、設定狀態。備份、匯出與匯入在「資料備份」。 |
+| 用量 | 讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
 | 系統狀態 | MCP 連線、資料庫的可回收空間，以及主題、語言、編輯器等個人偏好。 |
 
-**工作總覽**列出近期工作，以及需要留意的項目。
+### Dashboard 操作示範
 
-![本機 Dashboard 的工作總覽](docs/images/zh-TW/overview.png)
+展開想看的頁面，跟著畫面上的高亮提示操作。
 
-在 **Session 詳情**可以對照一次修改的成果、驗證結果與證據。測試通過、但有部分範圍沒有驗證時，Session 會標示為「部分驗證」，並列出未驗證範圍。
+<details open>
+<summary>工作總覽 · 從提醒找到待辦事項</summary>
 
-![Session 詳情中的工作紀錄](docs/images/zh-TW/session-detail.png)
+先看工作熱度，再從「需要處理」的提醒跳到對應的未結項。
 
-在**工作知識**審查候選，也可以查閱專案已接受的 Knowledge。
+![查看工作熱度，再從需要處理的提醒開啟未結項](docs/images/zh-TW/walkthroughs/overview.gif)
 
-![Dashboard 的工作知識頁面](docs/images/zh-TW/work-knowledge.png)
+</details>
+
+<details>
+<summary>工作歷程 · 搜尋並查看 Session</summary>
+
+輸入關鍵字，點開符合的 Session，查看成果、驗證結果和證據。標記為「部分驗證」的 Session 會列出尚未驗證的範圍。
+
+![搜尋工作歷程，再開啟 Session 查看驗證結果與未結項](docs/images/zh-TW/walkthroughs/history.gif)
+
+</details>
+
+<details>
+<summary>未結項 · 回看來源並標記完成</summary>
+
+點開來源 Session 了解脈絡。完成後續事項後，按下該項目的勾號來標記完成。
+
+![開啟未結項的來源 Session，並將該項目標記為完成](docs/images/zh-TW/walkthroughs/open-items.gif)
+
+</details>
+
+<details>
+<summary>工作報告 · 下載 Markdown 週報</summary>
+
+選擇「週」，再從「匯出」選單點選「下載 Markdown」。
+
+![切換到週報並從匯出選單下載 Markdown](docs/images/zh-TW/walkthroughs/reports.gif)
+
+</details>
+
+<details>
+<summary>工作知識 · 從知識頁追溯來源</summary>
+
+切到「知識頁」選取一頁，點選段落下方的來源就能回到原始 Session。
+
+![開啟知識頁，從段落引用回到來源 Session](docs/images/zh-TW/walkthroughs/knowledge.gif)
+
+</details>
+
+<details>
+<summary>工作圖譜 · 查看節點的關聯</summary>
+
+用關鍵字搜尋節點，點選符合的結果以查看已記錄的關聯。
+
+![搜尋工作圖譜並打開節點詳情查看關聯](docs/images/zh-TW/walkthroughs/graph.gif)
+
+</details>
+
+<details>
+<summary>專案 · 查看記錄狀態與資料備份</summary>
+
+查看專案的記錄狀態，再切到「資料備份」找到備份、匯出與匯入。
+
+![查看專案的記錄狀態並開啟資料備份分頁](docs/images/zh-TW/walkthroughs/projects.gif)
+
+</details>
+
+<details>
+<summary>用量 · 選擇範圍並掃描用量</summary>
+
+選擇要統計的專案與日期範圍，再點「掃描用量」查看這個範圍的 Token 統計。
+
+![選擇統計期間、執行掃描並查看 Token 用量](docs/images/zh-TW/walkthroughs/usage.gif)
+
+</details>
+
+<details>
+<summary>系統狀態 · 查看 Agent 連線</summary>
+
+重新整理狀態後，到「Agent 連線」查看 Codex 和 Claude Code。
+
+![重新整理系統狀態並找到 Agent 連線區塊](docs/images/zh-TW/walkthroughs/system-status.gif)
+
+</details>
 
 ### App 視窗的分頁
 
