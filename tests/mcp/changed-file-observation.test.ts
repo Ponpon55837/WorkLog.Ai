@@ -218,6 +218,43 @@ describe("finalize with server-observed Git changes", () => {
     expect(next.session).not.toHaveProperty("startedAtSource");
   });
 
+  it("takes the git base from the opening read, not from an earlier closeout write", async () => {
+    const { client, store, root } = await connect();
+    const first = await finalize(client, payload(root, "observe-closeout-a", ["kept.ts"]));
+    await client.callTool({
+      name: "work_write_idempotent",
+      arguments: {
+        operation: "work_record_knowledge",
+        arguments: {
+          projectRoot: root,
+          sessionId: first.session.id,
+          idempotencyKey: "observe-closeout-knowledge",
+          kind: "gotcha",
+          title: "Closeout knowledge",
+          body: "Saved right after the previous work.",
+        },
+      },
+    });
+    writeFileSync(join(root, "between.ts"), "export const between = 1;\n");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "commit between the closeout write and the opening read");
+    const laterHead = git(root, "rev-parse", "HEAD");
+    await client.callTool({
+      name: "work_read",
+      arguments: { operation: "work_get_context", arguments: { projectRoot: root, task: "Next task" } },
+    });
+
+    const start = await finalize(
+      client,
+      payload(root, "observe-closeout-b", [], { verification: { status: "in_progress" as const } }),
+    );
+
+    const base = (store.getSessionDetail(start.session.id)?.events ?? []).find(
+      (event) => event.details?.field === "segmentBase",
+    );
+    expect(base?.details?.headCommit).toBe(laterHead);
+  });
+
   it("keeps the first process's observed start when a restarted process completes the start record", async () => {
     const { client, store, root } = await connect();
     await client.callTool({

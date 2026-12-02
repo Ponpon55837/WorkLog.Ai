@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.23] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.23.md).
+
+### Fixed
+
+- A closeout write no longer becomes the start time and Git base of the next piece of work (#622). The MCP server kept the first call carrying `projectRoot` after a save as the next segment start, reads and writes alike, so a `work_record_knowledge` (for example with `supersedesId`) made right after finishing task A became task B's observed `startedAt` and `segmentBase` HEAD commit even when B began 36 minutes later after a break. Only `work_get_context`, `work_recall`, `work_search`, `work_get_file_history` and `work_get_project_status` open a segment now (`SEGMENT_OPENING_TOOLS` / `opensSegment` in `apps/mcp/src/segment-observer.ts`); writes and Knowledge search, Knowledge page context, list and report reads never do. The HEAD commit is read when the opening read creates the entry. An Agent that starts with a write gets a start record without an observed `startedAt` or `segmentBase`; completing it falls back to the start record's own time. A table test over every registered operation forces an explicit opens / does not open decision for new operations. Limits: an opening read made right after a save and before a break still opens the segment early, and a merge made after a correct base can still mislabel file statuses. No idle-time threshold, no schema change (schema stays 46) and no migration.
+
 ## [1.7.22] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.22.md).

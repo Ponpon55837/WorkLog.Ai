@@ -543,8 +543,9 @@ describe("Work Intelligence MCP server", () => {
 
     await callDispatcher("work_write_additive", "work_request_metadata_backfill", { projectRoot: root });
     const additive = await finalizeViaDispatcher(root, "dispatch-additive-1", "Additive");
-    expect(additive.session.startedAtSource).toBe("server_observed");
-    expect(observedTool(additive)).toBe("work_request_metadata_backfill");
+    expect(additive.session.startedAt).toBeUndefined();
+    expect(additive.session.startedAtSource).toBeUndefined();
+    expect(additive.startedAtFollowUp).toContain("Never estimate");
 
     await callDispatcher("work_write_overwrite", "work_update_knowledge", {
       projectRoot: root,
@@ -552,8 +553,9 @@ describe("Work Intelligence MCP server", () => {
       status: "archived",
     });
     const overwrite = await finalizeViaDispatcher(root, "dispatch-overwrite-1", "Overwrite");
-    expect(overwrite.session.startedAtSource).toBe("server_observed");
-    expect(observedTool(overwrite)).toBe("work_update_knowledge");
+    expect(overwrite.session.startedAt).toBeUndefined();
+    expect(overwrite.session.startedAtSource).toBeUndefined();
+    expect(overwrite.startedAtFollowUp).toContain("Never estimate");
 
     await callDispatcher("work_write_additive", "work_request_metadata_backfill", { projectRoot: root });
     await callDispatcher("work_read", "work_get_context", { projectRoot: root, task: "Fictional later task" });
@@ -564,10 +566,84 @@ describe("Work Intelligence MCP server", () => {
     });
     const mixed = await finalizeViaDispatcher(root, "dispatch-mixed-1", "Mixed");
     expect(mixed.session.startedAtSource).toBe("server_observed");
-    expect(observedTool(mixed)).toBe("work_request_metadata_backfill");
+    expect(observedTool(mixed)).toBe("work_get_context");
     const mixedNext = await finalizeViaDispatcher(root, "dispatch-mixed-2", "Mixed next");
     expect(mixedNext.session.startedAt).toBeUndefined();
     expect(mixedNext.startedAtFollowUp).toContain("Never estimate");
+  });
+
+  describe("a closeout write does not start the next segment", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    type StartReceipt = { outcome: string; session: { id: string; startedAt?: string; startedAtSource?: string } };
+    const startRecordPayload = (root: string, key: string) => ({
+      ...finalizePayload(root, key, "Task B"),
+      changedFiles: [],
+      verification: { status: "in_progress" as const },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [] },
+    });
+    const closeoutWrite = (client: Client, root: string, sessionId: string) =>
+      callJson(client, "work_record_knowledge", {
+        projectRoot: root,
+        sessionId,
+        idempotencyKey: `closeout-${sessionId}`,
+        kind: "gotcha",
+        title: "Closeout knowledge",
+        body: "Saved right after task A.",
+      });
+
+    it("takes the start of task B from the opening read, not from the closeout write", async () => {
+      const { client, store, root } = await connect();
+      const project = store.addProject("Closeout write", root);
+      store.updateProject(project.id, { status: "tracked" });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.UTC(2030, 0, 1, 23, 17));
+      const first = await callJson<StartReceipt>(client, "work_finalize_session", finalizePayload(root, "a-1", "A"));
+      await closeoutWrite(client, root, first.session.id);
+      vi.setSystemTime(Date.UTC(2030, 0, 1, 23, 53));
+      await callJson(client, "work_recall", { q: "anything", projectRoot: root });
+      const recallAt = new Date().toISOString();
+
+      const start = await callJson<StartReceipt>(client, "work_finalize_session", startRecordPayload(root, "b-1"));
+
+      expect(start.session.startedAtSource).toBe("server_observed");
+      expect(start.session.startedAt && start.session.startedAt >= recallAt).toBe(true);
+      const events = store.getSessionDetail(start.session.id)?.events ?? [];
+      const note = events.find((event) => event.details?.field === "startedAt");
+      expect(note?.details?.tool).toBe("work_recall");
+      expect(events.some((event) => JSON.stringify(event).includes("work_record_knowledge"))).toBe(false);
+    });
+
+    it("leaves the start record without an observed start or git base when only a write came first", async () => {
+      const { client, store, root } = await connect();
+      const project = store.addProject("Write only", root);
+      store.updateProject(project.id, { status: "tracked" });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.UTC(2030, 0, 1, 23, 17));
+      const first = await callJson<StartReceipt>(client, "work_finalize_session", finalizePayload(root, "a-1", "A"));
+      await closeoutWrite(client, root, first.session.id);
+      vi.setSystemTime(Date.UTC(2030, 0, 1, 23, 53));
+
+      const start = await callJson<StartReceipt>(client, "work_finalize_session", startRecordPayload(root, "b-1"));
+
+      expect(start.session.startedAt).toBeUndefined();
+      expect(start.session.startedAtSource).toBeUndefined();
+      const events = store.getSessionDetail(start.session.id)?.events ?? [];
+      expect(events.some((event) => event.details?.field === "segmentBase")).toBe(false);
+
+      vi.setSystemTime(Date.UTC(2030, 0, 2, 0, 20));
+      const done = await callJson<StartReceipt>(
+        client,
+        "work_finalize_session",
+        finalizePayload(root, "b-1", "Task B"),
+      );
+      const doneEvents = store.getSessionDetail(done.session.id)?.events ?? [];
+      const startNote = doneEvents.find((event) => event.details?.field === "startedAt");
+      expect(startNote?.details?.tool).toBe("start_record");
+      expect(done.session.startedAt).toBe(new Date(Date.UTC(2030, 0, 1, 23, 53)).toISOString());
+    });
   });
 
   it("records server time with completedAtNow and rejects it together with completedAt", async () => {

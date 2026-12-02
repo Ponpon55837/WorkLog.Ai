@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { SegmentObserver, segmentObserverKey } from "../../apps/mcp/src/segment-observer.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  SEGMENT_OPENING_TOOLS,
+  SegmentObserver,
+  opensSegment,
+  segmentObserverKey,
+} from "../../apps/mcp/src/segment-observer.js";
+import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 function clock(start: string) {
   let current = Date.parse(start);
@@ -99,5 +108,102 @@ describe("segment observer", () => {
     expect(observer.peek("/fiction/beta")).toMatchObject({ tool: "work_recall" });
     expect(observer.peek("/fiction/beta")).not.toHaveProperty("headCommit");
     expect(observer.peek("/fiction/gamma")).not.toHaveProperty("headCommit");
+  });
+});
+
+/** A new operation must be listed here on purpose: it either opens a segment (a read that means new work is starting) or it does not. */
+const OPENS_SEGMENT = [
+  "work_get_context",
+  "work_recall",
+  "work_search",
+  "work_get_file_history",
+  "work_get_project_status",
+];
+const DOES_NOT_OPEN_SEGMENT = [
+  "work_finalize_session",
+  "work_get_session",
+  "work_list_outstanding_cleanup_requests",
+  "work_request_outstanding_cleanup",
+  "work_get_outstanding_cleanup_context",
+  "work_submit_outstanding_cleanup_proposals",
+  "work_request_agent_review",
+  "work_get_agent_review_context",
+  "work_submit_agent_review_verdicts",
+  "work_list_sessions",
+  "work_list_outstanding_items",
+  "work_resolve_outstanding_items",
+  "work_update_session_metadata",
+  "work_update_session_summary",
+  "work_update_session_title",
+  "work_update_session_work_summary",
+  "work_void_session",
+  "work_link_sessions",
+  "work_void_evidence",
+  "work_attach_evidence",
+  "work_attach_diagram",
+  "work_record_knowledge",
+  "work_search_knowledge",
+  "work_request_knowledge_candidates",
+  "work_get_knowledge_candidate_context",
+  "work_submit_knowledge_candidates",
+  "work_update_knowledge",
+  "work_get_knowledge_history",
+  "work_request_knowledge_page_update",
+  "work_get_knowledge_page_context",
+  "work_save_knowledge_page",
+  "work_mark_knowledge_page_checked",
+  "work_get_graph",
+  "work_get_graph_path",
+  "work_get_report",
+  "work_export_report",
+  "work_request_report_synthesis",
+  "work_list_report_synthesis_requests",
+  "work_get_report_context",
+  "work_save_report_summary",
+  "work_retry_report_synthesis",
+  "work_cancel_report_synthesis",
+  "work_preview_metadata_backfill",
+  "work_request_metadata_backfill",
+  "work_list_metadata_backfill_requests",
+  "work_get_metadata_backfill_context",
+  "work_apply_metadata_backfill",
+  "work_cancel_metadata_backfill",
+  "work_preview_handoff_import",
+  "work_import_handoffs",
+];
+
+describe("segment opening operations", () => {
+  async function registeredOperations(): Promise<string[]> {
+    const store = new WorkIntelligenceStore(":memory:");
+    const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const index = (await client.readResource({ uri: "work-intelligence://agent/tool-contracts" })).contents[0];
+      const text = index && "text" in index ? index.text : "";
+      return [...text.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1] ?? "");
+    } finally {
+      await client.close();
+      store.close();
+    }
+  }
+
+  it("decides explicitly for every registered operation", async () => {
+    const registered = await registeredOperations();
+    expect(registered.length).toBeGreaterThan(0);
+    expect([...registered].sort()).toEqual([...OPENS_SEGMENT, ...DOES_NOT_OPEN_SEGMENT].sort());
+  });
+
+  it.each(OPENS_SEGMENT)("%s opens a segment", (operation) => {
+    expect(opensSegment(operation)).toBe(true);
+  });
+
+  it.each(DOES_NOT_OPEN_SEGMENT)("%s does not open a segment", (operation) => {
+    expect(opensSegment(operation)).toBe(false);
+  });
+
+  it("exposes exactly the opening reads", () => {
+    expect([...SEGMENT_OPENING_TOOLS].sort()).toEqual([...OPENS_SEGMENT].sort());
   });
 });
