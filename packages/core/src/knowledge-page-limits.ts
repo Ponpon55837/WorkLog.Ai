@@ -23,7 +23,7 @@ export const KNOWLEDGE_PAGE_MAX_CONTENT_CHARS = 8_000;
 export const KNOWLEDGE_PAGE_NEAR_SECTIONS = KNOWLEDGE_PAGE_MAX_SECTIONS - 1;
 export const KNOWLEDGE_PAGE_NEAR_CONTENT_CHARS = 7_200;
 export const KNOWLEDGE_PAGE_SPLIT_GUIDANCE =
-  "First drop outdated text (done, overturned); then ask the user before moving these to a custom page (work_request_knowledge_page_update). Never trim true text.";
+  "Hint; keep saving. If a save is refused for size and dropping outdated text (done, overturned) is not enough, ask the user before a custom page (work_request_knowledge_page_update). Never trim true text.";
 const SPLIT_CANDIDATE_LIMIT = 3;
 
 export function knowledgePageLimits(

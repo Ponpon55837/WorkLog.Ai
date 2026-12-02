@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.26] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.26.md).
+
+### Changed
+
+- Knowledge page split guidance now says a split is only for a save that was refused (#642). Near the limits (11 sections or 7,200 characters) reads and saves add `size` and `splitSuggestion`, and the `splitWith` sentence, the `work_save_knowledge_page` contract note and the Knowledge reference read as if every such response called for a split, so Agents moved still-fitting sections to custom pages. All of them now say that near the limit is only a hint: while saves succeed the page is kept; only when a save is refused for size and removing outdated text is not enough does the Agent ask the user before moving sections to a custom page. The rules for when `splitSuggestion` appears and the limits themselves are unchanged; `tools/list` is unchanged and the schema stays 46.
+
 ## [1.7.25] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.25.md).
