@@ -96,7 +96,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
 | `timeline.sessions` | `timeline-repository.ts` `SESSION_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
 | `timeline.events` | `timeline-repository.ts` `EVENT_LIMIT` | 2,000 | 無 | 否 | 階段 3，階段 1 加標記 |
-| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | 無 | 否 | 階段 3，階段 1 加標記 |
+| `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `relatedWork.postings` | `related-work-service.ts` `POSTING_LIMIT` | 1,000 | 舊旗標 | 否 | 階段 2 |
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `knowledge.feedbackHistory` | `knowledge-service.ts` `FEEDBACK_HISTORY_LIMIT` | 100 | 無 | 否 | 階段 1 |

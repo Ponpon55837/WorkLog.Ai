@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { COMPLETE, combineCompleteness, type Completeness } from "@work-intelligence/core";
 import type {
   AgentReviewContextItem,
   AgentReviewContextQuery,
@@ -54,6 +55,7 @@ import {
 } from "./knowledge-candidates.js";
 import {
   findKnowledgeCandidateOverlaps,
+  overlapScansOf,
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
@@ -590,13 +592,14 @@ export class AgentReviewService {
       .prepare("SELECT * FROM agent_review_request_items WHERE request_id = ? ORDER BY position LIMIT ? OFFSET ?")
       .all(requestRow.id, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as ItemRow[];
     const request = this.request(requestRow.id)!;
-    const { items, sessions } = this.contextItems(request, itemRows);
+    const { items, sessions, overlapScan } = this.contextItems(request, itemRows);
     const result: ContextResult = {
       outcome: "agent_review_context",
       request,
       items,
       sessions,
       pageInfo,
+      overlapScan,
       truncated:
         items.some(
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,
@@ -836,7 +839,7 @@ export class AgentReviewService {
   private contextItems(
     request: AgentReviewRequest,
     itemRows: ItemRow[],
-  ): { items: AgentReviewContextItem[]; sessions: AgentReviewSessionContext[] } {
+  ): { items: AgentReviewContextItem[]; sessions: AgentReviewSessionContext[]; overlapScan: Completeness } {
     const rows = this.currentRows(request.projectId, itemRows);
     const states = itemRows.map((item) => itemState(item, rows));
     const openIndexes = itemRows.flatMap((_, index) => (states[index] === "open" ? [index] : []));
@@ -860,7 +863,7 @@ export class AgentReviewService {
       if (context) sessionContexts.set(id, context);
     }
 
-    const decisionHints = findKnowledgeCandidateOverlaps(
+    const { overlaps: decisionHints, scan: decisionScan } = findKnowledgeCandidateOverlaps(
       this.db,
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
       openDecisions.map((index) => {
@@ -876,6 +879,19 @@ export class AgentReviewService {
         overlaps: parseStoredOverlaps(rows.candidates.get(itemRows[index]!.item_id)!.overlaps_json) ?? [],
       })),
     );
+    // A candidate's overlaps were stored at its submission; its scope then tells whether that comparison was cut.
+    const candidateScans = overlapScansOf(
+      this.db,
+      openCandidates.map((index) => {
+        const candidate = rows.candidates.get(itemRows[index]!.item_id)!;
+        return {
+          projectId: request.projectId,
+          requestId: candidate.request_id,
+          createdAtOrBefore: candidate.created_at,
+        };
+      }),
+    );
+    const overlapScan = combineCompleteness(COMPLETE, [decisionScan, ...candidateScans]);
     const decisionHintByIndex = new Map(openDecisions.map((index, position) => [index, decisionHints[position] ?? []]));
     const candidateHintByIndex = new Map(openCandidates.map((index, position) => [index, candidateHints[position]!]));
 
@@ -919,7 +935,7 @@ export class AgentReviewService {
         overlaps: candidateHintByIndex.get(index) ?? [],
       };
     });
-    return { items, sessions: [...sessionContexts.values()] };
+    return { items, sessions: [...sessionContexts.values()], overlapScan };
   }
 
   private knowledgeContext(

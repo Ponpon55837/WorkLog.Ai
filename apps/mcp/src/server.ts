@@ -842,14 +842,14 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_agent_review_context", {
     title: "Get Agent review context",
     description:
-      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of up to 10 snapshot items, bounded to 24,000 serialized characters: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state, overlaps and, on page 1, existingKnowledge (titles grouped by status and kind). Read more pages with page; truncated fields need work_get_session. " +
+      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of up to 10 snapshot items, bounded to 24,000 serialized characters: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state, overlaps and, on page 1, existingKnowledge (titles grouped by status and kind). overlapScan (partial) means the overlaps compared only the newest 1,000 records. Read more pages with page; truncated fields need work_get_session. " +
       agentReviewContract,
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Agent review context query.",
-    run: (input) => store.getAgentReviewContext(input),
+    run: (input) => omitWhenComplete(store.getAgentReviewContext(input)),
   });
 
   registerStoreTool("work_submit_agent_review_verdicts", {
@@ -1258,13 +1258,13 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_knowledge_candidates", {
     title: "Submit Knowledge candidates",
     description:
-      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. A returned candidate may carry advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched id, title, status, and score) found among the same project's Knowledge and earlier candidates; they are stored with the candidate for the Web review and never reject, merge, or change anything. Resubmitting the same payload returns the stored candidates and advisories with duplicate: true. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked; the result reports counts by type only and never returns a token fragment. " +
+      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. A returned candidate may carry advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched id, title, status, and score) found among the same project's Knowledge and earlier candidates; they are stored with the candidate for the Web review and never reject, merge, or change anything. overlapScan (state partial) means only the newest 1,000 Knowledge and candidates were compared. Resubmitting the same payload returns the stored candidates and advisories with duplicate: true. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked; the result reports counts by type only and never returns a token fragment. " +
       knowledgeCandidateContract,
     inputShape: submitKnowledgeCandidatesInputSchema.shape,
     schema: submitKnowledgeCandidatesInputSchema,
     annotations: ADDITIVE,
     invalidMessage: "Invalid knowledge candidates payload.",
-    run: (input) => store.submitKnowledgeCandidates(input),
+    run: (input) => omitWhenComplete(store.submitKnowledgeCandidates(input)),
   });
 
   registerStoreTool("work_update_knowledge", {

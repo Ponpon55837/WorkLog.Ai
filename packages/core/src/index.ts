@@ -2435,6 +2435,8 @@ export type SubmitKnowledgeCandidatesResult =
       duplicate?: true;
       request: KnowledgeCandidateRequest;
       candidates: KnowledgeCandidate[];
+      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551); `overlaps` is then not exhaustive. */
+      overlapScan?: Completeness;
       redactions?: RedactionSummary;
       next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
     }
@@ -3434,6 +3436,8 @@ export interface AgentReviewContext {
   existingKnowledgeOmitted?: number;
   truncated: boolean;
   hint: string;
+  /** Partial when an overlap comparison of this page (live for decisions, at submission for candidates) left records unread (#551). */
+  overlapScan?: Completeness;
 }
 
 export type AgentReviewRejectedReason =

@@ -48,7 +48,10 @@ function walkPages(read, idOf) {
 
 /** 1 when a result says it did not read everything: the shipped legacy flags, or `completeness.state` of the contract. */
 function partialOf(result) {
-  return result?.completeness?.state === "partial" || result?.appliesToScanTruncated || result?.existingKnowledgeOmitted
+  return result?.completeness?.state === "partial" ||
+    result?.overlapScan?.state === "partial" ||
+    result?.appliesToScanTruncated ||
+    result?.existingKnowledgeOmitted
     ? 1
     : 0;
 }

@@ -129,16 +129,6 @@
       }
     },
     "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 1
-      },
-      "S": {},
-      "M": {
-        "both_missed": 1
-      }
-    },
     "removedIn": "2/3"
   },
   "outstanding.selectAll": {

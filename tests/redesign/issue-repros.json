@@ -38,9 +38,8 @@
     "issue": 551,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-551.test.ts",
-    "name": "#551: the candidate overlap check finds the oldest duplicate or says it is partial",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-551.test.ts",
+    "name": "#551: the candidate overlap check finds the oldest duplicate or says it is partial"
   },
   {
     "issue": 657,
