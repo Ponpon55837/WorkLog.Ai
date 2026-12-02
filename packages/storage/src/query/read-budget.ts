@@ -3,6 +3,8 @@ import type { ReadProbeTotals } from "./read-probe.js";
 export interface ReadBudget {
   readonly rowsPerItem: number;
   readonly rowsFixed: number;
+  /** Rows per merged partition: the one head row a lazy merge reads from each partition it does not take a row from. */
+  readonly rowsPerPartition?: number;
   readonly bytesPerItem: number;
   readonly bytesFixed: number;
 }
@@ -35,10 +37,32 @@ export const READ_BUDGETS = {
   // bytes for 10 items at 40 and 400 Sessions of history; times 1.5. (The fixture's Knowledge has no appliesTo, so the
   // staleness read of later Sessions, a window of its own, is not part of this path.)
   "agentReview.reviewedKnowledge": { rowsPerItem: 2, rowsFixed: 18, bytesPerItem: 500, bytesFixed: 1400 },
-  // A later page of the timeline stream of one tracked project: per item a stream row. Fixed: the project list, the
-  // database id and up to one look-ahead row per source (four per project); links among the page's Sessions. Measured
-  // 13 rows and 1,646 bytes for 10 items at 40 and 400 Sessions; times 1.5.
-  timeline: { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 150, bytesFixed: 1000 },
+  // A later page of every tracked project's pending candidates (the fixture's five). Per item a
+  // candidate row; per partition (project) its head row, its tracked-project row and its exact total. Fixed: the
+  // database id and the look-ahead row. Measured 27 rows and 3,318 bytes for 10 items and 5 projects at 40 and 400
+  // candidates (a page per project, the merge before C2, read 63 rows); times 1.5 on the fixed part.
+  "candidates.list (all projects)": {
+    rowsPerItem: 1,
+    rowsPerPartition: 3,
+    rowsFixed: 4,
+    bytesPerItem: 300,
+    bytesFixed: 2000,
+  },
+  // A later page of every tracked project's standing Agent verdicts: per item the verdict row and its Knowledge row; per
+  // partition its head row, its tracked-project row and its exact total. Measured 37 rows and 4,969 bytes for 10 items
+  // and 5 projects (73 rows with a page per project); times 1.5 on the fixed part.
+  "agentReview.reviewedKnowledge (all projects)": {
+    rowsPerItem: 2,
+    rowsPerPartition: 3,
+    rowsFixed: 4,
+    bytesPerItem: 500,
+    bytesFixed: 2500,
+  },
+  // A later page of the timeline stream of every tracked project: per item a stream row; per partition (four sources
+  // per project) at most one head row; fixed the project list, the database id, the look-ahead row and links among the
+  // page's Sessions. Measured 21 rows and 3,066 bytes for 10 items and 20 partitions at 40 and 400 Sessions (57 rows
+  // with a page per partition); times 1.5 on the fixed part.
+  timeline: { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 
@@ -54,9 +78,10 @@ export function budgetViolation(
   name: ReadPathName,
   items: number,
   totals: Pick<ReadProbeTotals, "rows" | "bytes">,
+  partitions = 1,
 ): ReadBudgetViolation | undefined {
   const budget: ReadBudget = READ_BUDGETS[name];
-  const allowedRows = items * budget.rowsPerItem + budget.rowsFixed;
+  const allowedRows = items * budget.rowsPerItem + budget.rowsFixed + partitions * (budget.rowsPerPartition ?? 0);
   const allowedBytes = items * budget.bytesPerItem + budget.bytesFixed;
   const violation: ReadBudgetViolation = {};
   if (totals.rows > allowedRows) violation.rows = { used: totals.rows, allowed: allowedRows };

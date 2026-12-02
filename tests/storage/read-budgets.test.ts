@@ -44,7 +44,7 @@ describe("read budgets", () => {
         const totals = runs.get(path.name);
         expect(totals?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
         expect(
-          budgetViolation(path.name as ReadPathName, path.items, totals ?? { rows: 0, bytes: 0 }),
+          budgetViolation(path.name as ReadPathName, path.items, totals ?? { rows: 0, bytes: 0 }, path.partitions),
           `${path.name} (${label})`,
         ).toBeUndefined();
       }

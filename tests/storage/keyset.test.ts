@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   cursorForRow,
   finishKeyset,
+  mergeInKeyOrder,
   planKeyset,
   runKeyset,
   type KeysetColumn,
@@ -102,6 +103,41 @@ describe("keyset helper", () => {
     const rows = walk(db, spec, pageSize);
     expect(rows.map((row) => row.id)).toEqual(expected.map((row) => row.id));
     expect(new Set(rows.map((row) => row.id)).size).toBe(1000);
+  });
+
+  it("merges partitions lazily: a page plus one head per partition, every iterator closed", () => {
+    const pulled: number[] = [];
+    const closed: number[] = [];
+    const partition = (index: number, values: number[]): Iterator<number> => {
+      let position = 0;
+      return {
+        next: () => {
+          if (position >= values.length) return { done: true, value: undefined };
+          pulled.push(index);
+          return { done: false, value: values[position++]! };
+        },
+        return: () => {
+          closed.push(index);
+          return { done: true, value: undefined };
+        },
+      };
+    };
+    const descending = (a: number, b: number) => b - a;
+    const sources = [
+      partition(0, [90, 80, 70, 60, 50]),
+      partition(1, [85, 20, 10]),
+      partition(2, []),
+      partition(3, [95, 5]),
+    ];
+    expect(mergeInKeyOrder(sources, descending, 4)).toEqual([95, 90, 85, 80]);
+    // Three heads, then one row after each of the first three taken (none after the last).
+    expect(pulled).toHaveLength(3 + 3);
+    expect(closed.sort()).toEqual([0, 1, 2, 3]);
+    pulled.length = 0;
+    closed.length = 0;
+    expect(mergeInKeyOrder([partition(0, [3, 2]), partition(1, [1])], descending, 10)).toEqual([3, 2, 1]);
+    expect(mergeInKeyOrder([partition(0, [3])], descending, 0)).toEqual([]);
+    expect(closed.sort()).toEqual([0, 0, 1]);
   });
 
   it("does not skip or repeat rows tied on every non-unique column", () => {

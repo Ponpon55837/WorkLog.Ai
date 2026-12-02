@@ -308,7 +308,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 
 每個案例先暖機一次，再量 median 與 p90；另外在一次不計時的執行中用讀取探針（`packages/storage/src/query/read-probe.ts`）記錄從 SQLite 回到 Node.js 的列數與位元組。以 `LIMIT` 結尾、查詢計畫卻要先把所有符合的列放進暫存 B-tree 排序（`USE TEMP B-TREE FOR ORDER BY`）的頁面讀取，探針會不帶 `LIMIT` 再數一次符合的列，把超出頁面的部分（`sortedRows`）也算進列數，因為 SQLite 為了找出這一頁讀過它們；`COUNT(*) OVER ()` 這類視窗總數也屬此類。只排序索引前綴相同列的計畫（`RIGHT PART OF`、`LAST n TERMS OF`）會在 `LIMIT` 停下，不計入。聚合（如精確總數的 `COUNT(*)`）與沒有 `LIMIT` 的掃描仍只算回傳的列，靠成長比門檻把關。`--check` 套用下列門檻，失敗的案例會重量一次：
 
-1. **列數與位元組**：有 `READ_BUDGETS` 項目的路徑（`packages/storage/src/query/read-budget.ts`），列數與位元組不得超過「頁面大小 × 常數 ＋ 常數」。常數取 S 級實測值的 1.5 倍。
+1. **列數與位元組**：有 `READ_BUDGETS` 項目的路徑（`packages/storage/src/query/read-budget.ts`），列數與位元組不得超過「頁面大小 × 常數 ＋ 常數」；合併多個分割區（每個追蹤中的專案，時間軸再乘四個來源）的路徑另加「分割區數 × 常數」（`rowsPerPartition`，惰性合併從每個分割區最多多讀一列）。常數取 S 級實測值的 1.5 倍。讀取預算測試（`tests/storage/read-budgets.test.ts`）的資料除了主專案，還有四個固定大小的追蹤中專案，`candidates.list (all projects)`、`agentReview.reviewedKnowledge (all projects)` 與 `timeline` 因此量的是跨專案的合併。
 2. **成長比**：L 對 S（資料量 20 倍）的 p90 不得超過 3 倍；只跑 S 與 M 時，M 對 S（4 倍）不得超過 2 倍。低於 2 ms 的 p90 以 2 ms 計。
 3. **列數成長**：沒有 `READ_BUDGETS` 項目的案例，L（或 M）的列數不得超過 S 的 1.2 倍加 10。
 4. **寫入成本**：最大資料量下，`finalizeSession` 的交易 p90 不得超過 50 ms。

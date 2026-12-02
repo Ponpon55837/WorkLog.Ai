@@ -185,9 +185,72 @@ function compareKeys<Row>(spec: KeysetSpec<Row>): (a: Row, b: Row) => number {
 }
 
 /**
+ * Merges partitions that each yield rows in key order, lazily: it keeps one head row per partition and takes the
+ * smallest until `limit` rows are taken, so it pulls at most `limit` rows plus one head per partition and never sorts.
+ * Every iterator is closed before it returns, which resets its statement.
+ */
+export function mergeInKeyOrder<Row>(
+  partitions: ReadonlyArray<Iterator<Row>>,
+  compare: (a: Row, b: Row) => number,
+  limit: number,
+): Row[] {
+  const heads: Array<{ row: Row; source: Iterator<Row> }> = [];
+  const up = (index: number) => {
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (compare(heads[index]!.row, heads[parent]!.row) >= 0) break;
+      [heads[index], heads[parent]] = [heads[parent]!, heads[index]!];
+      index = parent;
+    }
+  };
+  const down = (index: number) => {
+    for (;;) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      let smallest = index;
+      if (left < heads.length && compare(heads[left]!.row, heads[smallest]!.row) < 0) smallest = left;
+      if (right < heads.length && compare(heads[right]!.row, heads[smallest]!.row) < 0) smallest = right;
+      if (smallest === index) return;
+      [heads[index], heads[smallest]] = [heads[smallest]!, heads[index]!];
+      index = smallest;
+    }
+  };
+  const rows: Row[] = [];
+  try {
+    if (limit > 0) {
+      for (const source of partitions) {
+        const first = source.next();
+        if (!first.done) {
+          heads.push({ row: first.value, source });
+          up(heads.length - 1);
+        }
+      }
+    }
+    while (rows.length < limit && heads.length > 0) {
+      const top = heads[0]!;
+      rows.push(top.row);
+      const next = rows.length < limit ? top.source.next() : { done: true as const, value: undefined };
+      if (next.done) {
+        const last = heads.pop()!;
+        if (heads.length > 0) {
+          heads[0] = last;
+          down(0);
+        }
+      } else {
+        top.row = next.value;
+        down(0);
+      }
+    }
+    return rows;
+  } finally {
+    for (const source of partitions) source.return?.();
+  }
+}
+
+/**
  * One keyset list read from several partitions (for example one per tracked project), each through its own index in key
- * order. Every partition gives at most a page and its look-ahead row; the merged rows are cut to one page, so the cost
- * follows the page size times the partition count, not the history.
+ * order and its own statement. The partitions are merged lazily (`mergeInKeyOrder`), so a page reads the page, its
+ * look-ahead row and one head row per partition, not the history and not a page per partition.
  */
 export function runKeysetMerged<Row, Partition>(
   db: DatabaseSync,
@@ -200,13 +263,11 @@ export function runKeysetMerged<Row, Partition>(
   const scope = knownScope ?? { databaseId: readDatabaseId(db) };
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
-  const rows: Row[] = [];
-  for (const partition of partitions) {
+  const sources = partitions.map((partition) => {
     const { sql, parameters } = build(plan, partition);
-    rows.push(...(db.prepare(sql).all(...parameters, plan.fetchLimit) as Row[]));
-  }
-  rows.sort(compareKeys(spec));
-  return finishKeyset(spec, plan, rows.slice(0, plan.fetchLimit), request, scope);
+    return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
+  });
+  return finishKeyset(spec, plan, mergeInKeyOrder(sources, compareKeys(spec), plan.fetchLimit), request, scope);
 }
 
 /** The defined option values only, so a filter hashes the same however a caller spelled the absent ones. */

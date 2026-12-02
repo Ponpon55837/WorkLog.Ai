@@ -13,6 +13,13 @@ const TIMELINE_RANGE = { from: "2025-12-31", to: "2026-01-02" };
  * length on every platform, so the probe measures the same bytes everywhere.
  */
 export const READ_BUDGET_ROOT_LENGTH = 96;
+/**
+ * Tracked projects beside "Apiary", each with a little more than a page of Sessions in the timeline range, pending
+ * candidates and Agent verdicts at the newest times. An all-projects list reads one partition per project, so these
+ * make a merge that read a page from every partition show in the rows.
+ */
+export const READ_BUDGET_SIBLING_PROJECTS = 4;
+const SIBLING_ROWS = READ_BUDGET_PAGE_SIZE + 2;
 
 export interface ReadBudgetFixture {
   store: WorkIntelligenceStore;
@@ -25,7 +32,11 @@ export interface ReadBudgetFixture {
   candidateCursor: string;
   /** The second page of the Agent-reviewed Knowledge list. */
   reviewedKnowledgeCursor: string;
-  /** The second page of the timeline stream over the days of the history's Sessions. */
+  /** The second page of the pending candidate list of every tracked project. */
+  allCandidateCursor: string;
+  /** The second page of the Agent-reviewed Knowledge list of every tracked project. */
+  allReviewedKnowledgeCursor: string;
+  /** The second page of the timeline stream of every tracked project over the days of the history's Sessions. */
   timelineCursor: string;
   close(): void;
 }
@@ -33,8 +44,13 @@ export interface ReadBudgetFixture {
 export interface ReadBudgetPath {
   name: string;
   items: number;
+  /** Partitions an all-projects read merges (one per tracked project and source); 1 for one partition. */
+  partitions?: number;
   run(fixture: ReadBudgetFixture): unknown;
 }
+
+const TRACKED_PROJECTS = 1 + READ_BUDGET_SIBLING_PROJECTS;
+const TIMELINE_SOURCES = 4;
 
 export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number })[] = [
   {
@@ -138,8 +154,23 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
       }),
   },
   {
+    name: "candidates.list (all projects)",
+    items: READ_BUDGET_PAGE_SIZE,
+    partitions: TRACKED_PROJECTS,
+    run: ({ store, allCandidateCursor }) =>
+      store.listKnowledgeCandidates({ limit: READ_BUDGET_PAGE_SIZE, cursor: allCandidateCursor }),
+  },
+  {
+    name: "agentReview.reviewedKnowledge (all projects)",
+    items: READ_BUDGET_PAGE_SIZE,
+    partitions: TRACKED_PROJECTS,
+    run: ({ store, allReviewedKnowledgeCursor }) =>
+      store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE, cursor: allReviewedKnowledgeCursor }),
+  },
+  {
     name: "timeline",
     items: READ_BUDGET_PAGE_SIZE,
+    partitions: TRACKED_PROJECTS * TIMELINE_SOURCES,
     run: ({ store, timelineCursor }) =>
       store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE, cursor: timelineCursor }),
   },
@@ -150,7 +181,16 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
   },
 ];
 
-/** Builds one tracked project whose history size is `history` Sessions, with Knowledge, Outstanding items and Agent reads in proportion. */
+function secondPageCursor(result: { outcome: string; completeness?: { state: string; nextCursor?: string } }): string {
+  const cursor = result.completeness?.state === "partial" ? result.completeness.nextCursor : undefined;
+  if (!cursor) throw new Error(`Expected a second page of ${result.outcome}`);
+  return cursor;
+}
+
+/**
+ * Builds the tracked project "Apiary" whose history size is `history` Sessions, with Knowledge, Outstanding items and
+ * Agent reads in proportion, and the sibling projects of a fixed size beside it.
+ */
 export function createReadBudgetFixture(history: number): ReadBudgetFixture {
   const base = mkdtempSync(join(tmpdir(), "wi-rb-"));
   const padding = READ_BUDGET_ROOT_LENGTH - base.length - 1;
@@ -305,6 +345,63 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     addReviewRequest.run(key, project.id, key, at, at);
     addReviewItem.run(`${key}-item`, key, project.id, knowledgeId, at);
   });
+  const reviewedCount = reviewedIds.length;
+  for (let sibling = 1; sibling <= READ_BUDGET_SIBLING_PROJECTS; sibling += 1) {
+    const siblingRoot = join(base, `${sibling}`.padEnd(padding, "s"));
+    mkdirSync(siblingRoot);
+    const siblingProject = store.addProject(`Apiary ${sibling}`, siblingRoot);
+    store.updateProject(siblingProject.id, { status: "tracked" });
+    for (let index = 0; index < SIBLING_ROWS; index += 1) {
+      const result = store.finalizeSession({
+        projectRoot: siblingRoot,
+        idempotencyKey: `budget-sibling-${sibling}-${index}`,
+        title: `Sibling ${sibling} session ${index}`,
+        summary: "Synthetic sibling Session.",
+        // Interleaved with the newest Apiary Sessions, a millisecond apart per project.
+        completedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, Math.max(0, history - 1 - index)) + sibling).toISOString(),
+        workSummary: { outcomes: ["Outcome"], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "passed", summary: "synthetic" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected finalize");
+      const reviewed = store.recordKnowledge({
+        projectRoot: siblingRoot,
+        idempotencyKey: `budget-sibling-${sibling}-knowledge-${index}`,
+        kind: "gotcha",
+        title: `Sibling ${sibling} reviewed knowledge ${index}`,
+        body: "Synthetic sibling knowledge the Agent confirmed.",
+      });
+      if (reviewed.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+      const key = `budget-sibling-${sibling}-review-${index}`;
+      const at = new Date(Date.UTC(2026, 3, 1, 0, 0, Math.max(0, reviewedCount - 1 - index)) + sibling).toISOString();
+      addReviewRequest.run(key, siblingProject.id, key, at, at);
+      addReviewItem.run(`${key}-item`, key, siblingProject.id, reviewed.knowledge.id, at);
+    }
+    store.databaseHandle
+      .prepare(
+        `UPDATE knowledge SET created_at = '2025-01-01T00:00:00.000Z', updated_at = '2025-01-01T00:00:00.000Z'
+         WHERE project_id = ?`,
+      )
+      .run(siblingProject.id);
+    store.databaseHandle
+      .prepare(
+        `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at)
+         VALUES (?, ?, 'completed', '2026-03-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z')`,
+      )
+      .run(`budget-sibling-${sibling}-request`, siblingProject.id);
+    const addSiblingCandidate = store.databaseHandle.prepare(
+      `INSERT INTO knowledge_candidates (id, request_id, project_id, kind, title, body, rationale, status, created_at)
+       VALUES (?, ?, ?, 'gotcha', ?, 'Synthetic sibling candidate body.', 'Synthetic.', 'proposed', ?)`,
+    );
+    for (let index = 0; index < SIBLING_ROWS; index += 1)
+      addSiblingCandidate.run(
+        `budget-sibling-${sibling}-candidate-${index}`,
+        `budget-sibling-${sibling}-request`,
+        siblingProject.id,
+        `Sibling ${sibling} candidate ${index}`,
+        new Date(Date.UTC(2026, 2, 2, 0, 0, Math.max(0, history - 1 - index)) + sibling).toISOString(),
+      );
+  }
   const firstReviewed = store.listAgentReviewedKnowledge({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE });
   const reviewedKnowledgeCursor =
     firstReviewed.outcome === "agent_reviewed_knowledge" &&
@@ -347,6 +444,10 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       ? firstCandidates.completeness.nextCursor
       : undefined;
   if (!candidateCursor) throw new Error("Expected a second candidate page");
+  const allCandidateCursor = secondPageCursor(store.listKnowledgeCandidates({ limit: READ_BUDGET_PAGE_SIZE }));
+  const allReviewedKnowledgeCursor = secondPageCursor(
+    store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE }),
+  );
   return {
     store,
     root,
@@ -356,6 +457,8 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     historyKnowledgeId,
     candidateCursor,
     reviewedKnowledgeCursor,
+    allCandidateCursor,
+    allReviewedKnowledgeCursor,
     timelineCursor,
     close() {
       store.close();

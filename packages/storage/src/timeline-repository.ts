@@ -14,6 +14,7 @@ import { dayBucketsJson } from "./query/calendar-range.js";
 import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 import {
   finishKeyset,
+  mergeInKeyOrder,
   planKeyset,
   readDatabaseId,
   type KeysetPlan,
@@ -91,6 +92,7 @@ const SPECS = {
   f: streamSpec("f.occurred_at", "f", "f.id"),
   c: streamSpec("k.created_at", "c", "k.id"),
 } as const;
+const SOURCES = ["s", "r", "f", "c"] as const;
 
 /**
  * Each source of one project, in key order through its own index:
@@ -166,8 +168,8 @@ export class TimelineRepository {
 
   /**
    * One page of the merged stream of Sessions and Knowledge events in the range, newest first. Every source of every
-   * project gives at most a page and its look-ahead row and the rows are merged here, so a page costs the page size
-   * times sources times projects, not the range.
+   * project is walked through its own index and merged lazily, so a page reads the page, its look-ahead row and one
+   * head row per source and project, not the range.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
     const { boundaries } = options;
@@ -184,20 +186,23 @@ export class TimelineRepository {
         timeZone: boundaries.timeZone,
       },
     };
-    const rows: StreamRow[] = [];
-    let readPlan: KeysetPlan | undefined;
-    for (const source of ["s", "r", "f", "c"] as const) {
+    const plans: KeysetPlan[] = [];
+    for (const source of SOURCES) {
       const plan = planKeyset(SPECS[source], request, scope);
       if ("outcome" in plan) return plan;
-      readPlan = plan;
-      const statement = this.db.prepare(sourceSql(source, plan));
-      for (const projectId of options.projectIds) {
-        const parameters: SQLInputValue[] = [projectId, start, end, ...plan.whereParameters, plan.fetchLimit];
-        rows.push(...(statement.all(...parameters) as StreamRow[]));
-      }
+      plans.push(plan);
     }
-    rows.sort(compareStream);
-    const page = finishKeyset(SPECS.s, readPlan!, rows.slice(0, readPlan!.fetchLimit), request, scope);
+    // One statement per source and project, each walking its index; the merge pulls only the rows the page takes.
+    const partitions = SOURCES.flatMap((source, index) =>
+      options.projectIds.map((projectId) => {
+        const plan = plans[index]!;
+        const parameters: SQLInputValue[] = [projectId, start, end, ...plan.whereParameters, plan.fetchLimit];
+        return this.db.prepare(sourceSql(source, plan)).iterate(...parameters) as Iterator<StreamRow>;
+      }),
+    );
+    const readPlan = plans[0]!;
+    const rows = mergeInKeyOrder(partitions, compareStream, readPlan.fetchLimit);
+    const page = finishKeyset(SPECS.s, readPlan, rows, request, scope);
     const sessions = page.items.filter((row) => row.source === "s").map(toSession);
     const knowledgeEvents = page.items.filter((row) => row.source !== "s").map(toEvent);
     return {
