@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   KNOWLEDGE_BY_CREATED,
@@ -8,7 +9,7 @@ import {
   WALK_KEY_COLUMNS,
 } from "../../packages/storage/src/query/keyset-specs.js";
 
-const sourceRoot = new URL("../../packages/storage/src/", import.meta.url).pathname;
+const sourceRoot = fileURLToPath(new URL("../../packages/storage/src/", import.meta.url));
 
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
