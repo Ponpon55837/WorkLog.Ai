@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -85,7 +86,8 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
     .prepare(
       `SELECT s.id, s.project_id, s.completed_at,
          COALESCE(
-           (SELECT SUM(d.review_status = 'confirmed') FROM session_decisions d WHERE d.session_id = s.id),
+           (SELECT SUM(d.review_status = 'confirmed') FROM session_decisions d
+            WHERE d.session_id = s.id AND ${LIVE_DECISION_SQL("d")}),
            ${LEGACY_DECISION_COUNT}
          ) AS confirmed_decisions,
          (

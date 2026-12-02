@@ -78,9 +78,8 @@
     "issue": 661,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-661.test.ts",
-    "name": "#661: a reworded summary keeps the decision a person already confirmed",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-661.test.ts",
+    "name": "#661: a reworded summary keeps the decision a person already confirmed"
   },
   {
     "issue": 662,

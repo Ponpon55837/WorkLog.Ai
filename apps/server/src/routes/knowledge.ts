@@ -176,6 +176,7 @@ export const knowledgeRoutes: Route[] = [
       ({ url }) => ({
         projectRoot: textParam(url, "projectRoot"),
         status: url.searchParams.get("status") || undefined,
+        retired: url.searchParams.get("retired") || undefined,
         limit: url.searchParams.get("limit") || undefined,
       }),
       ({ store }, data) => store.listSessionDecisions(data),

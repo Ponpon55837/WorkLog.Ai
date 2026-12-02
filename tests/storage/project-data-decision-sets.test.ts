@@ -91,7 +91,7 @@ function layout(
 ): Array<{ id: string; text: string; position: number }> {
   return read(
     store,
-    "SELECT id, text, position FROM session_decisions WHERE session_id = ? ORDER BY position",
+    "SELECT id, text, position FROM session_decisions WHERE session_id = ? AND retired_at IS NULL ORDER BY position",
     sessionId,
   );
 }
@@ -448,8 +448,24 @@ describe("decision sets on import", () => {
     expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["m0", "x1"]);
   });
 
-  it("deletes the attention preference of a replaced decision", () => {
-    const machines = staleMachines();
+  it("deletes the attention preference of a replaced unreviewed decision and keeps a retired one's", () => {
+    const machines = createMachines();
+    setDecisions(machines.a, machines, [d("w0", "W0", "pending"), ...staleLocal.slice(1)], texts(rewritten), OLD);
+    setDecisions(machines.b, machines, rewritten, texts(rewritten), OLD);
+    insert(
+      machines.a,
+      "attention_preferences",
+      row("attention_preferences", {
+        id: "preference-w1",
+        project_id: machines.projectId,
+        kind: "decision",
+        source_id: "w1",
+        source_revision: "r1",
+        state: "hidden",
+        revision: 1,
+        updated_at: OLD,
+      }),
+    );
     insert(
       machines.a,
       "attention_preferences",
@@ -467,7 +483,8 @@ describe("decision sets on import", () => {
 
     machines.a.importProjectData(fileOf(machines, "b", "merge"));
 
-    expect(read(machines.a, "SELECT id FROM attention_preferences")).toEqual([]);
+    expect(read(machines.a, "SELECT id FROM attention_preferences")).toEqual([{ id: "preference-w1" }]);
+    expect(read(machines.a, "SELECT id FROM session_decisions WHERE retired_at IS NOT NULL")).toEqual([{ id: "w1" }]);
   });
 
   it("keeps today's conflicts when neither side matches the summary, and removes nothing for an empty file set", () => {

@@ -57,6 +57,7 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { isLiveDecision } from "./query/validity.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
@@ -1914,6 +1915,29 @@ function compareVoidState(
   return localAt === undefined || versionTime(importedAt) > versionTime(localAt) ? "update" : "keep";
 }
 
+const DECISION_REVIEW_COLUMNS = [
+  "review_status",
+  "reviewed_at",
+  "knowledge_id",
+  "reviewed_by",
+  "review_reason",
+  "review_request_id",
+] as const;
+
+/** An imported pending copy never clears a verdict this machine holds. */
+function keepLocalVerdict(current: ProjectDataRow, row: ProjectDataRow): void {
+  const localVerdict =
+    current.review_status !== "pending" ||
+    (current.knowledge_id ?? null) !== null ||
+    (current.review_request_id ?? null) !== null;
+  const importedVerdict =
+    row.review_status !== "pending" ||
+    (projectDataColumnValue("session_decisions", row, "knowledge_id") ?? null) !== null ||
+    (projectDataColumnValue("session_decisions", row, "review_request_id") ?? null) !== null;
+  if (!localVerdict || importedVerdict) return;
+  for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2560,6 +2584,11 @@ function makePlan(
         }
         continue;
       }
+      if (current && table === "session_decisions" && decisionSets.localStateIds.has(id)) {
+        // The local Session stays, so whether this decision is still in its summary stays local too.
+        row.retired_at = current.retired_at ?? null;
+        if (!isLiveDecision(current)) row.position = current.position ?? null;
+      }
       if (current) {
         const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
         planExistingRow(
@@ -2568,10 +2597,11 @@ function makePlan(
           moved ? { ...current, position: row.position ?? null } : current,
           row,
           strategy,
-          moved
-            ? (rowTable, plannedRow, disposition, reason, category) =>
-                addPlan(rowTable, plannedRow, disposition === "skip" ? "update" : disposition, reason, category)
-            : addPlan,
+          (rowTable, plannedRow, disposition, reason, category) => {
+            // An update that would put a reviewed decision back to pending keeps the local review fields.
+            if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(current, plannedRow);
+            addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
+          },
           importedSessionCompletedAt,
           (projectId) => {
             conventionsWithdrawn += 1;
@@ -2680,6 +2710,7 @@ function makePlan(
       autoRemaps,
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
+      retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
     },
   });
   return {
@@ -2698,7 +2729,10 @@ function makePlan(
     pageVersionRenumbers: renumbering.localRenumbers,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
-    replacedLocal: decisionSets.removeIds.length > 0 ? { session_decisions: decisionSets.removeIds.length } : {},
+    replacedLocal:
+      decisionSets.removeIds.length + decisionSets.retireIds.size > 0
+        ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
+        : {},
     conventionsWithdrawn,
   };
 }
@@ -2908,7 +2942,7 @@ export class ProjectDataTransferService {
       const changed = planWritesData(plan);
       if (changed && !planned.backedUp) return undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets);
+      applyDecisionSets(this.db, plan.decisionSets, nowIso());
       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
       const updateStatements = new Map<ProjectDataTable, InsertStatement>();
       for (const table of TABLE_ORDER) {

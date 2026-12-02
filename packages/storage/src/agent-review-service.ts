@@ -65,6 +65,7 @@ import { toDecision, type SessionDecisionRow } from "./session-decision-service.
 import { toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -217,7 +218,7 @@ function notOverturned(kind: AgentReviewItemKind, alias: string): string {
 
 function decisionWhere(projectRef: string): string {
   return `d.project_id = ${projectRef} AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
-      AND s.voided_at IS NULL ${notOverturned("decision", "d")}`;
+      AND ${LIVE_DECISION_SQL("d")} AND s.voided_at IS NULL ${notOverturned("decision", "d")}`;
 }
 
 function candidateWhere(projectRef: string): string {
@@ -1491,7 +1492,8 @@ export class AgentReviewService {
         `SELECT session_id, id, text FROM (
            SELECT session_id, id, text, position,
                   ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY position) AS rank
-           FROM session_decisions WHERE session_id IN (SELECT value FROM json_each(?))
+           FROM session_decisions d
+           WHERE d.session_id IN (SELECT value FROM json_each(?)) AND ${LIVE_DECISION_SQL("d")}
          ) WHERE rank <= ? ORDER BY session_id, position`,
       )
       .all(JSON.stringify(sessionIds), SIBLING_DECISIONS_SHOWN + 1 + excluded) as SiblingDecisionRow[];

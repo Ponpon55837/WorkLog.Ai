@@ -764,7 +764,8 @@
     "draftCopied": "Draft copied.",
     "copyDraftManually": "The clipboard is unavailable. Select the text below and copy it by hand.",
     "draftTextLabel": "Draft text",
-    "cannotMatchSections": "Section titles are duplicated, or a section cannot be found in version {version}, so the draft was not merged. Copy the draft, then compare it with the latest version section by section."
+    "cannotMatchSections": "Section titles are duplicated, or a section cannot be found in version {version}, so the draft was not merged. Copy the draft, then compare it with the latest version section by section.",
+    "decisionNoLongerInSummary": "No longer in the summary"
   },
   "labels": {
     "agent": "Agent",
@@ -1652,7 +1653,10 @@
     "verificationGaps": "Not verified",
     "verificationGapsHint": "Optional, passed or failed only. One item per line: what was not verified and why.",
     "verificationGapsLimits": "Up to {items} gaps, {length} characters each.",
-    "partiallyVerifiedNote": "Coverage when this Session finished; a later Session may have verified it."
+    "partiallyVerifiedNote": "Coverage when this Session finished; a later Session may have verified it.",
+    "retiredDecisions": "Decisions no longer in the Session summary",
+    "retiredDecisionsHint": "A later rewrite of the summary no longer contains these decisions. Your review, or an Agent's, is kept here.",
+    "retiredDecisionsList": "Decisions no longer in the Session summary list"
   },
   "sessions": {
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",

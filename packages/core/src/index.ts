@@ -295,6 +295,8 @@ export interface SessionDecisionRecord {
   reviewedBy?: ReviewActor;
   reviewReason?: string;
   reviewRequestId?: string;
+  /** Set when a rewrite of the Session summary no longer contains this reviewed decision; the verdict is kept. */
+  retiredAt?: string;
   sessionTitle?: string;
   sessionCompletedAt?: string;
 }
@@ -435,6 +437,8 @@ export type ResolveOutstandingItemsResult =
 export interface ListSessionDecisionsInput {
   projectRoot?: string;
   status?: "pending" | "all" | "agent_reviewed";
+  /** Decisions no longer in their Session summary: left out by default. */
+  retired?: "exclude" | "include" | "only";
   limit?: number;
 }
 

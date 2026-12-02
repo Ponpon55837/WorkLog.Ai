@@ -225,6 +225,9 @@ watch(decisions, settleFocus, { flush: "post" });
               @update:model-value="selectItem(item.id, $event)"
             />
             <UiLabel tone="attention">{{ t("knowledge.agentAutonomousDecisions") }}</UiLabel>
+            <UiLabel v-if="item.retiredAt" tone="neutral" data-testid="agent-decision-retired">{{
+              t("knowledge.decisionNoLongerInSummary")
+            }}</UiLabel>
             <span>{{
               projectsStore.projects.find((project) => project.id === item.projectId)?.name ??
               t("knowledge.trackedProjectFallback")

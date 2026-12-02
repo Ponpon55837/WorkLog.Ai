@@ -18,6 +18,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -349,7 +350,8 @@ export class AttentionService {
     } else if (kind === "decision") {
       sql = `SELECT d.id AS source_id, d.project_id, p.name AS project_name, substr(d.text,1,500) AS title, 'pending' AS reason, 1 AS count, s.completed_at AS updated_at, COUNT(*) OVER () AS total
         FROM session_decisions d JOIN sessions s ON s.id = d.session_id JOIN projects p ON p.id = d.project_id
-        WHERE p.status = 'tracked' AND s.voided_at IS NULL AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' ${scope}
+        WHERE p.status = 'tracked' AND s.voided_at IS NULL AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
+          AND ${LIVE_DECISION_SQL("d")} ${scope}
         ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else {
       const pending = kind === "outstanding";

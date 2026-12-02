@@ -453,6 +453,7 @@ export const contextQuerySchema = z.object({
 export const sessionDecisionListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   status: z.enum(["pending", "all", "agent_reviewed"]).default("pending"),
+  retired: z.enum(["exclude", "include", "only"]).default("exclude"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 

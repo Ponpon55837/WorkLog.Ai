@@ -133,4 +133,22 @@ describe("AgentDecisionReviewBox", () => {
     expect(html).not.toContain(t("knowledge.selectAllDecisionsInList"));
     expect(html).not.toContain(t("common.confirm"));
   });
+
+  it("marks an Agent-reviewed decision that is no longer in its Session summary", async () => {
+    filter.value = "agent";
+    decisions.value = [
+      { ...decision("d1", "Still in the summary"), reviewStatus: "confirmed", reviewedBy: "agent" },
+      {
+        ...decision("d2", "Dropped from the summary"),
+        reviewStatus: "confirmed",
+        reviewedBy: "agent",
+        retiredAt: "2026-10-02T00:00:00.000Z",
+      },
+    ];
+
+    const [, live, retired] = (await render()).split('data-testid="agent-decision-item"');
+
+    expect(live).not.toContain('data-testid="agent-decision-retired"');
+    expect(retired).toContain(t("knowledge.decisionNoLongerInSummary"));
+  });
 });

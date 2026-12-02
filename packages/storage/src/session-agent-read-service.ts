@@ -41,6 +41,7 @@ import {
   type SessionDecisionRow as SessionDecisionDbRow,
 } from "./session-decision-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 export interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -305,7 +306,10 @@ export class SessionAgentReadService {
     if (selected.has("decisions"))
       result.decisions = (
         this.db
-          .prepare("SELECT * FROM session_decisions WHERE session_id = ? ORDER BY position ASC, id ASC")
+          .prepare(
+            `SELECT * FROM session_decisions d WHERE d.session_id = ? AND ${LIVE_DECISION_SQL("d")}
+             ORDER BY d.position ASC, d.id ASC`,
+          )
           .all(query.sessionId) as SessionDecisionDbRow[]
       ).map(toSessionDecision);
     if (selected.has("links")) result.links = this.dependencies.getSessionLinks(query.sessionId);
