@@ -14,3 +14,12 @@ export function LIVE_DECISION_SQL(alias: string): string {
 export function isLiveDecision(row: { retired_at?: StateValue }): boolean {
   return row.retired_at === null || row.retired_at === undefined;
 }
+
+/** A Knowledge confirmation or contradiction that still counts (`reversed_at` is set when a person withdraws it). */
+export function LIVE_FEEDBACK_SQL(alias: string): string {
+  return `${alias}.reversed_at IS NULL`;
+}
+
+export function isLiveFeedback(row: { reversed_at?: StateValue }): boolean {
+  return row.reversed_at === null || row.reversed_at === undefined;
+}

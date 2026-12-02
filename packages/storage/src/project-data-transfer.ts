@@ -57,7 +57,8 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { isLiveDecision } from "./query/validity.js";
+import { isLiveDecision, isLiveFeedback } from "./query/validity.js";
+import { settleReversedConfirmations } from "./knowledge-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
@@ -1925,6 +1926,19 @@ const DECISION_REVIEW_COLUMNS = [
 ] as const;
 
 /** An imported pending copy never clears a verdict this machine holds. */
+/**
+ * A withdrawn confirmation stays withdrawn on both computers, so this needs no clock: the row keeps the earlier
+ * withdrawal time of the two, and a file without the column never brings a local withdrawal back. Returns true when
+ * the rows differ only in that state and the row is planned here.
+ */
+function planFeedbackReversal(current: ProjectDataRow, row: ProjectDataRow, addPlan: AddPlan): boolean {
+  const reversals = [current, row].filter((side) => !isLiveFeedback(side)).map((side) => String(side.reversed_at));
+  row.reversed_at = reversals.length > 0 ? reversals.sort()[0]! : null;
+  if (!equalRows("knowledge_feedback", current, row, ["reversed_at"])) return false;
+  addPlan("knowledge_feedback", row, (current.reversed_at ?? null) === row.reversed_at ? "skip" : "update");
+  return true;
+}
+
 function keepLocalVerdict(current: ProjectDataRow, row: ProjectDataRow): void {
   const localVerdict =
     current.review_status !== "pending" ||
@@ -2589,6 +2603,7 @@ function makePlan(
         row.retired_at = current.retired_at ?? null;
         if (!isLiveDecision(current)) row.position = current.position ?? null;
       }
+      if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
       if (current) {
         const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
         planExistingRow(
@@ -2982,6 +2997,14 @@ export class ProjectDataTransferService {
       syncCurrentReportSummaries(
         this.db,
         written("report_summaries").map((entry) => entry.row),
+      );
+      settleReversedConfirmations(
+        this.db,
+        [
+          ...written("knowledge").map((entry) => String(entry.row.id)),
+          ...written("knowledge_feedback").map((entry) => String(entry.row.knowledge_id)),
+        ],
+        nowIso(),
       );
       markAddedPagesReviewed(
         this.db,

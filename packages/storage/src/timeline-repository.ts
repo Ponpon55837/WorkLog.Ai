@@ -8,6 +8,7 @@ import type {
 } from "@work-intelligence/core";
 import { localDayStartIso } from "@work-intelligence/shared";
 import { nextCalendarDate } from "./session-repository.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 export interface TimelineOptions {
   projectIds: readonly string[];
@@ -91,6 +92,7 @@ export class TimelineRepository {
                 f.occurred_at, f.session_id, NULL
          FROM knowledge_feedback f JOIN knowledge k ON k.id = f.knowledge_id
          WHERE f.project_id IN (SELECT value FROM json_each(?)) AND f.occurred_at >= ? AND f.occurred_at < ?
+           AND ${LIVE_FEEDBACK_SQL("f")}
          UNION ALL
          SELECT old.id, old.project_id, old.title, 'superseded', replacement.created_at, NULL, replacement.id
          FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id

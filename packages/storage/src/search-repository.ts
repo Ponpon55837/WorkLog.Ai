@@ -37,6 +37,7 @@ import { nextCalendarDate } from "./session-repository.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 type DocType = "session" | "knowledge";
 
@@ -988,9 +989,9 @@ export class SearchRepository {
                 SUM(kind <> 'contradicted') AS confirmed,
                 MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
                 MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM knowledge_feedback
-         WHERE knowledge_id IN (SELECT value FROM json_each(?))
-         GROUP BY knowledge_id`,
+         FROM knowledge_feedback f
+         WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}
+         GROUP BY f.knowledge_id`,
       )
       .all(JSON.stringify(knowledgeIds)) as Array<{
       knowledge_id: string;
