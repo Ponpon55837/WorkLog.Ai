@@ -27,6 +27,13 @@
       "phase": 3,
       "issue": "#612",
       "note": "Staleness reads the newest focused Sessions of the project"
+    },
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#612",
+      "onlyAt": "L",
+      "note": "Staleness reads the newest focused Sessions of the project; p90 0.83 ms at S, 6.77 ms at L on the CI runner (the 2 ms floor hides it at M)"
     }
   ],
   "graph (first page)": [

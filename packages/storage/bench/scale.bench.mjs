@@ -19,6 +19,8 @@ const exactCases = args
   ?.slice("--cases=".length)
   .split("|")
   .filter(Boolean);
+const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
+const REPORT_END = "=====END SCALE REPORT JSON=====";
 const reportArgument = args.find((argument) => argument.startsWith("--report="))?.slice("--report=".length);
 const runsArgument = Number(args.find((argument) => argument.startsWith("--runs="))?.slice("--runs=".length) ?? 15);
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -503,10 +505,22 @@ async function main() {
     ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
   }
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
-  writeFileSync(
-    reportPath,
-    `${JSON.stringify({ node: process.version, platform: process.platform, tiers, results, knownViolationsReported: reported, staleTimingEntries: staleTiming, failures }, null, 2)}\n`,
+  const reportJson = JSON.stringify(
+    {
+      node: process.version,
+      platform: process.platform,
+      tiers,
+      results,
+      knownViolationsReported: reported,
+      staleTimingEntries: staleTiming,
+      failures,
+    },
+    null,
+    2,
   );
+  writeFileSync(reportPath, `${reportJson}\n`);
+  // The report is also in the log, so a later run can be compared from job logs when artifacts cannot be downloaded.
+  console.log(`\n${REPORT_BEGIN}\n${reportJson}\n${REPORT_END}`);
   console.log(`\nReport written to ${reportPath}`);
   for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
   for (const message of staleTiming) console.log(`note: ${message}`);

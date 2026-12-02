@@ -1,0 +1,93 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { compareReports, parseReport } from "../../packages/storage/bench/scale-compare.mjs";
+
+const script = join(process.cwd(), "packages", "storage", "bench", "scale-compare.mjs");
+
+function report(overrides: { sP90?: number; lP90?: number; lRows?: number; violations?: string[] } = {}) {
+  const entry = (p90: number, rows: number) => ({
+    name: "recall",
+    p90Ms: p90,
+    medianMs: p90,
+    rows,
+    bytes: rows * 10,
+    statements: 2,
+  });
+  return {
+    tiers: ["S", "L"],
+    results: {
+      S: { cases: [entry(overrides.sP90 ?? 5, 20)], finalize: { p90Ms: 3 } },
+      L: { cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400)], finalize: { p90Ms: 8 } },
+    },
+    knownViolationsReported: (overrides.violations ?? []).map((gate) => ({ name: "recall", gate, detail: "" })),
+    failures: [],
+  };
+}
+
+describe("scale-compare", () => {
+  let directory = "";
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "wi-scale-compare-"));
+  });
+  afterEach(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const run = (before: unknown, after: unknown, extra: string[] = []) => {
+    writeFileSync(join(directory, "before.json"), JSON.stringify(before));
+    writeFileSync(join(directory, "after.json"), JSON.stringify(after));
+    return spawnSync(
+      process.execPath,
+      [script, join(directory, "before.json"), join(directory, "after.json"), ...extra],
+      { encoding: "utf8" },
+    );
+  };
+
+  it("passes when nothing regressed and reports fixed gates", () => {
+    const result = run(report({ violations: ["growth"] }), report({ lP90: 40, lRows: 300 }));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("gates fixed: 1");
+  });
+
+  it("exits non-zero on an injected p90 regression", () => {
+    const result = run(report(), report({ lP90: 80 }));
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("regressed 50 -> 80");
+  });
+
+  it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
+    expect(run(report(), report({ lRows: 500 })).status).toBe(1);
+    expect(run(report(), report({ violations: ["growth"] })).status).toBe(1);
+    expect(
+      compareReports(report(), report(), { knownViolations: { recall: [{ gate: "growth", phase: 1 }] }, phase: 1 })
+        .problems,
+    ).toHaveLength(1);
+  });
+
+  it("reads the JSON block of a timestamped job log and the case tables of an older log", () => {
+    const block = JSON.stringify(report(), null, 2)
+      .split("\n")
+      .map((line) => `2026-11-30T10:00:00.0000000Z ${line}`);
+    const log = [
+      "2026-11-30T10:00:00.0000000Z =====BEGIN SCALE REPORT JSON=====",
+      ...block,
+      "2026-11-30T10:00:00.0000000Z =====END SCALE REPORT JSON=====",
+    ].join("\n");
+    expect(parseReport(log).results.L?.cases[0]?.rows).toBe(400);
+    const old = [
+      "Tier S: generated in 2 s, index drained in 2.3 s, file 85.7 MiB, RSS 338 MiB",
+      "case                                  median       p90  stmts     rows      bytes",
+      "recall                                  1.00      2.00      2       20        200",
+      "finalizeSession transaction             2.49      3.59",
+      "known violation: recall (growth): p90 1 ms",
+    ].join("\n");
+    const parsed = parseReport(old);
+    expect(parsed.results.S?.cases[0]?.p90Ms).toBe(2);
+    expect(parsed.results.S?.finalize?.p90Ms).toBe(3.59);
+    expect(parsed.knownViolationsReported?.[0]?.gate).toBe("growth");
+    expect(() => parseReport("nothing here")).toThrow(/No scale report/);
+  });
+});
