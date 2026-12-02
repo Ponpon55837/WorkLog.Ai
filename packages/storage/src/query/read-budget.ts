@@ -35,6 +35,10 @@ export const READ_BUDGETS = {
   // bytes for 10 items at 40 and 400 Sessions of history; times 1.5. (The fixture's Knowledge has no appliesTo, so the
   // staleness read of later Sessions, a window of its own, is not part of this path.)
   "agentReview.reviewedKnowledge": { rowsPerItem: 2, rowsFixed: 18, bytesPerItem: 500, bytesFixed: 1400 },
+  // A later page of the timeline stream of one tracked project: per item a stream row. Fixed: the project list, the
+  // database id and up to one look-ahead row per source (four per project); links among the page's Sessions. Measured
+  // 13 rows and 1,646 bytes for 10 items at 40 and 400 Sessions; times 1.5.
+  timeline: { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 150, bytesFixed: 1000 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

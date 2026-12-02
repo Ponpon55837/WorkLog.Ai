@@ -97,6 +97,19 @@
     },
     "phase": 1
   },
+  "timeline (window)": {
+    "allowed": ["old_dropped"],
+    "issue": "#659",
+    "why": "The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month.",
+    "exact": {
+      "W": {
+        "old_dropped": 120
+      },
+      "S": {},
+      "M": {}
+    },
+    "phase": 1
+  },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],
     "issue": "#651",

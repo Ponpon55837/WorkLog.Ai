@@ -383,7 +383,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 讀表時注意三件事：
 
 - 「已知違規」欄列出的案例就是後續階段要消除的成長：L／S 比值大、列數隨資料量成長，都是從 SQLite 讀回整批資料再於 Node.js 過濾的結果。比值小於 3 且沒有列入名單的案例，在 L 級仍然有界。
-- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 與 `knowledge.history`（1.8.0 起兩份清單各自以游標分頁）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
+- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 、`knowledge.history`（1.8.0 起兩份清單各自以游標分頁）、`candidates.list`、`agentReview.reviewedKnowledge` 與 `timeline`（1.8.0 起以游標分頁）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
 - `getContext (task)`、`knowledgePages.list`、`hotspots (all time)` 在 L 級分別需要約 10 秒、27 秒與 11 秒，是階段 2 與階段 3 的主要對象。
 
 ## 等價性與有效性證據（1.8.0 分支）
@@ -411,7 +411,7 @@ node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>
 
 合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
 
-W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置產生：單一頁面 60 個版本、2,001 筆含 appliesTo 的 Knowledge（最舊一筆是唯一符合 `src/special/widget.ts` 的）、50 個 Session 共用同樣 18 個檔案加一條 Session 連結、51 個 Session 的專案（最舊的中繼 Session 連接兩個檔案）、兩個路徑與次數與時間完全相同的專案（hotspot 平手）、120 筆待辦、一份有 31 個呈現版本的報告、一個有三則 Agent 決策（兩則已審核）的 Session、一筆經 Agent 審核確認的 Knowledge、一筆各有 121 筆 audit 與 121 筆確認紀錄的 Knowledge（時間兩兩相同）、一個有 261 筆待審核與 211 筆已拒絕候選的專案（建立時間兩兩相同，拒絕時間與建立順序相反）、211 筆仍有效的 Agent 確認（處理時間兩兩相同）。最後三個案例會寫入副本：`decisions.rewrite` 改寫一則已審核決策並刪掉另一則（#661）；`feedback.withdrawThenImport` 與 `links.removeThenImport` 先匯出副本的專案，再撤回那次確認或移除連結，然後把剛才的匯出檔用「較新者優先」匯入回來，代表另一台電腦還保留著舊狀態（#662）。這三個案例不計時。`truth.mjs` 只用唯讀 SQL 從資料表算出「資料實際上有什麼」；分支與舊路徑都沒轉換時，這些列會顯示為 `both_missed`／`both_duplicated`（版本 10、appliesTo 1、overlap 1、圖邊 591、路徑 1、hotspot 重複 2、全選 1）。
+W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置產生：單一頁面 60 個版本、2,001 筆含 appliesTo 的 Knowledge（最舊一筆是唯一符合 `src/special/widget.ts` 的）、50 個 Session 共用同樣 18 個檔案加一條 Session 連結、51 個 Session 的專案（最舊的中繼 Session 連接兩個檔案）、兩個路徑與次數與時間完全相同的專案（hotspot 平手）、120 筆待辦、一份有 31 個呈現版本的報告、一個有三則 Agent 決策（兩則已審核）的 Session、一筆經 Agent 審核確認的 Knowledge、一筆各有 121 筆 audit 與 121 筆確認紀錄的 Knowledge（時間兩兩相同）、一個有 261 筆待審核與 211 筆已拒絕候選的專案（建立時間兩兩相同，拒絕時間與建立順序相反）、211 筆仍有效的 Agent 確認（處理時間兩兩相同）；`timeline (window)` 讀這些規則所在的月份，Knowledge 事件超過 2,000 筆。最後三個案例會寫入副本：`decisions.rewrite` 改寫一則已審核決策並刪掉另一則（#661）；`feedback.withdrawThenImport` 與 `links.removeThenImport` 先匯出副本的專案，再撤回那次確認或移除連結，然後把剛才的匯出檔用「較新者優先」匯入回來，代表另一台電腦還保留著舊狀態（#662）。這三個案例不計時。`truth.mjs` 只用唯讀 SQL 從資料表算出「資料實際上有什麼」；分支與舊路徑都沒轉換時，這些列會顯示為 `both_missed`／`both_duplicated`（版本 10、appliesTo 1、overlap 1、圖邊 591、路徑 1、hotspot 重複 2、全選 1）。
 
 `expected-differences.json` 是 ledger：每個案例有 `issue`、`why`、`allowed`，以及 W／S／M 各層級必須「剛好」出現的筆數 `exact`（寫的是 Phase 1 修好之後的狀態）。分支尚未轉換時，這些列會顯示為 `both_missed`／`both_duplicated`，`--check` 因此以非零結束；失敗的列恰好是 Phase 1 要修的列，輸出就是 E2 的「前」。CI 的 `equivalence` job（`scale-bench.yml`）跑同一個指令；它每次都從 `base-ref.json` 的 commit 重新建置舊版（約 10 秒），沒有另外快取。
 

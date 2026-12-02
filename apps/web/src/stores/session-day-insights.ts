@@ -16,7 +16,8 @@ export const useSessionDayInsightsStore = defineStore("session-day-insights", ()
       const current = scope.value;
       if (!current) throw new Error("A day range must be set before loading day insights.");
       return useApi().client.getTimeline(
-        { projectId: current.projectId || undefined, from: current.from, to: current.to },
+        // Only the totals are read; one stream row is the smallest page.
+        { projectId: current.projectId || undefined, from: current.from, to: current.to, limit: 1 },
         signal,
       );
     },

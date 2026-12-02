@@ -30,7 +30,8 @@ export const useDashboardStore = defineStore("dashboard", () => {
   const timelineQuery = useQuery<TimelineResult>({
     key: () => [...queryKeys.dashboard.cycleTimeline, weekRange.value],
     enabled: () => cycleEnabled.value && weekRange.value !== null,
-    query: ({ signal }) => useApi().client.getTimeline(weekRange.value!, signal),
+    // Only the totals are read; one stream row is the smallest page.
+    query: ({ signal }) => useApi().client.getTimeline({ ...weekRange.value!, limit: 1 }, signal),
   });
   // Shares the Knowledge page list's cache entry, so a Knowledge page change refreshes the count too.
   const pagesQuery = useQuery<KnowledgePageListResult>({
@@ -70,7 +71,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
   });
   const cycleEvents = computed(() => {
     const data = timelineQuery.data.value;
-    return data?.outcome === "timeline" ? countKnowledgeEvents(data.knowledgeEvents) : null;
+    return data?.outcome === "timeline" && data.totals ? countKnowledgeEvents(data.totals) : null;
   });
   const cycleEventsFailed = computed(
     () => Boolean(timelineQuery.error.value) || timelineQuery.data.value?.outcome === "skipped",

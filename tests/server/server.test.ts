@@ -1907,6 +1907,41 @@ describe("Work Intelligence REST API", () => {
       `/api/insights/timeline?projectId=${project.id}&from=2026-09-01&to=2026-09-30`,
     );
     expect(timeline.body).toMatchObject({ outcome: "timeline", sessions: [{ title: "Timeline fixture" }] });
+    store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "api-timeline-2",
+      title: "Earlier timeline fixture",
+      summary: "An earlier Session on the timeline.",
+      verification: { status: "failed" },
+      completedAt: "2026-09-03T12:00:00.000Z",
+    });
+    const range = `projectId=${project.id}&from=2026-09-01&to=2026-09-30`;
+    const first = await requestJson<{ completeness: { nextCursor?: string } }>(
+      baseUrl,
+      `/api/insights/timeline?${range}&limit=1&utcOffsetMinutes=0`,
+    );
+    expect(first.body).toMatchObject({
+      sessions: [{ title: "Timeline fixture" }],
+      completeness: { state: "partial" },
+      truncated: true,
+      totals: {
+        days: [
+          { date: "2026-09-03", sessions: 1, failed: 1 },
+          { date: "2026-09-10", sessions: 1, passed: 1 },
+        ],
+      },
+    });
+    const cursor = encodeURIComponent(first.body.completeness.nextCursor ?? "");
+    const second = await requestJson(baseUrl, `/api/insights/timeline?${range}&limit=1&cursor=${cursor}`);
+    expect(second.body).toMatchObject({ sessions: [{ title: "Earlier timeline fixture" }], truncated: false });
+    expect(second.body).not.toHaveProperty("totals");
+    const otherRange = await requestJson(
+      baseUrl,
+      `/api/insights/timeline?projectId=${project.id}&from=2026-09-02&to=2026-09-30&cursor=${cursor}`,
+    );
+    expect(otherRange).toMatchObject({ status: 200, body: { outcome: "invalid_cursor" } });
+    expect((await requestJson(baseUrl, `/api/insights/timeline?${range}&limit=0`)).status).toBe(400);
+    expect((await requestJson(baseUrl, `/api/insights/timeline?${range}&utcOffsetMinutes=900`)).status).toBe(400);
     const tooLong = await requestJson(baseUrl, "/api/insights/timeline?from=2025-01-01&to=2026-09-30");
     expect(tooLong.status).toBe(400);
   });

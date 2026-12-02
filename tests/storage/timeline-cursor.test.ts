@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest";
+import type { Completeness, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import { capture, explain } from "../helpers/query-plan.js";
+import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
+
+const DAY = 86_400_000;
+const START = Date.UTC(2031, 2, 1);
+const FROM = "2031-03-02";
+const TO = "2031-03-28";
+
+/** A stamp inside March 2031; `slot` steps 37 minutes, so many stamps cross a day edge in either zone. */
+const stamp = (slot: number) => new Date(START + DAY + slot * 37 * 60_000).toISOString();
+
+/**
+ * Two projects, each with copied Sessions, created Knowledge, feedback and superseding Knowledge. Rows come in pairs
+ * of one time, and the Knowledge times reuse the Session times, so ties inside one source and across sources both occur.
+ */
+function seeded(perProject: number) {
+  const f = fixture();
+  const owners = [f.project("north"), f.project("south")];
+  const sessionIds: string[][] = [];
+  owners.forEach((owner, projectIndex) => {
+    const templateId = f.finalize(owner, `template-${projectIndex}`, {
+      completedAt: "2030-01-01T00:00:00.000Z",
+      files: ["src/a.ts"],
+    });
+    const recorded = f.store.recordKnowledge({
+      projectRoot: owner.root,
+      idempotencyKey: `template-knowledge-${projectIndex}`,
+      kind: "gotcha",
+      title: `Template ${projectIndex}`,
+      body: "Template body.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const session = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(templateId) as Record<string, unknown>;
+    const knowledge = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
+      string,
+      unknown
+    >;
+    const addSession = copyRows(f.db, "sessions", session);
+    const addKnowledge = copyRows(f.db, "knowledge", knowledge);
+    const addFeedback = f.db.prepare(
+      `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, reversed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const ids: string[] = [];
+    f.db.exec("BEGIN");
+    for (let index = 0; index < perProject; index += 1) {
+      const id = `s${projectIndex}-${String(index).padStart(4, "0")}`;
+      const at = stamp(Math.floor(index / 2) + projectIndex);
+      const status = index % 5 === 0 ? "failed" : "passed";
+      addSession({
+        id,
+        idempotency_key: id,
+        title: `Session ${id}`,
+        completed_at: at,
+        started_at: null,
+        voided_at: index % 11 === 0 ? at : null,
+        verification_json: JSON.stringify({ status, ...(index % 3 === 0 ? { gaps: ["gap"] } : {}) }),
+      });
+      ids.push(id);
+      if (index % 2 === 0) {
+        const knowledgeId = `k${projectIndex}-${String(index).padStart(4, "0")}`;
+        addKnowledge({
+          id: knowledgeId,
+          idempotency_key: knowledgeId,
+          title: `Knowledge ${knowledgeId}`,
+          created_at: at,
+          updated_at: at,
+          session_id: index % 4 === 0 ? id : null,
+          supersedes_id:
+            index % 10 === 0 && index > 0 ? `k${projectIndex}-${String(index - 2).padStart(4, "0")}` : null,
+        });
+        addFeedback.run(
+          `f${projectIndex}-${String(index).padStart(4, "0")}`,
+          knowledgeId,
+          owner.id,
+          // A contradiction comes from a Session; a manual confirmation has none.
+          index % 6 === 0 ? id : null,
+          index % 6 === 0 ? "contradicted" : "manual_confirm",
+          at,
+          index % 8 === 0 ? at : null,
+        );
+      }
+    }
+    f.db.exec("COMMIT");
+    sessionIds.push(ids);
+  });
+  return { f, owners, sessionIds };
+}
+
+function nextOf(completeness: Completeness): string | undefined {
+  return completeness.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+}
+
+function walk(f: Fixture, query: TimelineQuery) {
+  const pages: Timeline[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = f.store.getTimeline({ ...query, cursor });
+    if (page.outcome !== "timeline") throw new Error(`Expected a timeline: ${page.outcome}`);
+    pages.push(page);
+    cursor = nextOf(page.completeness);
+  } while (cursor);
+  return pages;
+}
+
+/** The whole stream from the tables, in the stream's order: time, then source (s, r, f, c), then the row ID. */
+function expectedStream(f: Fixture) {
+  const start = new Date(2031, 2, 2).toISOString();
+  const end = new Date(2031, 2, 29).toISOString();
+  return (
+    f.db
+      .prepare(
+        `SELECT completed_at AS at, 's' AS source, id AS key FROM sessions
+         WHERE voided_at IS NULL AND completed_at >= ? AND COALESCE(started_at, completed_at) < ?
+         UNION ALL
+         SELECT created_at, 'c', id FROM knowledge WHERE created_at >= ? AND created_at < ?
+         UNION ALL
+         SELECT occurred_at, 'f', id FROM knowledge_feedback
+         WHERE reversed_at IS NULL AND occurred_at >= ? AND occurred_at < ?
+         UNION ALL
+         SELECT created_at, 'r', id FROM knowledge
+         WHERE supersedes_id IS NOT NULL AND created_at >= ? AND created_at < ?
+         ORDER BY 1 DESC, 2 DESC, 3 DESC`,
+      )
+      .all(start, end, start, end, start, end, start, end) as Array<{ at: string; source: string; key: string }>
+  ).map((row) => `${row.source}:${row.key}`);
+}
+
+describe("timeline stream (timeline.stream)", () => {
+  it("walks every Session and Knowledge event of the range once, in one order, across tracked projects", () => {
+    const { f } = seeded(300);
+    const pages = walk(f, { from: FROM, to: TO, limit: 97 });
+    expect(pages.length).toBeGreaterThan(5);
+    const listed = pages.flatMap((page) => [
+      ...page.sessions.map((session) => ({ at: session.completedAt, id: `s:${session.id}` })),
+      ...page.knowledgeEvents.map((event) => ({
+        at: event.at,
+        id:
+          event.kind === "created"
+            ? `c:${event.knowledgeId}`
+            : event.kind === "superseded"
+              ? `r:${event.supersededById}`
+              : `f:f${event.knowledgeId.slice(1)}`,
+      })),
+    ]);
+    const stream = expectedStream(f);
+    expect(new Set(listed.map((row) => row.id))).toEqual(new Set(stream));
+    expect(listed).toHaveLength(stream.length);
+    // Each page is a contiguous slice of the stream.
+    let offset = 0;
+    for (const page of pages) {
+      const size = page.sessions.length + page.knowledgeEvents.length;
+      const slice = new Set(stream.slice(offset, offset + size));
+      for (const session of page.sessions) expect(slice.has(`s:${session.id}`), session.id).toBe(true);
+      offset += size;
+      expect(page.truncated).toBe(page !== pages[pages.length - 1]);
+      expect(page.totals === undefined).toBe(page !== pages[0]);
+    }
+  });
+
+  it("counts days, events and Knowledge per Session over the whole range in SQL, in the caller's zone", () => {
+    const { f } = seeded(300);
+    const first = f.store.getTimeline({ from: FROM, to: TO, limit: 1, utcOffsetMinutes: 480 });
+    if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+    const sessions = f.db
+      .prepare(
+        `SELECT completed_at, verification_json FROM sessions
+         WHERE voided_at IS NULL AND completed_at >= ? AND completed_at < ?`,
+      )
+      .all(new Date(2031, 2, 2).toISOString(), new Date(2031, 2, 29).toISOString()) as Array<{
+      completed_at: string;
+      verification_json: string;
+    }>;
+    const days = new Map<string, { sessions: number; passed: number; failed: number; partial: number }>();
+    for (const row of sessions) {
+      const date = new Date(Date.parse(row.completed_at) + 480 * 60_000).toISOString().slice(0, 10);
+      const verification = JSON.parse(row.verification_json) as { status: string; gaps?: string[] };
+      const day = days.get(date) ?? { sessions: 0, passed: 0, failed: 0, partial: 0 };
+      day.sessions += 1;
+      if (verification.status === "passed") day.passed += 1;
+      if (verification.status === "failed") day.failed += 1;
+      if (verification.status === "passed" && (verification.gaps?.length ?? 0) > 0) day.partial += 1;
+      days.set(date, day);
+    }
+    expect(first.totals?.days).toEqual(
+      [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, counts]) => ({ date, ...counts })),
+    );
+    const stream = expectedStream(f);
+    const feedback = f.db.prepare("SELECT kind FROM knowledge_feedback WHERE reversed_at IS NULL").all() as Array<{
+      kind: string;
+    }>;
+    expect(first.totals?.knowledgeEvents).toEqual({
+      created: stream.filter((id) => id.startsWith("c:")).length,
+      confirmed: feedback.filter((row) => row.kind !== "contradicted").length,
+      contradicted: feedback.filter((row) => row.kind === "contradicted").length,
+      superseded: stream.filter((id) => id.startsWith("r:")).length,
+    });
+    const created = f.db
+      .prepare(
+        "SELECT session_id, COUNT(*) AS n FROM knowledge WHERE session_id IS NOT NULL AND created_at >= ? GROUP BY session_id",
+      )
+      .all(new Date(2031, 2, 2).toISOString()) as Array<{ session_id: string; n: number }>;
+    expect(first.totals?.createdBySession).toEqual(
+      created
+        .map((row) => ({ sessionId: row.session_id, created: row.n }))
+        .sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
+    );
+  });
+
+  it("lists a link whose Sessions sit on different pages once both pages are read", () => {
+    const { f, sessionIds } = seeded(120);
+    const newest = sessionIds[0]![119]!;
+    const oldest = sessionIds[0]![1]!;
+    const linked = f.store.linkSessions({
+      sessionId: newest,
+      relatedSessionId: oldest,
+      relation: "related",
+      linked: true,
+    });
+    expect(linked.outcome).toBe("session_link_updated");
+    const pages = walk(f, { from: FROM, to: TO, limit: 40 });
+    const holding = (id: string) => pages.findIndex((page) => page.sessions.some((session) => session.id === id));
+    expect(holding(newest)).not.toBe(holding(oldest));
+    const links = pages.flatMap((page) => page.links);
+    expect(links).toContainEqual({ sessionId: newest, relatedSessionId: oldest, relation: "related" });
+  });
+
+  it("refuses a cursor of another scope or range", () => {
+    const { f, owners } = seeded(60);
+    const first = f.store.getTimeline({ from: FROM, to: TO, limit: 10 });
+    if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+    const cursor = nextOf(first.completeness);
+    expect(cursor).toBeDefined();
+    expect(f.store.getTimeline({ from: FROM, to: TO, limit: 10, cursor })).toMatchObject({ outcome: "timeline" });
+    for (const other of [
+      { from: FROM, to: "2031-03-27" },
+      { from: "2031-03-01", to: TO },
+      { from: FROM, to: TO, projectId: owners[0]!.id },
+    ]) {
+      expect(f.store.getTimeline({ ...other, cursor })).toMatchObject({ outcome: "invalid_cursor" });
+    }
+  });
+
+  it("reads each source of each project through its index in key order, without sorting, after ANALYZE", () => {
+    const { f } = seeded(300);
+    f.db.exec("ANALYZE");
+    const calls = capture(f.db, /^SELECT '[srfc]' AS source/, () => {
+      const first = f.store.getTimeline({ from: FROM, to: TO, limit: 20 });
+      if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+      f.store.getTimeline({ from: FROM, to: TO, limit: 20, cursor: nextOf(first.completeness) });
+    });
+    expect(calls.length).toBe(16);
+    const indexes: Record<string, RegExp> = {
+      s: /idx_sessions_project_voided_completed\b/,
+      c: /idx_knowledge_project_created_id\b/,
+      f: /idx_knowledge_feedback_project_occurred_id\b/,
+      r: /idx_knowledge_project_superseding\b/,
+    };
+    for (const call of calls) {
+      const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
+      const detail = explain(f.db, call);
+      expect(detail, call.sql).toMatch(indexes[source]!);
+      expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});

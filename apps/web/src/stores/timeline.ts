@@ -3,11 +3,16 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { TimelineQuery, TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useCursorPages } from "../composables/useCursorPages";
 import { errorMessage, toDateInputValue } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export type TimelineRange = "7" | "30" | "90" | "365";
+type TimelinePage = Extract<TimelineResult, { outcome: "timeline" }>;
+
+/** The largest page the API serves: one page holds a typical range whole, and "load more" reads the rest. */
+const TIMELINE_PAGE = 2_000;
 
 function rangeStart(days: TimelineRange, today = new Date()): string {
   const start = new Date(today);
@@ -31,10 +36,46 @@ export const useTimelineStore = defineStore("timeline", () => {
   const query = useQuery<TimelineResult>({
     key: () => [...queryKeys.views.timeline, scope()],
     enabled,
-    query: ({ signal }) => useApi().client.getTimeline(scope(), signal),
+    query: ({ signal }) => useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE }, signal),
+  });
+  const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
+  // Each later page is one item: it holds Sessions, Knowledge events and links of its slice of the stream.
+  const laterPages = useCursorPages<TimelinePage>({
+    key: () => [...queryKeys.views.timeline, scope()],
+    firstPage: () =>
+      firstPage.value ? { items: [firstPage.value], completeness: firstPage.value.completeness } : undefined,
+    loadPage: async (cursor, signal) => {
+      const page = await useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE, cursor }, signal);
+      if (page.outcome === "timeline") return { items: [page], completeness: page.completeness };
+      return {
+        message: page.outcome === "invalid_cursor" ? t("graph.timelineChangedReload") : (page.reason ?? ""),
+      };
+    },
+    failureMessage: () => t("graph.couldNotLoadTheTimeline"),
   });
 
-  const timeline = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
+  /** The pages read so far as one timeline; links are kept once. */
+  const timeline = computed<TimelinePage | null>(() => {
+    const first = firstPage.value;
+    if (!first) return null;
+    const pages = [first, ...laterPages.more.value];
+    const links = new Map(
+      pages.flatMap((page) => page.links).map((link) => [`${link.sessionId}|${link.relatedSessionId}`, link]),
+    );
+    return {
+      ...first,
+      sessions: pages.flatMap((page) => page.sessions),
+      knowledgeEvents: pages.flatMap((page) => page.knowledgeEvents),
+      links: [...links.values()],
+    };
+  });
+  /** Every live Session of the range, also those on pages not read yet. */
+  const timelineSessionTotal = computed(
+    () => firstPage.value?.totals?.days.reduce((sum, day) => sum + day.sessions, 0) ?? 0,
+  );
+  const timelineHasMore = computed(() => laterPages.hasMore.value);
+  const timelineLoadingMore = computed(() => laterPages.loading.value);
+  const timelineMoreError = computed(() => laterPages.error.value);
   const timelineLoading = computed(() => query.isLoading.value);
   const timelineError = computed(() => {
     if (query.error.value) return errorMessage(query.error.value, t("graph.couldNotLoadTheTimeline"));
@@ -46,5 +87,17 @@ export const useTimelineStore = defineStore("timeline", () => {
     enabled.value = active;
   }
 
-  return { projectId, range, timeline, timelineLoading, timelineError, setActive };
+  return {
+    projectId,
+    range,
+    timeline,
+    timelineSessionTotal,
+    timelineHasMore,
+    timelineLoadingMore,
+    timelineMoreError,
+    loadMoreTimeline: laterPages.loadMore,
+    timelineLoading,
+    timelineError,
+    setActive,
+  };
 });

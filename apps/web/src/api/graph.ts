@@ -53,7 +53,14 @@ export function createGraphApi(client: ApiTransport): GraphApi {
 
     getTimeline(query: TimelineQuery = {}, signal?: AbortSignal): Promise<TimelineResult> {
       return client.request<TimelineResult>(
-        appendQuery("/api/insights/timeline", { projectId: query.projectId, from: query.from, to: query.to }),
+        appendQuery("/api/insights/timeline", {
+          projectId: query.projectId,
+          from: query.from,
+          to: query.to,
+          limit: query.limit,
+          cursor: query.cursor,
+          utcOffsetMinutes: query.utcOffsetMinutes,
+        }),
         { signal },
       );
     },

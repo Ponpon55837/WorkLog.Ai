@@ -93,7 +93,16 @@ const eventLabels: Record<TimelineKnowledgeEventKind, string> = {
 };
 
 const timelineStore = useTimelineStore();
-const { range, timeline, timelineLoading, timelineError } = storeToRefs(timelineStore);
+const {
+  range,
+  timeline,
+  timelineSessionTotal,
+  timelineHasMore,
+  timelineLoadingMore,
+  timelineMoreError,
+  timelineLoading,
+  timelineError,
+} = storeToRefs(timelineStore);
 const sessionsStore = useSessionsStore();
 const narrow = useMediaQuery("(max-width: 639px)");
 
@@ -473,7 +482,7 @@ onBeforeUnmount(() => {
 <template>
   <UiBox class="timeline" sticky-header data-testid="graph-timeline">
     <template #header>
-      <UiBoxTitle :icon="CalendarRange" :title="t('graph.timeline')" :count="timeline?.sessions.length ?? 0" />
+      <UiBoxTitle :icon="CalendarRange" :title="t('graph.timeline')" :count="timeline ? timelineSessionTotal : 0" />
       <div class="timeline__tools">
         <ProjectFilterMenu
           v-model="projectId"
@@ -510,7 +519,17 @@ onBeforeUnmount(() => {
     </template>
 
     <UiFlash v-if="timelineError" tone="danger">{{ timelineError }}</UiFlash>
-    <UiFlash v-else-if="timeline?.truncated" tone="attention">{{ t("graph.thisPeriodHasMoreThan") }}</UiFlash>
+    <UiFlash v-else-if="timelineMoreError" tone="danger">{{ timelineMoreError }}</UiFlash>
+    <UiFlash v-else-if="timelineHasMore" tone="attention" data-testid="timeline-more">
+      {{ t("graph.thisPeriodHasMoreThan") }}
+      <UiButton
+        size="sm"
+        variant="invisible"
+        :disabled="timelineLoadingMore"
+        @click="timelineStore.loadMoreTimeline()"
+        >{{ t("graph.loadOlderTimeline") }}</UiButton
+      >
+    </UiFlash>
     <UiSkeleton v-if="timelineLoading && !timeline" variant="card" :count="2" :label="t('graph.loadingTheTimeline')" />
     <UiEmptyState
       v-else-if="isEmpty"

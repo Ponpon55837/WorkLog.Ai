@@ -1,125 +1,318 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
+  Completeness,
   ReportVerificationStatus,
   TimelineKnowledgeEvent,
   TimelineKnowledgeEventKind,
   TimelineLink,
   TimelineSession,
+  TimelineTotals,
 } from "@work-intelligence/core";
 import { localDayStartIso } from "@work-intelligence/shared";
 import { nextCalendarDate } from "./session-repository.js";
 import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
+import {
+  finishKeyset,
+  planKeyset,
+  readDatabaseId,
+  type KeysetPlan,
+  type KeysetRefusal,
+  type KeysetRequest,
+  type KeysetSpec,
+} from "./query/keyset.js";
 
 export interface TimelineOptions {
   projectIds: readonly string[];
+  /** The project asked for, or "" for every tracked project: part of the cursor's filter. */
+  scope: string;
   from: string;
   to: string;
+  cursor?: string;
+  limit?: number;
+  /** Minutes east of UTC for the per-day totals; without it, the server's own zone. */
+  utcOffsetMinutes?: number;
 }
 
 export interface TimelineRows {
   sessions: TimelineSession[];
   knowledgeEvents: TimelineKnowledgeEvent[];
   links: TimelineLink[];
-  truncated: boolean;
+  completeness: Completeness;
+  /** Only on the first page: they cover the whole range, not the page. */
+  totals?: TimelineTotals;
 }
 
-const SESSION_LIMIT = 2_000;
-const EVENT_LIMIT = 2_000;
+/** Which list a stream row comes from; within one instant a Session comes first, then superseded, feedback, created. */
+type Source = "s" | "r" | "f" | "c";
+
+type StreamRow = {
+  source: Source;
+  at: string;
+  key: string;
+  project_id: string;
+  title: string;
+  // Sessions.
+  started_at?: string | null;
+  status?: ReportVerificationStatus;
+  gaps?: number;
+  // Knowledge events.
+  knowledge_id?: string;
+  kind?: TimelineKnowledgeEventKind;
+  session_id?: string | null;
+  superseded_by?: string | null;
+};
+
+const TIMELINE_NAME = "timeline.stream";
+const TIMELINE_DEFAULT = 500;
+const TIMELINE_MAX = 2_000;
+
+/**
+ * One spec per source with the same name, version and key kinds, so one cursor resumes every source: the key is
+ * `(at, source, key)`, newest first. A Session is keyed by its completion, a Knowledge event by when it happened.
+ */
+function streamSpec(atSql: string, source: Source, keySql: string): KeysetSpec<StreamRow> {
+  return {
+    name: TIMELINE_NAME,
+    version: 1,
+    columns: [
+      { sql: atSql, direction: "desc", kind: "timestamp", read: (row) => row.at },
+      { sql: `'${source}'`, direction: "desc", kind: "id", read: (row) => row.source },
+      { sql: keySql, direction: "desc", kind: "id", read: (row) => row.key },
+    ],
+    defaultLimit: TIMELINE_DEFAULT,
+    maxLimit: TIMELINE_MAX,
+  };
+}
+
+const SPECS = {
+  s: streamSpec("s.completed_at", "s", "s.id"),
+  r: streamSpec("replacement.created_at", "r", "replacement.id"),
+  f: streamSpec("f.occurred_at", "f", "f.id"),
+  c: streamSpec("k.created_at", "c", "k.id"),
+} as const;
+
+/**
+ * Each source of one project, in key order through its own index:
+ * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_id`
+ * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_id`.
+ */
+function sourceSql(source: Source, plan: KeysetPlan): string {
+  // The source column is a constant inside one source, so ordering by it would only cost a sort.
+  const [at, , key] = SPECS[source].columns;
+  const orderBySql = `ORDER BY ${at.sql} DESC, ${key!.sql} DESC`;
+  switch (source) {
+    case "s":
+      return `SELECT 's' AS source, s.completed_at AS at, s.id AS key, s.project_id, s.title, s.started_at,
+                COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
+                COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
+              FROM sessions s
+              WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
+                AND COALESCE(s.started_at, s.completed_at) < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
+    case "c":
+      return `SELECT 'c' AS source, k.created_at AS at, k.id AS key, k.project_id, k.title, k.id AS knowledge_id,
+                'created' AS kind, k.session_id, NULL AS superseded_by
+              FROM knowledge k
+              WHERE k.project_id = ? AND k.created_at >= ? AND k.created_at < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
+    case "f":
+      return `SELECT 'f' AS source, f.occurred_at AS at, f.id AS key, f.project_id, k.title, k.id AS knowledge_id,
+                CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END AS kind, f.session_id,
+                NULL AS superseded_by
+              FROM knowledge_feedback f CROSS JOIN knowledge k ON k.id = f.knowledge_id
+              WHERE f.project_id = ? AND f.occurred_at >= ? AND f.occurred_at < ? AND ${LIVE_FEEDBACK_SQL("f")}
+                ${plan.whereSql} ${orderBySql} LIMIT ?`;
+    case "r":
+      return `SELECT 'r' AS source, replacement.created_at AS at, replacement.id AS key, old.project_id, old.title,
+                old.id AS knowledge_id, 'superseded' AS kind, NULL AS session_id, replacement.id AS superseded_by
+              FROM knowledge replacement CROSS JOIN knowledge old ON old.id = replacement.supersedes_id
+              WHERE replacement.project_id = ? AND replacement.supersedes_id IS NOT NULL
+                AND replacement.created_at >= ? AND replacement.created_at < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
+  }
+}
+
+function compareStream(a: StreamRow, b: StreamRow): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  if (a.source !== b.source) return a.source < b.source ? 1 : -1;
+  if (a.key !== b.key) return a.key < b.key ? 1 : -1;
+  return 0;
+}
+
+function toSession(row: StreamRow): TimelineSession {
+  return {
+    id: row.key,
+    projectId: row.project_id,
+    title: row.title,
+    ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
+    completedAt: row.at,
+    verificationStatus: row.status!,
+    ...(row.status === "passed" && (row.gaps ?? 0) > 0 ? { partiallyVerified: true as const } : {}),
+  };
+}
+
+function toEvent(row: StreamRow): TimelineKnowledgeEvent {
+  return {
+    knowledgeId: row.knowledge_id!,
+    projectId: row.project_id,
+    title: row.title,
+    kind: row.kind!,
+    at: row.at,
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
+    ...(row.superseded_by ? { supersededById: row.superseded_by } : {}),
+  };
+}
+
+/** SQLite date modifier for a caller's zone: a fixed offset when given, otherwise the server's zone. */
+function dayModifier(utcOffsetMinutes: number | undefined): string {
+  if (utcOffsetMinutes === undefined) return "localtime";
+  return `${utcOffsetMinutes >= 0 ? "+" : ""}${Math.trunc(utcOffsetMinutes)} minutes`;
+}
 
 export class TimelineRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
-  public timeline(options: TimelineOptions): TimelineRows {
+  /**
+   * One page of the merged stream of Sessions and Knowledge events in the range, newest first. Every source of every
+   * project gives at most a page and its look-ahead row and the rows are merged here, so a page costs the page size
+   * times sources times projects, not the range.
+   */
+  public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
     const start = localDayStartIso(options.from) ?? options.from;
     const end = nextCalendarDate(options.to);
-    const projects = JSON.stringify(options.projectIds);
+    const scope = { databaseId: readDatabaseId(this.db) };
+    const request: KeysetRequest = {
+      cursor: options.cursor,
+      limit: options.limit,
+      filter: { projectId: options.scope, from: options.from, to: options.to },
+    };
+    const rows: StreamRow[] = [];
+    let readPlan: KeysetPlan | undefined;
+    for (const source of ["s", "r", "f", "c"] as const) {
+      const plan = planKeyset(SPECS[source], request, scope);
+      if ("outcome" in plan) return plan;
+      readPlan = plan;
+      const statement = this.db.prepare(sourceSql(source, plan));
+      for (const projectId of options.projectIds) {
+        const parameters: SQLInputValue[] = [projectId, start, end, ...plan.whereParameters, plan.fetchLimit];
+        rows.push(...(statement.all(...parameters) as StreamRow[]));
+      }
+    }
+    rows.sort(compareStream);
+    const page = finishKeyset(SPECS.s, readPlan!, rows.slice(0, readPlan!.fetchLimit), request, scope);
+    const sessions = page.items.filter((row) => row.source === "s").map(toSession);
+    const knowledgeEvents = page.items.filter((row) => row.source !== "s").map(toEvent);
+    return {
+      sessions,
+      knowledgeEvents,
+      links: this.links(sessions, options.projectIds, start, end),
+      completeness: page.completeness,
+      ...(options.cursor === undefined ? { totals: this.totals(options, start, end) } : {}),
+    };
+  }
 
-    const sessionRows = this.db
+  /**
+   * Live links with one end on this page and the other a Session of the same range, so links that cross pages are
+   * listed once the earlier page is loaded too; a reader keeps those whose both ends it holds.
+   */
+  private links(
+    sessions: readonly TimelineSession[],
+    projectIds: readonly string[],
+    start: string,
+    end: string,
+  ): TimelineLink[] {
+    if (sessions.length === 0) return [];
+    const page = JSON.stringify(sessions.map((session) => session.id));
+    const inRange = `SELECT s.id FROM sessions s
+      WHERE s.voided_at IS NULL AND s.project_id IN (SELECT value FROM json_each(?))
+        AND s.completed_at >= ? AND COALESCE(s.started_at, s.completed_at) < ?`;
+    const projects = JSON.stringify(projectIds);
+    const rows = this.db
       .prepare(
-        `SELECT id, project_id, title, started_at, completed_at,
-                COALESCE(json_extract(verification_json, '$.status'), 'not_supplied') AS status,
-                COALESCE(json_array_length(verification_json, '$.gaps'), 0) AS gaps
-         FROM sessions
-         WHERE voided_at IS NULL AND project_id IN (SELECT value FROM json_each(?))
-           AND completed_at >= ? AND COALESCE(started_at, completed_at) < ?
-         ORDER BY completed_at DESC, id
-         LIMIT ?`,
+        `SELECT l.session_id, l.related_session_id, l.relation FROM session_links l
+         WHERE ${LIVE_LINK_SQL("l")} AND l.session_id IN (SELECT value FROM json_each(?))
+           AND l.related_session_id IN (${inRange})
+         UNION
+         SELECT l.session_id, l.related_session_id, l.relation FROM session_links l
+         WHERE ${LIVE_LINK_SQL("l")} AND l.related_session_id IN (SELECT value FROM json_each(?))
+           AND l.session_id IN (${inRange})`,
       )
-      .all(projects, start, end, SESSION_LIMIT + 1) as Array<{
-      id: string;
-      project_id: string;
-      title: string;
-      started_at: string | null;
-      completed_at: string;
-      status: ReportVerificationStatus;
-      gaps: number;
+      .all(page, projects, start, end, page, projects, start, end) as Array<{
+      session_id: string;
+      related_session_id: string;
+      relation: TimelineLink["relation"];
     }>;
-    const truncated = sessionRows.length > SESSION_LIMIT;
-    const sessions = sessionRows.slice(0, SESSION_LIMIT).map((row): TimelineSession => ({
-      id: row.id,
-      projectId: row.project_id,
-      title: row.title,
-      ...(row.started_at && row.started_at < row.completed_at ? { startedAt: row.started_at } : {}),
-      completedAt: row.completed_at,
-      verificationStatus: row.status,
-      ...(row.status === "passed" && row.gaps > 0 ? { partiallyVerified: true as const } : {}),
+    return rows.map((row) => ({
+      sessionId: row.session_id,
+      relatedSessionId: row.related_session_id,
+      relation: row.relation,
     }));
+  }
 
-    const sessionIds = JSON.stringify(sessions.map((session) => session.id));
-    const links = (
+  /** Counts over the whole range in SQL (rule G1: days in the caller's zone), never from listed rows. */
+  private totals(options: TimelineOptions, start: string, end: string): TimelineTotals {
+    const projects = JSON.stringify(options.projectIds);
+    const modifier = dayModifier(options.utcOffsetMinutes);
+    const days = (
       this.db
         .prepare(
-          `SELECT l.session_id, l.related_session_id, l.relation FROM session_links l
-           WHERE ${LIVE_LINK_SQL("l")} AND l.session_id IN (SELECT value FROM json_each(?))
-             AND related_session_id IN (SELECT value FROM json_each(?))`,
+          `SELECT date(completed_at, ?) AS day, COUNT(*) AS sessions,
+                  SUM(status = 'passed') AS passed, SUM(status = 'failed') AS failed,
+                  SUM(status = 'passed' AND gaps > 0) AS partial
+           FROM (
+             SELECT s.completed_at, COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
+                    COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
+             FROM sessions s
+             WHERE s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL
+               AND s.completed_at >= ? AND COALESCE(s.started_at, s.completed_at) < ?)
+           GROUP BY day ORDER BY day`,
         )
-        .all(sessionIds, sessionIds) as Array<{
-        session_id: string;
-        related_session_id: string;
-        relation: TimelineLink["relation"];
+        .all(modifier, projects, start, end) as Array<{
+        day: string;
+        sessions: number;
+        passed: number;
+        failed: number;
+        partial: number;
       }>
-    ).map((row) => ({ sessionId: row.session_id, relatedSessionId: row.related_session_id, relation: row.relation }));
-
-    const eventRows = this.db
-      .prepare(
-        `SELECT k.id AS knowledge_id, k.project_id, k.title, 'created' AS kind, k.created_at AS at,
-                k.session_id AS session_id, NULL AS superseded_by
-         FROM knowledge k
-         WHERE k.project_id IN (SELECT value FROM json_each(?)) AND k.created_at >= ? AND k.created_at < ?
-         UNION ALL
-         SELECT k.id, k.project_id, k.title,
-                CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END,
-                f.occurred_at, f.session_id, NULL
-         FROM knowledge_feedback f JOIN knowledge k ON k.id = f.knowledge_id
-         WHERE f.project_id IN (SELECT value FROM json_each(?)) AND f.occurred_at >= ? AND f.occurred_at < ?
-           AND ${LIVE_FEEDBACK_SQL("f")}
-         UNION ALL
-         SELECT old.id, old.project_id, old.title, 'superseded', replacement.created_at, NULL, replacement.id
-         FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id
-         WHERE replacement.project_id IN (SELECT value FROM json_each(?))
-           AND replacement.created_at >= ? AND replacement.created_at < ?
-         ORDER BY at DESC
-         LIMIT ?`,
-      )
-      .all(projects, start, end, projects, start, end, projects, start, end, EVENT_LIMIT) as Array<{
-      knowledge_id: string;
-      project_id: string;
-      title: string;
-      kind: TimelineKnowledgeEventKind;
-      at: string;
-      session_id: string | null;
-      superseded_by: string | null;
-    }>;
-    const knowledgeEvents = eventRows.map((row): TimelineKnowledgeEvent => ({
-      knowledgeId: row.knowledge_id,
-      projectId: row.project_id,
-      title: row.title,
-      kind: row.kind,
-      at: row.at,
-      ...(row.session_id ? { sessionId: row.session_id } : {}),
-      ...(row.superseded_by ? { supersededById: row.superseded_by } : {}),
+    ).map((row) => ({
+      date: row.day,
+      sessions: row.sessions,
+      passed: row.passed,
+      failed: row.failed,
+      partial: row.partial,
     }));
-
-    return { sessions, knowledgeEvents, links, truncated };
+    const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
+    const feedback = this.db
+      .prepare(
+        `SELECT SUM(f.kind = 'contradicted') AS contradicted, SUM(f.kind <> 'contradicted') AS confirmed
+         FROM knowledge_feedback f
+         WHERE f.project_id IN (SELECT value FROM json_each(?)) AND f.occurred_at >= ? AND f.occurred_at < ?
+           AND ${LIVE_FEEDBACK_SQL("f")} AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = f.knowledge_id)`,
+      )
+      .get(projects, start, end) as { contradicted: number | null; confirmed: number | null };
+    const createdBySession = (
+      this.db
+        .prepare(
+          `SELECT k.session_id, COUNT(*) AS created FROM knowledge k
+           WHERE k.project_id IN (SELECT value FROM json_each(?)) AND k.created_at >= ? AND k.created_at < ?
+             AND k.session_id IS NOT NULL
+           GROUP BY k.session_id ORDER BY k.session_id`,
+        )
+        .all(projects, start, end) as Array<{ session_id: string; created: number }>
+    ).map((row) => ({ sessionId: row.session_id, created: row.created }));
+    return {
+      days,
+      knowledgeEvents: {
+        created: count(
+          `SELECT COUNT(*) AS total FROM knowledge k
+           WHERE k.project_id IN (SELECT value FROM json_each(?)) AND k.created_at >= ? AND k.created_at < ?`,
+        ),
+        confirmed: feedback.confirmed ?? 0,
+        contradicted: feedback.contradicted ?? 0,
+        superseded: count(
+          `SELECT COUNT(*) AS total FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id
+           WHERE replacement.project_id IN (SELECT value FROM json_each(?)) AND replacement.supersedes_id IS NOT NULL
+             AND replacement.created_at >= ? AND replacement.created_at < ?`,
+        ),
+      },
+      createdBySession,
+    };
   }
 }

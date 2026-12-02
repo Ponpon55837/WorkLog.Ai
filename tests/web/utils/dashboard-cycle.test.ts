@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { KnowledgePageRecord, TimelineKnowledgeEvent } from "@work-intelligence/core";
+import type { KnowledgePageRecord, TimelineTotals } from "@work-intelligence/core";
 import { countKnowledgeEvents, countRevisedPages } from "../../../apps/web/src/utils/dashboard-cycle.js";
 
-function event(kind: TimelineKnowledgeEvent["kind"]): TimelineKnowledgeEvent {
-  return { knowledgeId: "k", projectId: "p", title: "t", kind, at: "2026-11-10T00:00:00.000Z" };
+function totals(knowledgeEvents: TimelineTotals["knowledgeEvents"]): TimelineTotals {
+  return { days: [], knowledgeEvents, createdBySession: [] };
 }
 
 function page(version: number, sourcedThrough?: string): KnowledgePageRecord {
@@ -11,17 +11,12 @@ function page(version: number, sourcedThrough?: string): KnowledgePageRecord {
 }
 
 describe("dashboard cycle counts", () => {
-  it("counts created, confirmed and contradicted events and ignores superseded ones", () => {
-    expect(
-      countKnowledgeEvents([
-        event("created"),
-        event("created"),
-        event("confirmed"),
-        event("contradicted"),
-        event("superseded"),
-      ]),
-    ).toEqual({ created: 2, confirmed: 1, contradicted: 1 });
-    expect(countKnowledgeEvents([])).toEqual({ created: 0, confirmed: 0, contradicted: 0 });
+  it("reads created, confirmed and contradicted events from the range totals and ignores superseded ones", () => {
+    expect(countKnowledgeEvents(totals({ created: 2, confirmed: 1, contradicted: 1, superseded: 4 }))).toEqual({
+      created: 2,
+      confirmed: 1,
+      contradicted: 1,
+    });
   });
 
   it("counts pages written in the range once, skipping unwritten pages", () => {

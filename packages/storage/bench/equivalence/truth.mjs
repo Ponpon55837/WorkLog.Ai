@@ -136,6 +136,52 @@ function candidateTruth(status, time) {
   };
 }
 
+/** Two confirmations of one Knowledge at one time project to one id; the nth copy gets `#n`, so each counts once. */
+export function numbered(ids) {
+  const seen = new Map();
+  return ids.map((id) => {
+    const count = (seen.get(id) ?? 0) + 1;
+    seen.set(id, count);
+    return count === 1 ? id : `${id}#${count}`;
+  });
+}
+
+/** Sessions that overlap the range, Knowledge events inside it and links between two of those Sessions (base schema). */
+function timelineTruth(db, input) {
+  const start = localDayStartIso(input.from) ?? input.from;
+  const end = nextCalendarDate(input.to);
+  const tracked = "SELECT id FROM projects WHERE status = 'tracked'";
+  const sessions = db
+    .prepare(
+      `SELECT id FROM sessions WHERE voided_at IS NULL AND project_id IN (${tracked})
+         AND completed_at >= ? AND COALESCE(started_at, completed_at) < ?`,
+    )
+    .all(start, end)
+    .map((row) => row.id);
+  const events = db
+    .prepare(
+      `SELECT k.id AS knowledge_id, 'created' AS kind, k.created_at AS at, k.session_id FROM knowledge k
+       WHERE k.project_id IN (${tracked}) AND k.created_at >= ? AND k.created_at < ?
+       UNION ALL
+       SELECT k.id, CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END, f.occurred_at, f.session_id
+       FROM knowledge_feedback f JOIN knowledge k ON k.id = f.knowledge_id
+       WHERE f.project_id IN (${tracked}) AND f.occurred_at >= ? AND f.occurred_at < ?
+       UNION ALL
+       SELECT old.id, 'superseded', replacement.created_at, NULL
+       FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id
+       WHERE replacement.project_id IN (${tracked}) AND replacement.created_at >= ? AND replacement.created_at < ?`,
+    )
+    .all(start, end, start, end, start, end)
+    .map((row) => `k:${row.knowledge_id}|${row.kind}|${row.at}|${row.session_id ?? ""}`);
+  const inRange = new Set(sessions);
+  const links = db
+    .prepare("SELECT session_id, related_session_id FROM session_links")
+    .all()
+    .filter((row) => inRange.has(row.session_id) && inRange.has(row.related_session_id))
+    .map((row) => `l:${row.session_id}|${row.related_session_id}`);
+  return { ids: numbered([...sessions.map((id) => `s:${id}`), ...events, ...links]) };
+}
+
 const target = (db, input) => ({ ids: [input.knowledgeId] });
 
 export const TRUTH = {
@@ -181,6 +227,8 @@ export const TRUTH = {
       .map((row) => row.item_id);
     return { ids, facts: { total: ids.length } };
   },
+  timeline: timelineTruth,
+  "timeline (window)": timelineTruth,
   "candidates.pending": candidateTruth("proposed", "c.created_at"),
   "candidates.rejected": candidateTruth("rejected", "c.decided_at"),
   "graph (first page to last page)": graphTruth,

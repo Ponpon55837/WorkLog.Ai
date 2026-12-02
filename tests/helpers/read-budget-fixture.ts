@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
+/** The days of the fixture's Sessions, with a day on each side whatever the time zone. */
+const TIMELINE_RANGE = { from: "2025-12-31", to: "2026-01-02" };
 
 /**
  * Every read of a project row returns its root path, so a root under the platform's temp directory (/tmp on Linux,
@@ -23,6 +25,8 @@ export interface ReadBudgetFixture {
   candidateCursor: string;
   /** The second page of the Agent-reviewed Knowledge list. */
   reviewedKnowledgeCursor: string;
+  /** The second page of the timeline stream over the days of the history's Sessions. */
+  timelineCursor: string;
   close(): void;
 }
 
@@ -132,6 +136,12 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
         limit: READ_BUDGET_PAGE_SIZE,
         cursor: reviewedKnowledgeCursor,
       }),
+  },
+  {
+    name: "timeline",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, timelineCursor }) =>
+      store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE, cursor: timelineCursor }),
   },
   {
     name: "session.detail",
@@ -303,6 +313,14 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       ? firstReviewed.completeness.nextCursor
       : undefined;
   if (!reviewedKnowledgeCursor) throw new Error("Expected a second reviewed Knowledge page");
+  const firstTimeline = store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE });
+  const timelineCursor =
+    firstTimeline.outcome === "timeline" &&
+    firstTimeline.completeness.state === "partial" &&
+    "nextCursor" in firstTimeline.completeness
+      ? firstTimeline.completeness.nextCursor
+      : undefined;
+  if (!timelineCursor) throw new Error("Expected a second timeline page");
   // Pending candidates in proportion to the history size, under one completed request.
   store.databaseHandle
     .prepare(
@@ -338,6 +356,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     historyKnowledgeId,
     candidateCursor,
     reviewedKnowledgeCursor,
+    timelineCursor,
     close() {
       store.close();
       rmSync(base, { recursive: true, force: true });

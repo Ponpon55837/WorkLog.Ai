@@ -626,6 +626,9 @@ export const timelineQuerySchema = z
     projectRoot: z.string().trim().min(1).max(1_000).optional(),
     projectId: z.string().trim().min(1).max(200).optional(),
     ...recallDateRangeFields,
+    limit: z.coerce.number().int().min(1).max(2_000).default(500),
+    cursor: cursorSchema.optional(),
+    utcOffsetMinutes: z.coerce.number().int().min(-840).max(840).optional(),
   })
   .strict()
   .refine(dateRangeInOrder, dateRangeOrderIssue)

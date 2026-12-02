@@ -1687,13 +1687,23 @@ export class WorkIntelligenceStore {
     const from =
       query.from ??
       toLocalCalendarDate(new Date(Date.parse(`${to}T12:00:00`) - (TIMELINE_DEFAULT_DAYS - 1) * 86_400_000));
-    const rows = this.timelines.timeline({ projectIds: projects.map((project) => project.id), from, to });
+    const rows = this.timelines.timeline({
+      projectIds: projects.map((project) => project.id),
+      scope: query.projectRoot || query.projectId ? (projects[0]?.id ?? "") : "",
+      from,
+      to,
+      cursor: query.cursor,
+      limit: query.limit,
+      utcOffsetMinutes: query.utcOffsetMinutes,
+    });
+    if ("outcome" in rows) return { outcome: "invalid_cursor", reason: rows.reason };
     return {
       outcome: "timeline",
       from,
       to,
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
       ...rows,
+      truncated: rows.completeness.state === "partial",
     };
   }
 

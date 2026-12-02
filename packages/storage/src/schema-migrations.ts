@@ -1275,6 +1275,11 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, id DESC);
       -- Agent verdicts of one project and item kind, latest first: the reviewed Knowledge list walks it.
       CREATE INDEX idx_agent_review_items_project_kind_decided ON agent_review_request_items(project_id, item_kind, decided_at DESC, id DESC);
+      -- The timeline stream of one project: created and superseding Knowledge by creation, feedback by time.
+      CREATE INDEX idx_knowledge_project_created_id ON knowledge(project_id, created_at DESC, id DESC);
+      CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, id DESC)
+        WHERE supersedes_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_feedback_project_occurred_id ON knowledge_feedback(project_id, occurred_at DESC, id DESC);
     `,
   },
   {

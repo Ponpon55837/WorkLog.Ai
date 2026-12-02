@@ -117,7 +117,7 @@ export function readDatabaseId(db: DatabaseSync): string {
   return row.databaseId;
 }
 
-/** @internal test-only until the first Phase 1 call site */
+/** The SQL of one page: the cursor's key condition, the order and the limit with its look-ahead row. */
 export function planKeyset<Row>(
   spec: KeysetSpec<Row>,
   request: KeysetRequest,
@@ -137,7 +137,7 @@ export function planKeyset<Row>(
   return { whereSql: after.sql, whereParameters: after.parameters, ...base };
 }
 
-/** @internal test-only until the first Phase 1 call site */
+/** Cuts the fetched rows to one page and writes the cursor of its last row when the look-ahead row exists. */
 export function finishKeyset<Row>(
   spec: KeysetSpec<Row>,
   plan: KeysetPlan,

@@ -3650,6 +3650,12 @@ export interface RelevantContext {
 export interface TimelineQuery extends DateRange {
   projectRoot?: string;
   projectId?: string;
+  /** Stream rows per page (Sessions and Knowledge events together), 1-2,000 (default 500). */
+  limit?: number;
+  /** `completeness.nextCursor` of the previous page of the same range and scope. */
+  cursor?: string;
+  /** Minutes east of UTC for the day keys of `totals.days`; without it, the server's own time zone. */
+  utcOffsetMinutes?: number;
 }
 
 export interface TimelineSession {
@@ -3682,17 +3688,45 @@ export interface TimelineLink {
   relation: "continues" | "related";
 }
 
+/** One calendar day of the range: live Sessions completed that day, by verification status. */
+export interface TimelineDayTotal {
+  date: string;
+  sessions: number;
+  passed: number;
+  failed: number;
+  /** Passed with at least one verification gap (also counted in `passed`). */
+  partial: number;
+}
+
+/** Counts over the whole range, computed in SQL; they never depend on which page was read. */
+export interface TimelineTotals {
+  days: TimelineDayTotal[];
+  knowledgeEvents: Record<TimelineKnowledgeEventKind, number>;
+  /** Knowledge created in the range, per source Session. */
+  createdBySession: Array<{ sessionId: string; created: number }>;
+}
+
 export type TimelineResult =
   | {
       outcome: "timeline";
       from: string;
       to: string;
       projects: Array<{ id: string; name: string }>;
+      /**
+       * One page of a single stream of Sessions (by completion) and Knowledge events (by time), newest first, split by
+       * type. `completeness.nextCursor` reads the next page of the same stream.
+       */
       sessions: TimelineSession[];
       knowledgeEvents: TimelineKnowledgeEvent[];
+      /** Live links with one end on this page and the other a Session of the range. */
       links: TimelineLink[];
+      completeness: Completeness;
+      /** Only on the first page (no cursor). */
+      totals?: TimelineTotals;
+      /** Legacy: `completeness.state === "partial"`. */
       truncated: boolean;
     }
+  | { outcome: "invalid_cursor"; reason: string }
   | SkippedContextResult;
 
 export interface ActivityQuery {

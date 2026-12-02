@@ -3,11 +3,6 @@ import { toDateInputValue } from "./format";
 
 /** The timeline API caps a range at 366 days; a page that spans more shows no day summaries. */
 const MAX_RANGE_DAYS = 366;
-/**
- * One timeline response holds at most this many Sessions and this many Knowledge events (see the storage layer).
- * @internal test-only
- */
-export const TIMELINE_ROW_LIMIT = 2_000;
 const DAY_MS = 86_400_000;
 
 export type SessionDaySummary = { total: number; passed: number; failed: number; partial: number };
@@ -35,27 +30,18 @@ export function sessionDayRange(completedAts: readonly string[], now = new Date(
 }
 
 /**
- * Counts Sessions per day and created Knowledge per Session. A timeline that reached a row limit may be missing
- * rows (only `truncated` reports Sessions, Knowledge events have no flag), so a count would not be exact: null.
+ * Sessions per day and created Knowledge per Session, from the timeline's totals: the server counts the whole range
+ * in SQL, so the numbers do not depend on how many rows a page holds. The days are the server's calendar days, which
+ * are the browser's when both run on one computer.
  */
 export function buildSessionDayInsights(result: TimelineResult | undefined): SessionDayInsights | null {
-  if (!result || result.outcome !== "timeline" || result.truncated) return null;
-  if (result.sessions.length >= TIMELINE_ROW_LIMIT || result.knowledgeEvents.length >= TIMELINE_ROW_LIMIT) return null;
-  const days = new Map<string, SessionDaySummary>();
-  for (const session of result.sessions) {
-    const day = localDayOf(session.completedAt);
-    const summary = days.get(day) ?? { total: 0, passed: 0, failed: 0, partial: 0 };
-    summary.total += 1;
-    if (session.verificationStatus === "passed") summary.passed += 1;
-    if (session.partiallyVerified) summary.partial += 1;
-    if (session.verificationStatus === "failed") summary.failed += 1;
-    days.set(day, summary);
-  }
-  const createdBySession = new Map<string, number>();
-  for (const event of result.knowledgeEvents) {
-    if (event.kind === "created" && event.sessionId) {
-      createdBySession.set(event.sessionId, (createdBySession.get(event.sessionId) ?? 0) + 1);
-    }
-  }
+  if (!result || result.outcome !== "timeline" || !result.totals) return null;
+  const days = new Map<string, SessionDaySummary>(
+    result.totals.days.map((day) => [
+      day.date,
+      { total: day.sessions, passed: day.passed, failed: day.failed, partial: day.partial },
+    ]),
+  );
+  const createdBySession = new Map(result.totals.createdBySession.map((entry) => [entry.sessionId, entry.created]));
   return { days, createdBySession };
 }

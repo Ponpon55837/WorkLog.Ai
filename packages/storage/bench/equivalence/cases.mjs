@@ -1,4 +1,12 @@
-import { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS, TRUTH, confirmationIds, linkIds, reviewedDecisionIds } from "./truth.mjs";
+import {
+  GRAPH_EDGE_KINDS,
+  GRAPH_NODE_KINDS,
+  TRUTH,
+  confirmationIds,
+  linkIds,
+  numbered,
+  reviewedDecisionIds,
+} from "./truth.mjs";
 import {
   agentConfirmedKnowledge,
   appliesToTarget,
@@ -61,6 +69,34 @@ function partialOf(result) {
 }
 
 /** Every candidate of tracked projects in one status: the base answers once (at most 200), the branch walks its cursor. */
+/**
+ * Every Session, Knowledge event and link of the range. The base answers once (at most 2,000 Sessions and 2,000
+ * events); the branch walks one stream by cursor, and a link that two pages both list is kept once.
+ */
+function timelineProjection(store, input) {
+  const first = rows(store.getTimeline({ from: input.from, to: input.to, limit: 2_000 }));
+  const pages = [first];
+  for (let state = first.completeness; state?.state === "partial";) {
+    const next = rows(store.getTimeline({ from: input.from, to: input.to, limit: 2_000, cursor: state.nextCursor }));
+    pages.push(next);
+    state = next.completeness;
+  }
+  const links = new Set(
+    pages.flatMap((page) => page.links.map((link) => `l:${link.sessionId}|${link.relatedSessionId}`)),
+  );
+  return {
+    ids: numbered([
+      ...pages.flatMap((page) => page.sessions.map((session) => `s:${session.id}`)),
+      ...pages.flatMap((page) =>
+        page.knowledgeEvents.map(
+          (event) => `k:${event.knowledgeId}|${event.kind}|${event.at}|${event.sessionId ?? ""}`,
+        ),
+      ),
+      ...links,
+    ]),
+  };
+}
+
 function walkCandidates(store, filter, groupOf) {
   const first = rows(store.listKnowledgeCandidates({ ...filter, limit: 200 }));
   const items = [...first.items];
@@ -319,6 +355,17 @@ const knowledgeCases = [
     "sequence",
     (db) => (candidateCount(db, "proposed") > 0 ? {} : undefined),
     (store) => walkCandidates(store, {}, (item) => item.createdAt),
+  ),
+  // The W fixture's window rules and history confirmations: more Knowledge events in one month than the old window.
+  both(
+    "timeline (window)",
+    1,
+    "set",
+    (db) => {
+      const row = db.prepare("SELECT MIN(created_at) AS at FROM knowledge WHERE idempotency_key = 'wk-1'").get();
+      return row?.at ? { from: row.at.slice(0, 8) + "01", to: row.at.slice(0, 8) + "28" } : undefined;
+    },
+    timelineProjection,
   ),
   both(
     "agentReview.reviewedKnowledge",
@@ -620,25 +667,7 @@ const laterPhaseCases = [
       },
     };
   }),
-  both(
-    "timeline",
-    3,
-    "set",
-    (db) => newestSessionRange(db),
-    (store, input) => {
-      const result = rows(store.getTimeline({ from: input.from, to: input.to }));
-      return {
-        ids: [
-          ...result.sessions.map((session) => `s:${session.id}`),
-          ...result.knowledgeEvents.map(
-            (event) => `k:${event.knowledgeId}|${event.kind}|${event.at}|${event.sessionId ?? ""}`,
-          ),
-          ...result.links.map((link) => `l:${link.sessionId}|${link.relatedSessionId}`),
-        ],
-        facts: { truncated: result.truncated ? 1 : 0 },
-      };
-    },
-  ),
+  both("timeline", 3, "set", (db) => newestSessionRange(db), timelineProjection),
   both(
     "report",
     3,

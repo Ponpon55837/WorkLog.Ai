@@ -62,6 +62,57 @@ describe("timeline store", () => {
   });
 });
 
+describe("timeline pages", () => {
+  it("reads the first page whole and appends later pages of the stream, keeping each link once", async () => {
+    const session = (id: string, completedAt: string) => ({
+      id,
+      projectId: "p",
+      title: id,
+      completedAt,
+      verificationStatus: "passed",
+    });
+    const link = { sessionId: "s-new", relatedSessionId: "s-old", relation: "related" };
+    harness.setResponder((input) => {
+      if (input.url.pathname !== "/api/insights/timeline") return responder(input);
+      const base = { outcome: "timeline", from: "2031-02-19", to: "2031-03-20", projects: [], knowledgeEvents: [] };
+      return input.url.searchParams.get("cursor") === "page-2"
+        ? {
+            ...base,
+            sessions: [session("s-old", "2031-03-01T00:00:00.000Z")],
+            links: [link],
+            completeness: { state: "complete" },
+            truncated: false,
+          }
+        : {
+            ...base,
+            sessions: [session("s-new", "2031-03-19T00:00:00.000Z")],
+            links: [link],
+            completeness: { state: "partial", reason: "page_limit", nextCursor: "page-2" },
+            truncated: true,
+            totals: {
+              days: [
+                { date: "2031-03-01", sessions: 1, passed: 1, failed: 0, partial: 0 },
+                { date: "2031-03-19", sessions: 1, passed: 1, failed: 0, partial: 0 },
+              ],
+              knowledgeEvents: { created: 0, confirmed: 0, contradicted: 0, superseded: 0 },
+              createdBySession: [],
+            },
+          };
+    });
+    const store = useTimelineStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.timelineHasMore).toBe(true));
+    expect(
+      harness.calls.find((call) => call.url.pathname === "/api/insights/timeline")?.url.searchParams.get("limit"),
+    ).toBe("2000");
+    expect(store.timelineSessionTotal).toBe(2);
+    await store.loadMoreTimeline();
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["s-new", "s-old"]);
+    expect(store.timeline?.links).toEqual([link]);
+    expect(store.timelineHasMore).toBe(false);
+  });
+});
+
 describe("graph path", () => {
   it("finds a path between two nodes, highlights its edges, and clears it", async () => {
     const store = useGraphStore();
