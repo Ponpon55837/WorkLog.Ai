@@ -72,8 +72,8 @@ export function copyRows(db: DatabaseSync, table: string, template: Record<strin
 export const at = (day: number, hour = 0) => new Date(Date.UTC(2026, 0, 1 + day, hour)).toISOString();
 
 export function partialOf(result: unknown): boolean {
-  const completeness = (result as { completeness?: { state?: string } } | undefined)?.completeness;
-  return completeness?.state === "partial";
+  const fields = result as { completeness?: { state?: string }; overlapScan?: { state?: string } } | undefined;
+  return fields?.completeness?.state === "partial" || fields?.overlapScan?.state === "partial";
 }
 
 export function seedKnowledge(f: Fixture, total: number, widgetIsOldest: boolean) {

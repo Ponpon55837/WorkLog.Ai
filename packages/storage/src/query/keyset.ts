@@ -171,6 +171,15 @@ export function runKeyset<Row>(
   return finishKeyset(spec, plan, rows, request, scope);
 }
 
+/** The defined option values only, so a filter hashes the same however a caller spelled the absent ones. */
+export function keysetFilterOf(options: object, omit: readonly string[] = []): KeysetFilter {
+  const filter: Record<string, CursorFilterValue> = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && !omit.includes(key)) filter[key] = value as CursorFilterValue;
+  }
+  return filter;
+}
+
 /** @internal test-only until the first Phase 1 call site */
 export function cursorForRow<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, scope: KeysetScope): string {
   return encodeFor(spec, row, filter, scope);

@@ -289,7 +289,7 @@ export class OutstandingItemService {
   }
 
   /**
-   * Item IDs for a select-all that must reach every item still matching at the end. The order is the item ID, which no write
+   * Item IDs for a select-all that must reach every item that matched throughout the walk. The order is the item ID, which no write
    * changes, so completing or reopening other items between two pages cannot move a matching item across the cursor.
    */
   public listIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {

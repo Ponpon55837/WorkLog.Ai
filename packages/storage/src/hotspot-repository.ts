@@ -76,6 +76,7 @@ export class HotspotRepository {
       parameters.push(nextCalendarDate(options.to));
     }
     const key = options.groupBy === "directory" ? DIRECTORY_KEY : "sp.path";
+    // project_id breaks the last tie: without it two projects with the same path and counts interleave (#657).
     const rows = this.db
       .prepare(
         `WITH touched AS (${touchedSessionsSql(key, filters, Boolean(options.from || options.to))}),
@@ -83,7 +84,7 @@ export class HotspotRepository {
            SELECT project_id, path, COUNT(*) AS session_count, SUM(status = 'failed') AS failed_count,
                   SUM(status = 'not_run') AS not_run_count, MAX(completed_at) AS last_changed_at
            FROM touched GROUP BY project_id, path
-           ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path ASC
+           ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path ASC, project_id ASC
            LIMIT ?
          ),
          recent AS (
@@ -99,7 +100,7 @@ export class HotspotRepository {
          JOIN recent ON recent.project_id = top.project_id AND recent.path = top.path AND recent.position <= ?
          JOIN projects pr ON pr.id = top.project_id
          ORDER BY top.session_count DESC, top.failed_count DESC, top.last_changed_at DESC, top.path ASC,
-                  recent.position ASC`,
+                  top.project_id ASC, recent.position ASC`,
       )
       .all(...parameters, options.limit, RECENT_SESSIONS) as unknown as HotspotRow[];
 

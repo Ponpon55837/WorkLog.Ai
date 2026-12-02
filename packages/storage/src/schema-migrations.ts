@@ -1243,6 +1243,8 @@ const MIGRATIONS: SchemaMigration[] = [
       -- Sessions of one project in display order (completed_at) and in walk order (created_at), each with a unique tail.
       CREATE INDEX idx_sessions_project_completed_id ON sessions(project_id, completed_at DESC, id DESC);
       CREATE INDEX idx_sessions_project_created_id ON sessions(project_id, created_at DESC, id DESC);
+      -- A project's live (not voided) Sessions in display order, which is also the only index the exact page total reads.
+      CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, id DESC);
       -- Walk order across projects.
       CREATE INDEX idx_sessions_created_id ON sessions(created_at DESC, id DESC);
     `,

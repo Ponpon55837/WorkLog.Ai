@@ -36,12 +36,15 @@ interface SearchSide {
   reached: Map<string, { previous: string; edge: GraphEdge; depth: number }>;
   /** Reached nodes whose neighbours have not been read yet. */
   frontier: string[];
+  /** Some neighbours of a node of this side were not read (a clipped read, or the work budget ended a level). */
+  clipped: boolean;
 }
 
 function newSide(start: string): SearchSide {
   return {
     reached: new Map([[start, { previous: start, edge: undefined as unknown as GraphEdge, depth: 0 }]]),
     frontier: [start],
+    clipped: false,
   };
 }
 
@@ -147,11 +150,13 @@ export class GraphPathSearch {
     let edgesFollowed = 0;
     let scanned = 0;
     let budgetHit = false;
+    let exhausted = false;
     let meeting: string | undefined = fromId === toId ? fromId : undefined;
     const discovered = () => forward.reached.size + backward.reached.size - this.overlap(forward, backward);
     // Level by level, always from the side with fewer nodes waiting (a project that holds every Session waits behind a file
-    // that only a few Sessions changed). A level is finished before the sides are compared again, so the first meeting is on
-    // a shortest path.
+    // that only a few Sessions changed). A level is finished before the sides are compared again, so when no read was clipped
+    // the first meeting is on a shortest path; after a clipped read the path is real but may not be the shortest. A side that
+    // runs out of nodes without a clipped read proves there is no path, whatever the other side holds.
     while (meeting === undefined && !budgetHit) {
       const side = this.cheaperSide(forward, backward);
       if (side === undefined) break;
@@ -168,15 +173,17 @@ export class GraphPathSearch {
         });
         if (expansion === undefined) {
           budgetHit = true;
+          side.clipped = true;
           break;
         }
-        if (expansion.cut) budgetHit = true;
+        if (expansion.cut) side.clipped = true;
         for (const { next, edge } of expansion.neighbours) {
           if (side.reached.has(next)) continue;
           const meetsOther = other.reached.has(next);
           edgesFollowed += 1;
           if (!meetsOther && (discovered() >= budget.maxNodes || edgesFollowed > budget.maxEdges)) {
             budgetHit = true;
+            side.clipped = true;
             break;
           }
           side.reached.set(next, { previous: current, edge, depth: side.reached.get(current)!.depth + 1 });
@@ -192,10 +199,15 @@ export class GraphPathSearch {
       if (best !== undefined) {
         meeting = best.node;
         budgetHit = false;
+      } else if (side.frontier.length === 0 && !side.clipped) {
+        // This side read every neighbour of everything it reached and never met the other: no path exists.
+        exhausted = true;
+        break;
       }
     }
     if (meeting === undefined) {
-      const completeness: Completeness = budgetHit
+      const incomplete = budgetHit || !exhausted;
+      const completeness: Completeness = incomplete
         ? {
             state: "partial",
             reason: "work_budget",
@@ -207,7 +219,7 @@ export class GraphPathSearch {
         found: false,
         steps: [],
         searchedNodes: discovered(),
-        reason: budgetHit
+        reason: incomplete
           ? "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。"
           : "在已記錄的關係中找不到連結這兩個節點的路徑。",
         completeness,
@@ -237,15 +249,20 @@ export class GraphPathSearch {
     return shared;
   }
 
-  /** The side to expand next: fewest nodes waiting, and a project node (it touches every Session) only when nothing else can. */
+  /** The side to expand next: the one whose waiting nodes will add the fewest new nodes (a project adds all its Sessions). */
   private cheaperSide(a: SearchSide, b: SearchSide): SearchSide | undefined {
     const weight = (side: SearchSide): number =>
       side.frontier.length === 0
         ? Number.POSITIVE_INFINITY
-        : side.frontier.length + (side.frontier.some((id) => id.startsWith("project:")) ? 1_000_000 : 0);
+        : side.frontier.reduce((sum, id) => sum + this.expansionSize(id), 0);
     const [wa, wb] = [weight(a), weight(b)];
     if (wa === Number.POSITIVE_INFINITY && wb === Number.POSITIVE_INFINITY) return undefined;
     return wa <= wb ? a : b;
+  }
+
+  private expansionSize(nodeId: string): number {
+    const parsed = parseNodeId(nodeId);
+    return parsed?.kind === "project" ? this.liveSessionCount(parsed.parts[0]!) : 1;
   }
 
   private scopeSql(alias = "p"): { sql: string; parameters: string[] } {
@@ -381,16 +398,16 @@ export class GraphPathSearch {
 
   private projectSessionCount(nodeId: string): number {
     const parsed = parseNodeId(nodeId);
-    if (parsed?.kind !== "file") return 0;
-    const projectId = parsed.parts[0]!;
+    return parsed?.kind === "file" ? this.liveSessionCount(parsed.parts[0]!) : 0;
+  }
+
+  private liveSessionCount(projectId: string): number {
     const cached = this.sessionCounts.get(projectId);
     if (cached !== undefined) return cached;
     const count = (
       this.db
         .prepare("SELECT COUNT(*) AS n FROM sessions WHERE project_id = ? AND voided_at IS NULL")
-        .get(projectId) as {
-        n: number;
-      }
+        .get(projectId) as { n: number }
     ).n;
     this.sessionCounts.set(projectId, count);
     return count;

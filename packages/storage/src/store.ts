@@ -204,6 +204,8 @@ import type {
   SessionDetailQueryResult,
   SessionAgentReadQuery,
   SessionAgentReadResult,
+  AmbiguousCommitShaResult,
+  SessionCursorListQueryResult,
   SessionListQueryResult,
   SessionNotFoundResult,
 } from "@work-intelligence/core";
@@ -374,6 +376,16 @@ export type FinalizeSessionContext = {
 };
 
 export type TrackedScopeInput = { projectRoot?: string; projectId?: string };
+
+type AgentSessionListInput = {
+  q?: string;
+  from?: string;
+  to?: string;
+  voided?: SessionVoidedFilter;
+  commitSha?: string;
+  page?: number;
+  pageSize?: number;
+} & TrackedScopeInput;
 
 type HandoffImportPlan = {
   project: ProjectRecord;
@@ -1293,6 +1305,14 @@ export class WorkIntelligenceStore {
 
   public listSessionsPage(options: SessionListOptions = {}): SessionListResult {
     return this.sessions.listPage(options);
+  }
+
+  /** The same rows and order as `listSessionsPage` by cursor: `completeness.nextCursor` continues it, and there is no total. */
+  public listSessionsByCursor(
+    options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
+    request: { cursor?: string; limit?: number } = {},
+  ) {
+    return this.sessions.listByCursor(options, request);
   }
 
   /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */
@@ -2454,17 +2474,24 @@ export class WorkIntelligenceStore {
     return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));
   }
 
-  public listSessionsForAgent(
-    input: {
-      q?: string;
-      from?: string;
-      to?: string;
-      voided?: SessionVoidedFilter;
-      commitSha?: string;
-      page?: number;
-      pageSize?: number;
-    } & TrackedScopeInput,
-  ): SessionListQueryResult {
+  public listSessionsForAgent(input: AgentSessionListInput): SessionListQueryResult {
+    const prepared = this.prepareAgentSessionList(input);
+    if ("outcome" in prepared) return prepared;
+    return this.listSessionsPage({ ...prepared, page: input.page, pageSize: input.pageSize });
+  }
+
+  /** `listSessionsForAgent` by cursor, for a read that must not pay for depth: no total, `completeness.nextCursor` continues. */
+  public listSessionsForAgentByCursor(
+    input: Omit<AgentSessionListInput, "page" | "pageSize"> & { cursor?: string; limit?: number },
+  ): SessionCursorListQueryResult {
+    const prepared = this.prepareAgentSessionList(input);
+    if ("outcome" in prepared) return prepared;
+    return this.listSessionsByCursor(prepared, { cursor: input.cursor, limit: input.limit });
+  }
+
+  private prepareAgentSessionList(
+    input: Omit<AgentSessionListInput, "page" | "pageSize">,
+  ): SessionListOptions | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult {
     const scope = this.resolveTrackedScope(input);
     if ("outcome" in scope) {
       return scope;
@@ -2475,8 +2502,6 @@ export class WorkIntelligenceStore {
       to: input.to,
       voided: input.voided,
       commitSha: input.commitSha?.toLowerCase(),
-      page: input.page,
-      pageSize: input.pageSize,
       projectId: scope.projectId,
       trackedOnly: true,
     };
@@ -2488,7 +2513,7 @@ export class WorkIntelligenceStore {
         reason: "The commitSha prefix matches Sessions of more than one commit; give more characters.",
       };
     }
-    return this.listSessionsPage(options);
+    return options;
   }
 
   public requestReportSynthesis(

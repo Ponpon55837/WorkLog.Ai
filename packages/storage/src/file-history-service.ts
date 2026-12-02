@@ -7,18 +7,14 @@ import type {
   FileHistoryTotals,
   PolicyDecision,
   ReportVerificationStatus,
+  ScanCompleteness,
   SkippedResult,
 } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { decodeFileHistoryCursor, encodeFileHistoryCursor, type FileHistoryCursor } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import {
-  APPLIES_TO_SCAN_LIMIT,
-  appliesToColumnSql,
-  appliesToEntries,
-  appliesToScanIncomplete,
-  appliesToStrength,
-  createAppliesToBudget,
-} from "./applies-to-match.js";
+import { appliesToColumnSql, appliesToEntries, appliesToStrength, createAppliesToBudget } from "./applies-to-match.js";
+import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { skippedByRoot } from "./policy-helper.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { normalizePath, pathBasename, type PathContext } from "./search-text.js";
@@ -163,7 +159,8 @@ export class FileHistoryService {
       files: histories.map((history) => this.entry(history, level, texts, pending)),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
-      ...(knowledge.truncated ? { appliesToScanTruncated: true as const } : {}),
+      ...(knowledge.scan.state === "partial" ? { appliesToScanTruncated: true as const } : {}),
+      completeness: combineCompleteness(COMPLETE, [knowledge.scan]),
       readWith: "work_get_session",
       readArguments: { view: "handoff" },
     });
@@ -320,18 +317,19 @@ export class FileHistoryService {
     projectId: string,
     contexts: PathContext[],
     keys: string[],
-  ): { items: FileHistoryResult["knowledge"]; omitted: number; truncated: boolean } {
-    if (keys.length === 0) return { items: [], omitted: 0, truncated: false };
+  ): { items: FileHistoryResult["knowledge"]; omitted: number; scan: ScanCompleteness } {
+    if (keys.length === 0) return { items: [], omitted: 0, scan: COMPLETE };
     const rows = this.db
       .prepare(
         `SELECT id, title, ${appliesToColumnSql("applies_to_json")} AS applies_to_json, updated_at FROM knowledge
          WHERE project_id = ? AND status = 'active' AND applies_to_json <> '[]'
          ORDER BY updated_at DESC, id ASC LIMIT ?`,
       )
-      .iterate(projectId, APPLIES_TO_SCAN_LIMIT) as Iterable<KnowledgeAppliesToRow>;
+      .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
     const budget = createAppliesToBudget();
+    const window = new AppliesToScanWindow();
     const matched: Array<{ row: KnowledgeAppliesToRow; strength: number }> = [];
-    for (const row of rows) {
+    for (const row of window.rows(rows)) {
       let strength = 0;
       for (const pattern of appliesToEntries(row.applies_to_json, contexts, budget)) {
         for (const key of keys) strength = Math.max(strength, appliesToStrength(pattern, key, budget));
@@ -352,7 +350,7 @@ export class FileHistoryService {
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
-      truncated: appliesToScanIncomplete(budget),
+      scan: window.completeness(budget),
     };
   }
 }

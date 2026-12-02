@@ -31,25 +31,22 @@
     "issue": 612,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-612.test.ts",
-    "name": "#612: a Knowledge record outside the newest 2,000 is returned or the read says it is partial",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-612.test.ts",
+    "name": "#612: a Knowledge record outside the newest 2,000 is returned or the read says it is partial"
   },
   {
     "issue": 551,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-551.test.ts",
-    "name": "#551: the candidate overlap check finds the oldest duplicate or says it is partial",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-551.test.ts",
+    "name": "#551: the candidate overlap check finds the oldest duplicate or says it is partial"
   },
   {
     "issue": 657,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-657.test.ts",
-    "name": "#657: two projects that tie on every sort key list each hotspot once",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-657.test.ts",
+    "name": "#657: two projects that tie on every sort key list each hotspot once"
   },
   {
     "issue": 630,

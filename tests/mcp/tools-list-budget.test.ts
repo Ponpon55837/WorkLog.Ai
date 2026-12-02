@@ -386,10 +386,10 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
 
     const topLevel = await callOperation(client, "work_read", "work_list_sessions", {
       projectRoot: PROJECT_ROOT,
-      limit: 5,
+      pageCount: 5,
     });
     expect(topLevel.isError).toBe(true);
-    expect(resultText(topLevel)).toContain("Unknown argument(s): limit");
+    expect(resultText(topLevel)).toContain("Unknown argument(s): pageCount");
 
     const outstandingScope = await callOperation(client, "work_read", "work_list_outstanding_items", {
       projectRoot: PROJECT_ROOT,

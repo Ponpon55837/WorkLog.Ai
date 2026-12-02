@@ -4,6 +4,7 @@ import {
   deleteSessionInputSchema,
   finalizeSessionInputSchema,
   linkSessionsInputSchema,
+  sessionsCursorQuerySchema,
   sessionsQuerySchema,
   setDiagramVoidInputSchema,
   setEvidenceVoidInputSchema,
@@ -81,6 +82,63 @@ const linkSessions = validatedRoute(
   ({ store }, data) => store.linkSessions(data, "web"),
 );
 
+const sessionFilterParams = (url: URL) => ({
+  q: textParam(url, "q"),
+  projectId: textParam(url, "projectId"),
+  agent: textParam(url, "agent"),
+  voided: url.searchParams.get("voided") || undefined,
+  from: url.searchParams.get("from") || undefined,
+  to: url.searchParams.get("to") || undefined,
+});
+
+const sessionsByPage = validatedRoute(
+  sessionsQuerySchema,
+  "Invalid session filters.",
+  ({ url }) => ({
+    ...sessionFilterParams(url),
+    page: numberParam(url, "page"),
+    pageSize: numberParam(url, "pageSize"),
+  }),
+  ({ store }, data) =>
+    store.listSessionsPage({
+      query: data.q,
+      projectId: data.projectId,
+      agentClient: data.agent,
+      voided: data.voided,
+      from: data.from,
+      to: data.to,
+      page: data.page,
+      pageSize: data.pageSize,
+      // Tracked projects only, matching Session detail, search and reports.
+      trackedOnly: true,
+    }),
+);
+
+const sessionsByCursor = validatedRoute(
+  sessionsCursorQuerySchema,
+  "Invalid session filters.",
+  ({ url }) => ({
+    ...sessionFilterParams(url),
+    cursor: textParam(url, "cursor"),
+    limit: numberParam(url, "limit"),
+    page: numberParam(url, "page"),
+    pageSize: numberParam(url, "pageSize"),
+  }),
+  ({ store }, data) =>
+    store.listSessionsByCursor(
+      {
+        query: data.q,
+        projectId: data.projectId,
+        agentClient: data.agent,
+        voided: data.voided,
+        from: data.from,
+        to: data.to,
+        trackedOnly: true,
+      },
+      { cursor: data.cursor, limit: data.limit },
+    ),
+);
+
 export const sessionRoutes: Route[] = [
   {
     method: "GET",
@@ -95,33 +153,11 @@ export const sessionRoutes: Route[] = [
   {
     method: "GET",
     pattern: "/api/sessions",
-    handler: validatedRoute(
-      sessionsQuerySchema,
-      "Invalid session filters.",
-      ({ url }) => ({
-        q: textParam(url, "q"),
-        projectId: textParam(url, "projectId"),
-        agent: textParam(url, "agent"),
-        voided: url.searchParams.get("voided") || undefined,
-        from: url.searchParams.get("from") || undefined,
-        to: url.searchParams.get("to") || undefined,
-        page: numberParam(url, "page"),
-        pageSize: numberParam(url, "pageSize"),
-      }),
-      ({ store }, data) =>
-        store.listSessionsPage({
-          query: data.q,
-          projectId: data.projectId,
-          agentClient: data.agent,
-          voided: data.voided,
-          from: data.from,
-          to: data.to,
-          page: data.page,
-          pageSize: data.pageSize,
-          // Tracked projects only, matching Session detail, search and reports.
-          trackedOnly: true,
-        }),
-    ),
+    // `cursor` or `limit` selects the cursor mode (no total, `completeness.nextCursor` continues); otherwise page numbers.
+    handler: (context) =>
+      (context.url.searchParams.has("cursor") || context.url.searchParams.has("limit")
+        ? sessionsByCursor
+        : sessionsByPage)(context),
   },
   {
     method: "GET",

@@ -59,11 +59,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/applies-to-match.ts",
     constant: "APPLIES_TO_SCAN_LIMIT",
     limit: 2000,
-    signal: "none",
+    signal: "completeness",
     resumable: false,
     removedIn: 3,
     markerIn: 1,
-    reason: "The SQL row cap is silent; only budget exhaustion is flagged.",
+    reason:
+      "Each read binds LIMIT + 1; the extra row sets `appliesToScanTruncated` and a partial `unresumable` completeness on recall, work_get_context, the relaxed work_search_knowledge and file history (#612).",
   },
   {
     id: "outstanding.relatedPending",
@@ -99,11 +100,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-candidate-overlap.ts",
     constant: "OVERLAP_SCAN_LIMIT",
     limit: 1000,
-    signal: "none",
+    signal: "completeness",
     resumable: false,
     removedIn: 3,
     markerIn: 1,
-    reason: "Two scans, one for Knowledge and one for candidates; no signal today (#551).",
+    reason:
+      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `overlapScan` partial on the submit result, its replay and the Agent review context (#551).",
   },
   {
     id: "relatedWork.postings",
@@ -325,5 +327,29 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason: "A sample of in-progress Sessions in a report; the exact total is returned next to it.",
+  },
+  {
+    id: "sessions.searchRowBytes",
+    file: "packages/storage/src/list-search-scan.ts",
+    constant: "SESSION_SEARCH_ROW_BYTES",
+    expression: "SESSION_SEARCH_ROW_BYTES = 4 * 1024 * 1024",
+    limit: 4194304,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "A per-record byte cap of the Sessions text search; only a hand-written record above the write limits is skipped, counted as `searchSkippedRecords`. In `unresumable`, `examined` is the number of skipped records and `limit` the byte cap.",
+  },
+  {
+    id: "search.pathRowBytes",
+    file: "packages/storage/src/list-search-scan.ts",
+    constant: "PATH_SEARCH_ROW_BYTES",
+    expression: "PATH_SEARCH_ROW_BYTES = 4 * 1024",
+    limit: 4096,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a warning and `appliesToScanTruncated` on a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
   },
 ];

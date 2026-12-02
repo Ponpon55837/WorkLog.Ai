@@ -163,8 +163,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | PATCH    | `/api/diagrams/:id/void`                         | 作廢（`voided: true` 需 `reason`）或還原 Session 圖表；圖表不能刪除                     |
 | GET      | `/api/insights/timeline`                         | 時間軸：期間內（預設最近 30 天，最長 366 天）的 Session（開始～完成）、Knowledge 事件與 Session 關聯；可帶 `projectId`、`from`、`to`；超過 2,000 筆 Session 時保留最新並標示 `truncated` |
 | GET      | `/api/insights/activity`                         | 工作熱度日曆：`from`、`to`（必填，含頭尾，最長 400 天）期間內每個「伺服器時區本地日」完成的 Session 數，回傳 `{ outcome: "activity", from, to, days: [{ date, sessions }] }`，只列有工作的日期；僅 tracked 專案、排除作廢；可帶 `projectId` |
-| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session |
-| GET      | `/api/context`                                   | Agent context query（含 `pendingRequests`：等待 Agent 的報告整理與 metadata 回補請求）；形狀與 MCP `work_get_context` 相同，帶 `projectRoot` 時專案只在頂層 `project` 出現、`projects` 為空，`omitted` 是精簡指標 |
+| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session。同一路徑在兩個專案的 Session 數、失敗數與最後修改時間都相同時，依專案 ID 排序，每個（專案、路徑）只列一筆，`items` 不超過 `limit` |
+| GET      | `/api/context`                                   | Agent context query（含 `pendingRequests`：等待 Agent 的報告整理與 metadata 回補請求）；形狀與 MCP `work_get_context` 相同，帶 `projectRoot` 時專案只在頂層 `project` 出現、`projects` 為空，`omitted` 是精簡指標；`appliesTo` 掃描讀不完最新 2,000 筆之外的 Knowledge 時帶頂層 `completeness`（`partial`，`knowledge.appliesTo.scan`）與 `relevant.appliesToScanTruncated`（1.8.0 起） |
 | GET      | `/api/outstanding-items`                         | 分頁列出 tracked 專案的未結項；可帶 `projectId`、`status`、`page`、`pageSize`              |
 | GET      | `/api/outstanding-items/ids`                     | 依項目 ID 順序列出符合篩選的項目 ID（「全選」用）；可帶同一組篩選、`cursor`、`limit`（至多 5,000） |
 | PATCH    | `/api/outstanding-items/:itemId`                 | Web 更新未結項狀態（pending／completed／not_needed），追加狀態稽核紀錄                   |
@@ -190,6 +190,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/work/finalize`                             | REST 形式的 finalize                                                                   |
 
 ## 列表搜尋上限
+
+`GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。游標依顯示順序（完成時間新到舊）前進：讀取途中被再次完成的 Session 會換位置，可能在後面的頁重複出現或不再出現。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標。帶 `q` 時若有 Session 因超過每筆文字上限被略過（`searchSkippedRecords`），`completeness` 也是 `partial`，並在 `unresumable` 標出 `sessions.searchRowBytes`。Web 列表仍用頁碼與 OFFSET。
 
 `GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每筆記錄被搜尋的欄位超過單筆上限（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列）時不讀取、視為不符合（1.6.28 起 Session 的事件摘要只在詞沒有出現在 Session 本身的欄位、需要讀事件時才加總並檢查，所以一筆欄位在上限內、加上事件才超過的 Session，仍能以出現在欄位中的詞找到）；沒有總量上限，成本隨筆數線性成長。截短的詞與被略過的詞寫在回應的 `warnings: string[]`；略過超大記錄時另帶 `searchSkippedRecords: number`（Web 列表據此顯示「結果可能不完整」提示），HTTP 狀態仍是 200。一般查詢不會出現這些欄位，結果與 1.6.26 相同。
 

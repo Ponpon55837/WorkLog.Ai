@@ -1082,8 +1082,9 @@ describe("candidate overlap and Session lookup migration", () => {
         (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>)
           .map((row) => row.detail)
           .join(" | ");
-      expect(plan("SELECT COUNT(*) FROM sessions WHERE project_id = 'meadow' AND voided_at IS NULL")).toContain(
-        "idx_sessions_live_project",
+      // The live-Session count seeks one of the two indexes that start with the project and the live state.
+      expect(plan("SELECT COUNT(*) FROM sessions WHERE project_id = 'meadow' AND voided_at IS NULL")).toMatch(
+        /idx_sessions_(live_project|project_voided_completed)/,
       );
       expect(plan("SELECT id FROM sessions WHERE commit_sha >= 'abc1234' AND commit_sha < 'abc1235'")).toContain(
         "idx_sessions_commit_sha",

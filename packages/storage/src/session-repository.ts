@@ -1,6 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import type { PageInfo, SessionListResult, SessionVoidedFilter, WorkSessionRecord } from "@work-intelligence/core";
-import { parseListSearchTerms } from "@work-intelligence/core";
+import type {
+  PageInfo,
+  SessionCursorListResult,
+  SessionListResult,
+  SessionVoidedFilter,
+  WorkSessionRecord,
+} from "@work-intelligence/core";
+import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
 import { localDayStartIso } from "@work-intelligence/shared";
 import {
   listSearchMoreGuard,
@@ -10,6 +16,9 @@ import {
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
 } from "./list-search-scan.js";
+import { keysetFilterOf, runKeyset } from "./query/keyset.js";
+import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
+import { windowHit } from "./query/scan-window.js";
 
 export type SessionRow = {
   id: string;
@@ -39,6 +48,35 @@ export type SessionRow = {
   agent_client?: string | null;
   agent_model?: string | null;
 };
+
+/** The Session columns a list row maps (named, so a column added later does not widen every page). */
+const SESSION_LIST_COLUMNS = [
+  "s.id",
+  "s.project_id",
+  "s.external_session_id",
+  "s.idempotency_key",
+  "s.title",
+  "s.summary",
+  "s.work_summary_json",
+  "s.status",
+  "s.execution_status",
+  "s.completed_at",
+  "s.created_at",
+  "s.commit_sha",
+  "s.git_branch",
+  "s.changed_files_json",
+  "s.changed_files_provenance_json",
+  "s.changed_file_changes_json",
+  "s.verification_json",
+  "s.voided_at",
+  "s.void_reason",
+  "s.started_at",
+  "s.updated_at",
+  "s.changed_files_confirmed",
+  "s.redaction_count",
+  "s.agent_client",
+  "s.agent_model",
+].join(", ");
 
 export type SessionListOptions = {
   projectId?: string;
@@ -72,6 +110,14 @@ export function nextCalendarDate(date: string): string {
   }
   const nextDate = new Date(parsed + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   return localDayStartIso(nextDate) ?? nextDate;
+}
+
+/**
+ * Sessions of every project in display order are read through the completion index. After ANALYZE the planner would
+ * otherwise skip-scan the project-first index and sort, which reads every Session before the LIMIT applies.
+ */
+function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha">): string {
+  return options.projectId || options.commitSha ? "sessions s" : "sessions s INDEXED BY idx_sessions_completed";
 }
 
 type SessionMapper = (row: SessionRow) => WorkSessionRecord;
@@ -108,7 +154,7 @@ export class SessionRepository {
         this.db
           .prepare(
             `SELECT s.*, p.name AS project_name
-             FROM sessions s
+             FROM ${displaySource(options)}
              CROSS JOIN projects p ON p.id = s.project_id
              ${where}
              ORDER BY s.completed_at DESC, s.id DESC
@@ -124,6 +170,46 @@ export class SessionRepository {
   public filterFor(options: SessionListOptions): { clauses: string[]; parameters: Array<string | number | null> } {
     const { clauses, parameters } = this.buildFilter(options);
     return { clauses, parameters };
+  }
+
+  /**
+   * The same rows and order as `listPage`, read by keyset: `completeness.nextCursor` continues after the last row, so the
+   * cost of a page does not grow with its depth. It is for display order; a walk that must reach every row uses `session-walk`.
+   */
+  public listByCursor(
+    options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
+    request: { cursor?: string; limit?: number } = {},
+  ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
+    const { clauses, parameters, terms, warnings } = this.buildFilter(options);
+    const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
+    const read = () =>
+      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter: keysetFilterOf(options) }, (plan) => ({
+        // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
+        sql: `SELECT ${SESSION_LIST_COLUMNS}, p.name AS project_name
+                FROM ${displaySource(options)} CROSS JOIN projects p ON p.id = s.project_id
+                WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [...parameters, ...plan.whereParameters],
+      }));
+    const { value: page, scan } =
+      terms.length > 0
+        ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
+        : { value: read(), scan: undefined };
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
+    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
+    return {
+      outcome: "sessions",
+      items: (page.items as unknown as SessionRow[]).map(this.mapSession),
+      // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
+      completeness:
+        scan && scan.overBound > 0
+          ? combineCompleteness(page.completeness, [
+              windowHit("sessions.searchRowBytes", scan.overBound, scan.maxRowBytes, "work_budget"),
+            ])
+          : page.completeness,
+      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+      ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+    };
   }
 
   public listPage(options: SessionListOptions = {}): SessionListResult {
@@ -153,11 +239,12 @@ export class SessionRepository {
       )
       .get(...parameters) as { count: number };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, totalRow.count, 100);
+    // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
     const rows = this.db
       .prepare(
         `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+         FROM ${displaySource(options)}
+         CROSS JOIN projects p ON p.id = s.project_id
          ${where}
          ORDER BY s.completed_at DESC, s.id DESC
          LIMIT ? OFFSET ?`,

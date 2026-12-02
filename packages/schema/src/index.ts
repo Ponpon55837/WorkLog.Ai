@@ -690,6 +690,32 @@ export const sessionsQuerySchema = z
     }
   });
 
+/** The Sessions list by cursor: the same filters, no page numbers, `limit` rows per page (default 50). */
+export const sessionsCursorQuerySchema = z
+  .object({
+    q: z.string().trim().max(500).optional(),
+    projectId: z.string().trim().min(1).max(200).optional(),
+    agent: z.string().trim().min(1).max(100).optional(),
+    voided: voidedFilterSchema.default("exclude"),
+    from: calendarDateSchema.optional(),
+    to: calendarDateSchema.optional(),
+    cursor: cursorSchema.optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    page: z.undefined({ error: "page and pageSize belong to page-number mode; leave them out with cursor or limit." }),
+    pageSize: z.undefined({
+      error: "page and pageSize belong to page-number mode; leave them out with cursor or limit.",
+    }),
+  })
+  .superRefine((value, context) => {
+    if (value.from && value.to && value.from > value.to) {
+      context.addIssue({
+        code: "custom",
+        path: ["to"],
+        message: "The end date must be on or after the start date.",
+      });
+    }
+  });
+
 const projectRootSchema = z.string().trim().min(1).max(1_000);
 const projectIdSchema = z.string().trim().min(1).max(200);
 
@@ -766,6 +792,8 @@ export const mcpListSessionsInputSchemaBase = z.object({
   commitSha: commitShaFilterSchema.optional(),
   page: z.number().int().min(1).max(10_000).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
 });
 
 export const mcpListSessionsInputSchema = mcpListSessionsInputSchemaBase.superRefine((value, context) => {

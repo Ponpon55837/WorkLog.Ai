@@ -4,7 +4,8 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Exact page-total COUNT grows with the table. Phase 1 only verifies the count runs on a covering index; per-project counters come in Phase 3 and the Web keeps exact totals."
+      "onlyAt": "L",
+      "note": "Exact page-total COUNT grows with the table. Phase 1 only verifies the count runs on a covering index; per-project counters come in Phase 3 and the Web keeps exact totals. Restored until an L run ([scale-l]) shows it flat."
     }
   ],
   "sessions.list (query)": [
@@ -307,6 +308,14 @@
       "phase": 1,
       "issue": "#649",
       "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+    }
+  ],
+  "sessions.cursor (all projects, rare Agent)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
     }
   ]
 }

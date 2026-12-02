@@ -364,7 +364,7 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   limit?: number;
 };
 
-/** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that kept matching. */
+/** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
   | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness }
   | { outcome: "invalid_cursor"; reason: string }
@@ -984,6 +984,15 @@ export interface PageInfo {
   truncated: boolean;
 }
 
+/** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`, with no total. */
+export interface SessionCursorListResult {
+  outcome: "sessions";
+  items: WorkSessionRecord[];
+  completeness: Completeness;
+  warnings?: string[];
+  searchSkippedRecords?: number;
+}
+
 export interface SessionListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
@@ -1050,6 +1059,8 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   hint?: string;
+  /** Set on a relaxed search: partial when its appliesTo scan left records unread (agrees with `appliesToScanTruncated`). */
+  completeness?: Completeness;
 }
 
 export interface KnowledgeHistoryQuery {
@@ -2428,6 +2439,8 @@ export type SubmitKnowledgeCandidatesResult =
       duplicate?: true;
       request: KnowledgeCandidateRequest;
       candidates: KnowledgeCandidate[];
+      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551); `overlaps` is then not exhaustive. */
+      overlapScan?: Completeness;
       redactions?: RedactionSummary;
       next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
     }
@@ -2932,6 +2945,8 @@ export interface ContextResult {
   relevant?: RelevantContext;
   knowledgePages: KnowledgePageDigest[];
   omitted?: ContextOmission[];
+  /** Only when partial: the Knowledge scans behind `relevant` left records unread (D3 omits a complete one here). */
+  completeness?: Completeness;
 }
 
 export interface ContextOmission {
@@ -3051,6 +3066,10 @@ export interface RecallResult {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
+  /** The newest 2,000 Knowledge with appliesTo were all read, or their match budget ran out; `completeness` says which. */
+  appliesToScanTruncated?: true;
+  /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
+  completeness: Completeness;
 }
 
 export type RecallQueryResult = RecallResult | SkippedContextResult;
@@ -3421,6 +3440,8 @@ export interface AgentReviewContext {
   existingKnowledgeOmitted?: number;
   truncated: boolean;
   hint: string;
+  /** Partial when an overlap comparison of this page (live for decisions, at submission for candidates) left records unread (#551). */
+  overlapScan?: Completeness;
 }
 
 export type AgentReviewRejectedReason =
@@ -3582,6 +3603,8 @@ export interface RelevantContext {
   termHitsTruncated?: true;
   hotspots?: HotspotHint[];
   fileHistoryReadWith?: "work_get_file_history";
+  /** The path Knowledge scan stopped at its window or budget; `completeness` on the context says how. */
+  appliesToScanTruncated?: true;
 }
 
 export interface TimelineQuery extends DateRange {
@@ -3841,6 +3864,13 @@ export interface AmbiguousCommitShaResult {
 
 export type SessionListQueryResult =
   SessionListResult | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult;
+
+export type SessionCursorListQueryResult =
+  | SessionCursorListResult
+  | { outcome: "invalid_cursor"; reason: string }
+  | SkippedResult
+  | ProjectIdSkippedResult
+  | AmbiguousCommitShaResult;
 
 export type DatabaseBackupKind =
   "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";

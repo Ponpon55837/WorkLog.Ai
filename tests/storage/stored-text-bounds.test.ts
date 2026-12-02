@@ -281,6 +281,16 @@ describe("Sessions list search, row checks", () => {
     const result = store.listSessionsPage({ query: "synthetic needle", trackedOnly: true });
     expect(result).toMatchObject({ items: [{ id: kept.id }], searchSkippedRecords: 1 });
     expect(result.warnings).toEqual([expect.stringContaining("1 record is longer than")]);
+    const byCursor = store.listSessionsByCursor({ query: "synthetic needle", trackedOnly: true }, { limit: 10 });
+    expect(byCursor).toMatchObject({
+      items: [{ id: kept.id }],
+      searchSkippedRecords: 1,
+      completeness: {
+        state: "partial",
+        reason: "work_budget",
+        unresumable: { window: "sessions.searchRowBytes", examined: 1, limit: 2_000 },
+      },
+    });
   });
 });
 

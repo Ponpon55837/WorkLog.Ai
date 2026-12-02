@@ -158,6 +158,7 @@ export class KnowledgeSearchService {
       ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
       ...(ranking.queryTruncated ? { queryTruncated: true as const } : {}),
       ...(ranking.appliesToScanTruncated ? { appliesToScanTruncated: true as const } : {}),
+      completeness: ranking.completeness,
       ...(warnings.length > 0 ? { warnings } : {}),
       hint: hints.join(" "),
     };

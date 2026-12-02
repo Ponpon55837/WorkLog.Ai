@@ -3,7 +3,6 @@ import type { KnowledgeReviewHint } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import {
   APPLIES_TO_GRANT_FACTOR,
-  APPLIES_TO_SCAN_LIMIT,
   appliesToColumnSql,
   appliesToPairEstimate,
   appliesToScanIncomplete,
@@ -19,6 +18,7 @@ import {
   type AppliesToBudget,
   type AppliesToMatcher,
 } from "./applies-to-match.js";
+import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, registerListSearchFunctions, runListSearchScan } from "./list-search-scan.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
@@ -227,11 +227,12 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
       focus.projectId,
       focus.sessionId,
       focus.sessionId,
-      APPLIES_TO_SCAN_LIMIT,
+      APPLIES_TO_FETCH_ROWS,
     ) as Iterable<KnowledgeAppliesToRow>;
   const budget = createAppliesToBudget();
+  const window = new AppliesToScanWindow();
   const candidates: Candidate[] = [];
-  for (const row of rows) {
+  for (const row of window.rows(rows)) {
     let best = { strength: 0, path: "", appliesTo: "" };
     const patterns: string[] = [];
     for (const { raw, pattern } of storedAppliesTo(row.applies_to_json, contexts, budget)) {
@@ -262,5 +263,5 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
-  return { hints, truncated: truncated || appliesToScanIncomplete(budget) };
+  return { hints, truncated: truncated || window.cut || appliesToScanIncomplete(budget) };
 }
