@@ -1,0 +1,254 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  cursorForRow,
+  finishKeyset,
+  planKeyset,
+  runKeyset,
+  type KeysetColumn,
+  type KeysetPlan,
+  type KeysetSpec,
+} from "../../packages/storage/src/query/keyset.js";
+import { cursorSchema } from "../../packages/schema/src/index.js";
+
+interface Row {
+  id: string;
+  project_id: string;
+  completed_at: string;
+  position: number;
+}
+
+const SCOPE = { databaseId: "db-one" };
+const FILTER = { projectId: "p1" };
+
+const databases: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+});
+
+const completedAt: KeysetColumn<Row> = {
+  sql: "completed_at",
+  direction: "desc",
+  kind: "timestamp",
+  read: (row) => row.completed_at,
+};
+const idColumn: KeysetColumn<Row> = { sql: "id", direction: "desc", kind: "id", read: (row) => row.id };
+const positionAsc: KeysetColumn<Row> = {
+  sql: "position",
+  direction: "asc",
+  kind: "integer",
+  read: (row) => row.position,
+};
+
+function makeSpec(overrides: Partial<KeysetSpec<Row>> = {}): KeysetSpec<Row> {
+  return {
+    name: "toy.by_completed",
+    version: 1,
+    columns: [completedAt, idColumn],
+    defaultLimit: 10,
+    maxLimit: 100,
+    ...overrides,
+  };
+}
+
+function setup(rowCount = 1000, tieEvery = 5) {
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  db.exec(`
+    CREATE TABLE change_revisions (database_id TEXT NOT NULL);
+    INSERT INTO change_revisions VALUES ('db-one');
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, completed_at TEXT NOT NULL, position INTEGER NOT NULL);
+    CREATE INDEX idx_sessions_project_completed ON sessions(project_id, completed_at DESC, id DESC);
+  `);
+  const insert = db.prepare("INSERT INTO sessions (id, project_id, completed_at, position) VALUES (?, ?, ?, ?)");
+  for (let index = 0; index < rowCount; index += 1) {
+    const slot = Math.floor(index / tieEvery);
+    const stamp = `2026-01-01T00:${String(Math.floor(slot / 60) % 60).padStart(2, "0")}:${String(slot % 60).padStart(2, "0")}.000Z`;
+    insert.run(`s${String(index).padStart(5, "0")}`, "p1", stamp, index % 3);
+  }
+  return db;
+}
+
+function build(plan: KeysetPlan) {
+  return {
+    sql: `SELECT id, project_id, completed_at, position FROM sessions WHERE project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+    parameters: ["p1", ...plan.whereParameters],
+  };
+}
+
+function walk(db: DatabaseSync, spec: KeysetSpec<Row>, limit: number, between?: (page: number) => void): Row[] {
+  const seen: Row[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 5000; page += 1) {
+    const result = runKeyset<Row>(db, spec, { cursor, limit, filter: FILTER }, build);
+    if ("outcome" in result) throw new Error(`refused: ${result.reason}`);
+    seen.push(...result.items);
+    if (result.completeness.state === "complete") return seen;
+    if (!("nextCursor" in result.completeness)) throw new Error("partial without cursor");
+    cursor = result.completeness.nextCursor;
+    between?.(page);
+  }
+  throw new Error("did not finish");
+}
+
+describe("keyset helper", () => {
+  it.each([1, 7, 100])("walks every row exactly once in unpaged order with pages of %i", (pageSize) => {
+    const db = setup(1000);
+    const expected = db.prepare("SELECT id FROM sessions ORDER BY completed_at DESC, id DESC").all() as {
+      id: string;
+    }[];
+    const spec = makeSpec({ maxLimit: 1000 });
+    const rows = walk(db, spec, pageSize);
+    expect(rows.map((row) => row.id)).toEqual(expected.map((row) => row.id));
+    expect(new Set(rows.map((row) => row.id)).size).toBe(1000);
+  });
+
+  it("does not skip or repeat rows tied on every non-unique column", () => {
+    const db = setup(60, 60);
+    const rows = walk(db, makeSpec(), 7);
+    expect(new Set(rows.map((row) => row.completed_at)).size).toBe(1);
+    expect(rows).toHaveLength(60);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(60);
+  });
+
+  it("keeps rows present throughout exactly once while others are deleted and inserted", () => {
+    const db = setup(200);
+    const rows = walk(db, makeSpec(), 10, (page) => {
+      if (page === 3) db.exec("DELETE FROM sessions WHERE id IN ('s00150', 's00010', 's00199')");
+      if (page === 5) {
+        db.exec(`INSERT INTO sessions VALUES ('s99999', 'p1', '2099-01-01T00:00:00.000Z', 0)`);
+        db.exec(`INSERT INTO sessions VALUES ('s88888', 'p1', '2000-01-01T00:00:00.000Z', 0)`);
+      }
+    });
+    const ids = rows.map((row) => row.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (let index = 0; index < 200; index += 1) {
+      const id = `s${String(index).padStart(5, "0")}`;
+      if (["s00150", "s00010", "s00199"].includes(id)) continue;
+      expect(ids).toContain(id);
+    }
+  });
+
+  it("uses the expanded form for mixed directions and returns the unpaged rows", () => {
+    const db = setup(300, 7);
+    const spec = makeSpec({ name: "toy.mixed", columns: [completedAt, idColumn, positionAsc], maxLimit: 300 });
+    const plan = planKeyset(spec, { filter: FILTER, limit: 10 }, SCOPE);
+    if ("outcome" in plan) throw new Error("unexpected refusal");
+    const rows = walk(db, spec, 11);
+    const expected = db.prepare("SELECT id FROM sessions ORDER BY completed_at DESC, id DESC, position ASC").all() as {
+      id: string;
+    }[];
+    expect(rows.map((row) => row.id)).toEqual(expected.map((row) => row.id));
+    const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
+    if ("outcome" in first || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
+    const second = planKeyset(spec, { cursor: first.completeness.nextCursor, filter: FILTER }, SCOPE);
+    if ("outcome" in second) throw new Error("unexpected refusal");
+    expect(second.whereSql).toContain(" OR ");
+    expect(second.whereSql).toContain("position > ?");
+  });
+
+  it("emits the row-value form and a plan without a temp b-tree for uniform directions", () => {
+    const db = setup(500);
+    const spec = makeSpec();
+    const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
+    if ("outcome" in first || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
+    const plan = planKeyset(spec, { cursor: first.completeness.nextCursor, filter: FILTER, limit: 5 }, SCOPE);
+    if ("outcome" in plan) throw new Error("unexpected refusal");
+    expect(plan.whereSql).toBe("AND (completed_at, id) < (?, ?)");
+    const { sql, parameters } = build(plan);
+    const details = (
+      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters, plan.fetchLimit) as { detail: string }[]
+    ).map((row) => row.detail);
+    expect(details.join("\n")).toMatch(/SEARCH sessions USING (COVERING )?INDEX idx_sessions_project_completed/);
+    expect(details.join("\n")).not.toContain("TEMP B-TREE");
+  });
+
+  it("refuses cursors that do not belong to the request", () => {
+    const db = setup(50);
+    const spec = makeSpec();
+    const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
+    if ("outcome" in first || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
+    const cursor = first.completeness.nextCursor;
+    const reason = (value: ReturnType<typeof planKeyset>) => ("outcome" in value ? value.reason : "accepted");
+    expect(reason(planKeyset(spec, { cursor: "not a cursor!", filter: FILTER }, SCOPE))).toBe("malformed");
+    expect(reason(planKeyset(spec, { cursor: "AAAA", filter: FILTER }, SCOPE))).toBe("malformed");
+    expect(reason(planKeyset(spec, { cursor: "a".repeat(401), filter: FILTER }, SCOPE))).toBe("malformed");
+    expect(reason(planKeyset(makeSpec({ name: "toy.other" }), { cursor, filter: FILTER }, SCOPE))).toBe("other_query");
+    expect(reason(planKeyset(makeSpec({ version: 2 }), { cursor, filter: FILTER }, SCOPE))).toBe("other_version");
+    expect(reason(planKeyset(spec, { cursor, filter: { projectId: "p2" } }, SCOPE))).toBe("other_query");
+    expect(reason(planKeyset(spec, { cursor, filter: FILTER }, { databaseId: "db-two" }))).toBe("other_database");
+    expect(reason(planKeyset(spec, { cursor, filter: FILTER }, SCOPE))).toBe("accepted");
+  });
+
+  it("refuses a cursor whose value type does not fit the column kind", () => {
+    const wrongKind = makeSpec({
+      name: "toy.positions",
+      columns: [{ ...positionAsc }, idColumn],
+    });
+    const asString: KeysetSpec<Row> = {
+      ...wrongKind,
+      columns: [{ ...positionAsc, kind: "id", read: (row) => String(row.position) }, idColumn],
+    };
+    const cursor = cursorForRow(
+      asString,
+      { id: "s1", project_id: "p1", completed_at: "x", position: 2 },
+      FILTER,
+      SCOPE,
+    );
+    const result = planKeyset(wrongKind, { cursor, filter: FILTER }, SCOPE);
+    expect("outcome" in result && result.reason).toBe("malformed");
+  });
+
+  it("clamps the limit and asks for one extra row", () => {
+    const spec = makeSpec({ defaultLimit: 10, maxLimit: 50 });
+    const limits = (limit: number | undefined) => {
+      const plan = planKeyset(spec, { limit, filter: FILTER }, SCOPE);
+      if ("outcome" in plan) throw new Error("unexpected refusal");
+      return [plan.limit, plan.fetchLimit];
+    };
+    expect(limits(undefined)).toEqual([10, 11]);
+    expect(limits(0)).toEqual([1, 2]);
+    expect(limits(-5)).toEqual([1, 2]);
+    expect(limits(7.9)).toEqual([7, 8]);
+    expect(limits(5000)).toEqual([50, 51]);
+    expect(limits(Number.NaN)).toEqual([10, 11]);
+  });
+
+  it("returns complete on the last page, including when exactly one page remains", () => {
+    const db = setup(20);
+    const exact = runKeyset<Row>(db, makeSpec(), { limit: 20, filter: FILTER }, build);
+    if ("outcome" in exact) throw new Error("unexpected refusal");
+    expect(exact.items).toHaveLength(20);
+    expect(exact.completeness).toEqual({ state: "complete" });
+    const partial = runKeyset<Row>(db, makeSpec(), { limit: 19, filter: FILTER }, build);
+    if ("outcome" in partial) throw new Error("unexpected refusal");
+    expect(partial.items).toHaveLength(19);
+    expect(partial.completeness.state).toBe("partial");
+    const rows = [{ id: "a", project_id: "p1", completed_at: "t", position: 0 }];
+    const plan = planKeyset(makeSpec(), { filter: FILTER, limit: 3 }, SCOPE);
+    if ("outcome" in plan) throw new Error("unexpected refusal");
+    expect(finishKeyset(makeSpec(), plan, rows, { filter: FILTER }, SCOPE).completeness).toEqual({ state: "complete" });
+  });
+
+  it("never puts text in a cursor", () => {
+    const spec = makeSpec();
+    const row = { id: "x".repeat(201), project_id: "p1", completed_at: "t", position: 0 };
+    expect(() => cursorForRow(spec, row, FILTER, SCOPE)).toThrow();
+    const fine = cursorForRow(spec, { ...row, id: "s1" }, { title: "Secret title" }, SCOPE);
+    expect(Buffer.from(fine, "base64url").toString("utf8")).not.toContain("Secret title");
+  });
+
+  it("accepts its own cursors in the public input schema", () => {
+    const cursor = cursorForRow(
+      makeSpec(),
+      { id: "s1", project_id: "p1", completed_at: "2026-01-01T00:00:00.000Z", position: 0 },
+      FILTER,
+      SCOPE,
+    );
+    expect(cursorSchema.safeParse(cursor).success).toBe(true);
+    expect(cursorSchema.safeParse("").success).toBe(false);
+    expect(cursorSchema.safeParse("a b").success).toBe(false);
+    expect(cursorSchema.safeParse("a".repeat(401)).success).toBe(false);
+  });
+});
