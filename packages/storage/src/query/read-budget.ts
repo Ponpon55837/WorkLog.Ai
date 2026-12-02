@@ -7,12 +7,12 @@ export interface ReadBudget {
   readonly bytesFixed: number;
 }
 
-/** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier measurement times 1.5, rounded up. */
+/** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
-  "sessions.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 900, bytesFixed: 500 },
-  "outstanding.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 400, bytesFixed: 500 },
-  "agentReads.list": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 250, bytesFixed: 500 },
-  "session.detail": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 1600, bytesFixed: 500 },
+  "sessions.list": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "outstanding.list": { rowsPerItem: 1, rowsFixed: 15, bytesPerItem: 400, bytesFixed: 500 },
+  "agentReads.list": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 200, bytesFixed: 500 },
+  "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 
 export type ReadPathName = keyof typeof READ_BUDGETS;

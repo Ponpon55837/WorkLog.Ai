@@ -1,0 +1,425 @@
+import { mkdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { performance } from "node:perf_hooks";
+import { DatabaseSync } from "node:sqlite";
+
+export const TIERS = {
+  S: {
+    projects: 10,
+    sessions: 5_000,
+    largestSessions: 1_000,
+    files: 20,
+    events: 10,
+    knowledge: 1_000,
+    largestKnowledge: 250,
+    pages: 100,
+    versions: 10,
+    outstanding: 2_500,
+    links: 500,
+    agentReads: 500,
+  },
+  M: {
+    projects: 20,
+    sessions: 20_000,
+    largestSessions: 4_000,
+    files: 20,
+    events: 10,
+    knowledge: 4_000,
+    largestKnowledge: 1_000,
+    pages: 400,
+    versions: 50,
+    outstanding: 10_000,
+    links: 2_000,
+    agentReads: 2_000,
+  },
+  L: {
+    projects: 50,
+    sessions: 100_000,
+    largestSessions: 20_000,
+    files: 20,
+    events: 10,
+    knowledge: 20_000,
+    largestKnowledge: 5_000,
+    pages: 2_000,
+    versions: 200,
+    outstanding: 50_000,
+    links: 10_000,
+    agentReads: 5_000,
+  },
+};
+
+const START_MS = Date.parse("2022-12-01T00:00:00.000Z");
+const SPAN_MS = 4 * 365 * 24 * 3600 * 1000;
+const TOPICS = ["graph renderer", "report pipeline", "billing sync", "search ranking", "export format", "queue worker"];
+const AREAS = 20;
+const MODULES = 20;
+const FILES_PER_MODULE = 50;
+const PATH_COUNT = AREAS * MODULES * FILES_PER_MODULE;
+const COLD_PATH = "src/cold/only-one.ts";
+const SEED = 20261202;
+
+export function mulberry32(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function pathAt(index) {
+  const area = Math.floor(index / (MODULES * FILES_PER_MODULE));
+  const module = Math.floor(index / FILES_PER_MODULE) % MODULES;
+  return `src/area-${area}/mod-${module}/file-${index % FILES_PER_MODULE}.ts`;
+}
+
+/** The largest project holds a fixed share; the others split the rest geometrically. */
+export function skewedCounts(total, largest, projects) {
+  const rest = total - largest;
+  const ratio = 0.8;
+  const weights = Array.from({ length: projects - 1 }, (_, index) => ratio ** index);
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  const counts = [largest, ...weights.map((weight) => Math.max(1, Math.floor((rest * weight) / weightSum)))];
+  counts[projects - 1] += total - counts.reduce((sum, count) => sum + count, 0);
+  return counts;
+}
+
+function drawPaths(random, count) {
+  const chosen = new Set();
+  while (chosen.size < count) chosen.add(Math.min(PATH_COUNT - 1, Math.floor(PATH_COUNT * random() ** 2.5)));
+  return [...chosen].map(pathAt);
+}
+
+function copier(database, table, template, overrides = {}) {
+  const columns = Object.keys(template);
+  const insert = database.prepare(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+  );
+  return (change) => {
+    const row = { ...template, ...overrides, ...change };
+    insert.run(...columns.map((column) => row[column]));
+  };
+}
+
+function templateRow(database, sql, ...parameters) {
+  const row = database.prepare(sql).get(...parameters);
+  if (!row) throw new Error(`Missing template row for: ${sql}`);
+  return { ...row };
+}
+
+export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
+  const spec = TIERS[tier];
+  if (!spec) throw new Error(`Unknown tier ${tier}`);
+  const { WorkIntelligenceStore } = await import(
+    pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
+  );
+  mkdirSync(directory, { recursive: true });
+  const databasePath = join(directory, `scale-${tier}.sqlite`);
+  const started = performance.now();
+  const random = mulberry32(SEED);
+  const store = new WorkIntelligenceStore(databasePath);
+  const projects = [];
+  for (let index = 0; index < spec.projects; index += 1) {
+    const root = join(directory, `project-${index}`);
+    mkdirSync(root, { recursive: true });
+    const project = store.addProject(`Synthetic project ${index}`, root);
+    store.updateProject(project.id, { status: "tracked" });
+    const templateFiles = drawPaths(random, spec.files);
+    const finalized = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `template-${index}`,
+      title: `Template session ${index}`,
+      summary: "Synthetic template Session.",
+      completedAt: "2022-11-30T00:00:00.000Z",
+      workSummary: {
+        outcomes: ["Synthetic outcome"],
+        scope: ["src"],
+        decisions: [{ text: "Synthetic Agent decision", origin: "agent_autonomous" }],
+        verification: ["pnpm test passed"],
+        nextSteps: ["Synthetic pending step"],
+      },
+      changedFiles: templateFiles,
+      verification: { status: "passed", summary: "synthetic" },
+      events: Array.from({ length: spec.events }, (_, event) => ({
+        type: event % 3 === 0 ? "closing" : "execution",
+        summary: `Synthetic event ${event}`,
+        occurredAt: "2022-11-30T00:00:00.000Z",
+      })),
+    });
+    if (finalized.outcome !== "finalized") throw new Error(`Could not seed project ${index}`);
+    const recorded = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `template-knowledge-${index}`,
+      kind: "gotcha",
+      title: `Template knowledge ${index}`,
+      body: "Synthetic knowledge body.",
+      appliesTo: [templateFiles[0]],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed Knowledge for project ${index}`);
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
+    const saved = store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "architecture",
+      idempotencyKey: `template-page-${index}`,
+      sections: [
+        { heading: "Synthetic", content: "Synthetic page content.", sourceSessionIds: [finalized.session.id] },
+      ],
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not seed a page for project ${index}`);
+    if (index === 0)
+      store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
+    projects.push({ id: project.id, root, name: `Synthetic project ${index}` });
+  }
+  store.close();
+  log(`templates seeded (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+
+  const sessionCounts = skewedCounts(spec.sessions, spec.largestSessions, spec.projects);
+  const knowledgeCounts = skewedCounts(spec.knowledge, spec.largestKnowledge, spec.projects);
+  const database = new DatabaseSync(databasePath);
+  database.exec("PRAGMA synchronous = OFF");
+  const refs = { projects, hotPath: pathAt(0), coldPath: COLD_PATH, coldProjectIndex: 0 };
+  try {
+    database.exec("BEGIN");
+    const sessionIdsByProject = [];
+    let receiptRevision = 10;
+    projects.forEach((project, projectIndex) => {
+      const sessionTemplate = templateRow(
+        database,
+        "SELECT * FROM sessions WHERE project_id = ? ORDER BY completed_at LIMIT 1",
+        project.id,
+      );
+      const events = database
+        .prepare("SELECT * FROM work_events WHERE session_id = ? ORDER BY id")
+        .all(sessionTemplate.id);
+      const decision = templateRow(
+        database,
+        "SELECT * FROM session_decisions WHERE session_id = ?",
+        sessionTemplate.id,
+      );
+      const addSession = copier(database, "sessions", sessionTemplate);
+      const addEvent = copier(database, "work_events", events[0] ?? {});
+      const addDecision = copier(database, "session_decisions", decision);
+      const count = sessionCounts[projectIndex];
+      const ids = [];
+      let previousCompleted = START_MS;
+      for (let index = 0; index < count; index += 1) {
+        const id = `s-${projectIndex}-${index}`;
+        ids.push(id);
+        const tied = index % 100 === 7 && index > 0;
+        const completedMs = tied
+          ? previousCompleted
+          : START_MS + Math.floor((SPAN_MS * (index + 1)) / (count + 1)) + projectIndex * 1000;
+        previousCompleted = completedMs;
+        const completedAt = new Date(completedMs).toISOString();
+        const files = drawPaths(random, spec.files);
+        if (projectIndex === 0 && index === 0) files[0] = COLD_PATH;
+        const topic = TOPICS[(index + projectIndex) % TOPICS.length];
+        addSession({
+          id,
+          idempotency_key: id,
+          title: `Synthetic session ${index} ${topic}`,
+          summary: `Completed synthetic task ${index} about ${topic}.`,
+          completed_at: completedAt,
+          created_at: completedAt,
+          updated_at: completedAt,
+          content_updated_at: completedAt,
+          receipt_revision: ++receiptRevision,
+          changed_files_json: JSON.stringify(files),
+          changed_files_provenance_json: JSON.stringify(files.map((path) => ({ path, sources: ["agent"] }))),
+        });
+        events.slice(0, spec.events).forEach((event, eventIndex) => {
+          addEvent({
+            ...event,
+            id: `e-${projectIndex}-${index}-${eventIndex}`,
+            session_id: id,
+            occurred_at: completedAt,
+          });
+        });
+        if (index % 10 === 0) {
+          addDecision({
+            id: `d-${projectIndex}-${index}`,
+            session_id: id,
+            project_id: project.id,
+            text: `Synthetic decision ${index}`,
+            position: 0,
+          });
+        }
+      }
+      sessionIdsByProject.push(ids);
+    });
+    database.exec("COMMIT");
+    log(`sessions and events copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+
+    database.exec("BEGIN");
+    projects.forEach((project, projectIndex) => {
+      const knowledgeTemplate = templateRow(
+        database,
+        "SELECT * FROM knowledge WHERE project_id = ? AND idempotency_key LIKE 'template-knowledge-%'",
+        project.id,
+      );
+      const addKnowledge = copier(database, "knowledge", knowledgeTemplate);
+      const ids = sessionIdsByProject[projectIndex];
+      for (let index = 0; index < knowledgeCounts[projectIndex]; index += 1) {
+        const id = `k-${projectIndex}-${index}`;
+        const at = new Date(
+          START_MS + Math.floor((SPAN_MS * (index + 1)) / (knowledgeCounts[projectIndex] + 1)),
+        ).toISOString();
+        const hot = pathAt(Math.floor(PATH_COUNT * random() ** 3));
+        addKnowledge({
+          id,
+          idempotency_key: id,
+          title: `Synthetic ${TOPICS[index % TOPICS.length]} rule ${index}`,
+          body: `Synthetic knowledge body ${index} about ${TOPICS[index % TOPICS.length]}.`,
+          created_at: at,
+          updated_at: at,
+          applies_to_json: JSON.stringify(index % 4 === 0 ? [`src/area-${index % AREAS}/**`] : [hot]),
+          session_id: index % 3 === 0 && ids.length > 0 ? ids[index % ids.length] : null,
+        });
+      }
+      refs[`knowledge${projectIndex}`] = `k-${projectIndex}-0`;
+    });
+    const auditTemplate = database.prepare("SELECT * FROM knowledge_audit LIMIT 1").get();
+    if (auditTemplate) {
+      const addAudit = copier(database, "knowledge_audit", { ...auditTemplate });
+      for (let index = 0; index < 150; index += 1) {
+        addAudit({ id: `audit-0-${index}`, knowledge_id: "k-0-0", project_id: projects[0].id });
+      }
+    }
+    database.exec("COMMIT");
+    log(`Knowledge copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+
+    database.exec("BEGIN");
+    const pageCounts = skewedCounts(spec.pages, Math.max(1, Math.floor(spec.pages * 0.2)), spec.projects);
+    projects.forEach((project, projectIndex) => {
+      const pageTemplate = templateRow(database, "SELECT * FROM knowledge_pages WHERE project_id = ?", project.id);
+      const versionTemplate = templateRow(
+        database,
+        "SELECT * FROM knowledge_page_versions WHERE page_id = ?",
+        pageTemplate.id,
+      );
+      const addPage = copier(database, "knowledge_pages", pageTemplate);
+      const addVersion = copier(database, "knowledge_page_versions", versionTemplate);
+      const sections = JSON.stringify(
+        Array.from({ length: 3 }, (_, section) => ({
+          heading: `Synthetic section ${section}`,
+          content: "Synthetic page content used to size version history. ".repeat(4),
+          sourceSessionIds: [sessionIdsByProject[projectIndex][0]],
+        })),
+      );
+      for (let page = 0; page < pageCounts[projectIndex]; page += 1) {
+        const pageId = `pg-${projectIndex}-${page}`;
+        addPage({ id: pageId, slug: `page-${page}`, version: spec.versions, sections_json: sections });
+        for (let version = 1; version <= spec.versions; version += 1) {
+          addVersion({
+            id: `pv-${projectIndex}-${page}-${version}`,
+            page_id: pageId,
+            project_id: project.id,
+            version,
+            sections_json: sections,
+            idempotency_key: null,
+            created_at: new Date(START_MS + version * 3600_000).toISOString(),
+          });
+        }
+      }
+      refs[`page${projectIndex}`] = `pg-${projectIndex}-0`;
+      refs[`pageSlug${projectIndex}`] = "page-0";
+    });
+    database.exec("COMMIT");
+    log(`pages copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+
+    database.exec("BEGIN");
+    const outstandingTemplate = templateRow(database, "SELECT * FROM outstanding_items LIMIT 1");
+    const addItem = copier(database, "outstanding_items", outstandingTemplate);
+    const eventTemplate = database.prepare("SELECT * FROM outstanding_item_events LIMIT 1").get();
+    const addItemEvent = eventTemplate ? copier(database, "outstanding_item_events", { ...eventTemplate }) : undefined;
+    const itemCounts = skewedCounts(spec.outstanding, Math.floor(spec.outstanding * 0.2), spec.projects);
+    projects.forEach((project, projectIndex) => {
+      const ids = sessionIdsByProject[projectIndex];
+      const at = (index) => new Date(START_MS + Math.floor((SPAN_MS * (index + 1)) / (ids.length + 1))).toISOString();
+      for (let item = 0; item < itemCounts[projectIndex]; item += 1) {
+        const sessionIndex = Math.floor((item * ids.length) / itemCounts[projectIndex]);
+        const id = `oi-${projectIndex}-${item}`;
+        const status = item % 5 === 0 ? "completed" : "pending";
+        addItem({
+          id,
+          source_session_id: ids[sessionIndex],
+          project_id: project.id,
+          position: 0,
+          text: `Synthetic pending step ${item} for ${TOPICS[item % TOPICS.length]}`,
+          status,
+          created_at: at(sessionIndex),
+          updated_at: at(sessionIndex),
+        });
+        addItemEvent?.({
+          id: `oie-${projectIndex}-${item}`,
+          item_id: id,
+          project_id: project.id,
+          created_at: at(sessionIndex),
+        });
+      }
+    });
+    const linkTemplate = {
+      id: "",
+      session_id: "",
+      related_session_id: "",
+      relation: "continues",
+      source: "agent",
+      created_at: "",
+    };
+    const addLink = copier(database, "session_links", linkTemplate);
+    const linkCounts = skewedCounts(spec.links, Math.floor(spec.links * 0.2), spec.projects);
+    projects.forEach((project, projectIndex) => {
+      const ids = sessionIdsByProject[projectIndex];
+      for (let link = 0; link < linkCounts[projectIndex] && link + 1 < ids.length; link += 1) {
+        addLink({
+          id: `sl-${projectIndex}-${link}`,
+          session_id: ids[link + 1],
+          related_session_id: ids[link],
+          relation: link % 2 === 0 ? "continues" : "related",
+          created_at: new Date(START_MS).toISOString(),
+        });
+      }
+    });
+    const auditRow = database.prepare("SELECT * FROM agent_read_audit LIMIT 1").get();
+    if (auditRow) {
+      const addRead = copier(database, "agent_read_audit", { ...auditRow });
+      for (let read = 0; read < spec.agentReads; read += 1) {
+        addRead({
+          id: `ar-${read}`,
+          created_at: new Date(START_MS + SPAN_MS - read * 60_000).toISOString(),
+          project_id: projects[read % Math.min(3, projects.length)].id,
+        });
+      }
+    }
+    database.exec("COMMIT");
+    log(`items, links and reads copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+    refs.sessionIds = sessionIdsByProject.map((ids) => ids[Math.floor(ids.length / 2)]);
+    refs.newestSessionIds = sessionIdsByProject.map((ids) => ids[ids.length - 1]);
+  } finally {
+    database.close();
+  }
+  const generationMs = performance.now() - started;
+
+  const drainStarted = performance.now();
+  const reopened = new WorkIntelligenceStore(databasePath);
+  reopened.syncSearchIndex();
+  const searchDrainMs = performance.now() - drainStarted;
+  const relatedStarted = performance.now();
+  for (const sessionId of refs.sessionIds) reopened.getRelatedWork(sessionId);
+  const relatedDrainMs = performance.now() - relatedStarted;
+  return {
+    store: reopened,
+    databasePath,
+    spec,
+    refs,
+    stats: {
+      generationMs,
+      searchDrainMs,
+      relatedDrainMs,
+      drainMs: searchDrainMs + relatedDrainMs,
+      fileBytes: statSync(databasePath).size,
+    },
+  };
+}
