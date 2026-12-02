@@ -13,6 +13,7 @@ import {
   newestSessionText,
   pathSearchInput,
   projectSessionRange,
+  projectToFileInput,
   projectWithMostPending,
   relatedWorkSession,
   walkableSessionProject,
@@ -225,6 +226,16 @@ const graphCases = [
     (store, input) => {
       const result = rows(store.getGraphPath({ projectId: input.projectId, from: input.from, to: input.to }));
       return { ids: result.found ? [`path:${input.from}|${input.to}`] : [] };
+    },
+  ),
+  both(
+    "graph (path search, project to file)",
+    1,
+    "set",
+    (db) => projectToFileInput(db),
+    (store, input) => {
+      const result = rows(store.getGraphPath({ projectId: input.projectId, from: input.from, to: input.to }));
+      return { ids: result.found ? [`path:${input.from}|${input.to}`] : [], facts: { steps: result.steps.length } };
     },
   ),
 ];

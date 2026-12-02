@@ -30,6 +30,20 @@ interface Neighbour {
   next: string;
 }
 
+interface SearchSide {
+  /** Every node this side reached, with the node it came from and its distance from this side's start. */
+  reached: Map<string, { previous: string; edge: GraphEdge; depth: number }>;
+  /** Reached nodes whose neighbours have not been read yet. */
+  frontier: string[];
+}
+
+function newSide(start: string): SearchSide {
+  return {
+    reached: new Map([[start, { previous: start, edge: undefined as unknown as GraphEdge, depth: 0 }]]),
+    frontier: [start],
+  };
+}
+
 interface Expansion {
   neighbours: Neighbour[];
   /** More rows matched than the caller asked for. */
@@ -127,56 +141,71 @@ export class GraphPathSearch {
 
   private search(fromId: string, toId: string): GraphPathResult {
     const budget = PATH_SEARCH_BUDGET;
-    const cameFrom = new Map<string, { previous: string; edge: GraphEdge }>();
-    const visited = new Set([fromId]);
-    const queue = [fromId];
+    const forward = newSide(fromId);
+    const backward = newSide(toId);
     let edgesFollowed = 0;
     let scanned = 0;
     let budgetHit = false;
-    let found = fromId === toId;
-    for (let head = 0; head < queue.length && !found && !budgetHit; head += 1) {
-      const current = queue[head]!;
-      const expansion = this.expand(current, budget.maxNodes - visited.size + 1, () => {
-        const cost = this.projectSessionCount(current);
-        if (scanned + cost > budget.maxScannedSessions) return false;
-        scanned += cost;
-        return true;
-      });
-      if (expansion === undefined) {
-        budgetHit = true;
-        break;
-      }
-      budgetHit = expansion.cut;
-      for (const { next, edge } of expansion.neighbours) {
-        if (visited.has(next)) continue;
-        edgesFollowed += 1;
-        if (next !== toId && (visited.size >= budget.maxNodes || edgesFollowed > budget.maxEdges)) {
+    let meeting: string | undefined = fromId === toId ? fromId : undefined;
+    const discovered = () => forward.reached.size + backward.reached.size - this.overlap(forward, backward);
+    // Level by level, always from the side with fewer nodes waiting (a project that holds every Session waits behind a file
+    // that only a few Sessions changed). A level is finished before the sides are compared again, so the first meeting is on
+    // a shortest path.
+    while (meeting === undefined && !budgetHit) {
+      const side = this.cheaperSide(forward, backward);
+      if (side === undefined) break;
+      const other = side === forward ? backward : forward;
+      const level = side.frontier;
+      side.frontier = [];
+      let best: { node: string; length: number } | undefined;
+      for (const current of level) {
+        const expansion = this.expand(current, budget.maxNodes - discovered() + 1, () => {
+          const cost = this.projectSessionCount(current);
+          if (scanned + cost > budget.maxScannedSessions) return false;
+          scanned += cost;
+          return true;
+        });
+        if (expansion === undefined) {
           budgetHit = true;
           break;
         }
-        visited.add(next);
-        cameFrom.set(next, { previous: current, edge });
-        queue.push(next);
-        if (next === toId) {
-          found = true;
-          budgetHit = false;
-          break;
+        if (expansion.cut) budgetHit = true;
+        for (const { next, edge } of expansion.neighbours) {
+          if (side.reached.has(next)) continue;
+          const meetsOther = other.reached.has(next);
+          edgesFollowed += 1;
+          if (!meetsOther && (discovered() >= budget.maxNodes || edgesFollowed > budget.maxEdges)) {
+            budgetHit = true;
+            break;
+          }
+          side.reached.set(next, { previous: current, edge, depth: side.reached.get(current)!.depth + 1 });
+          if (meetsOther) {
+            const length = side.reached.get(next)!.depth + other.reached.get(next)!.depth;
+            if (best === undefined || length < best.length) best = { node: next, length };
+          } else {
+            side.frontier.push(next);
+          }
         }
+        if (budgetHit && best === undefined) break;
+      }
+      if (best !== undefined) {
+        meeting = best.node;
+        budgetHit = false;
       }
     }
-    if (!found) {
+    if (meeting === undefined) {
       const completeness: Completeness = budgetHit
         ? {
             state: "partial",
             reason: "work_budget",
-            unresumable: { window: "graph.pathSearch", examined: visited.size, limit: budget.maxNodes },
+            unresumable: { window: "graph.pathSearch", examined: discovered(), limit: budget.maxNodes },
           }
         : COMPLETE;
       return {
         outcome: "graph_path",
         found: false,
         steps: [],
-        searchedNodes: visited.size,
+        searchedNodes: discovered(),
         reason: budgetHit
           ? "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。"
           : "在已記錄的關係中找不到連結這兩個節點的路徑。",
@@ -184,20 +213,38 @@ export class GraphPathSearch {
       };
     }
     const steps: GraphPathStep[] = [];
-    for (let current = toId; current !== fromId;) {
-      const { previous, edge } = cameFrom.get(current)!;
+    for (let current = meeting; current !== fromId;) {
+      const { previous, edge } = forward.reached.get(current)!;
       const from = this.node(previous)!;
       const to = this.node(current)!;
+      steps.unshift({ from, to, edge, reason: stepReason(edge, from, to) });
+      current = previous;
+    }
+    for (let current = meeting; current !== toId;) {
+      const { previous, edge } = backward.reached.get(current)!;
+      const from = this.node(current)!;
+      const to = this.node(previous)!;
       steps.push({ from, to, edge, reason: stepReason(edge, from, to) });
       current = previous;
     }
-    return {
-      outcome: "graph_path",
-      found: true,
-      steps: steps.reverse(),
-      searchedNodes: visited.size,
-      completeness: COMPLETE,
-    };
+    return { outcome: "graph_path", found: true, steps, searchedNodes: discovered(), completeness: COMPLETE };
+  }
+
+  private overlap(a: SearchSide, b: SearchSide): number {
+    let shared = 0;
+    for (const id of a.reached.keys()) if (b.reached.has(id)) shared += 1;
+    return shared;
+  }
+
+  /** The side to expand next: fewest nodes waiting, and a project node (it touches every Session) only when nothing else can. */
+  private cheaperSide(a: SearchSide, b: SearchSide): SearchSide | undefined {
+    const weight = (side: SearchSide): number =>
+      side.frontier.length === 0
+        ? Number.POSITIVE_INFINITY
+        : side.frontier.length + (side.frontier.some((id) => id.startsWith("project:")) ? 1_000_000 : 0);
+    const [wa, wb] = [weight(a), weight(b)];
+    if (wa === Number.POSITIVE_INFINITY && wb === Number.POSITIVE_INFINITY) return undefined;
+    return wa <= wb ? a : b;
   }
 
   private scopeSql(alias = "p"): { sql: string; parameters: string[] } {

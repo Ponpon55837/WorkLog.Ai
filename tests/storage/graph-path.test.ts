@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { at, fixture } from "../helpers/repro-fixture.js";
+import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 
 type PathResult = {
   found: boolean;
@@ -135,5 +135,46 @@ describe("graph path search", () => {
     const result = search(true);
     expect(result.found).toBe(false);
     expect(result.completeness).toMatchObject({ state: "partial", unresumable: { window: "graph.pathSearch" } });
+  });
+
+  it("finds a project's path to a file in the newest Session within budget at a realistic fan-out (#616)", () => {
+    const f = fixture();
+    const owner = f.project("busy");
+    f.finalize(owner, "seed", { completedAt: at(1), files: ["src/seed.ts"] });
+    const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(owner.id) as Record<
+      string,
+      unknown
+    >;
+    const add = copyRows(f.db, "sessions", template);
+    f.db.exec("BEGIN");
+    for (let index = 0; index < 2400; index += 1) {
+      const stamp = new Date(Date.UTC(2026, 0, 2) + index * 60_000).toISOString();
+      add({
+        id: `fan-${String(index).padStart(5, "0")}`,
+        idempotency_key: `fan-${index}`,
+        external_session_id: null,
+        completed_at: stamp,
+        created_at: stamp,
+        updated_at: stamp,
+        changed_files_json: JSON.stringify([`src/area-${index % 40}/a.ts`, `src/area-${index % 40}/b.ts`]),
+      });
+    }
+    f.db.exec("COMMIT");
+    const result = f.store.getGraphPath({
+      projectId: owner.id,
+      from: `project:${owner.id}`,
+      to: `file:${owner.id}:src/area-39/b.ts`,
+    }) as unknown as PathResult;
+    expect(result.found).toBe(true);
+    // project -> Session -> file
+    expect(result.steps).toHaveLength(2);
+    expect(result.completeness).toEqual({ state: "complete" });
+    // The search starts from the file, which only a few Sessions touch, so it never reads the project's whole history.
+    expect((result as unknown as { searchedNodes: number }).searchedNodes).toBeLessThan(100);
+  });
+
+  it("finds the same path whichever end the search is asked from", () => {
+    const { search } = relayFixture(60);
+    expect(search().steps).toHaveLength(2);
   });
 });

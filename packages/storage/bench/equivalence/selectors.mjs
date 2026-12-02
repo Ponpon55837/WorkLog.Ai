@@ -131,6 +131,26 @@ export function pathSearchInput(db) {
   };
 }
 
+/** The scale bench's pair: the largest project, and the last changed file of its newest Session that changed any file. */
+export function projectToFileInput(db) {
+  const project = largestSessionProject(db);
+  if (!project) return undefined;
+  const newest = db
+    .prepare(
+      `SELECT s.changed_files_json AS files FROM sessions s
+       WHERE s.project_id = ? AND s.voided_at IS NULL AND json_valid(s.changed_files_json)
+         AND json_type(s.changed_files_json) = 'array' AND json_array_length(s.changed_files_json) >= 1
+       ORDER BY s.completed_at DESC, s.id DESC LIMIT 1`,
+    )
+    .get(project.id);
+  if (!newest) return undefined;
+  const files = JSON.parse(newest.files);
+  const last = files[files.length - 1];
+  return typeof last === "string"
+    ? { projectId: project.id, from: `project:${project.id}`, to: `file:${project.id}:${last}` }
+    : undefined;
+}
+
 export function newestSessionRange(db) {
   const row = db.prepare(`SELECT MAX(s.completed_at) AS at ${TRACKED_LIVE_SESSIONS}`).get();
   if (!row?.at) return undefined;
