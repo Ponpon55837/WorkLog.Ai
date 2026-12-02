@@ -25,7 +25,7 @@ function declaredLimit(source: string, constant: string): number | undefined {
 }
 
 function renderRow(entry: WindowEntry): string {
-  const signal = { completeness: "completeness", "legacy-flag": "舊旗標", none: "無" }[entry.signal];
+  const signal = { completeness: "completeness", "legacy-flag": "舊旗標", exact: "精確", none: "無" }[entry.signal];
   const removed = entry.removedIn === "kept" ? "保留" : `階段 ${entry.removedIn}`;
   const marker = entry.markerIn === 1 ? "，階段 1 加標記" : "";
   const file = entry.file.replace("packages/storage/src/", "");
@@ -81,6 +81,19 @@ describe("window registry", () => {
       const covered =
         entry.markerIn === 1 || entry.removedIn === "kept" || (entry.removedIn !== 3 && entry.removedIn <= 2);
       expect(covered, entry.id).toBe(true);
+    }
+  });
+
+  it("lowers the number of silent windows as batch C1 turns lists into cursors", () => {
+    // C1 ends with one: search.weightedReferences (Phase 2). Lower this with every list that gains a cursor.
+    const MAX_SILENT_WINDOWS = 7;
+    const silent = WINDOW_REGISTRY.filter((entry) => entry.signal === "none").map((entry) => entry.id);
+    expect(silent.length, silent.join(", ")).toBeLessThanOrEqual(MAX_SILENT_WINDOWS);
+  });
+
+  it("says why every exact window still returns every row", () => {
+    for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.signal === "exact")) {
+      expect(entry.boundedBy?.trim().length ?? 0, entry.id).toBeGreaterThan(10);
     }
   });
 

@@ -85,6 +85,8 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 有些讀取只看「最新 N 筆」，再在 Node.js 裡過濾。這類固定視窗已逐一列在 `packages/storage/src/query/window-registry.ts`，下表由 `tests/storage/window-registry.test.ts` 與該登錄表逐列比對。後端重新設計（1.8.0，issue #659）以這張表追蹤每個視窗的停止訊號、是否能續讀，以及哪一個階段移除。階段 3 結束時，表中只留下附理由、刻意保留的項目。
 
+「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；階段 1 結束時只剩 `search.weightedReferences`（階段 2 處理）。
+
 <!-- window-registry:start -->
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
@@ -105,7 +107,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 / 100 | 無 | 否 | 階段 2，階段 1 加標記 |
-| `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 無 | 否 | 保留 |
+| `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
 | `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
 | `graph.pathSearch` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 / 200 | completeness | 否 | 階段 2 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |

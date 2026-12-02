@@ -6,7 +6,9 @@ export interface WindowEntry {
   readonly constant: string;
   readonly limit: number;
   readonly expression?: string;
-  readonly signal: "completeness" | "legacy-flag" | "none";
+  /** "exact": the window bounds work, not the answer; `boundedBy` says why every row is still returned. */
+  readonly signal: "completeness" | "legacy-flag" | "exact" | "none";
+  readonly boundedBy?: string;
   readonly resumable: boolean;
   readonly removedIn: 1 | 2 | 3 | 4 | "kept";
   readonly markerIn?: 1;
@@ -193,7 +195,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/search-repository.ts",
     constant: "CONTINUATION_WINDOW",
     limit: 100,
-    signal: "none",
+    signal: "exact",
+    boundedBy:
+      "Only the first 100 ranked rows are re-ordered by continuation links; every row after them is appended in rank order (tests/storage/search-continuation-window.test.ts).",
     resumable: false,
     removedIn: "kept",
     reason: "A re-ranking window; ranked rows after it are returned unchanged, so nothing is dropped.",
