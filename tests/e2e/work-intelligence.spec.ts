@@ -4386,13 +4386,16 @@ test.describe("Work Intelligence browser regression", () => {
       "in_progress",
     ]);
     const report = await (await request.get("/api/reports?period=day")).json();
-    expect(report.totals.verification.in_progress).toBeGreaterThan(0);
+    // An in-progress Session is not completed work: the report lists it under inProgress, not in totals or risks.
+    expect(report.totals.verification.in_progress).toBe(0);
+    expect(report.inProgress.total).toBeGreaterThan(0);
+    expect(report.inProgress.sessions.some((session: { id: string }) => session.id === id)).toBeTruthy();
     expect(
       report.risks.some(
         (risk: { kind: string; sourceSessionIds: string[] }) =>
           risk.kind === "verification" && risk.sourceSessionIds.includes(id),
       ),
-    ).toBeTruthy();
+    ).toBeFalsy();
     for (const [width, theme, locale] of [
       [1440, "dark", "zh-TW"],
       [960, "light", "en-US"],

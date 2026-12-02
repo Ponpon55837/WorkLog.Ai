@@ -1386,8 +1386,9 @@ try {
       const result = benchStore.getReport({ period: "week", date: "2026-03-11", projectId: alpha.id });
       if (
         result.outcome !== "report" ||
-        result.totals.verification.in_progress !== 1 ||
-        !result.risks.some((risk) => risk.label === "Verification 進行中")
+        result.inProgress.total !== 1 ||
+        result.totals.verification.in_progress !== 0 ||
+        result.risks.some((risk) => risk.label === "Verification 進行中")
       )
         throw new Error("Progress report benchmark must preserve its unconfirmed result.");
       return result;

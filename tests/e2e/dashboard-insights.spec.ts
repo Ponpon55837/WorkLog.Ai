@@ -29,8 +29,9 @@ for (const locale of ["zh-TW", "en-US"] as const)
               totals: {
                 ...base.totals,
                 sessions: 500,
-                verification: { passed: 489, failed: 1, in_progress: 10, not_run: 0, not_supplied: 0 },
+                verification: { passed: 489, failed: 1, in_progress: 0, not_run: 0, not_supplied: 0 },
               },
+              inProgress: { total: 10, sessions: [] },
               comparison: { ...base.comparison, sessions: { current: 500, previous: 0, delta: 500, direction: "up" } },
               projects: [
                 {
