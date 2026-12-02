@@ -10,6 +10,7 @@ function timeline(overrides: Partial<Extract<TimelineResult, { outcome: "timelin
     outcome: "timeline",
     from: "2030-10-01",
     to: "2030-10-20",
+    timeZone: "UTC",
     projects: [],
     sessions: [],
     knowledgeEvents: [],

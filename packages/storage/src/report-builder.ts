@@ -1,5 +1,5 @@
 import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
-import { toLocalCalendarDate } from "@work-intelligence/shared";
+import { calendarDateIn } from "@work-intelligence/core";
 
 import { reportMarkdownText } from "./report-presentation-export.js";
 
@@ -95,7 +95,7 @@ export class ReportBuilder {
             "** — " +
             markdownInline(session.summary) +
             "（" +
-            toLocalCalendarDate(session.completedAt) +
+            calendarDateIn(report.timezone, session.completedAt) +
             projectSuffix +
             "）",
         );

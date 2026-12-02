@@ -104,7 +104,7 @@ describe("timeline pages", () => {
     await vi.waitFor(() => expect(store.timelineHasMore).toBe(true));
     expect(
       harness.calls.find((call) => call.url.pathname === "/api/insights/timeline")?.url.searchParams.get("limit"),
-    ).toBe("2000");
+    ).toBe("500");
     expect(store.timelineSessionTotal).toBe(2);
     await store.loadMoreTimeline();
     expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["s-new", "s-old"]);

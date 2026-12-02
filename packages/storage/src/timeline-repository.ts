@@ -7,9 +7,10 @@ import type {
   TimelineLink,
   TimelineSession,
   TimelineTotals,
+  DayBoundaries,
 } from "@work-intelligence/core";
-import { localDayStartIso } from "@work-intelligence/shared";
-import { nextCalendarDate } from "./session-repository.js";
+import { calendarDateIn, dayBoundaries } from "@work-intelligence/core";
+import { dayBucketsJson } from "./query/calendar-range.js";
 import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 import {
   finishKeyset,
@@ -25,12 +26,10 @@ export interface TimelineOptions {
   projectIds: readonly string[];
   /** The project asked for, or "" for every tracked project: part of the cursor's filter. */
   scope: string;
-  from: string;
-  to: string;
+  /** The range's days in the reading zone: the stream's bounds and the day buckets of the totals. */
+  boundaries: DayBoundaries;
   cursor?: string;
   limit?: number;
-  /** Minutes east of UTC for the per-day totals; without it, the server's own zone. */
-  utcOffsetMinutes?: number;
 }
 
 export interface TimelineRows {
@@ -63,6 +62,8 @@ type StreamRow = {
 };
 
 const TIMELINE_NAME = "timeline.stream";
+const STATUS = "COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied')";
+const GAPS = "COALESCE(json_array_length(s.verification_json, '$.gaps'), 0)";
 const TIMELINE_DEFAULT = 500;
 const TIMELINE_MAX = 2_000;
 
@@ -103,8 +104,8 @@ function sourceSql(source: Source, plan: KeysetPlan): string {
   switch (source) {
     case "s":
       return `SELECT 's' AS source, s.completed_at AS at, s.id AS key, s.project_id, s.title, s.started_at,
-                COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
-                COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
+                ${STATUS} AS status,
+                ${GAPS} AS gaps
               FROM sessions s
               WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
                 AND COALESCE(s.started_at, s.completed_at) < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
@@ -160,12 +161,6 @@ function toEvent(row: StreamRow): TimelineKnowledgeEvent {
   };
 }
 
-/** SQLite date modifier for a caller's zone: a fixed offset when given, otherwise the server's zone. */
-function dayModifier(utcOffsetMinutes: number | undefined): string {
-  if (utcOffsetMinutes === undefined) return "localtime";
-  return `${utcOffsetMinutes >= 0 ? "+" : ""}${Math.trunc(utcOffsetMinutes)} minutes`;
-}
-
 export class TimelineRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
@@ -175,13 +170,19 @@ export class TimelineRepository {
    * times sources times projects, not the range.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
-    const start = localDayStartIso(options.from) ?? options.from;
-    const end = nextCalendarDate(options.to);
+    const { boundaries } = options;
+    const start = boundaries.days[0]!.start;
+    const end = boundaries.end;
     const scope = { databaseId: readDatabaseId(this.db) };
     const request: KeysetRequest = {
       cursor: options.cursor,
       limit: options.limit,
-      filter: { projectId: options.scope, from: options.from, to: options.to },
+      filter: {
+        projectId: options.scope,
+        from: boundaries.days[0]!.date,
+        to: boundaries.days.at(-1)!.date,
+        timeZone: boundaries.timeZone,
+      },
     };
     const rows: StreamRow[] = [];
     let readPlan: KeysetPlan | undefined;
@@ -204,7 +205,7 @@ export class TimelineRepository {
       knowledgeEvents,
       links: this.links(sessions, options.projectIds, start, end),
       completeness: page.completeness,
-      ...(options.cursor === undefined ? { totals: this.totals(options, start, end) } : {}),
+      ...(options.cursor === undefined ? { totals: this.totals(options) } : {}),
     };
   }
 
@@ -246,38 +247,45 @@ export class TimelineRepository {
     }));
   }
 
-  /** Counts over the whole range in SQL (rule G1: days in the caller's zone), never from listed rows. */
-  private totals(options: TimelineOptions, start: string, end: string): TimelineTotals {
+  /**
+   * Counts over the whole range in SQL, never from listed rows. A Session counts on the day it completed in the reading
+   * zone; one that started in the range and completed after it extends the day buckets to its completion day, as the
+   * stream lists it. Each day bucket is a range read between two day starts.
+   */
+  private totals(options: TimelineOptions): TimelineTotals {
+    const { boundaries } = options;
+    const start = boundaries.days[0]!.start;
+    const end = boundaries.end;
     const projects = JSON.stringify(options.projectIds);
-    const modifier = dayModifier(options.utcOffsetMinutes);
-    const days = (
+    const inRange = `s.project_id IN (SELECT value FROM json_each(?1)) AND s.voided_at IS NULL
+      AND s.completed_at >= ?2 AND COALESCE(s.started_at, s.completed_at) < ?3`;
+    const latest = (
       this.db
-        .prepare(
-          `SELECT date(completed_at, ?) AS day, COUNT(*) AS sessions,
-                  SUM(status = 'passed') AS passed, SUM(status = 'failed') AS failed,
-                  SUM(status = 'passed' AND gaps > 0) AS partial
-           FROM (
-             SELECT s.completed_at, COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
-                    COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
-             FROM sessions s
-             WHERE s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL
-               AND s.completed_at >= ? AND COALESCE(s.started_at, s.completed_at) < ?)
-           GROUP BY day ORDER BY day`,
-        )
-        .all(modifier, projects, start, end) as Array<{
-        day: string;
-        sessions: number;
-        passed: number;
-        failed: number;
-        partial: number;
-      }>
-    ).map((row) => ({
-      date: row.day,
-      sessions: row.sessions,
-      passed: row.passed,
-      failed: row.failed,
-      partial: row.partial,
-    }));
+        .prepare(`SELECT MAX(s.completed_at) AS at FROM sessions s WHERE ${inRange}`)
+        .get(projects, start, end) as {
+        at: string | null;
+      }
+    ).at;
+    const lastDate = boundaries.days.at(-1)!.date;
+    const latestDate = latest && latest >= end ? calendarDateIn(boundaries.timeZone, latest) : lastDate;
+    const buckets =
+      latestDate > lastDate ? dayBoundaries(boundaries.timeZone, boundaries.days[0]!.date, latestDate)! : boundaries;
+    const days = this.db
+      .prepare(
+        `SELECT day.value ->> 0 AS date, COUNT(*) AS sessions, SUM(${STATUS} = 'passed') AS passed,
+                  SUM(${STATUS} = 'failed') AS failed, SUM(${STATUS} = 'passed' AND ${GAPS} > 0) AS partial
+           FROM json_each(?4) day
+           CROSS JOIN sessions s ON ${inRange}
+             AND s.completed_at >= day.value ->> 1 AND s.completed_at < day.value ->> 2
+           GROUP BY day.key ORDER BY day.key`,
+      )
+      .all(projects, start, end, dayBucketsJson(buckets)) as Array<{
+      date: string;
+      sessions: number;
+      passed: number;
+      failed: number;
+      partial: number;
+    }>;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(

@@ -936,4 +936,12 @@ describe("timeline ranges", () => {
     expect(timelineQuerySchema.safeParse({ from: "2031-01-01", to: "2032-01-01" }).success).toBe(true);
     expect(timelineQuerySchema.safeParse({ from: "2031-01-01", to: "2032-01-02" }).success).toBe(false);
   });
+
+  it("takes the viewer's zone as an IANA name, never a fixed offset", () => {
+    expect(timelineQuerySchema.safeParse({ timeZone: "Asia/Taipei" }).success).toBe(true);
+    expect(timelineQuerySchema.safeParse({ timeZone: "UTC" }).success).toBe(true);
+    expect(timelineQuerySchema.safeParse({ timeZone: "+08:00" }).success).toBe(false);
+    expect(timelineQuerySchema.safeParse({ timeZone: "Mars/Base" }).success).toBe(false);
+    expect(timelineQuerySchema.safeParse({ utcOffsetMinutes: 480 }).success).toBe(false);
+  });
 });

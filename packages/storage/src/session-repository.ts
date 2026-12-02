@@ -7,7 +7,6 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
-import { localDayStartIso } from "@work-intelligence/shared";
 import {
   listSearchMoreGuard,
   listSearchOverBoundWarning,
@@ -16,6 +15,7 @@ import {
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
 } from "./list-search-scan.js";
+import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset } from "./query/keyset.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
@@ -97,20 +97,12 @@ export type SessionListOptions = {
   updatedFrom?: string;
   updatedTo?: string;
   inProgress?: "exclude" | "only";
+  /** IANA zone of every calendar date above; without it, the server's zone. */
+  timeZone?: string;
 };
 
 export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.verification_json)
   THEN json_extract(s.verification_json, '$.status') END, '') <> 'in_progress'`;
-
-export function nextCalendarDate(date: string): string {
-  const parsed = Date.parse(`${date}T00:00:00.000Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed)) {
-    // Not a calendar date: keep the prefix semantics of `substr(completed_at, 1, 10) <= date`.
-    return `${date}￿`;
-  }
-  const nextDate = new Date(parsed + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  return localDayStartIso(nextDate) ?? nextDate;
-}
 
 /**
  * Sessions of every project in display order are read through the completion index. After ANALYZE the planner would
@@ -133,6 +125,22 @@ const SEARCHED_COLUMN_BYTES = `COALESCE(octet_length(s.title), 0) + COALESCE(oct
   + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
 const SEARCHED_EVENT_BYTES = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM work_events charged_events
      WHERE charged_events.session_id = s.id)`;
+
+const DATE_FILTERS = [
+  "from",
+  "to",
+  "startedFrom",
+  "startedTo",
+  "completedAfter",
+  "completedBefore",
+  "updatedFrom",
+  "updatedTo",
+] as const;
+
+/** The zone the calendar-date filters were read in, echoed only when the list had one. */
+function zoneEcho(options: SessionListOptions): { timeZone?: string } {
+  return DATE_FILTERS.some((key) => options[key]) ? { timeZone: readingZone(options.timeZone) } : {};
+}
 
 export class SessionRepository {
   public constructor(
@@ -182,8 +190,9 @@ export class SessionRepository {
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     const { clauses, parameters, terms, warnings } = this.buildFilter(options);
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
+    const filter = keysetFilterOf({ ...options, timeZone: readingZone(options.timeZone) });
     const read = () =>
-      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter: keysetFilterOf(options) }, (plan) => ({
+      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter }, (plan) => ({
         // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
         sql: `SELECT ${SESSION_LIST_COLUMNS}, p.name AS project_name
                 FROM ${displaySource(options)} CROSS JOIN projects p ON p.id = s.project_id
@@ -209,10 +218,15 @@ export class SessionRepository {
           : page.completeness,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      ...zoneEcho(options),
     };
   }
 
   public listPage(options: SessionListOptions = {}): SessionListResult {
+    return { ...this.listPageRows(options), ...zoneEcho(options) };
+  }
+
+  private listPageRows(options: SessionListOptions): SessionListResult {
     const { clauses, parameters, terms, warnings } = this.buildFilter(options);
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     if (terms.length > 0) {
@@ -408,6 +422,7 @@ export class SessionRepository {
     terms: string[];
     warnings: string[];
   } {
+    const zone = readingZone(options.timeZone);
     const clauses: string[] = [];
     const parameters: Array<string | number | null> = [];
 
@@ -480,29 +495,29 @@ export class SessionRepository {
 
     if (options.from) {
       clauses.push("s.completed_at >= ?");
-      parameters.push(localDayStartIso(options.from) ?? options.from);
+      parameters.push(dayStartBound(zone, options.from));
     }
 
     if (options.to) {
       clauses.push("s.completed_at < ?");
-      parameters.push(nextCalendarDate(options.to));
+      parameters.push(dayEndBound(zone, options.to));
     }
 
     if (options.startedFrom) {
       clauses.push("s.started_at >= ?");
-      parameters.push(localDayStartIso(options.startedFrom) ?? options.startedFrom);
+      parameters.push(dayStartBound(zone, options.startedFrom));
     }
     if (options.startedTo) {
       clauses.push("s.started_at < ?");
-      parameters.push(nextCalendarDate(options.startedTo));
+      parameters.push(dayEndBound(zone, options.startedTo));
     }
     if (options.completedAfter) {
       clauses.push("s.completed_at >= ?");
-      parameters.push(nextCalendarDate(options.completedAfter));
+      parameters.push(dayEndBound(zone, options.completedAfter));
     }
     if (options.completedBefore) {
       clauses.push("s.completed_at < ?");
-      parameters.push(localDayStartIso(options.completedBefore) ?? options.completedBefore);
+      parameters.push(dayStartBound(zone, options.completedBefore));
     }
     if (options.updatedFrom || options.updatedTo) {
       // Matches the Web's "更新於" rule: a change more than a minute after finalize.
@@ -510,11 +525,11 @@ export class SessionRepository {
     }
     if (options.updatedFrom) {
       clauses.push("s.updated_at >= ?");
-      parameters.push(localDayStartIso(options.updatedFrom) ?? options.updatedFrom);
+      parameters.push(dayStartBound(zone, options.updatedFrom));
     }
     if (options.updatedTo) {
       clauses.push("s.updated_at < ?");
-      parameters.push(nextCalendarDate(options.updatedTo));
+      parameters.push(dayEndBound(zone, options.updatedTo));
     }
 
     return { clauses, parameters, terms, warnings };

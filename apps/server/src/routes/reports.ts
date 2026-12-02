@@ -1,7 +1,7 @@
 import {
   cancelReportSynthesisRequestInputSchema,
   createReportSynthesisRequestInputSchema,
-  reportExportQuerySchema,
+  webReportExportQuerySchema,
   reportQuerySchema,
   reportSynthesisContextQuerySchema,
   reportSynthesisRequestQuerySchema,
@@ -17,6 +17,7 @@ function reportQuery(url: URL): Record<string, unknown> {
     date: url.searchParams.get("date") ?? undefined,
     from: url.searchParams.get("from") ?? undefined,
     to: url.searchParams.get("to") ?? undefined,
+    timeZone: textParam(url, "timeZone"),
     projectId: textParam(url, "projectId"),
     evidenceKind: url.searchParams.get("evidenceKind") ?? undefined,
     evidenceQuery: textParam(url, "evidenceQuery"),
@@ -58,7 +59,7 @@ export const reportRoutes: Route[] = [
     method: "GET",
     pattern: "/api/reports/export",
     handler: validatedRoute(
-      reportExportQuerySchema,
+      webReportExportQuerySchema,
       "Invalid report export query.",
       ({ url }) => ({ ...reportQuery(url), format: url.searchParams.get("format") ?? undefined }),
       ({ store }, data) => store.exportReport(data),

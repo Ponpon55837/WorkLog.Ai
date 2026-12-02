@@ -3,6 +3,7 @@ import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledg
 import type { Completeness, ListPage } from "./query-contract.js";
 
 export * from "./applies-to.js";
+export * from "./day-boundaries.js";
 export * from "./attention.js";
 export * from "./file-history.js";
 export * from "./knowledge-page-limits.js";
@@ -340,14 +341,19 @@ export interface ListOutstandingItemsInput {
   closedBy?: readonly OutstandingItemClosedBy[];
   page?: number;
   pageSize?: number;
+  /** Inclusive calendar dates of the source Session's completion, in `timeZone`. */
   from?: string;
   to?: string;
+  /** IANA zone of `from` and `to`; without it, the server's zone. */
+  timeZone?: string;
 }
 
 export interface OutstandingItemListResult {
   outcome: "outstanding_items";
   items: OutstandingItem[];
   pageInfo: PageInfo;
+  /** The zone of `from` and `to`, when the read had either. */
+  timeZone?: string;
 }
 
 export interface ContextOutstandingItem extends OutstandingItem {
@@ -366,7 +372,7 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
 
 /** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
-  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness }
+  | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness; timeZone?: string }
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
@@ -989,6 +995,8 @@ export interface SessionCursorListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
   completeness: Completeness;
+  /** The zone of the calendar-date filters, when the list had one. */
+  timeZone?: string;
   warnings?: string[];
   searchSkippedRecords?: number;
 }
@@ -997,6 +1005,8 @@ export interface SessionListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
   pageInfo: PageInfo;
+  /** The zone of the calendar-date filters, when the list had one. */
+  timeZone?: string;
   warnings?: string[];
   searchSkippedRecords?: number;
 }
@@ -3087,6 +3097,8 @@ export type RecallConfidence = "none" | "low" | "high";
 export interface RecallResult {
   outcome: "recall";
   project?: ProjectRecord;
+  /** The zone of `from` and `to`, when the read had either. */
+  timeZone?: string;
   hits: RecallHit[];
   confidence: RecallConfidence;
   knowledgeConfidence: RecallConfidence;
@@ -3101,10 +3113,12 @@ export interface RecallResult {
 
 export type RecallQueryResult = RecallResult | SkippedContextResult;
 
-/** Inclusive calendar dates (YYYY-MM-DD) in the server's time zone. */
+/** Inclusive calendar dates (YYYY-MM-DD) of `timeZone`. */
 export interface DateRange {
   from?: string;
   to?: string;
+  /** IANA zone the dates are days of, e.g. `Asia/Taipei`; without it, the zone of the machine running the server. */
+  timeZone?: string;
 }
 
 export interface RecallInput extends DateRange {
@@ -3654,8 +3668,6 @@ export interface TimelineQuery extends DateRange {
   limit?: number;
   /** `completeness.nextCursor` of the previous page of the same range and scope. */
   cursor?: string;
-  /** Minutes east of UTC for the day keys of `totals.days`; without it, the server's own time zone. */
-  utcOffsetMinutes?: number;
 }
 
 export interface TimelineSession {
@@ -3690,6 +3702,7 @@ export interface TimelineLink {
 
 /** One calendar day of the range: live Sessions completed that day, by verification status. */
 export interface TimelineDayTotal {
+  /** A day of the result's `timeZone`; a Session counts on the day it completed. */
   date: string;
   sessions: number;
   passed: number;
@@ -3711,6 +3724,8 @@ export type TimelineResult =
       outcome: "timeline";
       from: string;
       to: string;
+      /** The zone whose days `from`, `to` and `totals.days` are. */
+      timeZone: string;
       projects: Array<{ id: string; name: string }>;
       /**
        * One page of a single stream of Sessions (by completion) and Knowledge events (by time), newest first, split by
@@ -3721,7 +3736,7 @@ export type TimelineResult =
       /** Live links with one end on this page and the other a Session of the range. */
       links: TimelineLink[];
       completeness: Completeness;
-      /** Only on the first page (no cursor). */
+      /** Only on the first page (no cursor); later pages carry only their rows. */
       totals?: TimelineTotals;
       /** Legacy: `completeness.state === "partial"`. */
       truncated: boolean;
@@ -3732,9 +3747,11 @@ export type TimelineResult =
 export interface ActivityQuery {
   projectRoot?: string;
   projectId?: string;
-  /** Inclusive calendar dates (YYYY-MM-DD) in the server time zone; both are required, at most 400 days apart. */
+  /** Inclusive calendar dates (YYYY-MM-DD) of `timeZone`; both are required, at most 400 days apart. */
   from: string;
   to: string;
+  /** IANA zone the dates are days of; without it, the zone of the machine running the server. */
+  timeZone?: string;
 }
 
 export interface ActivityDay {
@@ -3743,7 +3760,7 @@ export interface ActivityDay {
 }
 
 export type ActivityResult =
-  { outcome: "activity"; from: string; to: string; days: ActivityDay[] } | SkippedContextResult;
+  { outcome: "activity"; from: string; to: string; timeZone: string; days: ActivityDay[] } | SkippedContextResult;
 
 export const HOTSPOT_GROUPS = ["file", "directory"] as const;
 export type HotspotGroup = (typeof HOTSPOT_GROUPS)[number];
@@ -3776,7 +3793,8 @@ export interface Hotspot {
 }
 
 export type HotspotResult =
-  { outcome: "hotspots"; groupBy: HotspotGroup; from?: string; to?: string; items: Hotspot[] } | SkippedContextResult;
+  | { outcome: "hotspots"; groupBy: HotspotGroup; from?: string; to?: string; timeZone: string; items: Hotspot[] }
+  | SkippedContextResult;
 
 export interface HotspotHint {
   path: string;
@@ -3797,6 +3815,8 @@ export interface SearchResult {
 
 export interface SearchQueryResult {
   outcome: "search";
+  /** The zone of `from` and `to`, when the read had either. */
+  timeZone?: string;
   hits: SearchResult[];
   confidence: RecallConfidence;
   termHits?: RecallTermHits[];

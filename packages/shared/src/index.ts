@@ -61,13 +61,3 @@ export function toLocalCalendarDate(value: string | Date = new Date()): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
-
-export function localDayStartIso(date: string): string | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) {
-    return undefined;
-  }
-  const [, year, month, day] = match;
-  const start = new Date(Number(year), Number(month) - 1, Number(day));
-  return Number.isNaN(start.getTime()) ? undefined : start.toISOString();
-}

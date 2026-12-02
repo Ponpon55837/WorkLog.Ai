@@ -89,6 +89,7 @@ const sessionFilterParams = (url: URL) => ({
   voided: url.searchParams.get("voided") || undefined,
   from: url.searchParams.get("from") || undefined,
   to: url.searchParams.get("to") || undefined,
+  timeZone: textParam(url, "timeZone"),
 });
 
 const sessionsByPage = validatedRoute(
@@ -107,6 +108,7 @@ const sessionsByPage = validatedRoute(
       voided: data.voided,
       from: data.from,
       to: data.to,
+      timeZone: data.timeZone,
       page: data.page,
       pageSize: data.pageSize,
       // Tracked projects only, matching Session detail, search and reports.
@@ -133,6 +135,7 @@ const sessionsByCursor = validatedRoute(
         voided: data.voided,
         from: data.from,
         to: data.to,
+        timeZone: data.timeZone,
         trackedOnly: true,
       },
       { cursor: data.cursor, limit: data.limit },

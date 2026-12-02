@@ -56,6 +56,7 @@ import {
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
   ATTENTION_KINDS,
+  isTimeZone,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -493,6 +494,9 @@ export const updateOutstandingItemStatusInputSchema = z.object({
   status: z.enum(OUTSTANDING_ITEM_STATUSES),
 });
 
+/** The viewer's IANA zone for the calendar dates of a read (REST only; Agents read in the server's zone). */
+const timeZoneSchema = z.string().trim().max(64).refine(isTimeZone, "Use an IANA time zone name such as Asia/Taipei.");
+
 const outstandingCalendarDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -514,6 +518,7 @@ const outstandingClosedByFilterSchema = z.preprocess(
 const webOutstandingItemFilterShape = {
   from: outstandingCalendarDateSchema.optional(),
   to: outstandingCalendarDateSchema.optional(),
+  timeZone: timeZoneSchema.optional(),
   closedBy: outstandingClosedByFilterSchema.optional(),
 };
 
@@ -628,7 +633,7 @@ export const timelineQuerySchema = z
     ...recallDateRangeFields,
     limit: z.coerce.number().int().min(1).max(2_000).default(500),
     cursor: cursorSchema.optional(),
-    utcOffsetMinutes: z.coerce.number().int().min(-840).max(840).optional(),
+    timeZone: timeZoneSchema.optional(),
   })
   .strict()
   .refine(dateRangeInOrder, dateRangeOrderIssue)
@@ -649,6 +654,7 @@ export const activityQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
     from: calendarDateSchema,
     to: calendarDateSchema,
+    timeZone: timeZoneSchema.optional(),
   })
   .strict()
   .refine(dateRangeInOrder, dateRangeOrderIssue)
@@ -666,6 +672,7 @@ export const hotspotQuerySchema = z
     limit: z.number().int().min(1).max(100).optional(),
     groupBy: z.enum(HOTSPOT_GROUPS).optional(),
     ...recallDateRangeFields,
+    timeZone: timeZoneSchema.optional(),
   })
   .strict()
   .refine(dateRangeInOrder, dateRangeOrderIssue);
@@ -681,6 +688,7 @@ export const sessionsQuerySchema = z
     voided: voidedFilterSchema.default("exclude"),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
+    timeZone: timeZoneSchema.optional(),
     page: z.number().int().min(1).max(10_000).default(1),
     pageSize: listPageSizeSchema.default(10),
   })
@@ -703,6 +711,7 @@ export const sessionsCursorQuerySchema = z
     voided: voidedFilterSchema.default("exclude"),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
+    timeZone: timeZoneSchema.optional(),
     cursor: cursorSchema.optional(),
     limit: z.number().int().min(1).max(100).optional(),
     page: z.undefined({ error: "page and pageSize belong to page-number mode; leave them out with cursor or limit." }),
@@ -842,7 +851,9 @@ export const reportQueryObjectSchema = z.object({
   evidencePageSize: listPageSizeSchema.default(20),
 });
 
-export const reportQuerySchema = reportQueryObjectSchema.superRefine(checkCustomReportRange);
+export const reportQuerySchema = reportQueryObjectSchema
+  .extend({ timeZone: timeZoneSchema.optional() })
+  .superRefine(checkCustomReportRange);
 const agentReportViewShape = {
   view: z.enum(["agent", "full"]).default("agent"),
   maxCharacters: z.number().int().min(12_000).max(60_000).default(24_000),
@@ -858,6 +869,9 @@ export const reportExportQueryObjectSchema = reportQueryObjectSchema.extend({
   format: z.enum(REPORT_EXPORT_FORMATS).default("markdown"),
 });
 export const reportExportQuerySchema = reportExportQueryObjectSchema.superRefine(checkCustomReportRange);
+export const webReportExportQuerySchema = reportExportQueryObjectSchema
+  .extend({ timeZone: timeZoneSchema.optional() })
+  .superRefine(checkCustomReportRange);
 
 export const reportSynthesisStatusSchema = z.enum(REPORT_SYNTHESIS_STATUSES);
 export const reportSynthesisScopeTypeSchema = z.enum(REPORT_SYNTHESIS_SCOPE_TYPES);

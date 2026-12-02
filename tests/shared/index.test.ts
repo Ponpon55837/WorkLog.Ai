@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   isSupportedNodeVersion,
-  localDayStartIso,
   localTimeZone,
   nowIso,
   serverClock,
@@ -38,8 +37,6 @@ describe("shared runtime helpers", () => {
     expect(localTimeZone().length).toBeGreaterThan(0);
     expect(toLocalCalendarDate("2026-09-26T12:00:00.000Z")).toBe("2026-09-26");
     expect(toLocalCalendarDate(new Date("2026-09-26T12:00:00.000Z"))).toBe("2026-09-26");
-    expect(localDayStartIso("2026-09-26")).toBe(new Date(2026, 8, 26).toISOString());
-    expect(localDayStartIso("not-a-date")).toBeUndefined();
   });
 
   it("truncates long text and preserves shorter text", () => {

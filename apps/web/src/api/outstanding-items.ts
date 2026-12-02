@@ -9,6 +9,7 @@ import type {
 } from "@work-intelligence/core";
 import type { OutstandingItemsRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
+import { viewerTimeZone } from "../utils/time-zone";
 
 export interface OutstandingItemsApi {
   batchUpdateOutstandingItemStatus(
@@ -38,6 +39,7 @@ export function createOutstandingItemsApi(client: ApiTransport): OutstandingItem
           pageSize: options.pageSize === "all" ? 0 : options.pageSize,
           from: options.from,
           to: options.to,
+          timeZone: options.from || options.to ? viewerTimeZone() : undefined,
         }),
         { signal },
       );
@@ -51,6 +53,7 @@ export function createOutstandingItemsApi(client: ApiTransport): OutstandingItem
           closedBy: input.closedBy?.join(","),
           from: input.from,
           to: input.to,
+          timeZone: input.from || input.to ? viewerTimeZone() : undefined,
           cursor: input.cursor,
           limit: input.limit,
         }),

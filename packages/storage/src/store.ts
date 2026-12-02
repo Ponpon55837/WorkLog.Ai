@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { NoopInsightProvider } from "@work-intelligence/core";
+import { addCalendarDays, calendarDateIn, NoopInsightProvider } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
   MatchingProject,
@@ -210,7 +210,8 @@ import type {
   SessionListQueryResult,
   SessionNotFoundResult,
 } from "@work-intelligence/core";
-import { nowIso, serverClock, toLocalCalendarDate, truncateText } from "@work-intelligence/shared";
+import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
+import { dayEndBound, dayStartBound, rangeBoundaries, readingZone } from "./query/calendar-range.js";
 import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@work-intelligence/project-policy";
 import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
@@ -1219,6 +1220,7 @@ export class WorkIntelligenceStore {
     from?: string;
     to?: string;
     projectId?: string;
+    timeZone?: string;
     evidencePage?: number;
     evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
@@ -1233,8 +1235,8 @@ export class WorkIntelligenceStore {
     const hotspotRisks = this.hotspots
       .hotspots({
         projectId: report.project?.id,
-        from: report.range.from,
-        to: report.range.to,
+        start: dayStartBound(report.timezone, report.range.from),
+        end: dayEndBound(report.timezone, report.range.to),
         limit: REPORT_HOTSPOT_LIMIT,
         groupBy: "file",
       })
@@ -1258,6 +1260,7 @@ export class WorkIntelligenceStore {
     from?: string;
     to?: string;
     projectId?: string;
+    timeZone?: string;
     format: ReportExportFormat;
     evidencePage?: number;
     evidencePageSize?: number;
@@ -1683,24 +1686,23 @@ export class WorkIntelligenceStore {
       }
       projects = [decision.project];
     }
-    const to = query.to ?? toLocalCalendarDate();
-    const from =
-      query.from ??
-      toLocalCalendarDate(new Date(Date.parse(`${to}T12:00:00`) - (TIMELINE_DEFAULT_DAYS - 1) * 86_400_000));
+    const zone = readingZone(query.timeZone);
+    const to = query.to ?? calendarDateIn(zone, Date.now());
+    const from = query.from ?? addCalendarDays(to, -(TIMELINE_DEFAULT_DAYS - 1))!;
+    const boundaries = rangeBoundaries(zone, from, to);
     const rows = this.timelines.timeline({
       projectIds: projects.map((project) => project.id),
       scope: query.projectRoot || query.projectId ? (projects[0]?.id ?? "") : "",
-      from,
-      to,
+      boundaries,
       cursor: query.cursor,
       limit: query.limit,
-      utcOffsetMinutes: query.utcOffsetMinutes,
     });
     if ("outcome" in rows) return { outcome: "invalid_cursor", reason: rows.reason };
     return {
       outcome: "timeline",
       from,
       to,
+      timeZone: zone,
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
       ...rows,
       truncated: rows.completeness.state === "partial",
@@ -1723,12 +1725,9 @@ export class WorkIntelligenceStore {
       }
       projects = [decision.project];
     }
-    const days = this.activity.dailySessions({
-      projectIds: projects.map((project) => project.id),
-      from: query.from,
-      to: query.to,
-    });
-    return { outcome: "activity", from: query.from, to: query.to, days };
+    const boundaries = rangeBoundaries(readingZone(query.timeZone), query.from, query.to);
+    const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), boundaries });
+    return { outcome: "activity", from: query.from, to: query.to, timeZone: boundaries.timeZone, days };
   }
 
   public getHotspots(query: HotspotQuery = {}): HotspotResult {
@@ -1749,15 +1748,17 @@ export class WorkIntelligenceStore {
     }
     this.searchIndex.syncIndexForRead();
     const groupBy = query.groupBy ?? "file";
+    const zone = readingZone(query.timeZone);
     return {
       outcome: "hotspots",
       groupBy,
       ...(query.from ? { from: query.from } : {}),
       ...(query.to ? { to: query.to } : {}),
+      timeZone: zone,
       items: this.hotspots.hotspots({
         projectId,
-        from: query.from,
-        to: query.to,
+        ...(query.from ? { start: dayStartBound(zone, query.from) } : {}),
+        ...(query.to ? { end: dayEndBound(zone, query.to) } : {}),
         limit: Math.min(Math.max(query.limit ?? 20, 1), 100),
         groupBy,
       }),

@@ -11,8 +11,8 @@ import { t } from "../i18n";
 export type TimelineRange = "7" | "30" | "90" | "365";
 type TimelinePage = Extract<TimelineResult, { outcome: "timeline" }>;
 
-/** The largest page the API serves: one page holds a typical range whole, and "load more" reads the rest. */
-const TIMELINE_PAGE = 2_000;
+/** The API's default page; the counts come from the first page's totals, so the drawing needs no more rows than this. */
+const TIMELINE_PAGE = 500;
 
 function rangeStart(days: TimelineRange, today = new Date()): string {
   const start = new Date(today);

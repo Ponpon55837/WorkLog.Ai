@@ -6,15 +6,15 @@ import type {
   HotspotSession,
   ReportVerificationStatus,
 } from "@work-intelligence/core";
-import { localDayStartIso } from "@work-intelligence/shared";
 import { normalizePath, pathBasename, projectRelativePath } from "./search-text.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
-import { nextCalendarDate } from "./session-repository.js";
 
 export interface HotspotOptions {
   projectId?: string;
-  from?: string;
-  to?: string;
+  /** Completed at or after this instant (the first day's start in the reading zone). */
+  start?: string;
+  /** Completed before this instant (the start of the day after the range). */
+  end?: string;
   limit: number;
   groupBy: HotspotGroup;
 }
@@ -67,19 +67,19 @@ export class HotspotRepository {
       filters.push("sp.project_id = ?");
       parameters.push(options.projectId);
     }
-    if (options.from) {
+    if (options.start) {
       filters.push("s.completed_at >= ?");
-      parameters.push(localDayStartIso(options.from) ?? options.from);
+      parameters.push(options.start);
     }
-    if (options.to) {
+    if (options.end) {
       filters.push("s.completed_at < ?");
-      parameters.push(nextCalendarDate(options.to));
+      parameters.push(options.end);
     }
     const key = options.groupBy === "directory" ? DIRECTORY_KEY : "sp.path";
     // project_id breaks the last tie: without it two projects with the same path and counts interleave (#657).
     const rows = this.db
       .prepare(
-        `WITH touched AS (${touchedSessionsSql(key, filters, Boolean(options.from || options.to))}),
+        `WITH touched AS (${touchedSessionsSql(key, filters, Boolean(options.start || options.end))}),
          top AS (
            SELECT project_id, path, COUNT(*) AS session_count, SUM(status = 'failed') AS failed_count,
                   SUM(status = 'not_run') AS not_run_count, MAX(completed_at) AS last_changed_at

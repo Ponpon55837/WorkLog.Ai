@@ -1,35 +1,29 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ActivityDay } from "@work-intelligence/core";
-import { localDayStartIso, toLocalCalendarDate } from "@work-intelligence/shared";
-import { nextCalendarDate } from "./session-repository.js";
+import type { ActivityDay, DayBoundaries } from "@work-intelligence/core";
+import { dayBucketsJson } from "./query/calendar-range.js";
 
 export interface ActivityOptions {
   projectIds: readonly string[];
-  from: string;
-  to: string;
+  /** The range's days in the reading zone. */
+  boundaries: DayBoundaries;
 }
 
 export class ActivityRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
-  /** SQLite cannot convert to the host time zone, so the timestamps are bucketed into local days in memory. */
+  /** Completed Sessions per day of the range, each day a range read between its start and the next day's start. */
   public dailySessions(options: ActivityOptions): ActivityDay[] {
-    const rows = this.db
+    return this.db
       .prepare(
-        `SELECT completed_at FROM sessions
-         WHERE voided_at IS NULL AND project_id IN (SELECT value FROM json_each(?))
-           AND completed_at >= ? AND completed_at < ?`,
+        `SELECT day.value ->> 0 AS date, (
+           SELECT COUNT(*) FROM sessions s
+           WHERE s.project_id IN (SELECT value FROM json_each(?1)) AND s.voided_at IS NULL
+             AND s.completed_at >= day.value ->> 1 AND s.completed_at < day.value ->> 2
+         ) AS sessions
+         FROM json_each(?2) day
+         WHERE sessions > 0
+         ORDER BY date`,
       )
-      .all(
-        JSON.stringify(options.projectIds),
-        localDayStartIso(options.from) ?? options.from,
-        nextCalendarDate(options.to),
-      ) as Array<{ completed_at: string }>;
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      const date = toLocalCalendarDate(row.completed_at);
-      counts.set(date, (counts.get(date) ?? 0) + 1);
-    }
-    return [...counts].map(([date, sessions]) => ({ date, sessions })).sort((a, b) => a.date.localeCompare(b.date));
+      .all(JSON.stringify(options.projectIds), dayBucketsJson(options.boundaries)) as unknown as ActivityDay[];
   }
 }

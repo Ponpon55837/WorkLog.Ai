@@ -22,6 +22,7 @@ import type {
 } from "@work-intelligence/core";
 import type { SessionListRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
+import { viewerTimeZone } from "../utils/time-zone";
 
 export interface SessionsApi {
   getRelatedWork(sessionId: string, signal?: AbortSignal): Promise<RelatedWorkResult>;
@@ -65,6 +66,7 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
           voided: options.voided === "exclude" ? undefined : options.voided,
           from: options.from,
           to: options.to,
+          timeZone: options.from || options.to ? viewerTimeZone() : undefined,
           page: options.page,
           pageSize: options.pageSize === "all" ? 0 : options.pageSize,
         }),

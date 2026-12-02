@@ -34,6 +34,7 @@ import {
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
+import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeyset } from "./query/keyset.js";
@@ -190,14 +191,6 @@ function baseSelect(
           WHERE p.status = 'tracked' AND s.voided_at IS NULL ${where}`;
 }
 
-function calendarDayBound(value: string, nextDay = false): string {
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return nextDay ? `${value}￿` : value;
-  if (nextDay) date.setDate(date.getDate() + 1);
-  // Extended ISO years start with '+', which would sort before four-digit persisted timestamps.
-  return date.getUTCFullYear() > 9999 ? "￿" : date.toISOString();
-}
-
 function appendEvent(
   db: DatabaseSync,
   itemId: string,
@@ -225,7 +218,7 @@ export class OutstandingItemService {
   private resolveScope(
     input: Omit<ListOutstandingItemsInput, "page" | "pageSize">,
   ):
-    | { where: string; params: Array<string | number>; projectId?: string }
+    | { where: string; params: Array<string | number>; projectId?: string; timeZone?: string }
     | Extract<OutstandingItemListQueryResult, { outcome: "skipped" }> {
     let projectId = input.projectId;
     if (input.projectRoot) {
@@ -264,14 +257,15 @@ export class OutstandingItemService {
     const where = `${projectId ? "AND i.project_id = ?" : ""} AND i.status = ?
       ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}
       ${input.from ? "AND s.completed_at >= ?" : ""} ${input.to ? "AND s.completed_at < ?" : ""}`;
+    const timeZone = input.from || input.to ? readingZone(input.timeZone) : undefined;
     const params = [
       ...(projectId ? [projectId] : []),
       status,
       ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
-      ...(input.from ? [calendarDayBound(input.from)] : []),
-      ...(input.to ? [calendarDayBound(input.to, true)] : []),
+      ...(input.from ? [dayStartBound(timeZone!, input.from)] : []),
+      ...(input.to ? [dayEndBound(timeZone!, input.to)] : []),
     ];
-    return { where, params, ...(projectId ? { projectId } : {}) };
+    return { where, params, ...(projectId ? { projectId } : {}), ...(timeZone ? { timeZone } : {}) };
   }
 
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
@@ -285,7 +279,12 @@ export class OutstandingItemService {
         `${baseSelect(where)} ORDER BY s.completed_at DESC, i.source_session_id DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
       )
       .all(...params, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
-    return { outcome: "outstanding_items", items: rows.map(toOutstandingItem), pageInfo };
+    return {
+      outcome: "outstanding_items",
+      items: rows.map(toOutstandingItem),
+      pageInfo,
+      ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
+    };
   }
 
   /**
@@ -302,6 +301,7 @@ export class OutstandingItemService {
       closedBy: [...new Set(input.closedBy ?? [])],
       from: input.from ?? null,
       to: input.to ?? null,
+      timeZone: scope.timeZone ?? null,
     };
     const page = runKeyset(
       this.db,
@@ -317,6 +317,7 @@ export class OutstandingItemService {
       outcome: "outstanding_item_ids",
       itemIds: page.items.map((row) => row.id),
       completeness: page.completeness,
+      ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
     };
   }
 

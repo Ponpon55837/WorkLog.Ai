@@ -79,7 +79,7 @@ describe("removing a Session link", () => {
       ).edges.filter((edge) => edge.kind === "session_link").length;
     const path = () => f.store.getGraphPath({ from: `session:${later}`, to: `session:${earlier}` });
     const timelineLinks = () => {
-      const timeline = f.store.getTimeline({ from: at(0), to: at(5) });
+      const timeline = f.store.getTimeline({ from: at(0).slice(0, 10), to: at(5).slice(0, 10) });
       return timeline.outcome === "timeline" ? timeline.links.length : -1;
     };
     const relatedIds = () => f.store.getRelatedWork(sibling).items.map((item) => item.id);

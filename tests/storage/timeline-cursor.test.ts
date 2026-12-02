@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import { calendarDateIn, dayStartIn } from "../../packages/core/src/index.js";
 import { capture, explain } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -108,9 +109,9 @@ function walk(f: Fixture, query: TimelineQuery) {
 }
 
 /** The whole stream from the tables, in the stream's order: time, then source (s, r, f, c), then the row ID. */
-function expectedStream(f: Fixture) {
-  const start = new Date(2031, 2, 2).toISOString();
-  const end = new Date(2031, 2, 29).toISOString();
+function expectedStream(f: Fixture, zone = "UTC") {
+  const start = dayStartIn(zone, FROM)!;
+  const end = dayStartIn(zone, "2031-03-29")!;
   return (
     f.db
       .prepare(
@@ -163,21 +164,26 @@ describe("timeline stream (timeline.stream)", () => {
   });
 
   it("counts days, events and Knowledge per Session over the whole range in SQL, in the caller's zone", () => {
+    // The server runs in UTC (the test environment); the viewer is in Taipei, so both bounds and days move 8 hours.
     const { f } = seeded(300);
-    const first = f.store.getTimeline({ from: FROM, to: TO, limit: 1, utcOffsetMinutes: 480 });
+    const zone = "Asia/Taipei";
+    const first = f.store.getTimeline({ from: FROM, to: TO, limit: 1, timeZone: zone });
     if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(first.timeZone).toBe(zone);
+    const start = dayStartIn(zone, FROM)!;
+    const end = dayStartIn(zone, "2031-03-29")!;
     const sessions = f.db
       .prepare(
         `SELECT completed_at, verification_json FROM sessions
          WHERE voided_at IS NULL AND completed_at >= ? AND completed_at < ?`,
       )
-      .all(new Date(2031, 2, 2).toISOString(), new Date(2031, 2, 29).toISOString()) as Array<{
+      .all(start, end) as Array<{
       completed_at: string;
       verification_json: string;
     }>;
     const days = new Map<string, { sessions: number; passed: number; failed: number; partial: number }>();
     for (const row of sessions) {
-      const date = new Date(Date.parse(row.completed_at) + 480 * 60_000).toISOString().slice(0, 10);
+      const date = calendarDateIn(zone, row.completed_at);
       const verification = JSON.parse(row.verification_json) as { status: string; gaps?: string[] };
       const day = days.get(date) ?? { sessions: 0, passed: 0, failed: 0, partial: 0 };
       day.sessions += 1;
@@ -189,10 +195,13 @@ describe("timeline stream (timeline.stream)", () => {
     expect(first.totals?.days).toEqual(
       [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, counts]) => ({ date, ...counts })),
     );
-    const stream = expectedStream(f);
-    const feedback = f.db.prepare("SELECT kind FROM knowledge_feedback WHERE reversed_at IS NULL").all() as Array<{
-      kind: string;
-    }>;
+    expect(first.totals?.days.reduce((sum, day) => sum + day.sessions, 0)).toBe(sessions.length);
+    const listed = walk(f, { from: FROM, to: TO, limit: 500, timeZone: zone }).flatMap((page) => page.sessions);
+    expect(listed).toHaveLength(sessions.length);
+    const stream = expectedStream(f, zone);
+    const feedback = f.db
+      .prepare("SELECT kind FROM knowledge_feedback WHERE reversed_at IS NULL AND occurred_at >= ? AND occurred_at < ?")
+      .all(start, end) as Array<{ kind: string }>;
     expect(first.totals?.knowledgeEvents).toEqual({
       created: stream.filter((id) => id.startsWith("c:")).length,
       confirmed: feedback.filter((row) => row.kind !== "contradicted").length,
@@ -201,14 +210,53 @@ describe("timeline stream (timeline.stream)", () => {
     });
     const created = f.db
       .prepare(
-        "SELECT session_id, COUNT(*) AS n FROM knowledge WHERE session_id IS NOT NULL AND created_at >= ? GROUP BY session_id",
+        `SELECT session_id, COUNT(*) AS n FROM knowledge
+         WHERE session_id IS NOT NULL AND created_at >= ? AND created_at < ? GROUP BY session_id`,
       )
-      .all(new Date(2031, 2, 2).toISOString()) as Array<{ session_id: string; n: number }>;
+      .all(start, end) as Array<{ session_id: string; n: number }>;
     expect(first.totals?.createdBySession).toEqual(
       created
         .map((row) => ({ sessionId: row.session_id, created: row.n }))
         .sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
     );
+  });
+
+  it("reads the server's zone through the same boundaries when the caller sends none, and says which", () => {
+    const { f } = seeded(120);
+    const taipei = f.store.getTimeline({ from: FROM, to: TO, limit: 1, timeZone: "Asia/Taipei" });
+    const utc = f.store.getTimeline({ from: FROM, to: TO, limit: 1 });
+    const previous = process.env.TZ;
+    process.env.TZ = "Asia/Taipei";
+    try {
+      const server = f.store.getTimeline({ from: FROM, to: TO, limit: 1 });
+      expect(server).toMatchObject({ timeZone: "Asia/Taipei" });
+      expect(server).toEqual(taipei);
+    } finally {
+      process.env.TZ = previous;
+    }
+    expect(utc).toMatchObject({ timeZone: "UTC" });
+    if (utc.outcome !== "timeline" || taipei.outcome !== "timeline") throw new Error("Expected timelines.");
+    expect(utc.totals!.days).not.toEqual(taipei.totals!.days);
+  });
+
+  it("follows a daylight saving change: a day is 23 hours long and its Sessions count on their local date", () => {
+    const f = fixture();
+    const owner = f.project("east");
+    // New York moves from -05:00 to -04:00 at 2031-03-09 02:00 local.
+    const completions = [
+      "2031-03-09T04:30:00.000Z", // 03-08 23:30 EST
+      "2031-03-09T05:30:00.000Z", // 03-09 00:30 EST
+      "2031-03-10T03:30:00.000Z", // 03-09 23:30 EDT
+      "2031-03-10T04:30:00.000Z", // 03-10 00:30 EDT; a fixed -05:00 offset would call it 03-09
+    ];
+    completions.forEach((completedAt, index) => f.finalize(owner, `dst-${index}`, { completedAt, files: ["a.ts"] }));
+    const result = f.store.getTimeline({ from: "2031-03-09", to: "2031-03-10", timeZone: "America/New_York" });
+    if (result.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(result.sessions.map((session) => session.completedAt).sort()).toEqual(completions.slice(1));
+    expect(result.totals!.days.map(({ date, sessions }) => ({ date, sessions }))).toEqual([
+      { date: "2031-03-09", sessions: 2 },
+      { date: "2031-03-10", sessions: 1 },
+    ]);
   });
 
   it("lists a link whose Sessions sit on different pages once both pages are read", () => {
@@ -229,7 +277,7 @@ describe("timeline stream (timeline.stream)", () => {
     expect(links).toContainEqual({ sessionId: newest, relatedSessionId: oldest, relation: "related" });
   });
 
-  it("refuses a cursor of another scope or range", () => {
+  it("refuses a cursor of another scope, range or zone", () => {
     const { f, owners } = seeded(60);
     const first = f.store.getTimeline({ from: FROM, to: TO, limit: 10 });
     if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
@@ -240,6 +288,7 @@ describe("timeline stream (timeline.stream)", () => {
       { from: FROM, to: "2031-03-27" },
       { from: "2031-03-01", to: TO },
       { from: FROM, to: TO, projectId: owners[0]!.id },
+      { from: FROM, to: TO, timeZone: "Asia/Taipei" },
     ]) {
       expect(f.store.getTimeline({ ...other, cursor })).toMatchObject({ outcome: "invalid_cursor" });
     }

@@ -1,4 +1,4 @@
-import { toLocalCalendarDate } from "@work-intelligence/shared";
+import { calendarDateIn, hourIn } from "@work-intelligence/core";
 import type {
   ReportMetricComparison,
   ReportPeriod,
@@ -163,12 +163,13 @@ export function buildReportTrends(
   granularity: ReportTrendGranularity,
   range: ReportRange,
   timeline: ReportTimelineRow[],
+  timeZone: string,
 ): ReportTrendPoint[] {
   const dates = granularity === "month" ? listCalendarMonths(range) : listCalendarDates(range);
   const keyLength = granularity === "month" ? 7 : 10;
   const buckets = new Map<string, { sessions: number; events: number }>();
   for (const row of timeline) {
-    const bucketKey = toLocalCalendarDate(row.completedAt).slice(0, keyLength);
+    const bucketKey = calendarDateIn(timeZone, row.completedAt).slice(0, keyLength);
     const bucket = buckets.get(bucketKey) ?? { sessions: 0, events: 0 };
     bucket.sessions += 1;
     bucket.events += row.events;
@@ -180,15 +181,15 @@ export function buildReportTrends(
   });
 }
 
-/** Six four-hour slots of the host's local day, counted by Session completion time. */
-export function buildReportTimeSlots(timeline: ReportTimelineRow[]): ReportTimeSlot[] {
+/** Six four-hour slots of the day in the report's zone, counted by Session completion time. */
+export function buildReportTimeSlots(timeline: ReportTimelineRow[], timeZone: string): ReportTimeSlot[] {
   const slots: ReportTimeSlot[] = Array.from({ length: 6 }, (_, index) => ({
     startHour: index * 4,
     sessions: 0,
     events: 0,
   }));
   for (const row of timeline) {
-    const slot = slots[Math.floor(new Date(row.completedAt).getHours() / 4)];
+    const slot = slots[Math.floor(hourIn(timeZone, row.completedAt) / 4)];
     if (slot) {
       slot.sessions += 1;
       slot.events += row.events;

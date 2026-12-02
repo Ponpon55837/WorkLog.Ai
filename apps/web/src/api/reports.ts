@@ -13,6 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import type { ReportRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
+import { viewerTimeZone } from "../utils/time-zone";
 
 export interface ReportsApi {
   getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportQueryResult>;
@@ -69,6 +70,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           date: options.date,
           from: options.from,
           to: options.to,
+          timeZone: viewerTimeZone(),
           projectId: options.projectId,
           evidencePage: options.evidencePage,
           evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
@@ -182,6 +184,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           date: options.date,
           from: options.from,
           to: options.to,
+          timeZone: viewerTimeZone(),
           projectId: options.projectId,
           format: options.format,
           evidencePage: options.evidencePage,

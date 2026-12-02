@@ -18,12 +18,13 @@ import type {
   WorkReportPeriod,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { localDayStartIso, localTimeZone, toLocalCalendarDate } from "@work-intelligence/shared";
+import { calendarDateIn } from "@work-intelligence/core";
 import { createPageInfo } from "./pagination.js";
 import { buildSourceReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import { nextCalendarDate, SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
+import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
+import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
 import {
   buildReportTimeSlots,
   buildReportTrends,
@@ -36,6 +37,9 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+
+/** A report range with the zone whose days its dates are. */
+type ZonedRange = ReportRange & { timeZone: string };
 
 interface ReportStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
@@ -121,13 +125,13 @@ export class ReportReadService {
   }
 
   private getReportSpanningSessions(
-    range: ReportRange,
+    range: ZonedRange,
     sessions: WorkSessionRecord[],
     projectId: string | undefined,
   ): ReportSpanningSessions {
     const limit = 20;
-    const periodStart = localDayStartIso(range.from) ?? range.from;
-    const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
+    const periodStart = dayStartBound(range.timeZone, range.from);
+    const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const, timeZone: range.timeZone };
     return {
       startedEarlier: sessions
         .filter((session) => session.startedAt && session.startedAt < periodStart)
@@ -148,7 +152,7 @@ export class ReportReadService {
     };
   }
 
-  private getReportInProgress(range: ReportRange, projectId?: string): ReportInProgressSessions {
+  private getReportInProgress(range: ZonedRange, projectId?: string): ReportInProgressSessions {
     const filter = this.getReportSessionFilter(range, projectId, "in_progress");
     const total = this.db
       .prepare(`SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id WHERE ${filter.sql}`)
@@ -161,6 +165,7 @@ export class ReportReadService {
       sessions: this.listSessions({
         from: range.from,
         to: range.to,
+        timeZone: range.timeZone,
         projectId,
         trackedOnly: true,
         limit: REPORT_IN_PROGRESS_LIMIT,
@@ -175,6 +180,8 @@ export class ReportReadService {
     from?: string;
     to?: string;
     projectId?: string;
+    /** IANA zone of the dates; without it, the server's zone. */
+    timeZone?: string;
     evidencePage?: number;
     evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
@@ -202,22 +209,25 @@ export class ReportReadService {
       }
     }
 
+    const timeZone = readingZone(options.timeZone);
     const customRange = options.from && options.to ? { from: options.from, to: options.to } : undefined;
     const period: WorkReportPeriod = customRange ? "custom" : options.period;
-    const range = customRange ?? getReportRange(options.period, options.date ?? toLocalCalendarDate());
-    const agentAutonomousDecisions = this.getAgentAutonomousDecisions(range, project?.id);
+    const range = customRange ?? getReportRange(options.period, options.date ?? calendarDateIn(timeZone, Date.now()));
     const previousRange = customRange ? getPreviousCustomRange(range) : getPreviousReportRange(options.period, range);
+    const zoned: ZonedRange = { ...range, timeZone };
+    const agentAutonomousDecisions = this.getAgentAutonomousDecisions(zoned, project?.id);
     const sessions = this.listSessions({
       from: range.from,
       to: range.to,
+      timeZone,
       projectId: project?.id,
       trackedOnly: true,
       limit: REPORT_SESSION_LIMIT,
       inProgress: "exclude",
     });
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
-    const currentMetrics = this.getReportPeriodMetrics(range, project?.id);
-    const previousMetrics = this.getReportPeriodMetrics(previousRange, project?.id);
+    const currentMetrics = this.getReportPeriodMetrics(zoned, project?.id);
+    const previousMetrics = this.getReportPeriodMetrics({ ...previousRange, timeZone }, project?.id);
     const sessionTruncation = {
       currentPeriod: currentMetrics.sessions > REPORT_SESSION_LIMIT,
       previousPeriod: previousMetrics.sessions > REPORT_SESSION_LIMIT,
@@ -271,7 +281,7 @@ export class ReportReadService {
     const oversizedNote = currentMetrics.changedFilesOversizedSessions
       ? `（另有 ${currentMetrics.changedFilesOversizedSessions} 個 Session 列出超過 ${CHANGED_FILES_NORMAL} 個檔案，未計入）`
       : "";
-    const inProgress = this.getReportInProgress(range, project?.id);
+    const inProgress = this.getReportInProgress(zoned, project?.id);
     const inProgressNote = inProgress.total ? `另有 ${inProgress.total} 筆進行中的工作記錄，未計入完成。` : "";
     const periodSummary =
       (currentMetrics.sessions
@@ -383,11 +393,11 @@ export class ReportReadService {
           : [];
       });
 
-    const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
+    const spanning = this.getReportSpanningSessions(zoned, sessions, project?.id);
     const trendGranularity = getReportTrendGranularity(period, range);
-    const timeline = this.getReportTimeline(range, project?.id);
-    const trends = buildReportTrends(trendGranularity, range, timeline);
-    const timeSlots = period === "day" ? buildReportTimeSlots(timeline) : [];
+    const timeline = this.getReportTimeline(zoned, project?.id);
+    const trends = buildReportTrends(trendGranularity, range, timeline, timeZone);
+    const timeSlots = period === "day" ? buildReportTimeSlots(timeline, timeZone) : [];
 
     const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 
@@ -421,7 +431,7 @@ export class ReportReadService {
       period,
       range,
       previousRange,
-      timezone: localTimeZone(),
+      timezone: timeZone,
       project,
       periodSummary,
       sourceSessionIds: sessionIds,
@@ -457,7 +467,7 @@ export class ReportReadService {
   }
 
   private getReportSessionFilter(
-    range: ReportRange,
+    range: ZonedRange,
     projectId?: string,
     state: "finished" | "in_progress" = "finished",
   ): { sql: string; parameters: string[] } {
@@ -466,15 +476,15 @@ export class ReportReadService {
       sql: `p.status = 'tracked' AND s.voided_at IS NULL AND ${progress}
            AND s.completed_at >= ? AND s.completed_at < ? ${projectId ? "AND s.project_id = ?" : ""}`,
       parameters: [
-        localDayStartIso(range.from) ?? range.from,
-        nextCalendarDate(range.to),
+        dayStartBound(range.timeZone, range.from),
+        dayEndBound(range.timeZone, range.to),
         ...(projectId ? [projectId] : []),
       ],
     };
   }
 
   // Every Session of the period, not only the listed ones, so buckets always add up to the totals.
-  private getReportTimeline(range: ReportRange, projectId?: string): ReportTimelineRow[] {
+  private getReportTimeline(range: ZonedRange, projectId?: string): ReportTimelineRow[] {
     const filter = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
@@ -487,7 +497,7 @@ export class ReportReadService {
     return rows.map((row) => ({ completedAt: row.completed_at, events: row.events }));
   }
 
-  private getReportPeriodMetrics(range: ReportRange, projectId?: string): ReportPeriodMetrics {
+  private getReportPeriodMetrics(range: ZonedRange, projectId?: string): ReportPeriodMetrics {
     const { sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
@@ -555,11 +565,9 @@ export class ReportReadService {
     return metrics;
   }
 
-  private getAgentAutonomousDecisions(range: ReportRange, projectId?: string): WorkReportAgentDecisions {
-    const from = localDayStartIso(range.from) ?? range.from;
-    const exclusiveEndDate = new Date(`${range.to}T00:00:00.000Z`);
-    exclusiveEndDate.setUTCDate(exclusiveEndDate.getUTCDate() + 1);
-    const to = localDayStartIso(exclusiveEndDate.toISOString().slice(0, 10)) ?? range.to;
+  private getAgentAutonomousDecisions(range: ZonedRange, projectId?: string): WorkReportAgentDecisions {
+    const from = dayStartBound(range.timeZone, range.from);
+    const to = dayEndBound(range.timeZone, range.to);
     const scopeClause = projectId ? "AND d.project_id = ?" : "";
     const scopeParams = projectId ? [projectId] : [];
     // CROSS JOIN pins session_decisions as the outer loop: after ANALYZE the planner otherwise scans the
@@ -628,6 +636,7 @@ export class ReportReadService {
     from?: string;
     to?: string;
     projectId?: string;
+    timeZone?: string;
     format: ReportExportFormat;
     evidencePage?: number;
     evidencePageSize?: number;

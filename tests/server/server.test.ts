@@ -1915,12 +1915,13 @@ describe("Work Intelligence REST API", () => {
       verification: { status: "failed" },
       completedAt: "2026-09-03T12:00:00.000Z",
     });
-    const range = `projectId=${project.id}&from=2026-09-01&to=2026-09-30`;
+    const range = `projectId=${project.id}&from=2026-09-01&to=2026-09-30&timeZone=UTC`;
     const first = await requestJson<{ completeness: { nextCursor?: string } }>(
       baseUrl,
-      `/api/insights/timeline?${range}&limit=1&utcOffsetMinutes=0`,
+      `/api/insights/timeline?${range}&limit=1`,
     );
     expect(first.body).toMatchObject({
+      timeZone: "UTC",
       sessions: [{ title: "Timeline fixture" }],
       completeness: { state: "partial" },
       truncated: true,
@@ -1941,7 +1942,34 @@ describe("Work Intelligence REST API", () => {
     );
     expect(otherRange).toMatchObject({ status: 200, body: { outcome: "invalid_cursor" } });
     expect((await requestJson(baseUrl, `/api/insights/timeline?${range}&limit=0`)).status).toBe(400);
-    expect((await requestJson(baseUrl, `/api/insights/timeline?${range}&utcOffsetMinutes=900`)).status).toBe(400);
+    const taipei = await requestJson(
+      baseUrl,
+      `/api/insights/timeline?projectId=${project.id}&from=2026-09-01&to=2026-09-30&timeZone=Asia/Taipei`,
+    );
+    expect(taipei.body).toMatchObject({ timeZone: "Asia/Taipei" });
+    const otherZone = await requestJson(
+      baseUrl,
+      `/api/insights/timeline?projectId=${project.id}&from=2026-09-01&to=2026-09-30&timeZone=Asia/Taipei&cursor=${cursor}`,
+    );
+    expect(otherZone.body).toMatchObject({ outcome: "invalid_cursor" });
+    for (const path of [
+      `/api/insights/timeline?${range.replace("UTC", "Mars/Base")}`,
+      `/api/insights/activity?from=2026-09-01&to=2026-09-30&timeZone=%2B08:00`,
+      `/api/sessions?from=2026-09-01&timeZone=Mars/Base`,
+      `/api/reports?period=day&timeZone=Mars/Base`,
+      `/api/outstanding-items?from=2026-09-01&timeZone=Mars/Base`,
+    ]) {
+      expect((await requestJson(baseUrl, path)).status, path).toBe(400);
+    }
+    const activity = await requestJson(
+      baseUrl,
+      `/api/insights/activity?from=2026-09-01&to=2026-09-30&timeZone=Asia/Taipei`,
+    );
+    expect(activity.body).toMatchObject({ outcome: "activity", timeZone: "Asia/Taipei" });
+    const sessions = await requestJson(baseUrl, `/api/sessions?from=2026-09-01&to=2026-09-30&timeZone=Asia/Taipei`);
+    expect(sessions.body).toMatchObject({ outcome: "sessions", timeZone: "Asia/Taipei" });
+    const report = await requestJson(baseUrl, `/api/reports?period=day&date=2026-09-10&timeZone=Asia/Taipei`);
+    expect(report.body).toMatchObject({ outcome: "report", timezone: "Asia/Taipei" });
     const tooLong = await requestJson(baseUrl, "/api/insights/timeline?from=2025-01-01&to=2026-09-30");
     expect(tooLong.status).toBe(400);
   });

@@ -47,6 +47,7 @@ import type {
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
+import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
 import {
   DIGEST_ITEM_LENGTH,
@@ -482,6 +483,21 @@ function scanCompletenessOf(relevant: RelevantContext | undefined): { completene
   return scanned ? { completeness: scanned } : {};
 }
 
+/** Instants bounding a date range in its reading zone, for the search index. */
+function dateBounds(range: DateRange): { start?: string; end?: string } {
+  if (!range.from && !range.to) return {};
+  const zone = readingZone(range.timeZone);
+  return {
+    ...(range.from ? { start: dayStartBound(zone, range.from) } : {}),
+    ...(range.to ? { end: dayEndBound(zone, range.to) } : {}),
+  };
+}
+
+/** The zone a date range was read in, echoed only when the read had one. */
+function zoneOf(range: DateRange): { timeZone?: string } {
+  return range.from || range.to ? { timeZone: readingZone(range.timeZone) } : {};
+}
+
 export class ContextRecallService {
   /** Always true in the product; docs/experiments/task-path-replay.mjs and tests turn it off. */
   private inferTaskPaths = true;
@@ -569,13 +585,13 @@ export class ContextRecallService {
       q: input.q,
       paths: input.paths,
       projectId: project?.id,
-      from: input.from,
-      to: input.to,
+      ...dateBounds(input),
       limit: Math.min(Math.max(input.limit ?? RECALL_DEFAULT_LIMIT, 1), RECALL_MAX_LIMIT),
     });
     return {
       outcome: "recall",
       ...(project ? { project } : {}),
+      ...zoneOf(input),
       ...result,
       hits: this.withRelatedSessions(result.hits).map((hit) => this.compactRecallHit(hit)),
     };
@@ -673,8 +689,7 @@ export class ContextRecallService {
       q: query,
       projectId,
       types: ["session"],
-      from: range.from,
-      to: range.to,
+      ...dateBounds(range),
       limit: SEARCH_LIMIT,
     });
     const sessions = result.hits.flatMap((hit) => {
@@ -697,6 +712,7 @@ export class ContextRecallService {
     }));
     return {
       outcome: "search",
+      ...zoneOf(range),
       confidence: result.confidence,
       hits,
       ...(result.termHits ? { termHits: result.termHits } : {}),

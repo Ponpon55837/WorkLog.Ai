@@ -10,7 +10,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 - Node.js + TypeScript REST API
 - Node.js 內建的 `node:sqlite` SQLite 儲存，避免額外 native binding；搜尋索引需要內建 SQLite 的 FTS5，因此需要 Node.js 22.16 以上的 22.x 或 24 以上（建議 24；22.13–22.15 與 23.x 沒有 FTS5）
 - MCP stdio server：4 個依安全語義分類的 dispatcher 對應 55 個 operation，並提供 2 個 prompts（`finalize-work`、`synthesize-report`）；精簡 MCP resource 提供 operation index，每個 operation 的完整 schema、行為與原始 annotations 由對應 resource template 提供，詳見 [mcp-tools.md](mcp-tools.md)
-- Reports：日報／週報／月報／季報／年報（日曆日期依 server 所在系統時區，回應附 `timezone`），包含期間摘要、上一期比較、主要完成事項、Verification、風險／決策、活動趨勢與來源證據；季報／年報以月份聚合趨勢
+- Reports：日報／週報／月報／季報／年報（日曆日期依請求的 `timeZone`，不帶時依 server 所在系統時區，回應附 `timezone`），包含期間摘要、上一期比較、主要完成事項、Verification、風險／決策、活動趨勢與來源證據；季報／年報以月份聚合趨勢
 - 報告匯出：唯讀 dispatcher `work_read` 的 operation `work_export_report` 與 REST `/api/reports/export`，可輸出 Markdown 或 JSON
 - 工作圖譜提供 tracked project 篩選、節點類型／預覽量／資料載入上限控制、節點詳細資料，以及依 viewport 渲染的 SVG virtualization
 - 工作歷程可依關鍵字、專案與完成日期區間（系統時區）篩選；Session 面板可就地編輯主摘要與五段 workSummary
@@ -198,7 +198,7 @@ MCP runtime identity 以根目錄版本與 MCP、core、project-policy、schema�
 
 報告完成規則：報告、趨勢、時段、期間比較、報告來源快照（`report_synthesis_requests.source_session_ids_json`）與 Agent 自主決策統計只計 verification 不是 `in_progress` 的 Session，條件由 `session-repository.ts` 的 `SESSION_NOT_IN_PROGRESS_SQL` 在 SQL 內套用（缺少或無法解析的 verification 視為未進行中）。開工記錄另列在報告的 `inProgress`。已保存的舊請求不改寫來源清單，讀取 context 與儲存摘要時排除仍在進行中、或請求建立後才原地完成（`completed_at` 與 `updated_at` 都晚於 `requested_at`）的來源，並以 `coverage.unavailableSessions` 回報。
 
-日期邊界：timestamp 一律以 UTC ISO 保存；報告區間、趨勢分桶與 `from`／`to` 篩選把日曆日期換算成 server 所在系統時區的當地午夜，所以凌晨完成的工作會算在使用者看到的那一天。Session 列表與 Knowledge 搜尋的關鍵字中，`%`、`_`、`\` 照字面比對。
+日期邊界：timestamp 一律以 UTC ISO 保存；日曆日期屬於一個 IANA 時區：Web 送瀏覽器的 `timeZone`，Agent 不送時用 server 所在機器的時區。core 的 `dayBoundaries(timeZone, from, to)` 依 IANA 規則算出每天開始的時刻（日光節約那天是 23 或 25 小時），報告區間、趨勢與時段分桶、時間軸與熱度的每日計數及 `from`／`to` 篩選都用這份日界，所以凌晨完成的工作會算在使用者看到的那一天，列表與計數也一致。Session 列表與 Knowledge 搜尋的關鍵字中，`%`、`_`、`\` 照字面比對。
 
 標題、主摘要、五段 workSummary 與 verification 可以由 Agent（MCP）或 Web UI（Session 面板「編輯 Session」）就地更新，都會留下紀錄（標題的原值記成 `note` 事件，verification 的前後值與來源記在 `session_verification_updates`）；Session 與 Evidence 可作廢／還原（`void_audit`），已作廢的 Session 可由使用者在 Web 永久刪除；changed files、events 與 evidence 內容在 UI 維持唯讀。
 

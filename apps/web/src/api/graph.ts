@@ -11,6 +11,7 @@ import type {
   TimelineResult,
 } from "@work-intelligence/core";
 import { appendQuery, type ApiTransport } from "./transport";
+import { viewerTimeZone } from "../utils/time-zone";
 
 export interface GraphApi {
   getGraph(options?: GraphQuery, signal?: AbortSignal): Promise<GraphQueryResult>;
@@ -59,7 +60,7 @@ export function createGraphApi(client: ApiTransport): GraphApi {
           to: query.to,
           limit: query.limit,
           cursor: query.cursor,
-          utcOffsetMinutes: query.utcOffsetMinutes,
+          timeZone: viewerTimeZone(),
         }),
         { signal },
       );
@@ -67,7 +68,12 @@ export function createGraphApi(client: ApiTransport): GraphApi {
 
     getActivity(query: ActivityQuery, signal?: AbortSignal): Promise<ActivityResult> {
       return client.request<ActivityResult>(
-        appendQuery("/api/insights/activity", { projectId: query.projectId, from: query.from, to: query.to }),
+        appendQuery("/api/insights/activity", {
+          projectId: query.projectId,
+          from: query.from,
+          to: query.to,
+          timeZone: viewerTimeZone(),
+        }),
         { signal },
       );
     },
@@ -80,6 +86,7 @@ export function createGraphApi(client: ApiTransport): GraphApi {
           to: options.to,
           groupBy: options.groupBy,
           limit: options.limit,
+          timeZone: options.from || options.to ? viewerTimeZone() : undefined,
         }),
         { signal },
       );

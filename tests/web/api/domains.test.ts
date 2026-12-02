@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../../../apps/web/src/api/client.js";
 
+/** The Web sends the browser zone with calendar dates. */
+const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 type RecordedRequest = { url: URL; method: string; body: unknown };
 
 function recordRequests() {
@@ -221,7 +224,7 @@ describe("domain API factories", () => {
     ).toEqual({ projectId: "project/1", from: "session:a", to: "file:p:b", includeDerived: "true" });
     expect(
       Object.fromEntries(calls.find((call) => call.url.pathname === "/api/insights/timeline")?.url.searchParams ?? []),
-    ).toEqual({ projectId: "project/1", from: "2026-01-01", to: "2026-01-31" });
+    ).toEqual({ projectId: "project/1", from: "2026-01-01", to: "2026-01-31", timeZone: viewerZone });
     expect(calls.find((call) => call.url.pathname === "/api/diagrams/diagram%2F1/void")).toMatchObject({
       method: "PATCH",
       body: { voided: true, reason: "Wrong" },
@@ -232,6 +235,7 @@ describe("domain API factories", () => {
       groupBy: "directory",
       from: "2026-01-01",
       limit: "5",
+      timeZone: viewerZone,
     });
     expect(calls.find((call) => call.url.pathname === "/api/imports/handoffs")).toMatchObject({ method: "POST" });
   });

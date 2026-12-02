@@ -11,7 +11,7 @@ import type {
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { localDayStartIso, truncateText } from "@work-intelligence/shared";
+import { truncateText } from "@work-intelligence/shared";
 import { AppliesToFileIndex } from "./applies-to-file-index.js";
 import {
   appliesToColumnSql,
@@ -36,7 +36,6 @@ import {
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { windowHit } from "./query/scan-window.js";
-import { nextCalendarDate } from "./session-repository.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -221,8 +220,10 @@ export interface RecallOptions {
   knowledgeStatuses?: KnowledgeStatus[];
   kind?: KnowledgeKind;
   matchAppliesTo?: boolean;
-  from?: string;
-  to?: string;
+  /** Dated at or after this instant: the first day's start in the reading zone. */
+  start?: string;
+  /** Dated before this instant: the start of the day after the range. */
+  end?: string;
   limit: number;
   extraPathKnowledge?: number;
   knowledgeConfidenceLimit?: number;
@@ -1224,15 +1225,12 @@ export class SearchRepository {
     const { clause, parameters } = this.scopeClause("k", {
       ...options,
       types: undefined,
-      from: undefined,
-      to: undefined,
+      start: undefined,
+      end: undefined,
     });
     // The knowledge table has no doc_date: a Knowledge is dated by updated_at, as in the text and path matches.
-    const dateClauses = [...(options.from ? ["k.updated_at >= ?"] : []), ...(options.to ? ["k.updated_at < ?"] : [])];
-    const dateParameters = [
-      ...(options.from ? [localDayStartIso(options.from) ?? options.from] : []),
-      ...(options.to ? [nextCalendarDate(options.to)] : []),
-    ];
+    const dateClauses = [...(options.start ? ["k.updated_at >= ?"] : []), ...(options.end ? ["k.updated_at < ?"] : [])];
+    const dateParameters = [...(options.start ? [options.start] : []), ...(options.end ? [options.end] : [])];
     const rows = this.db
       .prepare(
         `SELECT k.id, k.project_id, k.updated_at, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json,
@@ -1295,13 +1293,13 @@ export class SearchRepository {
       clauses.push(`${alias}.doc_type IN (${options.types.map(() => "?").join(", ")})`);
       parameters.push(...options.types);
     }
-    if (options.from) {
+    if (options.start) {
       clauses.push(`${alias}.doc_date >= ?`);
-      parameters.push(localDayStartIso(options.from) ?? options.from);
+      parameters.push(options.start);
     }
-    if (options.to) {
+    if (options.end) {
       clauses.push(`${alias}.doc_date < ?`);
-      parameters.push(nextCalendarDate(options.to));
+      parameters.push(options.end);
     }
     return { clause: clauses.join(" AND "), parameters };
   }

@@ -45,6 +45,7 @@ describe("getActivity", () => {
       outcome: "activity",
       from: "2026-09-01",
       to: "2026-09-30",
+      timeZone: "UTC",
       days: [
         { date: "2026-09-01", sessions: 2 },
         { date: "2026-09-03", sessions: 1 },
