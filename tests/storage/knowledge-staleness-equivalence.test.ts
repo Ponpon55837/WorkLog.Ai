@@ -7,6 +7,7 @@ import type { KnowledgeRecord, KnowledgeStaleness } from "../../packages/core/sr
 import { compileAppliesTo } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -239,7 +240,7 @@ describe("Knowledge staleness index equivalence", () => {
         for (const item of result.items) {
           const expected = oracleStaleness(item, sessions, contexts);
           const label = `${item.title} ${JSON.stringify(item.appliesTo)}`;
-          expect(item.possiblyStale, label).toEqual(expected.possiblyStale);
+          expect(withoutChangeLabels(item.possiblyStale), label).toEqual(expected.possiblyStale);
           expect(item.broadChangesSince, label).toEqual(expected.broadChangesSince);
           if (expected.possiblyStale) stale += 1;
           if (expected.broadChangesSince) broad += 1;

@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.27] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.27.md).
+
+### Added
+
+- Possibly stale Knowledge now says which later Sessions changed a path it names (#530). `possiblyStale` adds `directSessions` (later Sessions that changed a path the title, body or references mention, or a plain `appliesTo` path) and `areaSessions` (the rest of `sessionCount`, which only changed other covered files); Agent review items carry both counts in `doubt.possiblyStale` and mark each `laterSessions` entry with `scope: "direct" | "area"`; the expanded Web Knowledge row lists the two groups. They are labels only: a separate match budget computes them after flagging, so which Knowledge is flagged, its `reason`, `sessionCount`, `stalenessUnchecked` and the finalize `knowledgeToReview` hints are unchanged, and a spent label budget only omits the counts and skips the cache. A replay of past confirm, supersede and archive verdicts on a copy of real data found the split does not tell stale from valid Knowledge (direct later Sessions: 50% of confirmed, 58% of superseded), so it is never used to rank or flag; see `docs/experiments/knowledge-staleness-replay.md`. `tools/list` is unchanged and the schema stays 46.
+
 ## [1.7.26] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.26.md).

@@ -37,6 +37,7 @@ import type {
 } from "@work-intelligence/core";
 import {
   chargeAppliesTo,
+  classifyAppliesTo,
   createAppliesToBudget,
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
   normalizedAppliesTo,
@@ -54,6 +55,7 @@ import {
   touchedInWindow,
   type BreadthWindow,
 } from "./knowledge-breadth.js";
+import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
 import {
@@ -117,6 +119,16 @@ interface ItemPatterns {
 interface StalenessSignals {
   possiblyStale?: KnowledgeStaleness;
   broadChangesSince?: number;
+}
+
+interface LaterChanges {
+  coverage: PatternCoverage[];
+  touched: Set<number>;
+}
+
+interface LaterSplit {
+  focused: number[];
+  direct: ReadonlySet<number>;
 }
 
 interface EvidenceRow {
@@ -191,7 +203,7 @@ function laterChanges(
   patterns: readonly string[],
   later: LaterChangeIndex,
   budget: AppliesToBudget,
-): { coverage: PatternCoverage[]; touched: Set<number> } | undefined {
+): LaterChanges | undefined {
   const start = later.firstAfter(stalenessSince(knowledge));
   const coverage: PatternCoverage[] = [];
   for (const pattern of patterns) {
@@ -226,6 +238,51 @@ function coveredPaths(
     const pathId = session.pathIds[index]!;
     return pathId >= 0 && coverage.some(({ paths: covered }) => covered.has(pathId));
   });
+}
+
+function coveredBy(coverage: readonly PatternCoverage[]): (pathId: number) => boolean {
+  return (pathId) => coverage.some(({ paths }) => paths.has(pathId));
+}
+
+/** Labels only: `undefined` when the budget ran out, and it never changes what is flagged. */
+function splitLaterSessions(
+  { coverage, touched }: LaterChanges,
+  patterns: readonly string[],
+  text: KnowledgeText,
+  later: LaterChangeIndex,
+  contexts: PathContext[],
+  budget: AppliesToBudget,
+): LaterSplit | undefined {
+  const isCovered = coveredBy(coverage);
+  const focused = [...touched].filter((sessionIndex) => !later.isBroad(sessionIndex));
+  const focusedPaths = new Set<number>();
+  for (const sessionIndex of focused) {
+    const { pathIds } = later.sessions[sessionIndex]!;
+    if (!chargeAppliesTo(budget, pathIds.length * coverage.length + 1)) return undefined;
+    for (const pathId of pathIds) if (pathId >= 0 && isCovered(pathId)) focusedPaths.add(pathId);
+  }
+  const plain: string[] = [];
+  for (const pattern of patterns) {
+    const isGlob = classifyAppliesTo(pattern, budget);
+    if (isGlob === undefined || !chargeAppliesTo(budget, pattern.length + 1)) return undefined;
+    if (!isGlob) plain.push(pattern);
+  }
+  const mentions = mentionSetOf(text, plain, contexts, budget);
+  if (!mentions) return undefined;
+  const pathIds = [...focusedPaths];
+  const flags = directFlags(
+    mentions,
+    pathIds.map((pathId) => later.pathOf(pathId)),
+    true,
+    budget,
+  );
+  if (!flags) return undefined;
+  const directPaths = new Set(pathIds.filter((_, index) => flags[index]));
+  const direct = new Set<number>();
+  for (const sessionIndex of focused) {
+    if (later.sessions[sessionIndex]!.pathIds.some((pathId) => directPaths.has(pathId))) direct.add(sessionIndex);
+  }
+  return { focused, direct };
 }
 
 /** "unchecked" when the budget ran out: a partial comparison can neither prove nor rule out staleness. */
@@ -506,6 +563,7 @@ export class KnowledgeService {
     const limits = stalenessUnitLimits();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
+    const labelBudget = createAppliesToBudget(limits.match);
     for (const [projectId, group] of byProject) {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
@@ -533,6 +591,12 @@ export class KnowledgeService {
             title: session.title,
             completedAt: session.completedAt,
             paths: paths.slice(0, 5),
+          });
+        }
+        const split = splitLaterSessions(changes, patterns, item, later, contexts, labelBudget);
+        if (split) {
+          newest.forEach((at, position) => {
+            sessions[position]!.scope = split.direct.has(at) ? "direct" : "area";
           });
         }
         result.set(item.id, sessions);
@@ -572,6 +636,7 @@ export class KnowledgeService {
     const staleness = new Map<string, StalenessSignals | "unchecked">();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
+    const labelBudget = createAppliesToBudget(limits.match);
     for (const [projectId, group] of byProject) {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
@@ -591,13 +656,53 @@ export class KnowledgeService {
           staleness.set(item.id, result);
         }
       });
+      this.labelStaleness(group, prepared, staleness, later, contexts, labelBudget);
     }
     const complete =
       !history.exhausted &&
       !budget.exhausted &&
+      !labelBudget.exhausted &&
       budget.skippedEntries === 0 &&
       ![...staleness.values()].includes("unchecked");
     return { results: staleness, complete };
+  }
+
+  /** Adds the direct and area counts to what is already flagged; the flags themselves are never touched. */
+  private labelStaleness(
+    group: readonly StalenessSubject[],
+    prepared: readonly ItemPatterns[],
+    staleness: Map<string, StalenessSignals | "unchecked">,
+    later: LaterChangeIndex,
+    contexts: PathContext[],
+    budget: AppliesToBudget,
+  ): void {
+    const flagged = group.filter((item) => {
+      const signals = staleness.get(item.id);
+      return signals !== undefined && signals !== "unchecked" && signals.possiblyStale !== undefined;
+    });
+    if (flagged.length === 0) return;
+    const texts = new Map<string, KnowledgeText>();
+    for (const row of knowledgeTextRows(
+      this.db,
+      flagged.map((item) => item.id),
+    ))
+      texts.set(row.id, row);
+    group.forEach((item, index) => {
+      const signals = staleness.get(item.id);
+      const text = texts.get(item.id);
+      if (!signals || signals === "unchecked" || !signals.possiblyStale || !text) return;
+      const changes = laterChanges(item, prepared[index]!.patterns, later, budget);
+      const split = changes && splitLaterSessions(changes, prepared[index]!.patterns, text, later, contexts, budget);
+      if (!split) return;
+      staleness.set(item.id, {
+        ...signals,
+        possiblyStale: {
+          ...signals.possiblyStale,
+          directSessions: split.direct.size,
+          areaSessions: split.focused.length - split.direct.size,
+        },
+      });
+    });
   }
 
   private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {

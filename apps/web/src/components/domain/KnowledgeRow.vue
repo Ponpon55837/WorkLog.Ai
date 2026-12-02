@@ -13,7 +13,7 @@ import {
 } from "lucide-vue-next";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
-import { knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
+import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
 import {
   knowledgeConventionVisual,
   knowledgeKindVisual,
@@ -52,6 +52,7 @@ const detailsId = useId();
 const expanded = ref(false);
 
 const staleNotes = computed(() => knowledgeStaleNotes(props.item));
+const changeGroups = computed(() => knowledgeChangeGroups(props.item));
 const hasChips = computed(
   () => props.item.tags.length > 0 || props.item.references.length > 0 || props.item.appliesTo.length > 0,
 );
@@ -154,6 +155,9 @@ const actions = computed(() => [
     <p v-if="staleNotes.broadChanges" class="knowledge-row__note">{{ staleNotes.broadChanges }}</p>
     <div :id="detailsId" class="knowledge-row__details">
       <p :class="['knowledge-row__body', { 'is-expanded': expanded }]">{{ item.body }}</p>
+      <ul v-if="expanded && changeGroups.length > 0" class="knowledge-row__groups">
+        <li v-for="group in changeGroups" :key="group">{{ group }}</li>
+      </ul>
       <div v-if="expanded && hasChips" class="knowledge-row__chips">
         <span v-for="tag in item.tags" :key="`tag-${tag}`" class="knowledge-row__tag">#{{ tag }}</span>
         <code v-for="reference in item.references" :key="`ref-${reference}`" class="knowledge-row__ref">{{
@@ -302,6 +306,15 @@ const actions = computed(() => [
 
 .knowledge-row__cell--contradicted {
   background: var(--danger);
+}
+
+.knowledge-row__groups {
+  margin-top: var(--space-1);
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  list-style: none;
 }
 
 .knowledge-row__chips {

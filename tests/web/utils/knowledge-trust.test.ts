@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appliesToBreadthNotice,
+  knowledgeChangeGroups,
   knowledgeStaleNotes,
   trustCells,
 } from "../../../apps/web/src/utils/knowledge-trust.js";
@@ -62,5 +63,34 @@ describe("knowledge stale notes", () => {
       appliesToBreadthNotice({ warnings: ["x"], appliesToBreadth: { share: 0.1, sessions: 20, broad: false } }),
     ).toBeNull();
     expect(appliesToBreadthNotice({ appliesToBreadth: { share: 0.4, sessions: 20, broad: true } })).toContain("40%");
+  });
+});
+
+describe("knowledge change groups", () => {
+  const stale = (counts: { directSessions?: number; areaSessions?: number }) => ({
+    possiblyStale: {
+      sessionId: "s1",
+      sessionTitle: "Change",
+      completedAt: "2026-01-01T00:00:00.000Z",
+      paths: ["src/a.ts"],
+      sessionCount: 3,
+      reason: "applies_to_changed" as const,
+      ...counts,
+    },
+  });
+
+  it("lists the direct group before the same-area group, each with its count", () => {
+    expect(knowledgeChangeGroups(stale({ directSessions: 1, areaSessions: 2 }))).toEqual([
+      t("knowledge.directSessions", { count: 1 }),
+      t("knowledge.areaSessions", { count: 2 }),
+    ]);
+  });
+
+  it("leaves out an empty group, and lists nothing without counts or a flag", () => {
+    expect(knowledgeChangeGroups(stale({ directSessions: 0, areaSessions: 3 }))).toEqual([
+      t("knowledge.areaSessions", { count: 3 }),
+    ]);
+    expect(knowledgeChangeGroups(stale({}))).toEqual([]);
+    expect(knowledgeChangeGroups({})).toEqual([]);
   });
 });
