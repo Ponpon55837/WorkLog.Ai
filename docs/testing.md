@@ -366,6 +366,30 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 - `sessions.list`、`session.detail`、`agentReads.list` 與 `outstanding.list` 的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
 - `getContext (task)`、`knowledgePages.list`、`hotspots (all time)` 在 L 級分別需要約 10 秒、27 秒與 11 秒，是階段 2 與階段 3 的主要對象。
 
+## 等價性與有效性證據（1.8.0 分支）
+
+後端重新設計的每個階段都要證明讀取路徑「有界、正確、沒有變慢、問題真的修好」。證據由 `packages/storage/bench/equivalence/` 的 harness 產出，不在 `pnpm test` 或 `main` 的 CI 內，只在分支的 `scale-bench.yml` 工作 `equivalence` 執行。
+
+「舊路徑」不是留在程式碼裡的舊 SQL，而是 `main` 上固定 commit 的建置（`base-ref.json`，目前是 `3028c80a`）。它在自己的子行程、自己的資料庫副本上執行；分支的建置在另一個子行程、另一份相同的副本上執行（並自行升級結構）；第三個子行程用暴力 SQL 算出獨立的「基準事實」。三方各自只回傳記錄 ID 與數字，由 `classify.mjs` 分類每一個差異，只有 `expected-differences.json` 列出的類別、且筆數完全相符才允許。
+
+### 建置舊版
+
+```powershell
+node packages/storage/bench/equivalence/prepare-base.mjs     # 建到 node_modules/.cache/wi-base/<sha>/，已建好就直接回傳路徑
+$env:WI_EQUIVALENCE_BASE_ROOT = "<已建好的 main 檢出路徑>"      # 改用現成的建置
+```
+
+### 合成資料庫的比對
+
+```powershell
+node packages/storage/bench/equivalence/run.mjs --check --tier=S,M     # 每個案例應全部是 equal
+node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>   # 只在合成資料庫可用，印出雜湊後的 ID 數量
+```
+
+`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。
+
+單元測試：`tests/storage/equivalence-classify.test.ts`（分類器、ledger 判定、輸出器只接受案例名稱與整數）。
+
 ## 檢索品質回歸門檻
 
 `tests/storage/retrieval-quality.test.ts` 以 20 題虛構查詢和暫存目錄的合成專案資料，透過 `WorkIntelligenceStore.recall` 評估 `work_recall` 使用的排序路徑。評估包含 K（gotcha／pattern）、S（Session 主題）、R（答案只在 raw handoff）、N（自然語句）與 P（路徑查詢）五類，各 4 題；題目涵蓋中文雙字詞、原始交接文件與絕對／相對／Windows 形式路徑。每題都放入合成近似干擾紀錄，以檢查正確答案排名。額外的 B1 合成案例獨立驗證固定詞彙擴展與完成紀錄對舊規劃片段的排序，不計入這 20 題分類指標。

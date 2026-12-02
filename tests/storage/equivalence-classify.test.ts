@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import { classify, judge, type Projection } from "../../packages/storage/bench/equivalence/classify.mjs";
+import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
+
+const rows = (ids: string[], extra: Partial<Projection> = {}): Projection => ({ ids, ...extra });
+
+describe("equivalence classifier", () => {
+  it("calls identical projections equal, also when both are empty", () => {
+    expect(classify({ base: rows(["a", "b"]), branch: rows(["a", "b"]) }).equal).toBe(1);
+    const empty = classify({ base: rows([]), branch: rows([]), truth: rows([]) });
+    expect(empty.equal).toBe(1);
+  });
+
+  it("counts rows the old path dropped and the new path recovered", () => {
+    const result = classify({ base: rows(["a"]), branch: rows(["a", "b", "c"]), truth: rows(["a", "b", "c"]) });
+    expect(result.old_dropped).toBe(2);
+    expect(result.equal).toBe(0);
+  });
+
+  it("counts rows both sides miss, which is the state before a conversion", () => {
+    const result = classify({ base: rows(["a"]), branch: rows(["a"]), truth: rows(["a", "b"]) });
+    expect(result.both_missed).toBe(1);
+    expect(result.old_dropped).toBe(0);
+  });
+
+  it("forbids a row that disappeared, appeared from nowhere or contradicts the truth", () => {
+    expect(classify({ base: rows(["a", "b"]), branch: rows(["a"]) }).new_dropped).toBe(1);
+    expect(classify({ base: rows(["a"]), branch: rows(["a", "x"]) }).new_extra).toBe(1);
+    expect(classify({ base: rows(["a"]), branch: rows(["a", "x"]), truth: rows(["a"]) }).new_extra).toBe(1);
+    expect(
+      classify({ base: rows(["a", "z"]), branch: rows(["a", "z"]), truth: rows(["a"]) }).truth_disagrees_base,
+    ).toBe(1);
+  });
+
+  it("separates duplicates the old path produced from duplicates that remain or are new", () => {
+    expect(classify({ base: rows(["a", "b", "a", "b"]), branch: rows(["a", "b"]) }).old_duplicated).toBe(2);
+    expect(classify({ base: rows(["a", "b", "a", "b"]), branch: rows(["a", "b", "a", "b"]) }).both_duplicated).toBe(2);
+    expect(classify({ base: rows(["a", "b"]), branch: rows(["a", "b", "b"]) }).new_duplicated).toBe(1);
+  });
+
+  it("allows an order change only among rows that are tied on every key", () => {
+    const base = rows(["a", "b", "c"], { groups: ["g1", "g1", "g2"] });
+    const tied = rows(["b", "a", "c"], { groups: ["g1", "g1", "g2"] });
+    const moved = rows(["c", "a", "b"], { groups: ["g2", "g1", "g1"] });
+    expect(classify({ base, branch: tied, compare: "sequence" }).tie_reorder).toBe(2);
+    expect(classify({ base, branch: moved, compare: "sequence" }).order_changed).toBe(3);
+    expect(classify({ base: rows(["a", "b"]), branch: rows(["b", "a"]), compare: "sequence" }).order_changed).toBe(2);
+    expect(classify({ base: rows(["a", "b"]), branch: rows(["b", "a"]), compare: "set" }).equal).toBe(1);
+  });
+
+  it("compares numbers against the truth", () => {
+    const base = rows([], { facts: { total: 3 } });
+    expect(
+      classify({ base, branch: rows([], { facts: { total: 5 } }), truth: rows([], { facts: { total: 5 } }) })
+        .fact_corrected,
+    ).toBe(1);
+    expect(
+      classify({ base, branch: rows([], { facts: { total: 4 } }), truth: rows([], { facts: { total: 5 } }) })
+        .fact_wrong,
+    ).toBe(1);
+    expect(classify({ base, branch: base, truth: rows([], { facts: { total: 5 } }) }).both_fact_wrong).toBe(1);
+    expect(classify({ base, branch: base, truth: rows([], { facts: { total: 3 } }) }).equal).toBe(1);
+  });
+
+  it("accepts a marker only where the truth has rows the old path did not return", () => {
+    const base = rows(["a"], { facts: { partial: 0 } });
+    const marked = rows(["a"], { facts: { partial: 1, unresumable: 1, examined: 2000, limit: 2000 } });
+    expect(classify({ base, branch: marked, truth: rows(["a", "b"]) }).marker_added).toBe(1);
+    expect(classify({ base, branch: marked, truth: rows(["a"]) }).fact_wrong).toBe(1);
+    expect(classify({ base: marked, branch: base, truth: rows(["a"]) }).fact_wrong).toBe(1);
+  });
+});
+
+describe("equivalence ledger", () => {
+  const dropped = classify({ base: rows(["a"]), branch: rows(["a", "b"]), truth: rows(["a", "b"]) });
+
+  it("needs the exact count on a synthetic tier", () => {
+    const entry = { allowed: ["old_dropped"], exact: { W: { old_dropped: 1 } } };
+    expect(judge({ counts: dropped, entry, tier: "W" }).ok).toBe(true);
+    expect(judge({ counts: dropped, entry, tier: "S" }).problems).toEqual(["count:old_dropped:0:1"]);
+    expect(
+      judge({ counts: dropped, entry: { allowed: ["old_dropped"], exact: { W: { old_dropped: 2 } } }, tier: "W" })
+        .problems,
+    ).toEqual(["count:old_dropped:2:1"]);
+  });
+
+  it("needs only a listed class on a real copy", () => {
+    expect(judge({ counts: dropped, entry: { allowed: ["old_dropped"] }, real: true }).ok).toBe(true);
+    expect(judge({ counts: dropped, real: true }).problems).toEqual(["unlisted:old_dropped"]);
+  });
+
+  it("never lets a forbidden class through", () => {
+    const wrong = classify({ base: rows(["a", "b"]), branch: rows(["a"]) });
+    const entry = { allowed: ["new_dropped"], exact: { S: { new_dropped: 1 } } };
+    expect(judge({ counts: wrong, entry, tier: "S" })).toMatchObject({ forbidden: 1, ok: false });
+    expect(judge({ counts: wrong, entry, real: true }).problems).toEqual(["forbidden:new_dropped"]);
+  });
+});
+
+describe("equivalence printer", () => {
+  const allowedNames = ["sessions.list"];
+
+  it("prints case names and integers", () => {
+    const text = formatTable({
+      columns: ["base", "branch"],
+      rows: [{ name: "sessions.list", cells: [3, -1] }],
+      allowedNames,
+    });
+    expect(text).toContain("sessions.list");
+    expect(text).toMatch(/3\s+-/);
+    expect(formatTotals({ forbidden: 0, schemaTo: 47 })).toBe("forbidden: 0   schemaTo: 47");
+  });
+
+  it("refuses anything that is not an integer or a registered case", () => {
+    const print = (name: string, cell: unknown) =>
+      formatTable({ columns: ["base"], rows: [{ name, cells: [cell as number] }], allowedNames });
+    expect(() => print("sessions.list", 1.5)).toThrow("not an integer");
+    expect(() => print("sessions.list", "secret" as unknown as number)).toThrow("not an integer");
+    expect(() => print("a project name", 1)).toThrow("not a registered case");
+    expect(() => formatTotals({ "a path": 1 })).toThrow("unexpected label");
+    expect(() => formatTotals({ total: "x" as unknown as number })).toThrow("not an integer");
+    expect(() =>
+      formatTable({ columns: ["base"], rows: [{ name: "sessions.list", cells: [1, 2] }], allowedNames }),
+    ).toThrow("one cell per column");
+  });
+});
