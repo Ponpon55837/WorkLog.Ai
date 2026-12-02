@@ -1,5 +1,6 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
+import type { Completeness } from "./query-contract.js";
 
 export * from "./applies-to.js";
 export * from "./attention.js";
@@ -2754,6 +2755,41 @@ export type KnowledgePageVersionsResult =
       versions: KnowledgePageVersionRecord[];
       /** Every stored version of the page; versions lists at most the newest 50. */
       versionCount: number;
+      sources: Array<{ id: string; title: string }>;
+      /** Partial with a cursor while older versions remain; continue it with the version summary list. */
+      completeness: Completeness;
+    }
+  | { outcome: "not_found"; pageId: string; reason: string }
+  | KnowledgePageSkippedResult;
+
+/** One version without its sections: sizes are counted in the database. */
+export interface KnowledgePageVersionSummary {
+  id: string;
+  version: number;
+  title: string;
+  author: KnowledgePageAuthor;
+  createdAt: string;
+  sectionCount: number;
+  contentChars: number;
+}
+
+export type KnowledgePageVersionListResult =
+  | {
+      outcome: "knowledge_page_version_list";
+      pageId: string;
+      versionCount: number;
+      versions: KnowledgePageVersionSummary[];
+      completeness: Completeness;
+    }
+  | { outcome: "not_found"; pageId: string; reason: string }
+  | { outcome: "invalid_cursor"; reason: string }
+  | KnowledgePageSkippedResult;
+
+export type KnowledgePageVersionResult =
+  | {
+      outcome: "knowledge_page_version";
+      version: KnowledgePageVersionRecord;
+      isCurrent: boolean;
       sources: Array<{ id: string; title: string }>;
     }
   | { outcome: "not_found"; pageId: string; reason: string }

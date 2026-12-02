@@ -49,9 +49,10 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-page-service.ts",
     constant: "VERSION_HISTORY_LIMIT",
     limit: 50,
-    signal: "none",
-    resumable: false,
+    signal: "completeness",
+    resumable: true,
     removedIn: 1,
+    reason: "The first read is the newest 50; the summary list resumes from its cursor.",
   },
   {
     id: "knowledge.appliesTo.scan",

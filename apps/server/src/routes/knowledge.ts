@@ -214,7 +214,24 @@ export const knowledgeRoutes: Route[] = [
   {
     method: "GET",
     pattern: "/api/knowledge-pages/:pageId/versions",
-    handler: ({ store, response, params }) => sendJson(response, 200, store.listKnowledgePageVersions(params.pageId!)),
+    handler: ({ store, response, params, url }) =>
+      sendJson(
+        response,
+        200,
+        url.searchParams.get("view") === "summary"
+          ? store.listVersionSummaries({
+              pageId: params.pageId!,
+              cursor: textParam(url, "cursor"),
+              limit: numberParam(url, "limit"),
+            })
+          : store.listKnowledgePageVersions(params.pageId!),
+      ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/knowledge-pages/:pageId/versions/:versionId",
+    handler: ({ store, response, params }) =>
+      sendJson(response, 200, store.getKnowledgePageVersion({ pageId: params.pageId!, versionId: params.versionId! })),
   },
   {
     method: "PATCH",

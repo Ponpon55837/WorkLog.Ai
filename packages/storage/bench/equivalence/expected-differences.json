@@ -10,15 +10,7 @@
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 10
-      },
-      "S": {},
-      "M": {}
-    }
+    "phase": 1
   },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],

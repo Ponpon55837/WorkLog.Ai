@@ -91,7 +91,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
-| `page.versions` | `knowledge-page-service.ts` `VERSION_HISTORY_LIMIT` | 50 | 無 | 否 | 階段 1 |
+| `page.versions` | `knowledge-page-service.ts` `VERSION_HISTORY_LIMIT` | 50 | completeness | 是 | 階段 1 |
 | `knowledge.appliesTo.scan` | `applies-to-match.ts` `APPLIES_TO_SCAN_LIMIT` | 2,000 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
 | `timeline.sessions` | `timeline-repository.ts` `SESSION_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |

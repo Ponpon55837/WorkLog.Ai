@@ -161,8 +161,16 @@ const knowledgeCases = [
       return page ? { pageId: page.id } : undefined;
     },
     (store, input) => {
-      const result = rows(store.listKnowledgePageVersions(input.pageId));
-      return { ids: result.versions.map((version) => version.id), facts: { versionCount: result.versionCount } };
+      const first = rows(store.listKnowledgePageVersions(input.pageId));
+      const ids = first.versions.map((version) => version.id);
+      // A client reads on while the read says it is partial; the base has no cursor, so it stops after the newest 50.
+      let state = first.completeness;
+      while (state?.state === "partial" && typeof store.listVersionSummaries === "function") {
+        const next = rows(store.listVersionSummaries({ pageId: input.pageId, cursor: state.nextCursor }));
+        ids.push(...next.versions.map((version) => version.id));
+        state = next.completeness;
+      }
+      return { ids, facts: { versionCount: first.versionCount } };
     },
   ),
   both(

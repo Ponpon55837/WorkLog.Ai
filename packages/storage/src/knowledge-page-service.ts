@@ -35,6 +35,8 @@ import {
   type KnowledgePageSkippedResult,
   type KnowledgePageVersionConflictResult,
   type KnowledgePageVersionRecord,
+  type KnowledgePageVersionListResult,
+  type KnowledgePageVersionResult,
   type KnowledgePageVersionsResult,
   type PolicyDecision,
   type RequestKnowledgePageUpdateInput,
@@ -46,6 +48,7 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { completenessAfter, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
 import { parseQueryWords, tokenize } from "./search-text.js";
@@ -1118,7 +1121,54 @@ export class KnowledgePageService {
                WHERE id IN (SELECT value FROM json_each(?)) AND voided_at IS NULL ORDER BY completed_at DESC`,
             )
             .all(JSON.stringify(cited)) as Array<{ id: string; title: string }>);
-    return { outcome: "knowledge_page_versions", page, versions, versionCount, sources };
+    const completeness = completenessAfter(this.db, pageId, versions[versions.length - 1]?.version);
+    return { outcome: "knowledge_page_versions", page, versions, versionCount, sources, completeness };
+  }
+
+  public listVersionSummaries(input: {
+    pageId: string;
+    cursor?: string;
+    limit?: number;
+  }): KnowledgePageVersionListResult {
+    const row = this.findPageById(input.pageId);
+    if (!row) return { outcome: "not_found", pageId: input.pageId, reason: "Knowledge page does not exist." };
+    const decision = this.dependencies.checkProjectById(row.project_id);
+    if (!decision.allowed) return skipped(decision);
+    const page = readVersionSummaries(this.db, input.pageId, input);
+    if ("outcome" in page) return page;
+    const versionCount = (
+      this.db.prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?").get(input.pageId) as {
+        count: number;
+      }
+    ).count;
+    return { outcome: "knowledge_page_version_list", pageId: input.pageId, versionCount, ...page };
+  }
+
+  /** One version by ID, with the Sessions that version cites. A version of another page is not found. */
+  public getVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {
+    const row = this.findPageById(input.pageId);
+    if (!row) return { outcome: "not_found", pageId: input.pageId, reason: "Knowledge page does not exist." };
+    const decision = this.dependencies.checkProjectById(row.project_id);
+    if (!decision.allowed) return skipped(decision);
+    const found = this.db
+      .prepare(
+        `SELECT id, page_id, version, title, question, sections_json, author, created_at
+         FROM knowledge_page_versions WHERE id = ? AND page_id = ?`,
+      )
+      .get(input.versionId, input.pageId) as VersionRow | undefined;
+    if (!found) return { outcome: "not_found", pageId: input.pageId, reason: "Knowledge page version does not exist." };
+    const version = toVersion(found);
+    const cited = citedSessionIds(version.sections);
+    const sources =
+      cited.length === 0
+        ? []
+        : (this.db
+            .prepare(
+              `SELECT id, title FROM sessions
+               WHERE id IN (SELECT value FROM json_each(?)) AND voided_at IS NULL ORDER BY completed_at DESC`,
+            )
+            .all(JSON.stringify(cited)) as Array<{ id: string; title: string }>);
+    return { outcome: "knowledge_page_version", version, isCurrent: version.version === row.version, sources };
   }
 
   public digestsForProject(projectId: string): KnowledgePageDigest[] {

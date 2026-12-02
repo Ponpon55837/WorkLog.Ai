@@ -60,6 +60,7 @@ const EXPECTED_ROUTES = [
   "PATCH /api/knowledge-pages/:pageId",
   "DELETE /api/knowledge-pages/:pageId",
   "GET /api/knowledge-pages/:pageId/versions",
+  "GET /api/knowledge-pages/:pageId/versions/:versionId",
   "POST /api/knowledge-pages/update-requests",
   "PATCH /api/knowledge/:knowledgeId",
   "PUT /api/knowledge/:knowledgeId/convention",

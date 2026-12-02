@@ -3,9 +3,8 @@
     "issue": 655,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-655.test.ts",
-    "name": "#655: lists every version of a page, not only the newest 50",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-655.test.ts",
+    "name": "#655: lists every version of a page, not only the newest 50"
   },
   {
     "issue": 653,

@@ -28,7 +28,7 @@ function canonicalValue(value: CursorFilterValue): string | number | boolean | n
   return Array.isArray(value) ? [...value].sort() : (value as string | number | boolean | null);
 }
 
-export function canonicalJson(filter: Readonly<Record<string, CursorFilterValue>>): string {
+function canonicalJson(filter: Readonly<Record<string, CursorFilterValue>>): string {
   const sorted: Record<string, unknown> = {};
   for (const key of Object.keys(filter).sort()) sorted[key] = canonicalValue(filter[key] as CursorFilterValue);
   return JSON.stringify(sorted);
@@ -46,7 +46,7 @@ export function hashDatabase(databaseId: string): string {
   return sha256Hex(databaseId).slice(0, 8);
 }
 
-export function isValueOfKind(value: unknown, kind: CursorValueKind): value is CursorValue {
+function isValueOfKind(value: unknown, kind: CursorValueKind): value is CursorValue {
   if (typeof value === "string")
     return (kind === "timestamp" || kind === "id") && value.length <= MAX_CURSOR_STRING_LENGTH;
   if (typeof value === "number") {

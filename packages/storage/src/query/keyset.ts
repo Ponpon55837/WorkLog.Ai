@@ -10,8 +10,9 @@ import {
   type CursorValueKind,
 } from "./cursor-codec.js";
 
-export type KeysetValue = CursorValue;
+type KeysetValue = CursorValue;
 
+/** @internal test-only: the spec type of the keyset tests */
 export interface KeysetColumn<Row> {
   readonly sql: string;
   readonly direction: "asc" | "desc";
@@ -109,7 +110,7 @@ function encodeFor<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, s
   );
 }
 
-function readDatabaseId(db: DatabaseSync): string {
+export function readDatabaseId(db: DatabaseSync): string {
   const row = db.prepare("SELECT database_id AS databaseId FROM change_revisions LIMIT 1").get() as
     { databaseId?: string } | undefined;
   if (!row?.databaseId) throw new Error("The database has no identity.");
