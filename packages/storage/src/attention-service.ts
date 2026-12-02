@@ -12,18 +12,18 @@ import {
   type AttentionPreferenceResult,
   type UpdateAttentionPreference,
   type KnowledgePageRecord,
-  type KnowledgeSearchResult,
   type PolicyDecision,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
-import { isKnowledgeInDoubt } from "./stale-flags.js";
+import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
 
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   refreshRequests(kind: "synthesis" | "backfill"): void;
-  knowledge(projectId?: string): KnowledgeSearchResult;
+  knowledgeInDoubt(projectId?: string): InDoubtResult;
+  knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
   pages(projectId?: string): { items: KnowledgePageRecord[]; total: number };
 }
 
@@ -87,6 +87,23 @@ function pointer(
     sourceRevision,
     target,
   };
+}
+
+function knowledgePointer(item: InDoubtKnowledge): AttentionItem {
+  return pointer(
+    "knowledge",
+    {
+      source_id: item.id,
+      project_id: item.projectId,
+      project_name: item.projectName ?? null,
+      title: item.title,
+      reason: item.review ? "review" : "stale",
+      count: item.possiblyStale?.sessionCount ?? 0,
+      updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
+    },
+    {},
+    [item.updatedAt, item.review, item.possiblyStale],
+  );
 }
 
 export class AttentionPreferenceError extends Error {
@@ -189,9 +206,7 @@ export class AttentionService {
           projectStatus: decision.projectStatus,
           reason: decision.reason ?? "Project recording is not enabled.",
         };
-      const item = this.readKind(input.kind, input.projectId).items.find(
-        (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
-      );
+      const item = this.sourceItem(input);
       if (!item) throw new AttentionPreferenceError("not_found");
       if (item.sourceRevision !== input.sourceRevision) throw new AttentionPreferenceError("conflict");
       const stored = this.db
@@ -227,36 +242,29 @@ export class AttentionService {
     });
   }
 
+  private sourceItem(input: UpdateAttentionPreference): AttentionItem | undefined {
+    if (input.kind === "knowledge") {
+      const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+      return item && knowledgePointer(item);
+    }
+    return this.readKind(input.kind, input.projectId).items.find(
+      (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
+    );
+  }
+
   private readKind(kind: AttentionKind, projectId?: string): { items: AttentionItem[]; coverage: AttentionCoverage } {
     if (kind === "knowledge") {
-      const result = this.dependencies.knowledge(projectId);
-      if (result.outcome !== "knowledge") throw new Error("Unavailable source");
-      // Only possiblyStale queues; broadChangesSince alone is a weaker signal that stays on the record.
-      const items = result.items.filter(isKnowledgeInDoubt).map((item) =>
-        pointer(
-          kind,
-          {
-            source_id: item.id,
-            project_id: item.projectId,
-            project_name: item.projectName ?? null,
-            title: item.title,
-            reason: item.review ? "review" : "stale",
-            count: item.possiblyStale?.sessionCount ?? 0,
-            updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
-          },
-          {},
-          [item.updatedAt, item.review, item.possiblyStale],
-        ),
-      );
-      const complete = result.pageInfo.total <= result.items.length;
+      const result = this.dependencies.knowledgeInDoubt(projectId);
+      const items = result.items.map(knowledgePointer);
+      const complete = result.unchecked === 0;
       return {
         items,
         coverage: {
           kind,
           state: complete ? "complete" : "partial",
           total: complete ? items.length : null,
-          examined: result.items.length,
-          available: result.pageInfo.total,
+          examined: result.available - result.unchecked,
+          available: result.available,
         },
       };
     }

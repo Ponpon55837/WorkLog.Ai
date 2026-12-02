@@ -746,6 +746,67 @@ function seedDistinctPathStaleness(baseRoot) {
   return { store: new WorkIntelligenceStore(path), distinctRoot, starRoot };
 }
 
+function seedAttentionKnowledge(baseRoot) {
+  const attentionRoot = join(baseRoot, "attention-knowledge");
+  mkdirSync(attentionRoot, { recursive: true });
+  const path = join(baseRoot, "attention-knowledge.sqlite");
+  const seedStore = new WorkIntelligenceStore(path);
+  const project = seedStore.addProject("attention-knowledge", attentionRoot);
+  seedStore.updateProject(project.id, { status: "tracked" });
+  for (let index = 0; index < 600; index += 1) {
+    const recorded = seedStore.recordKnowledge({
+      projectRoot: attentionRoot,
+      idempotencyKey: `attention-${index}`,
+      kind: "gotcha",
+      title: `Synthetic attention rule ${index}`,
+      body: "Synthetic body.",
+      appliesTo: [`src/area-${index}/*.ts`, `docs/area-${index}.md`],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed attention rule ${index}`);
+  }
+  const template = seedStore.finalizeSession({
+    projectRoot: attentionRoot,
+    idempotencyKey: "attention-template",
+    title: "Synthetic template",
+    summary: "Synthetic.",
+    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    changedFiles: ["src/x.ts"],
+    verification: { status: "passed" },
+    completedAt: "2026-01-02T00:00:00.000Z",
+  });
+  if (template.outcome !== "finalized") throw new Error("Could not seed the attention template.");
+  seedStore.close();
+  const database = new DatabaseSync(path);
+  try {
+    database
+      .prepare("UPDATE knowledge SET created_at = ?, updated_at = ?")
+      .run("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+    const row = database.prepare("SELECT * FROM sessions WHERE idempotency_key = 'attention-template'").get();
+    const columns = Object.keys(row);
+    const insert = database.prepare(
+      `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    );
+    database.exec("BEGIN");
+    for (let index = 0; index < 5_000; index += 1) {
+      const copy = {
+        ...row,
+        id: `attention-session-${index}`,
+        idempotency_key: `attention-session-${index}`,
+        project_id: project.id,
+        completed_at: new Date(Date.parse("2026-02-01T00:00:00.000Z") + index * 1_000).toISOString(),
+        changed_files_json: JSON.stringify(
+          Array.from({ length: 12 }, (_, file) => `src/area-${(index * 7 + file * 61) % 900}/file-${file}.ts`),
+        ),
+      };
+      insert.run(...columns.map((column) => copy[column]));
+    }
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
+  return { store: new WorkIntelligenceStore(path), path, projectId: project.id };
+}
+
 function listSessionDigestPage(targetStore, projectId) {
   const result = targetStore.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: 100 });
   const pendingItems = targetStore.pendingOutstandingItemsForSessions(result.items.map(({ id }) => id));
@@ -1282,6 +1343,12 @@ try {
       .prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?")
       .run(worstText.focus.projectId);
   const distinctPaths = seedDistinctPathStaleness(root);
+  const attentionKnowledge = seedAttentionKnowledge(root);
+  const attentionKnowledgeDatabase = new DatabaseSync(attentionKnowledge.path);
+  const touchAttentionKnowledge = () =>
+    attentionKnowledgeDatabase
+      .prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?")
+      .run(attentionKnowledge.projectId);
   const cases = {
     "getContext (large report source request)": () => {
       const result = benchStore.getContext(alphaRoot);
@@ -1339,6 +1406,16 @@ try {
       ) {
         throw new Error("Attention benchmark must measure available synthetic source groups.");
       }
+      return result;
+    },
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": () => {
+      const result = attentionKnowledge.store.getAttention({
+        projectId: attentionKnowledge.projectId,
+        kind: "knowledge",
+      });
+      const [group] = result.outcome === "attention" ? result.groups : [];
+      if (!group || group.state !== "complete" || group.examined !== 600 || !result.items.length)
+        throw new Error("Attention must examine all 600 Knowledge records and find some in doubt.");
       return result;
     },
     "getSessionDetail (200 architecture nodes)": () => {
@@ -1937,6 +2014,7 @@ try {
     "getContext (paths, appliesTo-matched Knowledge, after a write)": touchProjectData,
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)":
       touchWorstText,
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": touchAttentionKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": prepareColdBacklogRead,
     "first read after 5,000 dirty documents": markSessionsDirty,
@@ -1956,6 +2034,7 @@ try {
     "exportReportPresentation (snapshot and Markdown)": 250,
     "getAttention (mixed sources)": 500,
     "getAttention (suppressed preferences)": 500,
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": 250,
     "getRelatedWork (file overlap)": 250,
     "getSessionDetail (200 architecture nodes)": 250,
     "getSessionDetailForAgent (full + revision, 200 nodes)": 250,
@@ -2253,6 +2332,8 @@ try {
   reviewStore.close();
   knowledgeReviewStore.close();
   distinctPaths.store.close();
+  attentionKnowledgeDatabase.close();
+  attentionKnowledge.store.close();
   reindexStore.close();
   weightedStore.close();
   backlogStore.close();

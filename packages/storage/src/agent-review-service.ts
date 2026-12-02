@@ -64,7 +64,7 @@ import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { isKnowledgeInDoubt } from "./stale-flags.js";
+import type { InDoubtResult } from "./knowledge-service.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -74,6 +74,7 @@ interface Dependencies {
   pagesCitingSessions(projectId: string, sessionIds: ReadonlySet<string>): Array<{ slug: string; title: string }>;
   pendingPages(projectId: string): Array<{ slug: string; title: string }>;
   withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[];
+  knowledgeInDoubt(projectId?: string): InDoubtResult;
   laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]>;
   withdrawConfirmation(
     projectId: string,
@@ -148,6 +149,7 @@ type PendingRows = {
 };
 
 type TrustedKnowledge = { row: KnowledgeRow; record: KnowledgeRecord };
+type KnowledgeInDoubt = { row: KnowledgeRow; sessionCount: number };
 
 type CurrentRows = Omit<PendingRows, "items">;
 
@@ -286,7 +288,7 @@ function candidateFingerprint(row: CandidateRow): string {
 }
 
 /** Includes the count of later focused Sessions: one touching appliesTo while a request is open makes a verdict stale. */
-function knowledgeFingerprint({ row, record }: TrustedKnowledge): string {
+function knowledgeFingerprint(row: KnowledgeRow, sessionCount: number): string {
   return hashJson([
     row.kind,
     row.title,
@@ -298,7 +300,7 @@ function knowledgeFingerprint({ row, record }: TrustedKnowledge): string {
     row.last_confirmed_at ?? null,
     row.last_confirmed_session_id ?? null,
     row.review_json ?? null,
-    record.possiblyStale?.sessionCount ?? 0,
+    sessionCount,
   ]);
 }
 
@@ -312,7 +314,12 @@ function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; finger
     return row && { pending: row.status === "proposed", fingerprint: candidateFingerprint(row) };
   }
   const knowledge = rows.knowledge.get(item.item_id);
-  return knowledge && { pending: knowledge.row.status === "active", fingerprint: knowledgeFingerprint(knowledge) };
+  return (
+    knowledge && {
+      pending: knowledge.row.status === "active",
+      fingerprint: knowledgeFingerprint(knowledge.row, knowledge.record.possiblyStale?.sessionCount ?? 0),
+    }
+  );
 }
 
 function itemKey(kind: AgentReviewItemKind, id: string): string {
@@ -477,7 +484,7 @@ export class AgentReviewService {
       )
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
-    for (const { row } of this.knowledgeInDoubt(undefined, notOverturned("knowledge", "k"))) {
+    for (const { row } of this.knowledgeInDoubt()) {
       knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
     }
     return {
@@ -783,7 +790,7 @@ export class AgentReviewService {
          WHERE ${candidateFilter} ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
       )
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
-    const knowledge = this.knowledgeInDoubt(projectId, notOverturned("knowledge", "k"));
+    const knowledge = this.knowledgeInDoubt(projectId);
     const items = [
       ...decisions.map((row) => ({
         kind: "decision" as const,
@@ -801,24 +808,24 @@ export class AgentReviewService {
         kind: "knowledge" as const,
         id: trusted.row.id,
         sessionId: null,
-        fingerprint: knowledgeFingerprint(trusted),
+        fingerprint: knowledgeFingerprint(trusted.row, trusted.sessionCount),
       })),
     ];
     return { items, omitted: decisionTotal + candidateTotal + knowledge.length - items.length };
   }
 
-  /** Without a project, every tracked project's Knowledge is read and trusted in one batch. */
-  private knowledgeInDoubt(projectId: string | undefined, notOverturned: string): TrustedKnowledge[] {
+  private knowledgeInDoubt(projectId?: string): KnowledgeInDoubt[] {
+    const { items } = this.dependencies.knowledgeInDoubt(projectId);
+    if (items.length === 0) return [];
+    const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
         `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE ${projectId ? "k.project_id = ?" : "p.status = 'tracked'"} AND k.status = 'active'
-           AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
-           ${notOverturned}
+         WHERE k.id IN (SELECT value FROM json_each(?)) ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
-      .all(...(projectId ? [projectId] : [])) as KnowledgeRow[];
-    return this.trusted(rows).filter(({ record }) => isKnowledgeInDoubt(record));
+      .all(JSON.stringify([...sessionCounts.keys()])) as KnowledgeRow[];
+    return rows.map((row) => ({ row, sessionCount: sessionCounts.get(row.id)! }));
   }
 
   private trusted(rows: readonly KnowledgeRow[]): TrustedKnowledge[] {

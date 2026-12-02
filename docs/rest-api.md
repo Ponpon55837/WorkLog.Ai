@@ -361,7 +361,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 回應 `outcome: attention` 包含 `items`、`groups`、`minimumTotal`、`total` 及 `pageInfo`。item 是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
 
-每類最多 200 筆來源窗口；`groups` 分別回 state（complete／partial／failed）、examined、available 與精確 matching total（未知時 null）。pending 未結項與 metadata 缺口按專案各提供一個入口，count 為該專案項目／Sessions 數；聚合 total 計提醒與專案入口數，並非全專案問題數。Knowledge／知識頁由原服務計算可信度，窗口外未知時只保留 minimumTotal 下限。某類失敗不回錯誤正文，其他類仍可查閱；所有類精確數量已知時 total 才為數字。pageInfo 是可查閱窗口的分頁，不等於全來源匹配數量。
+除 Knowledge 外，每類最多 200 筆來源窗口；`groups` 分別回 state（complete／partial／failed）、examined、available 與精確 matching total（未知時 null）。pending 未結項與 metadata 缺口按專案各提供一個入口，count 為該專案項目／Sessions 數；聚合 total 計提醒與專案入口數，並非全專案問題數。知識頁由原服務計算可信度，窗口外未知時只保留 minimumTotal 下限。Knowledge 不用窗口：每次讀取所選範圍（單一專案，或省略專案時所有 tracked 專案）內全部 active Knowledge，帶 `appliesTo` 或待審查的才判斷過時，列出的集合與 Agent 審查相同。`available` 是範圍內 active Knowledge 總數，`examined` 是已查完的筆數，沒有 `appliesTo` 也沒有待審查的算已查完。過時判斷用完單次讀取的預算而沒查到的記錄不會列出，這時 `state` 為 `partial`、`total` 為 null、`examined` 小於 `available`，不會回 `complete`。完整的結果依資料版本快取，不完整的不快取。對單筆 Knowledge 加入稍後或不顯示時，只判斷那一筆，不重算整個專案。某類失敗不回錯誤正文，其他類仍可查閱；所有類精確數量已知時 total 才為數字。pageInfo 是可查閱窗口的分頁，不等於全來源匹配數量。
 
 總覽 URL 使用 attentionProject、attentionKind、attentionPage、attentionSize。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。尚未加入稍後、不顯示或一般解除提醒的寫入 API。
 
