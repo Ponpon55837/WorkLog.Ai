@@ -40,6 +40,7 @@ import { getReportRange } from "./report-utils.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactValue } from "./secret-redaction.js";
+import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -59,7 +60,7 @@ interface ReportSynthesisStoreReader {
   listReportIds(options: { from: string; to: string; projectId?: string }): string[];
   listReportSources(
     ids: readonly string[],
-    options: { page?: number; pageSize?: number; projectId?: string },
+    options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
   ): SessionListResult;
 }
 
@@ -643,6 +644,7 @@ export class ReportSynthesisService {
         page: options.sessionPage,
         pageSize: maxSessions,
         projectId: request.projectId,
+        requestedAt: request.requestedAt,
       });
       const sessions = sourcePage.items;
       const selectedSessionIds = new Set(sessions.map((session) => session.id));
@@ -829,11 +831,14 @@ export class ReportSynthesisService {
            FROM sessions s
            CROSS JOIN projects p ON p.id = s.project_id
            WHERE p.status = 'tracked' AND s.voided_at IS NULL
+             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)
              AND s.id IN (SELECT value FROM json_each(?))`,
         )
-        .get(JSON.stringify(sourceSessionIds)) as { count: number };
+        .get(request.requestedAt, request.requestedAt, JSON.stringify(sourceSessionIds)) as { count: number };
       if (trackedCount.count !== sourceSessionIds.length) {
-        throw new Error("Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only.");
+        throw new Error(
+          "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",
+        );
       }
     }
 

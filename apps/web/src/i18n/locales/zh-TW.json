@@ -1359,6 +1359,7 @@
     "eventsThatDay": "當日 Events",
     "existingReportsAndPastVersions": "既有報告與歷史版本會保留。",
     "filterEvidenceKind": "篩選 Evidence 類型",
+    "inProgressNotCounted": "進行中（未計入完成）",
     "keyOutcomes": "重點成果",
     "loadAReportBeforeExporting": "請先載入一份報告，再進行匯出。",
     "loadingTheWorkReport": "正在載入工作報告…",

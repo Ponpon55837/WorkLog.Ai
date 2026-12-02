@@ -117,6 +117,7 @@ function reportFields(
     ["startedEarlier", report.spanning.startedEarlier],
     ["continuedLater", report.spanning.continuedLater],
     ["updatedInPeriod", report.spanning.updatedInPeriod],
+    ["inProgress", report.inProgress.sessions],
     ["trends", report.trends],
   ];
 }
@@ -180,6 +181,7 @@ function reportCopy(report: WorkReport): WorkReport {
       continuedLater: [...report.spanning.continuedLater],
       updatedInPeriod: [...report.spanning.updatedInPeriod],
     },
+    inProgress: { total: report.inProgress.total, sessions: [...report.inProgress.sessions] },
   };
 }
 

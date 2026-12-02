@@ -204,7 +204,7 @@ describe("verification gaps storage", () => {
     expect(findVerificationGapsHint({ ...session, verification: undefined })).toBeUndefined();
   });
 
-  it("counts passed sessions with gaps under passed and lists them as a risk without changing the five totals", () => {
+  it("counts passed sessions with gaps under passed and lists them as a risk and keeps start records out of the totals", () => {
     const { store, project, finalize } = setup();
     const partial = finalize("partial", { status: "passed", gaps: ["實機未測"] }).session.id;
     finalize("explicit-none", { status: "passed", gaps: [] });
@@ -214,12 +214,13 @@ describe("verification gaps storage", () => {
 
     const report = store.getReport({ period: "day", projectId: project.id });
     if (report.outcome !== "report") throw new Error("Expected report");
-    expect(report.totals.verification).toEqual({ passed: 3, failed: 1, in_progress: 1, not_run: 0, not_supplied: 0 });
+    expect(report.totals.verification).toEqual({ passed: 3, failed: 1, in_progress: 0, not_run: 0, not_supplied: 0 });
+    expect(report.inProgress.total).toBe(1);
     expect(report.totals.passedWithGaps).toBe(1);
     const risk = report.risks.find((entry) => entry.label === "Verification 部分驗證");
     expect(risk?.sourceSessionIds).toEqual([partial]);
     expect(risk?.kind).toBe("verification");
-    expect(report.projects[0]?.sessionCount).toBe(5);
+    expect(report.projects[0]?.sessionCount).toBe(4);
   });
 
   it("marks only passed sessions that list gaps as partially verified in the timeline", () => {

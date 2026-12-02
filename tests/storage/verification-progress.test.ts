@@ -60,7 +60,7 @@ describe("in-progress verification", () => {
     expect(store.listSessions({ projectId: project.id })).toHaveLength(1);
   });
 
-  it("counts every progress record beyond the source cap and preserves all five report states", () => {
+  it("keeps progress records out of the completed totals, lists them separately and preserves the other report states", () => {
     const { store, finalize, project } = setup();
     for (let index = 0; index < 205; index++) finalize(`progress-${index}`);
     finalize("passed", "passed");
@@ -75,14 +75,15 @@ describe("in-progress verification", () => {
     expect(missing.outcome).toBe("finalized");
     const report = store.getReport({ period: "day", projectId: project.id });
     if (report.outcome !== "report") throw new Error("Expected report");
-    expect(report.sessions).toHaveLength(200);
-    expect(report.totals.verification).toEqual({ passed: 1, failed: 1, in_progress: 205, not_run: 1, not_supplied: 1 });
-    expect(report.risks.find((risk) => risk.label === "Verification 進行中")?.sourceSessionIds.length).toBeGreaterThan(
-      0,
-    );
+    expect(report.sessions).toHaveLength(4);
+    expect(report.totals.sessions).toBe(4);
+    expect(report.totals.verification).toEqual({ passed: 1, failed: 1, in_progress: 0, not_run: 1, not_supplied: 1 });
+    expect(report.inProgress.total).toBe(205);
+    expect(report.inProgress.sessions).toHaveLength(20);
+    expect(report.risks.find((risk) => risk.label === "Verification 進行中")).toBeUndefined();
     const exported = store.exportReport({ period: "day", projectId: project.id, format: "markdown" });
     expect(exported).toMatchObject({ outcome: "report_export" });
-    if (exported.outcome === "report_export") expect(exported.content).toContain("| In progress | 205 |");
+    if (exported.outcome === "report_export") expect(exported.content).toContain("## 進行中（未計入完成）");
   });
 
   it("round-trips progress verification and audit history through portable exports", () => {
