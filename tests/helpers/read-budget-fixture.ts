@@ -49,6 +49,17 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
       store.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
   },
   {
+    name: "sessions.cursor",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) =>
+      store.listSessionsByCursor({ projectId, trackedOnly: true }, { limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    name: "outstanding.ids",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) => store.listOutstandingItemIds({ projectId, limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
     name: "outstanding.list",
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, projectId }) => store.listOutstandingItems({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),

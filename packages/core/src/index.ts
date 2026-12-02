@@ -362,7 +362,7 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   limit?: number;
 };
 
-/** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that kept matching. */
+/** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =
   | { outcome: "outstanding_item_ids"; itemIds: string[]; completeness: Completeness }
   | { outcome: "invalid_cursor"; reason: string }
