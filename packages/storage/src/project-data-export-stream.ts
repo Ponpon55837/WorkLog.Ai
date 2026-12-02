@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { closeSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import {
+  PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
   type ProjectDataExportScope,
   type ProjectDataRow,
@@ -100,7 +101,7 @@ function exportOutline(scope: ProjectDataExportScope): [string, string] {
   const marker = "\u0000tables\u0000";
   const outline = JSON.stringify({
     format: "work-intelligence-export",
-    formatVersion: 1,
+    formatVersion: PROJECT_DATA_FORMAT_VERSION,
     schemaVersion: LATEST_SCHEMA_VERSION,
     exportedAt: nowIso(),
     scope,

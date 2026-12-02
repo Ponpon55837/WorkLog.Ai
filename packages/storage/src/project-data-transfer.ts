@@ -213,6 +213,9 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   void_audit: ["occurred_at", "action"],
   knowledge_pages: ["update_requested_at"],
   knowledge_page_versions: ["created_at"],
+  session_decisions: ["retired_at"],
+  knowledge_feedback: ["reversed_at"],
+  session_links: ["removed_at", "changed_at"],
 };
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";

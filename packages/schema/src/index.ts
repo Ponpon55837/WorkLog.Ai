@@ -2255,7 +2255,9 @@ export const projectDataColumnDefaults: Partial<
     content_updated_at: null,
   },
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
-  session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null },
+  session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
+  session_links: { removed_at: null, changed_at: null },
+  knowledge_feedback: { reversed_at: null },
   projects: { repository_url: null },
   evidence: { state_changed_at: null },
   session_diagrams: { format_version: 1, state_changed_at: null },
@@ -2489,7 +2491,7 @@ export function checkProjectDataBundleSummary(
 const projectDataExportBaseSchema = z
   .object({
     format: z.literal("work-intelligence-export"),
-    formatVersion: z.literal(1),
+    formatVersion: z.literal([1, 2]),
     schemaVersion: z.number().int().min(1).max(100),
     exportedAt: z.string().datetime(),
     scope: projectDataExportScopeSchema,

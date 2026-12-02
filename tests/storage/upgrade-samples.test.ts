@@ -34,6 +34,8 @@ const fixtures = [...manifest.fixtures].sort((a, b) => a.schemaVersion - b.schem
 const newestFixture = fixtures.at(-1)!;
 const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_SCHEMA_VERSION);
 
+const FIRST_BRANCH_MIGRATION = 47;
+
 const BACKFILLED_COLUMNS = [
   "sessions.content_updated_at",
   "evidence.state_changed_at",
@@ -126,7 +128,9 @@ describe("upgrade sample coverage guard", () => {
     // committed sample must be at least LATEST - 1. (Schema LATEST itself cannot be sampled before a release ships it.)
     // Contiguity of older samples is deliberately NOT required: a schema that was never released alone, or whose
     // release can no longer be built, may be skipped without blocking releases.
-    const previous = LATEST_SCHEMA_VERSION - 1;
+    // Branch migrations (1.8.0, from 47) are squashed into one schema version at the final merge, so their sample is
+    // the schema before the first of them; a provisional branch schema is never sampled.
+    const previous = Math.min(LATEST_SCHEMA_VERSION - 1, FIRST_BRANCH_MIGRATION - 1);
     expect(
       fixtures.map((fixture) => fixture.schemaVersion),
       `No upgrade sample for schema ${previous} (newest fixture is schema ${newestFixture.schemaVersion}, latest is ${LATEST_SCHEMA_VERSION}). ` +

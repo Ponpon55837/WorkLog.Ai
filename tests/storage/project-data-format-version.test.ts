@@ -1,0 +1,128 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { PROJECT_DATA_FORMAT_VERSION, type ProjectDataExport } from "../../packages/core/src/index.js";
+import { projectDataExportSchema } from "../../packages/schema/src/index.js";
+import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+
+const NEW_COLUMNS = {
+  session_decisions: ["retired_at"],
+  knowledge_feedback: ["reversed_at"],
+  session_links: ["removed_at", "changed_at"],
+} as const;
+
+const stores: WorkIntelligenceStore[] = [];
+const roots: string[] = [];
+
+function source() {
+  const root = mkdtempSync(join(tmpdir(), "wi-format-version-"));
+  roots.push(root);
+  const projectRoot = join(root, "project");
+  mkdirSync(projectRoot);
+  const store = new WorkIntelligenceStore(":memory:");
+  stores.push(store);
+  const project = store.addProject("Format fixture", projectRoot);
+  store.updateProject(project.id, { status: "tracked" });
+  const finalize = (key: string, completedAt: string) => {
+    const result = store.finalizeSession({
+      projectRoot,
+      idempotencyKey: `format-${key}`,
+      title: `Format ${key}`,
+      summary: `Format ${key}.`,
+      completedAt,
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: `Decision of ${key}.`, origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+      changedFiles: ["src/format.ts"],
+      verification: { status: "passed" },
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    return result.session.id;
+  };
+  const earlier = finalize("earlier", "2026-03-01T00:00:00.000Z");
+  const later = finalize("later", "2026-03-02T00:00:00.000Z");
+  store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation: "continues", linked: true });
+  const recorded = store.recordKnowledge({
+    projectRoot,
+    idempotencyKey: "format-rule",
+    kind: "gotcha",
+    title: "Format rule",
+    body: "Format rule body.",
+  });
+  if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
+  store.updateKnowledge({ projectRoot, knowledgeId: recorded.knowledge.id, confirm: true });
+  return { store, root, projectRoot, projectId: project.id };
+}
+
+function asVersionOne(bundle: ProjectDataExport): ProjectDataExport {
+  const copy = structuredClone(bundle);
+  copy.formatVersion = 1;
+  for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
+    for (const row of copy.tables[table as keyof typeof NEW_COLUMNS]) for (const column of columns) delete row[column];
+  }
+  return copy;
+}
+
+function rowsOf(bundle: ProjectDataExport): Omit<ProjectDataExport["tables"], "projects"> {
+  const { projects: _projects, ...rest } = bundle.tables;
+  return rest;
+}
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("project data format version", () => {
+  it("exports version 2 with the kept-state columns", () => {
+    const { store } = source();
+    const bundle = store.exportProjectData({ type: "all" });
+    expect(bundle.formatVersion).toBe(PROJECT_DATA_FORMAT_VERSION);
+    expect(bundle.formatVersion).toBe(2);
+    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
+    for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
+      const rows = bundle.tables[table as keyof typeof NEW_COLUMNS];
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) for (const column of columns) expect(row).toHaveProperty(column, null);
+    }
+  });
+
+  it.each(IMPORT_PATHS)("imports a version 1 file without the new columns (%s path)", (path) => {
+    const { store, projectId } = source();
+    const versionOne = asVersionOne(store.exportProjectData({ type: "project", projectId }));
+    expect(projectDataExportSchema.safeParse(versionOne).success).toBe(true);
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(target);
+    const result = importThrough(path, target, versionOne);
+    expect(result.additions.session_decisions).toBe(2);
+    expect(result.additions.knowledge_feedback).toBe(1);
+    expect(result.additions.session_links).toBe(1);
+    expect(rowsOf(target.exportProjectData({ type: "all" }))).toEqual(
+      rowsOf(store.exportProjectData({ type: "project", projectId })),
+    );
+  });
+
+  it.each(IMPORT_PATHS)("round-trips a version 2 file into a fresh database (%s path)", (path) => {
+    const { store, projectId } = source();
+    const bundle = store.exportProjectData({ type: "project", projectId });
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(target);
+    importThrough(path, target, bundle);
+    expect(rowsOf(target.exportProjectData({ type: "all" }))).toEqual(rowsOf(bundle));
+  });
+
+  it("refuses an unknown format version before reading any row", () => {
+    const { store } = source();
+    const bundle = { ...store.exportProjectData({ type: "all" }), formatVersion: 3 } as unknown as ProjectDataExport;
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(target);
+    expect(() => target.importProjectData({ bundle })).toThrow(ProjectDataTransferError);
+    expect(target.listProjects()).toEqual([]);
+  });
+});

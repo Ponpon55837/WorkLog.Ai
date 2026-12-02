@@ -177,6 +177,7 @@ describe("custom report synthesis migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
         INSERT INTO schema_migrations (version, name, applied_at)
         VALUES
           (1, 'search-index', '2026-09-01T00:00:00.000Z'),
@@ -328,6 +329,7 @@ describe("custom report synthesis migration", () => {
         "reviewed_by",
         "review_reason",
         "review_request_id",
+        "retired_at",
       ]);
       expect(
         db
@@ -390,6 +392,7 @@ describe("custom report synthesis migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
         CREATE TABLE projects (id TEXT PRIMARY KEY);
         CREATE TABLE sessions (
           id TEXT PRIMARY KEY,
@@ -462,6 +465,8 @@ describe("custom report synthesis migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge_feedback (id TEXT PRIMARY KEY);
         CREATE TABLE projects (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
@@ -668,6 +673,8 @@ describe("outstanding cleanup review migration", () => {
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
+        CREATE TABLE session_links (id TEXT PRIMARY KEY);
+        CREATE TABLE knowledge_feedback (id TEXT PRIMARY KEY);
         CREATE TABLE projects (id TEXT PRIMARY KEY);
         CREATE TABLE sessions (
           id TEXT PRIMARY KEY,

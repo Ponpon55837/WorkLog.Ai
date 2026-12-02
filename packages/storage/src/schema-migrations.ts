@@ -1247,6 +1247,18 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_sessions_created_id ON sessions(created_at DESC, id DESC);
     `,
   },
+  {
+    version: 48,
+    name: "kept-record-states",
+    // A reviewed decision, a withdrawn confirmation and a removed link stay as rows with a state, so an import from
+    // another computer cannot bring them back. ADD COLUMN only: no table rebuild, no backfill.
+    sql: `
+      ALTER TABLE session_decisions ADD COLUMN retired_at TEXT;
+      ALTER TABLE knowledge_feedback ADD COLUMN reversed_at TEXT;
+      ALTER TABLE session_links ADD COLUMN removed_at TEXT;
+      ALTER TABLE session_links ADD COLUMN changed_at TEXT;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

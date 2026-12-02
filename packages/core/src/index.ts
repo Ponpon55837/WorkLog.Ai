@@ -4066,9 +4066,12 @@ export type ProjectDataRow = Record<string, ProjectDataValue>;
 
 export type ProjectDataExportScope = { type: "all" } | { type: "project"; projectId: string };
 
+/** Version 2 (1.8.0) adds columns 1.7.x refuses; a 1.8 build imports versions 1 and 2. */
+export const PROJECT_DATA_FORMAT_VERSION = 2;
+
 export interface ProjectDataExport {
   format: "work-intelligence-export";
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   schemaVersion: number;
   exportedAt: string;
   scope: ProjectDataExportScope;

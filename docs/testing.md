@@ -409,6 +409,8 @@ node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>
 
 `--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。
 
+合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
+
 W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置產生：單一頁面 60 個版本、2,001 筆含 appliesTo 的 Knowledge（最舊一筆是唯一符合 `src/special/widget.ts` 的）、50 個 Session 共用同樣 18 個檔案加一條 Session 連結、51 個 Session 的專案（最舊的中繼 Session 連接兩個檔案）、兩個路徑與次數與時間完全相同的專案（hotspot 平手）、120 筆待辦。`truth.mjs` 只用唯讀 SQL 從資料表算出「資料實際上有什麼」；分支與舊路徑都沒轉換時，這些列會顯示為 `both_missed`／`both_duplicated`（版本 10、appliesTo 1、overlap 1、圖邊 591、路徑 1、hotspot 重複 2、全選 1）。
 
 `expected-differences.json` 是 ledger：每個案例有 `issue`、`why`、`allowed`，以及 W／S／M 各層級必須「剛好」出現的筆數 `exact`（寫的是 Phase 1 修好之後的狀態）。分支尚未轉換時，這些列會顯示為 `both_missed`／`both_duplicated`，`--check` 因此以非零結束；失敗的列恰好是 Phase 1 要修的列，輸出就是 E2 的「前」。CI 的 `equivalence` job（`scale-bench.yml`）跑同一個指令；它每次都從 `base-ref.json` 的 commit 重新建置舊版（約 10 秒），沒有另外快取。
