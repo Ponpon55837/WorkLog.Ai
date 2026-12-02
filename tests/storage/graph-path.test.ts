@@ -56,6 +56,13 @@ describe("graph path search", () => {
         files: Array.from({ length: 20 }, (_, file) => `src/wide-${index}-${file}.ts`),
       });
     }
+    // Both ends sit in wide projects, so neither side can run out of nodes before the budget does.
+    for (let index = 0; index < 40; index += 1) {
+      f.finalize(second, `far-wide-${index}`, {
+        completedAt: at(2, index),
+        files: Array.from({ length: 20 }, (_, file) => `src/far-${index}-${file}.ts`),
+      });
+    }
     const far = f.finalize(second, "far", { completedAt: at(2), files: ["src/far.ts"] });
     const result = f.store.getGraphPath({ from: `session:${start}`, to: `session:${far}` }) as unknown as PathResult;
     expect(result.found).toBe(false);
@@ -176,5 +183,86 @@ describe("graph path search", () => {
   it("finds the same path whichever end the search is asked from", () => {
     const { search } = relayFixture(60);
     expect(search().steps).toHaveLength(2);
+  });
+
+  it("answers a complete no-path as soon as one end has no way out, even against a large project", () => {
+    const f = fixture();
+    const big = f.project("large");
+    const lone = f.project("lone");
+    const first = f.finalize(big, "first", { completedAt: at(1), files: ["src/x.ts"] });
+    const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(big.id) as Record<string, unknown>;
+    const add = copyRows(f.db, "sessions", template);
+    f.db.exec("BEGIN");
+    for (let index = 0; index < 900; index += 1) {
+      const stamp = new Date(Date.UTC(2026, 0, 2) + index * 60_000).toISOString();
+      add({
+        id: `big-${index}`,
+        idempotency_key: `big-${index}`,
+        external_session_id: null,
+        completed_at: stamp,
+        created_at: stamp,
+        updated_at: stamp,
+        changed_files_json: JSON.stringify([`src/f-${index % 50}.ts`]),
+      });
+    }
+    f.db.exec("COMMIT");
+    const isolated = f.finalize(lone, "iso", { completedAt: at(1), files: ["src/only.ts"] });
+    for (const [from, to] of [
+      [`session:${isolated}`, `session:${first}`],
+      [`session:${first}`, `session:${isolated}`],
+    ] as const) {
+      const result = f.store.getGraphPath({ from, to }) as unknown as PathResult;
+      expect(result.found).toBe(false);
+      expect(result.completeness).toEqual({ state: "complete" });
+    }
+  });
+
+  it("is partial, never a false no-path, when a file-to-file search in a project of more than 10,000 Sessions runs out of scan budget", () => {
+    const f = fixture();
+    const owner = f.project("huge");
+    f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
+    f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
+    const template = f.db.prepare("SELECT * FROM sessions WHERE project_id = ?").get(owner.id) as Record<
+      string,
+      unknown
+    >;
+    const add = copyRows(f.db, "sessions", template);
+    f.db.exec("BEGIN");
+    for (let index = 0; index < 10_100; index += 1) {
+      const stamp = new Date(Date.UTC(2026, 0, 3) + index * 1_000).toISOString();
+      add({
+        id: `h-${index}`,
+        idempotency_key: `h-${index}`,
+        external_session_id: null,
+        completed_at: stamp,
+        created_at: stamp,
+        updated_at: stamp,
+        changed_files_json: "[]",
+      });
+    }
+    f.db.exec("COMMIT");
+    const result = f.store.getGraphPath({
+      projectId: owner.id,
+      from: `file:${owner.id}:src/a.ts`,
+      to: `file:${owner.id}:src/b.ts`,
+    }) as unknown as PathResult;
+    if (!result.found) expect(result.completeness.state).toBe("partial");
+  });
+
+  it("returns the shorter of two routes that meet in the same search", () => {
+    const f = fixture();
+    const one = f.project("one");
+    const two = f.project("two");
+    const start = f.finalize(one, "start", { completedAt: at(1), files: ["src/shared.ts"] });
+    const end = f.finalize(two, "end", { completedAt: at(1), files: ["src/end.ts"] });
+    const near = f.finalize(one, "near", { completedAt: at(2), files: ["src/shared.ts"] });
+    const quick = f.finalize(two, "quick", { completedAt: at(2), files: ["src/quick.ts"] });
+    // Long: start - shared.ts - near - end (three steps). Short: start - quick - end (two steps).
+    f.store.linkSessions({ sessionId: near, relatedSessionId: end, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: start, relatedSessionId: quick, relation: "related", linked: true });
+    f.store.linkSessions({ sessionId: quick, relatedSessionId: end, relation: "related", linked: true });
+    const result = f.store.getGraphPath({ from: `session:${start}`, to: `session:${end}` }) as unknown as PathResult;
+    expect(result.found).toBe(true);
+    expect(result.steps).toHaveLength(2);
   });
 });
