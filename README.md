@@ -6,7 +6,7 @@
 
 Developer Work Intelligence for Codex and Claude Code. WorkLog.Ai keeps a local record of what changed in a project, why you chose an approach, and which checks passed or failed. When you return to a file or switch Agents, you can ask for the earlier decision and the evidence behind it.
 
-[Download](#download-and-install) · [First Session](#save-your-first-session-in-three-steps) · [How it works](#how-it-works) · [Daily use](#daily-use) · [Your data and backups](#your-data-and-backups) · [Documentation](#documentation)
+[Download](#download-and-install) · [First Session](#save-your-first-session-in-three-steps) · [How it works](#how-it-works) · [Daily use](#daily-use) · [Dashboard walkthroughs](#dashboard-walkthroughs) · [Your data and backups](#your-data-and-backups) · [Documentation](#documentation)
 
 ## Download and install
 
@@ -79,25 +79,99 @@ When a later Session changes the files an entry applies to, or reports that it n
 | Page | What you do there |
 | --- | --- |
 | **Work overview** | See recent activity and the **Needs attention** list. |
-| **Work history** | Search Sessions by keyword, project and completion date, then open one to read or edit it. Open items have their own list. |
-| **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
+| **Work history** | Search Sessions by keyword, project and completion date, then open one to read or edit it. |
+| **Open items** | Review follow-ups, open their source Sessions and mark finished items as done. |
 | **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
+| **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
 | **Work graph** | **Graph** links Sessions, Knowledge and files. **Timeline** shows each project over time. **Hotspots** lists the files changed by the most Sessions. |
-| **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **Projects** | Add a project and set its status. **Data backup** holds backups, exports and imports. |
+| **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **System status** | MCP connections, reclaimable database space, and your preferences for theme, language and editor. |
 
-**Work overview** brings recent project activity and items needing attention into one view.
+### Dashboard walkthroughs
 
-![Work overview in the local dashboard](docs/images/en-US/overview.png)
+Expand a page to see its guided demo. The highlights show where to click.
 
-**Session details** shows the outcome of a change alongside its verification and supporting evidence. When tests passed but part of the work was not checked, the Session is marked **Partially verified** and lists what was not verified.
+<details open>
+<summary>Work overview · Follow a reminder</summary>
 
-![A saved work record in Session details](docs/images/en-US/session-detail.png)
+Check the activity calendar, then follow a reminder in **Needs attention** to its open item.
 
-**Work knowledge** is where you review candidates and revisit accepted project Knowledge.
+![The activity calendar and a Needs attention reminder that opens its source item](docs/images/en-US/walkthroughs/overview.gif)
 
-![The Work knowledge page in the dashboard](docs/images/en-US/work-knowledge.png)
+</details>
+
+<details>
+<summary>Work history · Search and inspect a Session</summary>
+
+Enter a keyword and open a matching Session to read its outcomes, verification, and evidence. A **Partially verified** Session lists the coverage gaps at the time of verification.
+
+![Searching Work history and opening a Session to review its verification and open items](docs/images/en-US/walkthroughs/history.gif)
+
+</details>
+
+<details>
+<summary>Open items · Review and close a follow-up</summary>
+
+Open the source Session for context. After completing the follow-up, use the item's checkmark to mark it done.
+
+![Opening a follow-up's source Session and marking the item done](docs/images/en-US/walkthroughs/open-items.gif)
+
+</details>
+
+<details>
+<summary>Work reports · Download a weekly report</summary>
+
+Select **Week**, then choose **Download Markdown** from **Export**.
+
+![Switching to a weekly report and downloading Markdown from the Export menu](docs/images/en-US/walkthroughs/reports.gif)
+
+</details>
+
+<details>
+<summary>Work knowledge · Trace a page to its source</summary>
+
+Open **Knowledge pages**, select a page, and follow a section's citation to its source Session.
+
+![Opening a Knowledge page and following a section's citation back to its Session](docs/images/en-US/walkthroughs/knowledge.gif)
+
+</details>
+
+<details>
+<summary>Work graph · Inspect a node's connections</summary>
+
+Search for a node by keyword and select it to see its recorded relationships.
+
+![Searching the work graph and viewing a node's recorded relationships](docs/images/en-US/walkthroughs/graph.gif)
+
+</details>
+
+<details>
+<summary>Projects · Check tracking and find backups</summary>
+
+Check a project's tracking status, then open **Data backup** to find backup, export, and import options.
+
+![Finding a project's tracking status and opening the Data backup tab](docs/images/en-US/walkthroughs/projects.gif)
+
+</details>
+
+<details>
+<summary>Usage · Run a usage scan</summary>
+
+Choose the projects and date range, then select **Scan usage** to see token usage for that scope.
+
+![Choosing a usage date range, running a scan, and reviewing the token totals](docs/images/en-US/walkthroughs/usage.gif)
+
+</details>
+
+<details>
+<summary>System status · Check Agent connections</summary>
+
+Refresh the status, then find Codex and Claude Code under **Agent connections**.
+
+![Refreshing system status and finding the Agent connections section](docs/images/en-US/walkthroughs/system-status.gif)
+
+</details>
 
 ### In the App window
 
