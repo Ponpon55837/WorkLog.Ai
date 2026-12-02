@@ -53,15 +53,7 @@
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_duplicated": 2
-      },
-      "S": {},
-      "M": {}
-    }
+    "phase": 1
   },
   "hotspots (directory)": {
     "allowed": ["old_duplicated", "tie_reorder"],
@@ -74,15 +66,7 @@
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_duplicated": 2
-      },
-      "S": {},
-      "M": {}
-    }
+    "phase": 1
   },
   "knowledge.appliesTo (file history)": {
     "allowed": ["marker_added"],

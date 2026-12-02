@@ -163,7 +163,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | PATCH    | `/api/diagrams/:id/void`                         | 作廢（`voided: true` 需 `reason`）或還原 Session 圖表；圖表不能刪除                     |
 | GET      | `/api/insights/timeline`                         | 時間軸：期間內（預設最近 30 天，最長 366 天）的 Session（開始～完成）、Knowledge 事件與 Session 關聯；可帶 `projectId`、`from`、`to`；超過 2,000 筆 Session 時保留最新並標示 `truncated` |
 | GET      | `/api/insights/activity`                         | 工作熱度日曆：`from`、`to`（必填，含頭尾，最長 400 天）期間內每個「伺服器時區本地日」完成的 Session 數，回傳 `{ outcome: "activity", from, to, days: [{ date, sessions }] }`，只列有工作的日期；僅 tracked 專案、排除作廢；可帶 `projectId` |
-| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session |
+| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session。同一路徑在兩個專案的 Session 數、失敗數與最後修改時間都相同時，依專案 ID 排序，每個（專案、路徑）只列一筆，`items` 不超過 `limit` |
 | GET      | `/api/context`                                   | Agent context query（含 `pendingRequests`：等待 Agent 的報告整理與 metadata 回補請求）；形狀與 MCP `work_get_context` 相同，帶 `projectRoot` 時專案只在頂層 `project` 出現、`projects` 為空，`omitted` 是精簡指標 |
 | GET      | `/api/outstanding-items`                         | 分頁列出 tracked 專案的未結項；可帶 `projectId`、`status`、`page`、`pageSize`              |
 | GET      | `/api/outstanding-items/ids`                     | 依項目 ID 順序列出符合篩選的項目 ID（「全選」用）；可帶同一組篩選、`cursor`、`limit`（至多 5,000） |

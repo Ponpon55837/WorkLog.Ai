@@ -149,6 +149,43 @@ describe("hotspots", () => {
     ]);
   });
 
+  it("lists a path shared by two projects that tie on every sort key once per project, the same group first (#657)", () => {
+    const { store, root, finalize } = setup();
+    const other = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
+    tempDirs.push(other);
+    store.updateProject(store.addProject("Bramble", other).id, { status: "tracked" });
+    for (const [owner, prefix] of [
+      [root, "a"],
+      [other, "b"],
+    ] as const) {
+      for (const hour of [9, 10, 11]) {
+        finalize(`${prefix}-${hour}`, ["src/tie/shared.ts"], "passed", {
+          projectRoot: owner,
+          completedAt: new Date(Date.UTC(2026, 1, 1, hour)).toISOString(),
+        });
+      }
+    }
+    for (const groupBy of ["file", "directory"] as const) {
+      const result = store.getHotspots({ groupBy, limit: 20 });
+      if (result.outcome !== "hotspots") throw new Error("Expected hotspots");
+      const ids = result.items.map((item) => item.projectId);
+      expect(ids).toEqual([...ids].sort());
+      expect(result.items).toHaveLength(2);
+      for (const item of result.items) {
+        expect(item.sessionCount).toBe(3);
+        const times = item.recentSessions.map((session) => session.completedAt);
+        expect(times).toEqual([...times].sort().reverse());
+        expect(times).toHaveLength(3);
+      }
+      const first = store.getHotspots({ groupBy, limit: 1 });
+      const again = store.getHotspots({ groupBy, limit: 1 });
+      if (first.outcome !== "hotspots" || again.outcome !== "hotspots") throw new Error("Expected hotspots");
+      expect(first.items).toHaveLength(1);
+      expect(first.items[0]?.projectId).toBe(again.items[0]?.projectId);
+      expect(first.items[0]?.projectId).toBe(result.items[0]?.projectId);
+    }
+  });
+
   it("skips projects that are not tracked", () => {
     const { store, root, project } = setup();
     store.updateProject(project.id, { status: "paused" });

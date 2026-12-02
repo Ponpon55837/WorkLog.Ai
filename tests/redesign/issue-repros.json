@@ -47,9 +47,8 @@
     "issue": 657,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-657.test.ts",
-    "name": "#657: two projects that tie on every sort key list each hotspot once",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-657.test.ts",
+    "name": "#657: two projects that tie on every sort key list each hotspot once"
   },
   {
     "issue": 630,
