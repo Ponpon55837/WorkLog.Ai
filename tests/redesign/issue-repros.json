@@ -73,5 +73,29 @@
     "kind": "test",
     "file": "tests/redesign/fixed/issue-660.test.ts",
     "name": "#660: a key already held by another project is a conflict that discloses nothing and writes nothing"
+  },
+  {
+    "issue": 661,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/open/issue-661.test.ts",
+    "name": "#661: a reworded summary keeps the decision a person already confirmed",
+    "status": "open"
+  },
+  {
+    "issue": 662,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/open/issue-662-confirmation.test.ts",
+    "name": "#662: a confirmation withdrawn on one computer stays withdrawn after importing the other computer's export",
+    "status": "open"
+  },
+  {
+    "issue": 662,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/open/issue-662-link.test.ts",
+    "name": "#662: a Session link removed on one computer stays removed after importing the other computer's export",
+    "status": "open"
   }
 ]
