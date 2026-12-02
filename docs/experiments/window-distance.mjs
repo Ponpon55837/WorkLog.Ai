@@ -77,6 +77,26 @@ const WINDOWS = [
     limit: 200,
     sql: "SELECT project_id AS key, COUNT(*) AS n FROM agent_review_request_items WHERE item_kind = 'knowledge' AND outcome = 'applied' AND overturned_at IS NULL GROUP BY project_id",
   },
+  {
+    id: "page.list (all tracked projects)",
+    limit: 200,
+    sql: "SELECT 'all' AS key, COUNT(*) AS n FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked'",
+  },
+  {
+    id: "page.list (one project)",
+    limit: 200,
+    sql: "SELECT k.project_id AS key, COUNT(*) AS n FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked' GROUP BY k.project_id",
+  },
+  {
+    id: "candidates.decidedList",
+    limit: 200,
+    sql: "SELECT c.project_id AS key, COUNT(*) AS n FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id WHERE p.status = 'tracked' AND c.reviewed_by = 'agent' AND c.status <> 'proposed' GROUP BY c.project_id",
+  },
+  {
+    id: "candidates.pendingList",
+    limit: 200,
+    sql: "SELECT c.project_id AS key, COUNT(*) AS n FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id WHERE p.status = 'tracked' AND c.status = 'proposed' GROUP BY c.project_id",
+  },
 ];
 
 const sessionCounts = database
@@ -89,8 +109,13 @@ for (const window of WINDOWS) {
   let rows;
   try {
     rows = database.prepare(window.sql).all();
-  } catch {
-    results.push({ id: window.id, limit: window.limit, skipped: "table not present in this schema" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // Only a missing table is an expected skip; any other SQL error is shown as it is.
+    const skipped = /no such (table|column)/i.test(message)
+      ? `${/no such table/i.test(message) ? "table" : "column"} not present in this schema (${message})`
+      : `SQL error ${error?.code ?? error?.name ?? "unknown"}: ${message}`;
+    results.push({ id: window.id, limit: window.limit, skipped });
     continue;
   }
   const ratios = rows
