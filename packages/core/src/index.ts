@@ -7,6 +7,7 @@ export * from "./file-history.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
 export * from "./project-data-columns.js";
+export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
 export * from "./usage.js";
