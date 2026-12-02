@@ -30,6 +30,11 @@ export const READ_BUDGETS = {
   // exact total, the open requests and the look-ahead row (the backlog counts are cached per data revision). Measured
   // 15 rows and 2,395 bytes for 10 items at 40 and 400 candidates; times 1.5.
   "candidates.list": { rowsPerItem: 1, rowsFixed: 13, bytesPerItem: 300, bytesFixed: 600 },
+  // A later page of one project's standing Agent verdicts: per item the verdict row and its Knowledge row. Fixed: the
+  // scope check, the database id, the exact total, the trust counts and the look-ahead rows. Measured 25 rows and 4,222
+  // bytes for 10 items at 40 and 400 Sessions of history; times 1.5. (The fixture's Knowledge has no appliesTo, so the
+  // staleness read of later Sessions, a window of its own, is not part of this path.)
+  "agentReview.reviewedKnowledge": { rowsPerItem: 2, rowsFixed: 18, bytesPerItem: 500, bytesFixed: 1400 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

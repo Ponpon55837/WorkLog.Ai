@@ -162,7 +162,13 @@ describe("Agent review inputs", () => {
     expect(agentReviewedKnowledgeQuerySchema.safeParse({}).success).toBe(true);
     expect(agentReviewedKnowledgeQuerySchema.parse({ projectRoot: " /tmp/orchard " })).toEqual({
       projectRoot: "/tmp/orchard",
+      limit: 50,
     });
+    expect(agentReviewedKnowledgeQuerySchema.parse({ limit: "200", cursor: "abc" })).toEqual({
+      limit: 200,
+      cursor: "abc",
+    });
+    expect(agentReviewedKnowledgeQuerySchema.safeParse({ limit: 201 }).success).toBe(false);
     expect(agentReviewedKnowledgeQuerySchema.safeParse({ projectRoot: "" }).success).toBe(false);
     expect(agentReviewedKnowledgeQuerySchema.safeParse({ extra: true }).success).toBe(false);
   });

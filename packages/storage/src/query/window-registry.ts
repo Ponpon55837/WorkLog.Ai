@@ -128,16 +128,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
   },
   {
-    id: "agentReview.reviewedKnowledge",
-    file: "packages/storage/src/agent-review-service.ts",
-    constant: "REVIEWED_KNOWLEDGE_LIMIT",
-    limit: 200,
-    signal: "none",
-    resumable: false,
-    removedIn: 3,
-    markerIn: 1,
-  },
-  {
     id: "agentReview.snapshot",
     file: "packages/storage/src/agent-review-service.ts",
     constant: "MAX_SNAPSHOT_ITEMS",

@@ -20,7 +20,11 @@ export interface AgentReviewApi {
     signal?: AbortSignal,
   ): Promise<CreateAgentReviewRequestResult>;
   cancelAgentReviewRequest(requestId: string, signal?: AbortSignal): Promise<CancelAgentReviewRequestResult>;
-  listAgentReviewedKnowledge(projectRoot?: string, signal?: AbortSignal): Promise<AgentReviewedKnowledgeListResult>;
+  listAgentReviewedKnowledge(
+    projectRoot?: string,
+    signal?: AbortSignal,
+    page?: { limit?: number; cursor?: string },
+  ): Promise<AgentReviewedKnowledgeListResult>;
   overturnAgentReview(input: OverturnAgentReviewInput, signal?: AbortSignal): Promise<OverturnAgentReviewResult>;
 }
 
@@ -45,8 +49,11 @@ export function createAgentReviewApi(client: ApiTransport): AgentReviewApi {
     cancelAgentReviewRequest(requestId, signal) {
       return client.write(`/api/agent-review-requests/${encodeURIComponent(requestId)}/cancel`, "POST", {}, signal);
     },
-    listAgentReviewedKnowledge(projectRoot, signal) {
-      return client.request(appendQuery("/api/agent-review-knowledge", { projectRoot }), { signal });
+    listAgentReviewedKnowledge(projectRoot, signal, page) {
+      return client.request(
+        appendQuery("/api/agent-review-knowledge", { projectRoot, limit: page?.limit, cursor: page?.cursor }),
+        { signal },
+      );
     },
     overturnAgentReview(input, signal) {
       return client.write(

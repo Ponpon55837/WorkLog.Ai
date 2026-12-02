@@ -1801,7 +1801,7 @@ try {
       return result;
     },
     "listAgentReviewedKnowledge (200 standing verdicts)": () => {
-      const result = knowledgeReviewStore.listAgentReviewedKnowledge({ projectRoot: knowledgeReviewRoot });
+      const result = knowledgeReviewStore.listAgentReviewedKnowledge({ projectRoot: knowledgeReviewRoot, limit: 200 });
       if (result.outcome !== "agent_reviewed_knowledge" || result.items.length !== 200)
         throw new Error("The reviewed Knowledge list must return all 200 standing verdicts.");
       return result;

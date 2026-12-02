@@ -88,6 +88,19 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     enabled: () => active.value && knowledgeActive.value,
     query: ({ signal }) => useApi().client.listAgentReviewedKnowledge(projectRoot.value, signal),
   });
+  const reviewedKnowledgePages = useCursorPages<AgentReviewedKnowledge>({
+    key: () => [...queryKeys.agentReview.knowledge, projectRoot.value ?? "all"],
+    firstPage: () =>
+      reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
+        ? reviewedKnowledgeQuery.data.value
+        : undefined,
+    loadPage: async (cursor, signal) => {
+      const page = await useApi().client.listAgentReviewedKnowledge(projectRoot.value, signal, { cursor });
+      if (page.outcome === "agent_reviewed_knowledge") return page;
+      return { message: page.outcome === "invalid_cursor" ? t("knowledge.candidatesChangedReload") : page.reason };
+    },
+    failureMessage: () => t("knowledge.couldNotLoadAgentReviewedKnowledge"),
+  });
 
   const createMutation = useMutation({
     mutation: (input: CreateAgentReviewRequestInput) => useApi().client.createAgentReviewRequest(input),
@@ -177,9 +190,17 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   );
   const reviewedKnowledge = computed<AgentReviewedKnowledge[]>(() =>
     reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
-      ? reviewedKnowledgeQuery.data.value.items
+      ? [...reviewedKnowledgeQuery.data.value.items, ...reviewedKnowledgePages.more.value]
       : [],
   );
+  const reviewedKnowledgeTotal = computed(() =>
+    reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
+      ? reviewedKnowledgeQuery.data.value.total
+      : 0,
+  );
+  const reviewedKnowledgeHasMore = computed(() => reviewedKnowledgePages.hasMore.value);
+  const reviewedKnowledgeLoadingMore = computed(() => reviewedKnowledgePages.loading.value);
+  const reviewedKnowledgeMoreError = computed(() => reviewedKnowledgePages.error.value);
   const reviewedKnowledgeLoaded = computed(() => reviewedKnowledgeQuery.data.value !== undefined);
   const reviewedKnowledgeError = computed(() =>
     reviewedKnowledgeQuery.error.value
@@ -249,6 +270,11 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     reviewedCandidatesLoading,
     reviewedCandidatesError,
     reviewedKnowledge,
+    reviewedKnowledgeTotal,
+    reviewedKnowledgeHasMore,
+    reviewedKnowledgeLoadingMore,
+    reviewedKnowledgeMoreError,
+    loadMoreReviewedKnowledge: reviewedKnowledgePages.loadMore,
     reviewedKnowledgeLoaded,
     reviewedKnowledgeError,
     setScope,

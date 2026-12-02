@@ -1855,7 +1855,11 @@ export const overturnAgentReviewInputSchema = z
   .strict();
 
 export const agentReviewedKnowledgeQuerySchema = z
-  .object({ projectRoot: z.string().trim().min(1).max(1_000).optional() })
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: cursorSchema.optional(),
+  })
   .strict();
 
 export const agentReviewRequestIdSchema = z.object({ requestId: agentReviewIdSchema });

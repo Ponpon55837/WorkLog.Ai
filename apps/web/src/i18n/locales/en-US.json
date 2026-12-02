@@ -770,6 +770,7 @@
     "loadMoreFeedback": "Load older confirmations",
     "historyChangedReload": "This history changed while it was open. Close and reopen it to load the rest.",
     "loadMoreCandidates": "Load more candidates",
+    "loadMoreReviewedKnowledge": "Load more Knowledge",
     "candidatesChangedReload": "This list changed while it was open. Refresh it to load the rest."
   },
   "labels": {

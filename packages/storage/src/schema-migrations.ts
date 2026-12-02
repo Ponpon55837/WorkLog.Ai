@@ -1273,6 +1273,8 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_knowledge_candidates_project_status_decided ON knowledge_candidates(project_id, status, decided_at DESC, id DESC);
       DROP INDEX IF EXISTS idx_knowledge_candidates_reviewed_by;
       CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, id DESC);
+      -- Agent verdicts of one project and item kind, latest first: the reviewed Knowledge list walks it.
+      CREATE INDEX idx_agent_review_items_project_kind_decided ON agent_review_request_items(project_id, item_kind, decided_at DESC, id DESC);
     `,
   },
   {

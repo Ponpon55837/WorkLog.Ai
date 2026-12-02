@@ -163,6 +163,24 @@ export const TRUTH = {
       .all(input.knowledgeId);
     return { ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)] };
   },
+  // The newest applied, not overturned verdict per Knowledge that still exists, latest first.
+  "agentReview.reviewedKnowledge": (db) => {
+    const ids = db
+      .prepare(
+        `SELECT i.item_id FROM agent_review_request_items i JOIN projects p ON p.id = i.project_id
+         WHERE p.status = 'tracked' AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL
+           AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = i.item_id AND k.project_id = i.project_id)
+           AND NOT EXISTS (
+             SELECT 1 FROM agent_review_request_items later
+             WHERE later.project_id = i.project_id AND later.item_kind = 'knowledge' AND later.item_id = i.item_id
+               AND later.outcome = 'applied' AND later.overturned_at IS NULL
+               AND (later.decided_at > i.decided_at OR (later.decided_at = i.decided_at AND later.id > i.id)))
+         ORDER BY i.decided_at DESC, i.id DESC`,
+      )
+      .all()
+      .map((row) => row.item_id);
+    return { ids, facts: { total: ids.length } };
+  },
   "candidates.pending": candidateTruth("proposed", "c.created_at"),
   "candidates.rejected": candidateTruth("rejected", "c.decided_at"),
   "graph (first page to last page)": graphTruth,

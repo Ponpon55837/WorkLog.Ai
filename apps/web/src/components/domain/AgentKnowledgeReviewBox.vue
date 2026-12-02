@@ -8,6 +8,7 @@ import StatusLabel from "./StatusLabel.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
@@ -19,8 +20,17 @@ import { t } from "../../i18n";
 
 const props = defineProps<{ projects: readonly ProjectRecord[]; projectRoot?: string }>();
 
-const { filter, reviewedKnowledge, reviewedKnowledgeLoaded, reviewedKnowledgeError } =
-  storeToRefs(useAgentReviewStore());
+const agentReviewStore = useAgentReviewStore();
+const {
+  filter,
+  reviewedKnowledge,
+  reviewedKnowledgeLoaded,
+  reviewedKnowledgeError,
+  reviewedKnowledgeTotal,
+  reviewedKnowledgeHasMore,
+  reviewedKnowledgeLoadingMore,
+  reviewedKnowledgeMoreError,
+} = storeToRefs(agentReviewStore);
 const { overturn } = useAgentReviewActions();
 
 function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
@@ -34,7 +44,7 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
       <UiBoxTitle
         :icon="Bot"
         :title="t('knowledge.agentProcessedKnowledge')"
-        :count="reviewedKnowledgeLoaded ? reviewedKnowledge.length : undefined"
+        :count="reviewedKnowledgeLoaded ? reviewedKnowledgeTotal : undefined"
       />
       <AgentReviewFilter v-model="filter" :pending-label="t('knowledge.reviewFilterAllKnowledge')" />
     </template>
@@ -74,10 +84,25 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
         </UiBoxRow>
       </template>
     </VirtualList>
+    <UiFlash v-if="reviewedKnowledgeMoreError" tone="danger">{{ reviewedKnowledgeMoreError }}</UiFlash>
+    <UiButton
+      v-if="reviewedKnowledgeLoaded && reviewedKnowledgeHasMore"
+      class="agent-knowledge__more"
+      size="sm"
+      variant="invisible"
+      data-testid="agent-knowledge-more"
+      :disabled="reviewedKnowledgeLoadingMore"
+      @click="agentReviewStore.loadMoreReviewedKnowledge()"
+      >{{ t("knowledge.loadMoreReviewedKnowledge") }}</UiButton
+    >
   </UiBox>
 </template>
 
 <style scoped>
+.agent-knowledge__more {
+  margin: var(--space-2) var(--space-4);
+}
+
 .agent-knowledge__successor {
   margin: var(--space-1) 0 0;
   color: var(--fg-muted);

@@ -113,7 +113,11 @@ export const agentReviewRoutes: Route[] = [
     pattern: "/api/agent-review-knowledge",
     handler: reviewRoute(
       agentReviewedKnowledgeQuerySchema,
-      ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
+      ({ url }) => ({
+        projectRoot: textParam(url, "projectRoot"),
+        limit: url.searchParams.get("limit") || undefined,
+        cursor: url.searchParams.get("cursor") || undefined,
+      }),
       ({ store }, input) => store.listAgentReviewedKnowledge(input),
     ),
   },

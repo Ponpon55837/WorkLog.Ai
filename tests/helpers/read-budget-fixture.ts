@@ -21,6 +21,8 @@ export interface ReadBudgetFixture {
   historyKnowledgeId: string;
   /** The second page of the pending candidate list; the first read also warms the candidate backlog cache. */
   candidateCursor: string;
+  /** The second page of the Agent-reviewed Knowledge list. */
+  reviewedKnowledgeCursor: string;
   close(): void;
 }
 
@@ -120,6 +122,16 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, root, candidateCursor }) =>
       store.listKnowledgeCandidates({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE, cursor: candidateCursor }),
+  },
+  {
+    name: "agentReview.reviewedKnowledge",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, root, reviewedKnowledgeCursor }) =>
+      store.listAgentReviewedKnowledge({
+        projectRoot: root,
+        limit: READ_BUDGET_PAGE_SIZE,
+        cursor: reviewedKnowledgeCursor,
+      }),
   },
   {
     name: "session.detail",
@@ -244,6 +256,53 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       question: `What should be known about hive ${index}?`,
     });
   }
+  // Knowledge in proportion to the history, each with one applied Agent confirmation in its own completed request. It
+  // has no appliesTo, so its trust read does not scan later Sessions (that window is measured on its own).
+  for (let index = 0; index < Math.max(21, Math.floor(history / 3)); index += 1) {
+    const reviewed = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `budget-reviewed-knowledge-${index}`,
+      kind: "gotcha",
+      title: `Hive reviewed knowledge ${index}`,
+      body: "Synthetic hive knowledge the Agent confirmed.",
+    });
+    if (reviewed.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+  }
+  // Older than the rest, so the Knowledge list's newest page still holds the Knowledge with appliesTo.
+  store.databaseHandle
+    .prepare(
+      `UPDATE knowledge SET created_at = '2025-01-01T00:00:00.000Z', updated_at = '2025-01-01T00:00:00.000Z'
+       WHERE project_id = ? AND title LIKE 'Hive reviewed knowledge %'`,
+    )
+    .run(project.id);
+  const addReviewRequest = store.databaseHandle.prepare(
+    `INSERT INTO agent_review_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
+     VALUES (?, ?, ?, 'completed', ?, ?, 1)`,
+  );
+  const addReviewItem = store.databaseHandle.prepare(
+    `INSERT INTO agent_review_request_items
+       (id, request_id, project_id, item_kind, item_id, position, fingerprint, verdict, outcome, reason, decided_at)
+     VALUES (?, ?, ?, 'knowledge', ?, 0, 'budget', 'confirm', 'applied', 'Still holds for the hive.', ?)`,
+  );
+  const reviewedIds = (
+    store.databaseHandle
+      .prepare("SELECT id FROM knowledge WHERE project_id = ? AND title LIKE 'Hive reviewed knowledge %' ORDER BY id")
+      .all(project.id) as Array<{ id: string }>
+  ).map((row) => row.id);
+  reviewedIds.forEach((knowledgeId, index) => {
+    const key = `budget-review-${String(index).padStart(5, "0")}`;
+    const at = new Date(Date.UTC(2026, 3, 1, 0, 0, index)).toISOString();
+    addReviewRequest.run(key, project.id, key, at, at);
+    addReviewItem.run(`${key}-item`, key, project.id, knowledgeId, at);
+  });
+  const firstReviewed = store.listAgentReviewedKnowledge({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE });
+  const reviewedKnowledgeCursor =
+    firstReviewed.outcome === "agent_reviewed_knowledge" &&
+    firstReviewed.completeness.state === "partial" &&
+    "nextCursor" in firstReviewed.completeness
+      ? firstReviewed.completeness.nextCursor
+      : undefined;
+  if (!reviewedKnowledgeCursor) throw new Error("Expected a second reviewed Knowledge page");
   // Pending candidates in proportion to the history size, under one completed request.
   store.databaseHandle
     .prepare(
@@ -278,6 +337,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     summaryId: report.summary.id,
     historyKnowledgeId,
     candidateCursor,
+    reviewedKnowledgeCursor,
     close() {
       store.close();
       rmSync(base, { recursive: true, force: true });

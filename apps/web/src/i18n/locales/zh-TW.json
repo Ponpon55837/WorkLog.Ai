@@ -770,6 +770,7 @@
     "loadMoreFeedback": "載入更早的確認紀錄",
     "historyChangedReload": "開啟期間這份紀錄已變動，請關閉後重新開啟以載入其餘部分。",
     "loadMoreCandidates": "載入更多候選",
+    "loadMoreReviewedKnowledge": "載入更多 Knowledge",
     "candidatesChangedReload": "開啟期間這份清單已變動，請重新整理後再載入其餘部分。"
   },
   "labels": {

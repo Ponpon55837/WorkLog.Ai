@@ -40,7 +40,8 @@ function responder({ url, method }: StoreRequest): unknown {
   if (url.pathname === "/api/knowledge/candidates")
     return { outcome: "knowledge_candidates", items: [], openRequests: [], backlog: [] };
   if (url.pathname === "/api/session-decisions") return { outcome: "session_decisions", items: [], pendingCount: 0 };
-  if (url.pathname === "/api/agent-review-knowledge") return { outcome: "agent_reviewed_knowledge", items: [] };
+  if (url.pathname === "/api/agent-review-knowledge")
+    return { outcome: "agent_reviewed_knowledge", items: [], completeness: { state: "complete" }, total: 0 };
   return { outcome: "agent_review_overturned", itemKind: "decision" };
 }
 
@@ -228,6 +229,46 @@ describe("agent review store", () => {
       ).toBe(true),
     );
     expect(harness.count("/api/agent-review-knowledge")).toBe(2);
+  });
+
+  it("loads later pages of Agent-processed Knowledge by cursor and counts the total", async () => {
+    const reviewed = (id: string) => ({
+      knowledge: { id, projectId: "project-1", title: id },
+      verdict: "confirm",
+      reason: "Still holds.",
+      reviewedAt: "2026-10-01T00:00:00Z",
+      requestId: "review-1",
+    });
+    harness.setResponder((input) => {
+      if (input.url.pathname !== "/api/agent-review-knowledge") return responder(input);
+      return input.url.searchParams.get("cursor") === "next-1"
+        ? {
+            outcome: "agent_reviewed_knowledge",
+            items: [reviewed("k-2")],
+            completeness: { state: "complete" },
+            total: 2,
+          }
+        : {
+            outcome: "agent_reviewed_knowledge",
+            items: [reviewed("k-1")],
+            completeness: { state: "partial", reason: "page_limit", nextCursor: "next-1" },
+            total: 2,
+          };
+    });
+    const store = useAgentReviewStore();
+    store.setScope("project-1", "/work/orchard");
+    store.setActive(true);
+    store.setKnowledgeActive(true);
+    await vi.waitFor(() => expect(store.reviewedKnowledgeHasMore).toBe(true));
+    expect(store.reviewedKnowledgeTotal).toBe(2);
+    await store.loadMoreReviewedKnowledge();
+    expect(store.reviewedKnowledge.map((item) => item.knowledge.id)).toEqual(["k-1", "k-2"]);
+    expect(store.reviewedKnowledgeHasMore).toBe(false);
+    expect(
+      harness.calls
+        .find((call) => call.url.searchParams.get("cursor") === "next-1")
+        ?.url.searchParams.get("projectRoot"),
+    ).toBe("/work/orchard");
   });
 
   it("refreshes the Agent-processed Knowledge list after overturning Knowledge", async () => {

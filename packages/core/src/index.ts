@@ -3574,6 +3574,10 @@ export type OverturnAgentReviewResult =
 
 export interface AgentReviewedKnowledgeQuery {
   projectRoot?: string;
+  /** Page size, 1-200 (default 50). */
+  limit?: number;
+  /** `completeness.nextCursor` of the previous page of the same list. */
+  cursor?: string;
 }
 
 export interface AgentReviewedKnowledge {
@@ -3586,7 +3590,16 @@ export interface AgentReviewedKnowledge {
 }
 
 export type AgentReviewedKnowledgeListResult =
-  { outcome: "agent_reviewed_knowledge"; items: AgentReviewedKnowledge[] } | AgentReviewSkippedResult;
+  | {
+      outcome: "agent_reviewed_knowledge";
+      /** The standing verdict per Knowledge, latest first. */
+      items: AgentReviewedKnowledge[];
+      completeness: Completeness;
+      /** Every standing verdict the list holds, over all its pages. */
+      total: number;
+    }
+  | { outcome: "invalid_cursor"; reason: string }
+  | AgentReviewSkippedResult;
 
 export interface RelatedOutstandingItems {
   items: Array<{

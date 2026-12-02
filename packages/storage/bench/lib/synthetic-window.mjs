@@ -16,6 +16,7 @@ export const WINDOW_COUNTS = {
   historyFeedback: 121,
   pendingCandidates: 261,
   rejectedCandidates: 211,
+  reviewedKnowledge: 211,
 };
 
 const WIDGET_PATH = "src/special/widget.ts";
@@ -358,6 +359,25 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
         decided,
         "user",
       );
+    }
+
+    // Standing Agent confirmations on the window rules, in pairs of one decision time, each in its own request; the
+    // row IDs are inserted in order so the old rowid tie-break and the new ID tie-break agree.
+    const addReviewRequest = database.prepare(
+      `INSERT INTO agent_review_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
+       VALUES (?, ?, ?, 'completed', ?, ?, 1)`,
+    );
+    const addReviewItem = database.prepare(
+      `INSERT INTO agent_review_request_items
+         (id, request_id, project_id, item_kind, item_id, position, fingerprint, verdict, outcome, reason, decided_at)
+       VALUES (?, ?, ?, 'knowledge', ?, 0, 'window', 'confirm', 'applied', 'Still holds in the window.', ?)`,
+    );
+    for (let index = 0; index < WINDOW_COUNTS.reviewedKnowledge; index += 1) {
+      const key = `wrr-${String(index).padStart(4, "0")}`;
+      // Later than the store-written confirmation above, which the #662 case selects as the oldest one.
+      const decided = new Date(Date.UTC(2030, 0, 1) + Math.floor(index / 2) * 60_000).toISOString();
+      addReviewRequest.run(key, knowledgeProject.id, key, decided, decided);
+      addReviewItem.run(`${key}-item`, key, knowledgeProject.id, `wk-${index + 1}`, decided);
     }
     database.exec("COMMIT");
   } finally {

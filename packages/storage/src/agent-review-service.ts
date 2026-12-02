@@ -65,6 +65,7 @@ import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./know
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
+import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
@@ -156,15 +157,6 @@ type KnowledgeInDoubt = { row: KnowledgeRow; sessionCount: number };
 
 type CurrentRows = Omit<PendingRows, "items">;
 
-type ReviewedKnowledgeRow = {
-  item_id: string;
-  verdict: AgentReviewedKnowledge["verdict"];
-  reason: string;
-  decided_at: string;
-  request_id: string;
-  knowledge_id: string | null;
-};
-
 type Decided =
   | { outcome: AgentReviewItemOutcome; knowledgeId?: string; redactions?: RedactionSummary; conventionWithdrawn?: true }
   | { outcome: "knowledge_rejected"; knowledgeOutcome: string; knowledgeReason?: string };
@@ -202,7 +194,6 @@ const BODY_LIMIT = 2_000;
 const RATIONALE_LIMIT = 600;
 const KNOWLEDGE_REASON_LIMIT = 200;
 const LATER_SESSIONS_SHOWN = 5;
-const REVIEWED_KNOWLEDGE_LIMIT = 200;
 const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
   " laterSessions 的工作記錄，不可只因檔案改過就封存。理由要具體，證據不足的項目不提交，留給使用者。" +
@@ -515,20 +506,9 @@ export class AgentReviewService {
       if (!policy.allowed || !policy.project) return skippedByRoot(policy);
       projectId = policy.project.id;
     }
-    const rows = this.db
-      .prepare(
-        `SELECT i.item_id, i.verdict, i.reason, i.decided_at, i.request_id, i.knowledge_id
-         FROM agent_review_request_items i JOIN projects p ON p.id = i.project_id
-         WHERE p.status = 'tracked' AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL
-           ${projectId ? "AND i.project_id = ?" : ""}
-           AND NOT EXISTS (
-             SELECT 1 FROM agent_review_request_items later
-             WHERE later.project_id = i.project_id AND later.item_kind = 'knowledge' AND later.item_id = i.item_id
-               AND later.outcome = 'applied' AND later.overturned_at IS NULL
-               AND (later.decided_at > i.decided_at OR (later.decided_at = i.decided_at AND later.rowid > i.rowid)))
-         ORDER BY i.decided_at DESC, i.rowid DESC LIMIT ?`,
-      )
-      .all(...(projectId ? [projectId] : []), REVIEWED_KNOWLEDGE_LIMIT) as ReviewedKnowledgeRow[];
+    const page = readReviewedKnowledgePage(this.db, projectId, { cursor: input.cursor, limit: input.limit });
+    if ("outcome" in page) return page;
+    const rows = page.rows;
     const ids = [...new Set(rows.flatMap((row) => [row.item_id, ...(row.knowledge_id ? [row.knowledge_id] : [])]))];
     const knowledge = new Map(this.knowledgeRows(projectId, ids).map((row) => [row.id, row]));
     const reviewed = rows.filter((row) => knowledge.has(row.item_id));
@@ -548,6 +528,8 @@ export class AgentReviewService {
           ...(successor ? { successor: { id: successor.id, title: successor.title, status: successor.status } } : {}),
         };
       }),
+      completeness: page.completeness,
+      total: page.total,
     };
   }
 

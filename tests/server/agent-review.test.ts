@@ -271,8 +271,22 @@ describe("Agent review REST routes", () => {
       body: {
         outcome: "agent_reviewed_knowledge",
         items: [{ knowledge: { id: knowledgeId }, verdict: "confirm", reason: "Still true after the change." }],
+        completeness: { state: "complete" },
+        total: 1,
       },
     });
+    const paged = await requestJson<{ total: number }>(
+      handler,
+      `/api/agent-review-knowledge?projectRoot=${encodeURIComponent(root)}&limit=1`,
+    );
+    expect(paged).toMatchObject({ status: 200, body: { total: 1, items: { length: 1 } } });
+    const foreignCursor = await requestJson<{ outcome: string }>(
+      handler,
+      `/api/agent-review-knowledge?cursor=${encodeURIComponent("not-a-cursor")}`,
+    );
+    expect(foreignCursor).toMatchObject({ status: 200, body: { outcome: "invalid_cursor" } });
+    const noLimit = await requestJson<{ code: string }>(handler, "/api/agent-review-knowledge?limit=0");
+    expect(noLimit).toMatchObject({ status: 400, body: { code: "invalid_input" } });
 
     const overturned = await requestJson<{
       outcome: string;

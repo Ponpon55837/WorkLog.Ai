@@ -76,6 +76,15 @@ function walkCandidates(store, filter, groupOf) {
   };
 }
 
+function standingVerdictCount(db) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM agent_review_request_items i JOIN projects p ON p.id = i.project_id
+       WHERE p.status = 'tracked' AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL`,
+    )
+    .get().n;
+}
+
 function candidateCount(db, status) {
   return db
     .prepare(
@@ -310,6 +319,26 @@ const knowledgeCases = [
     "sequence",
     (db) => (candidateCount(db, "proposed") > 0 ? {} : undefined),
     (store) => walkCandidates(store, {}, (item) => item.createdAt),
+  ),
+  both(
+    "agentReview.reviewedKnowledge",
+    1,
+    "sequence",
+    (db) => (standingVerdictCount(db) > 0 ? {} : undefined),
+    (store) => {
+      const first = rows(store.listAgentReviewedKnowledge({ limit: 200 }));
+      const items = [...first.items];
+      for (let state = first.completeness; state?.state === "partial";) {
+        const next = rows(store.listAgentReviewedKnowledge({ limit: 200, cursor: state.nextCursor }));
+        items.push(...next.items);
+        state = next.completeness;
+      }
+      return {
+        ids: items.map((item) => item.knowledge.id),
+        groups: items.map((item) => item.reviewedAt),
+        ...(first.total === undefined ? {} : { facts: { total: first.total } }),
+      };
+    },
   ),
   // The old list ordered decided candidates by creation time and the new one by decision time, so only the set compares.
   both(

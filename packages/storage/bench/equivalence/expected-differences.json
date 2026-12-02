@@ -83,6 +83,20 @@
     },
     "phase": 1
   },
+  "agentReview.reviewedKnowledge": {
+    "allowed": ["old_dropped", "fact_corrected"],
+    "issue": "#659",
+    "why": "The old list returned only the newest 200 standing Agent verdicts on Knowledge; the new list walks by cursor and reports the exact total. Only W has Agent verdicts.",
+    "exact": {
+      "W": {
+        "old_dropped": 12,
+        "fact_corrected": 1
+      },
+      "S": {},
+      "M": {}
+    },
+    "phase": 1
+  },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],
     "issue": "#651",
