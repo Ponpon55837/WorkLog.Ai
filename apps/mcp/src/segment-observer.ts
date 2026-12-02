@@ -6,6 +6,19 @@ export interface ObservedSegmentStart {
   headCommit?: string;
 }
 
+/** @internal test-only. Only these reads mean an Agent is picking up new work; a write (including a closeout write after the previous task) never opens a segment. */
+export const SEGMENT_OPENING_TOOLS: ReadonlySet<string> = new Set([
+  "work_get_context",
+  "work_recall",
+  "work_search",
+  "work_get_file_history",
+  "work_get_project_status",
+]);
+
+export function opensSegment(tool: string): boolean {
+  return SEGMENT_OPENING_TOOLS.has(tool);
+}
+
 /** Oldest project is dropped first so a long-lived process stays bounded. */
 const MAX_OBSERVED_PROJECTS = 64;
 

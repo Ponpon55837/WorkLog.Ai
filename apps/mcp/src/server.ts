@@ -125,7 +125,7 @@ import {
   type FinalizeInput,
 } from "./finalize-observation.js";
 import { parseMcpInput } from "./input.js";
-import { SegmentObserver, type ObservedSegmentStart } from "./segment-observer.js";
+import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import {
@@ -638,7 +638,7 @@ export function createWorkIntelligenceMcpServer(
           const segmentStart = isFinalize && observedRoot ? segmentObserver.peek(observedRoot) : undefined;
           const observedStartedAt =
             segmentStart && !finalizeInput.startedAt && !finalizeInput.completedAt ? segmentStart : undefined;
-          if (observedRoot && !isFinalize) {
+          if (observedRoot && !isFinalize && opensSegment(name)) {
             const root = observedRoot;
             segmentObserver.record(root, name, () => store.observeHeadCommit(root));
           }
