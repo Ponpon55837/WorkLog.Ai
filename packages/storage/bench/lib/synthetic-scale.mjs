@@ -92,7 +92,7 @@ function drawPaths(random, count) {
   return [...chosen].map(pathAt);
 }
 
-function copier(database, table, template, overrides = {}) {
+export function copier(database, table, template, overrides = {}) {
   const columns = Object.keys(template);
   const insert = database.prepare(
     `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -103,7 +103,7 @@ function copier(database, table, template, overrides = {}) {
   };
 }
 
-function templateRow(database, sql, ...parameters) {
+export function templateRow(database, sql, ...parameters) {
   const row = database.prepare(sql).get(...parameters);
   if (!row) throw new Error(`Missing template row for: ${sql}`);
   return { ...row };

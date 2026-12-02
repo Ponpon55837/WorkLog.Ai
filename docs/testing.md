@@ -388,6 +388,8 @@ node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>
 
 `--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。
 
+W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置產生：單一頁面 60 個版本、2,001 筆含 appliesTo 的 Knowledge（最舊一筆是唯一符合 `src/special/widget.ts` 的）、50 個 Session 共用同樣 18 個檔案加一條 Session 連結、51 個 Session 的專案（最舊的中繼 Session 連接兩個檔案）、兩個路徑與次數與時間完全相同的專案（hotspot 平手）、120 筆待辦。`truth.mjs` 只用唯讀 SQL 從資料表算出「資料實際上有什麼」；分支與舊路徑都沒轉換時，這些列會顯示為 `both_missed`／`both_duplicated`（版本 10、appliesTo 1、overlap 1、圖邊 591、路徑 1、hotspot 重複 2、全選 1）。
+
 單元測試：`tests/storage/equivalence-classify.test.ts`（分類器、ledger 判定、輸出器只接受案例名稱與整數）。
 
 ## 檢索品質回歸門檻

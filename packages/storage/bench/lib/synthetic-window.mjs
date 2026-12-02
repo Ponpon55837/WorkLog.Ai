@@ -1,0 +1,210 @@
+import { mkdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { copier, templateRow } from "./synthetic-scale.mjs";
+
+export const WINDOW_COUNTS = {
+  versions: 60,
+  appliesToKnowledge: 2_001,
+  graphSessions: 50,
+  graphFiles: 18,
+  pathSessions: 51,
+  pendingItems: 120,
+};
+
+const WIDGET_PATH = "src/special/widget.ts";
+const BASE_MS = Date.parse("2026-01-01T00:00:00.000Z");
+const TIE_DAY = "2026-11-20";
+
+function workSummary(nextSteps = []) {
+  return {
+    outcomes: ["Window fixture outcome"],
+    scope: ["src"],
+    decisions: [],
+    verification: ["pnpm test passed"],
+    nextSteps,
+  };
+}
+
+/**
+ * A small deterministic database in which every fixed read window is exceeded by a known amount (docs/testing.md).
+ * It is generated with the base build, so its schema is the base schema.
+ */
+export async function generateWindowDatabase({ directory, repositoryRoot, log = () => {} }) {
+  const { WorkIntelligenceStore } = await import(
+    pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
+  );
+  mkdirSync(directory, { recursive: true });
+  const databasePath = join(directory, "window.sqlite");
+  const store = new WorkIntelligenceStore(databasePath);
+
+  const project = (name) => {
+    const root = join(directory, name);
+    mkdirSync(root, { recursive: true });
+    const record = store.addProject(`Window ${name}`, root);
+    store.updateProject(record.id, { status: "tracked" });
+    return { id: record.id, root };
+  };
+  const finalize = (owner, key, { title, completedAt, files, nextSteps }) => {
+    const result = store.finalizeSession({
+      projectRoot: owner.root,
+      idempotencyKey: key,
+      title,
+      summary: `Window fixture Session ${key}.`,
+      completedAt,
+      workSummary: workSummary(nextSteps),
+      changedFiles: files,
+      verification: { status: "passed", summary: "synthetic" },
+      events: [{ type: "execution", summary: "Step", occurredAt: completedAt }],
+    });
+    if (result.outcome !== "finalized") throw new Error(`Could not finalize ${key}.`);
+    return result.session.id;
+  };
+  const at = (days, hours = 0) => new Date(BASE_MS + days * 86_400_000 + hours * 3_600_000).toISOString();
+
+  const knowledgeProject = project("knowledge");
+  const knowledgeSessions = [0, 1, 2].map((index) =>
+    finalize(knowledgeProject, `k-${index}`, {
+      title: `Knowledge project Session ${index}`,
+      completedAt: at(40, index),
+      files: [`src/knowledge/file-${index}.ts`],
+    }),
+  );
+  const seeded = store.recordKnowledge({
+    projectRoot: knowledgeProject.root,
+    idempotencyKey: "window-template-knowledge",
+    kind: "gotcha",
+    title: "Window template knowledge",
+    body: "Window template knowledge body.",
+    appliesTo: ["src/template/seed.ts"],
+  });
+  if (seeded.outcome !== "knowledge_recorded") throw new Error("Could not seed Knowledge.");
+
+  const graphProject = project("graph");
+  const graphFiles = Array.from({ length: WINDOW_COUNTS.graphFiles }, (_, index) => `src/graph/file-${index}.ts`);
+  const graphSessions = Array.from({ length: WINDOW_COUNTS.graphSessions }, (_, index) =>
+    finalize(graphProject, `g-${index}`, {
+      title: `Graph Session ${index}`,
+      completedAt: at(60, index),
+      files: graphFiles,
+    }),
+  );
+  const link = store.linkSessions({
+    sessionId: graphSessions[1],
+    relatedSessionId: graphSessions[0],
+    relation: "related",
+    linked: true,
+  });
+  if (link.outcome !== "session_link_updated") throw new Error("Could not save the Session link.");
+
+  const pathProject = project("path");
+  const relayFiles = Array.from({ length: WINDOW_COUNTS.graphFiles }, (_, index) => `src/relay/file-${index}.ts`);
+  finalize(pathProject, "p-relay", {
+    title: "Relay Session",
+    completedAt: at(90),
+    files: ["src/relay/x.ts", "src/relay/y.ts"],
+  });
+  for (let index = 0; index < WINDOW_COUNTS.pathSessions - 1; index += 1)
+    finalize(pathProject, `p-${index}`, {
+      title: `Path Session ${index}`,
+      completedAt: at(91, index),
+      files: relayFiles,
+    });
+
+  for (const name of ["tie-a", "tie-b"]) {
+    const owner = project(name);
+    [10, 11].forEach((hour, index) =>
+      finalize(owner, `${name}-${index}`, {
+        title: `Tie Session ${index}`,
+        completedAt: `${TIE_DAY}T${hour}:00:00.000Z`,
+        files: ["src/tie/shared.ts"],
+      }),
+    );
+  }
+
+  const pageProject = project("versions");
+  const pageSession = finalize(pageProject, "v-0", {
+    title: "Page project Session",
+    completedAt: at(120),
+    files: ["src/page/file.ts"],
+  });
+  store.requestKnowledgePageUpdate({ projectRoot: pageProject.root, slug: "architecture" });
+  const saved = store.saveKnowledgePage({
+    projectRoot: pageProject.root,
+    slug: "architecture",
+    idempotencyKey: "window-page",
+    sections: [{ heading: "Window", content: "Window page content.", sourceSessionIds: [pageSession] }],
+  });
+  if (saved.outcome !== "knowledge_page_saved") throw new Error("Could not seed the page.");
+
+  const pendingProject = project("pending");
+  finalize(pendingProject, "o-0", {
+    title: "Pending project Session",
+    completedAt: at(130),
+    files: ["src/pending/file.ts"],
+    nextSteps: ["Pending step 0"],
+  });
+  store.close();
+  log("window projects seeded");
+
+  const database = new DatabaseSync(databasePath);
+  database.exec("PRAGMA synchronous = OFF");
+  try {
+    database.exec("BEGIN");
+    const knowledgeTemplate = templateRow(
+      database,
+      "SELECT * FROM knowledge WHERE project_id = ? AND idempotency_key = 'window-template-knowledge'",
+      knowledgeProject.id,
+    );
+    const addKnowledge = copier(database, "knowledge", knowledgeTemplate);
+    const total = WINDOW_COUNTS.appliesToKnowledge - 1;
+    for (let index = 0; index < total; index += 1) {
+      const widget = index === 0;
+      const stamp = widget ? "2020-01-01T00:00:00.000Z" : new Date(BASE_MS + index * 1000).toISOString();
+      addKnowledge({
+        id: `wk-${index}`,
+        idempotency_key: `wk-${index}`,
+        title: widget ? "Widget registry refresh rule" : `Window rule ${index}`,
+        body: widget
+          ? "Refresh the widget registry whenever the schema changes because the registry caches parsed fields."
+          : `Window rule body ${index}.`,
+        created_at: stamp,
+        updated_at: stamp,
+        applies_to_json: JSON.stringify([widget ? WIDGET_PATH : `src/other/file-${index}.ts`]),
+        session_id: knowledgeSessions[index % knowledgeSessions.length],
+      });
+    }
+
+    const page = templateRow(database, "SELECT * FROM knowledge_pages WHERE project_id = ?", pageProject.id);
+    const versionTemplate = templateRow(database, "SELECT * FROM knowledge_page_versions WHERE page_id = ?", page.id);
+    const addVersion = copier(database, "knowledge_page_versions", versionTemplate);
+    for (let version = 2; version <= WINDOW_COUNTS.versions; version += 1) {
+      addVersion({
+        id: `wpv-${version}`,
+        page_id: page.id,
+        version,
+        idempotency_key: null,
+        created_at: new Date(BASE_MS + version * 3_600_000).toISOString(),
+      });
+    }
+    database.prepare("UPDATE knowledge_pages SET version = ? WHERE id = ?").run(WINDOW_COUNTS.versions, page.id);
+
+    const itemTemplate = templateRow(
+      database,
+      "SELECT * FROM outstanding_items WHERE project_id = ?",
+      pendingProject.id,
+    );
+    const addItem = copier(database, "outstanding_items", itemTemplate);
+    for (let index = 1; index < WINDOW_COUNTS.pendingItems; index += 1)
+      addItem({ id: `woi-${index}`, position: index, text: `Pending step ${index}`, status: "pending" });
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
+
+  const reopened = new WorkIntelligenceStore(databasePath);
+  reopened.syncSearchIndex();
+  log("window database ready");
+  return { store: reopened, databasePath, stats: { fileBytes: statSync(databasePath).size } };
+}

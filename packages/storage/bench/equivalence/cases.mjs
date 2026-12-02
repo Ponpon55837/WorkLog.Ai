@@ -1,3 +1,4 @@
+import { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS, TRUTH } from "./truth.mjs";
 import {
   appliesToTarget,
   duplicateTarget,
@@ -179,8 +180,9 @@ function graphProjection(store, input) {
   let cursor;
   for (let pages = 0; pages < GRAPH_MAX_PAGES; pages += 1) {
     const result = rows(store.getGraph({ projectId: input.projectId, pageSize: GRAPH_PAGE_SIZE, cursor }));
-    for (const node of result.nodes) nodes.add(`n:${node.id}`);
-    for (const edge of result.edges) edges.add(`e:${edge.kind}|${edge.from}|${edge.to}`);
+    for (const node of result.nodes) if (GRAPH_NODE_KINDS.includes(node.kind)) nodes.add(`n:${node.id}`);
+    for (const edge of result.edges)
+      if (GRAPH_EDGE_KINDS.includes(edge.kind)) edges.add(`e:${edge.kind}|${edge.from}|${edge.to}`);
     if (!result.nextCursor) break;
     cursor = result.nextCursor;
   }
@@ -294,14 +296,14 @@ const appliesToCases = [
   both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
     return {
-      ids: result.knowledge.map((item) => item.id),
+      ids: result.knowledge.map((item) => item.id).filter((id) => id === input.knowledgeId),
       facts: { partial: result.appliesToScanTruncated ? 1 : 0 },
     };
   }),
   both("knowledge.appliesTo (recall)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.recall({ projectRoot: input.root, paths: [input.path], limit: 8 }));
     return {
-      ids: result.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+      ids: result.hits.filter((hit) => hit.type === "knowledge" && hit.id === input.knowledgeId).map((hit) => hit.id),
       facts: { knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1 },
     };
   }),
@@ -309,14 +311,14 @@ const appliesToCases = [
     const result = rows(store.getContext(input.root, { paths: [input.path] }));
     const items = result.relevant?.knowledge ?? [];
     return {
-      ids: items.map((entry) => (entry.item ?? entry).id),
+      ids: items.map((entry) => (entry.item ?? entry).id).filter((id) => id === input.knowledgeId),
       facts: { knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1 },
     };
   }),
   both("knowledge.appliesTo (search)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.searchKnowledgeForAgent({ projectRoot: input.root, q: input.path, limit: 20 }));
     return {
-      ids: result.items.map((item) => item.id),
+      ids: result.items.map((item) => item.id).filter((id) => id === input.knowledgeId),
       facts: { partial: result.appliesToScanTruncated ? 1 : 0, match: MATCH[result.match ?? "none"] ?? -1 },
     };
   }),
@@ -540,7 +542,7 @@ const selectAllCase = both(
   },
 );
 
-export const CASES = [
+const RAW_CASES = [
   ...sessionListCases,
   ...outstandingCases,
   ...knowledgeCases,
@@ -552,3 +554,5 @@ export const CASES = [
   overlapCase,
   selectAllCase,
 ];
+
+export const CASES = RAW_CASES.map((entry) => (TRUTH[entry.name] ? { ...entry, truth: TRUTH[entry.name] } : entry));

@@ -1,1 +1,142 @@
-export {};
+/**
+ * What the data says, computed from the tables with plain SQL (a read-only handle) and no store code.
+ * Each function takes the case input and returns a projection with the same ids as the case's own projection.
+ */
+const GRAPH_NODE_KINDS = ["project", "session", "file"];
+const GRAPH_EDGE_KINDS = ["contains", "changed_file", "session_link"];
+const HOTSPOT_LIMIT = 20;
+
+function liveSessions(db, projectId) {
+  return db
+    .prepare("SELECT id, changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL ORDER BY id ASC")
+    .all(projectId);
+}
+
+function changedFiles(json) {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function graphTruth(db, input) {
+  const sessions = liveSessions(db, input.projectId);
+  const nodes = new Set([`n:project:${input.projectId}`]);
+  const edges = new Set();
+  const live = new Set(sessions.map((session) => session.id));
+  for (const session of sessions) {
+    nodes.add(`n:session:${session.id}`);
+    edges.add(`e:contains|project:${input.projectId}|session:${session.id}`);
+    for (const file of new Set(changedFiles(session.changed_files_json))) {
+      nodes.add(`n:file:${input.projectId}:${file}`);
+      edges.add(`e:changed_file|session:${session.id}|file:${input.projectId}:${file}`);
+    }
+  }
+  for (const link of db.prepare("SELECT session_id, related_session_id FROM session_links").all()) {
+    if (live.has(link.session_id) && live.has(link.related_session_id))
+      edges.add(`e:session_link|session:${link.related_session_id}|session:${link.session_id}`);
+  }
+  return { ids: [...nodes, ...edges] };
+}
+
+function graphPathTruth(db, input) {
+  const sessions = liveSessions(db, input.projectId);
+  const files = new Set();
+  for (const session of sessions)
+    for (const file of changedFiles(session.changed_files_json)) files.add(`file:${input.projectId}:${file}`);
+  return { ids: files.has(input.from) && files.has(input.to) ? [`path:${input.from}|${input.to}`] : [] };
+}
+
+function hotspotTruth(groupBy) {
+  return (db, input) => {
+    const filters = [];
+    const parameters = [];
+    if (input.from) {
+      filters.push("substr(s.completed_at, 1, 10) >= ?");
+      parameters.push(input.from);
+    }
+    if (input.to) {
+      filters.push("substr(s.completed_at, 1, 10) <= ?");
+      parameters.push(input.to);
+    }
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT sp.project_id AS projectId, sp.path AS path, s.id AS sessionId, s.completed_at AS completedAt,
+                COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
+         FROM search_paths sp JOIN sessions s ON s.id = sp.doc_id JOIN projects p ON p.id = sp.project_id
+         WHERE sp.doc_type = 'session' AND sp.weight >= 1 AND p.status = 'tracked' AND s.voided_at IS NULL
+           ${filters.map((filter) => `AND ${filter}`).join(" ")}`,
+      )
+      .all(...parameters);
+    const groups = new Map();
+    const seen = new Set();
+    for (const row of rows) {
+      const slash = row.path.lastIndexOf("/");
+      const key = groupBy === "directory" ? (slash > 0 ? row.path.slice(0, slash).replace(/\/+$/, "") : ".") : row.path;
+      const id = `${row.projectId}\n${key}`;
+      if (seen.has(`${id}\n${row.sessionId}`)) continue;
+      seen.add(`${id}\n${row.sessionId}`);
+      const group = groups.get(id) ?? {
+        id,
+        projectId: row.projectId,
+        path: key,
+        count: 0,
+        failed: 0,
+        notRun: 0,
+        last: "",
+      };
+      group.count += 1;
+      group.failed += row.status === "failed" ? 1 : 0;
+      group.notRun += row.status === "not_run" ? 1 : 0;
+      if (row.completedAt > group.last) group.last = row.completedAt;
+      groups.set(id, group);
+    }
+    const compare = (a, b) =>
+      b.count - a.count ||
+      b.failed - a.failed ||
+      (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) ||
+      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
+      (a.projectId < b.projectId ? -1 : a.projectId > b.projectId ? 1 : 0);
+    const top = [...groups.values()].sort(compare).slice(0, HOTSPOT_LIMIT);
+    return {
+      ids: top.map((group) => `${group.projectId}\n${group.path.toLowerCase()}`),
+      groups: top.map((group) => `${group.count}|${group.failed}|${group.notRun}|${group.last}`),
+    };
+  };
+}
+
+const target = (db, input) => ({ ids: [input.knowledgeId] });
+
+export const TRUTH = {
+  "knowledgePage.versions": (db, input) => {
+    const ids = db
+      .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? ORDER BY version ASC")
+      .all(input.pageId)
+      .map((row) => row.id);
+    return { ids, facts: { versionCount: ids.length } };
+  },
+  "graph (first page to last page)": graphTruth,
+  "graph (path search)": graphPathTruth,
+  "hotspots (all time)": hotspotTruth("path"),
+  "hotspots (date range)": hotspotTruth("path"),
+  "hotspots (directory)": hotspotTruth("directory"),
+  "knowledge.appliesTo (file history)": target,
+  "knowledge.appliesTo (recall)": target,
+  "knowledge.appliesTo (getContext)": target,
+  "knowledge.appliesTo (search)": target,
+  "candidates.overlap": target,
+  "outstanding.selectAll": (db, input) => ({
+    ids: db
+      .prepare(
+        `SELECT i.id FROM outstanding_items i JOIN sessions s ON s.id = i.source_session_id
+         WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL AND i.id <> ? ORDER BY i.id ASC`,
+      )
+      .all(input.projectId, input.injectedId)
+      .map((row) => row.id),
+    facts: { injected: 1 },
+  }),
+};
+
+export { GRAPH_EDGE_KINDS, GRAPH_NODE_KINDS };

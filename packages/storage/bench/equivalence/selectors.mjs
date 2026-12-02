@@ -156,18 +156,26 @@ export function fileHistoryPaths(db, projectId) {
   return hot && cold ? { hot: hot.path, cold: cold.path } : undefined;
 }
 
-/** The path of the oldest active Knowledge with a literal (non-glob) appliesTo entry in the largest Knowledge project. */
+/**
+ * The path of the oldest active Knowledge with a literal (non-glob) appliesTo entry in the largest Knowledge project,
+ * preferring a path that at most 3 active Knowledge claim, so a display cap cannot hide the target.
+ */
 export function appliesToTarget(db) {
   const project = largestKnowledgeProject(db);
   if (!project) return undefined;
-  const row = db
+  const candidates = db
     .prepare(
       `SELECT k.id, j.value AS path FROM knowledge k, json_each(k.applies_to_json) j
        WHERE k.project_id = ? AND k.status = 'active' AND json_valid(k.applies_to_json)
          AND j.type = 'text' AND j.value NOT LIKE '%*%'
-       ORDER BY k.updated_at ASC, k.id ASC, j.key ASC LIMIT 1`,
+       ORDER BY k.updated_at ASC, k.id ASC, j.key ASC LIMIT 50`,
     )
-    .get(project.id);
+    .all(project.id);
+  const claims = db.prepare(
+    `SELECT COUNT(*) AS n FROM knowledge k, json_each(k.applies_to_json) j
+     WHERE k.project_id = ? AND k.status = 'active' AND json_valid(k.applies_to_json) AND j.value = ?`,
+  );
+  const row = candidates.find((candidate) => claims.get(project.id, candidate.path).n <= 3) ?? candidates[0];
   return row ? { projectId: project.id, root: project.root, path: row.path, knowledgeId: row.id } : undefined;
 }
 
