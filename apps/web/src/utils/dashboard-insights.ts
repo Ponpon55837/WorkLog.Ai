@@ -13,8 +13,11 @@ export interface DashboardInsights {
 }
 
 /** Uses full-period SQL aggregates, never the bounded source list or daily trends. */
-export function dashboardInsights(report: Pick<WorkReport, "totals" | "comparison" | "projects">): DashboardInsights {
+export function dashboardInsights(
+  report: Pick<WorkReport, "totals" | "comparison" | "projects" | "inProgress">,
+): DashboardInsights {
   const v = report.totals.verification;
+  const inProgress = report.inProgress.total;
   let top: WorkReport["projects"][number] | undefined;
   for (const project of report.projects) {
     if (
@@ -25,13 +28,7 @@ export function dashboardInsights(report: Pick<WorkReport, "totals" | "compariso
       top = project;
   }
   const verification =
-    v.failed > 0
-      ? "failed"
-      : v.in_progress > 0
-        ? "in_progress"
-        : v.not_supplied + v.not_run > 0
-          ? "incomplete"
-          : "passed";
+    v.failed > 0 ? "failed" : inProgress > 0 ? "in_progress" : v.not_supplied + v.not_run > 0 ? "incomplete" : "passed";
   return {
     sessions: report.totals.sessions,
     delta: report.comparison.sessions.delta,
@@ -45,7 +42,7 @@ export function dashboardInsights(report: Pick<WorkReport, "totals" | "compariso
           }
         : null,
     verification,
-    count: verification === "failed" ? v.failed : verification === "in_progress" ? v.in_progress : v.passed,
+    count: verification === "failed" ? v.failed : verification === "in_progress" ? inProgress : v.passed,
     notSupplied: v.not_supplied,
     notRun: v.not_run,
     passedWithGaps: report.totals.passedWithGaps,

@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.22] - 2026-12-02
+
+[繁體中文更新說明](docs/releases/1.7.22.md).
+
+### Fixed
+
+- Start records (a Session saved with `verification.status: "in_progress"` and later completed in place with the same `idempotencyKey`) are no longer reported as completed work (#606). Reports filtered only by `completed_at`, so a day whose only Session was a start record reported "完成 1 個 Session", one time slot, and `totals.verification.in_progress: 1`. The report totals, per-project counts, events, verification split, previous-period comparison, trends, time slots, the Session list, the spanning lists, the report synthesis request source snapshot (`listReportIds`) and the Agent autonomous decision counts now exclude Sessions whose verification is `in_progress`; a missing or unparseable verification counts as not in progress. The filter is applied in SQL, so the 200-Session list and its truncation flags stay accurate. `WorkReport.inProgress` (`{ total, sessions }`, up to 20 Sessions, same period and project scope, voided Sessions excluded) lists them separately; `totals.verification.in_progress` stays but is always 0, and the "Verification 進行中" risk entry is gone. `periodSummary` appends "另有 N 筆進行中的工作記錄，未計入完成。" when `inProgress.total` is above 0. The Markdown export has an "進行中（未計入完成）" section and no longer has the "In progress" verification row, the Agent view passes `inProgress` through, and the Web report adds an "進行中（未計入完成）" group next to the cross-period work and reads the dashboard in-progress counts from `inProgress.total`. A report synthesis request saved before this change keeps its stored `source_session_ids_json`, but `work_get_report_context` and `work_save_report_summary` now treat a source as unavailable while it is in progress, or when it was completed in place after the request (`completed_at` and `updated_at` both later than `requested_at`); it appears in `coverage.unavailableSessions` and truncation, and a summary can no longer cite it. Limit: completing a start record with `work_update_session_metadata` without `completedAtNow` keeps `completed_at` at the start time, so it counts on the start day. No schema change (schema stays 46) and no migration.
+
 ## [1.7.21] - 2026-12-01
 
 [繁體中文更新說明](docs/releases/1.7.21.md).

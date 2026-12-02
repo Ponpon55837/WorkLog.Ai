@@ -111,7 +111,6 @@ export class ReportBuilder {
       "| Passed | " + report.totals.verification.passed + " |",
       ...(report.totals.passedWithGaps > 0 ? ["| Passed（部分驗證） | " + report.totals.passedWithGaps + " |"] : []),
       "| Failed | " + report.totals.verification.failed + " |",
-      "| In progress | " + report.totals.verification.in_progress + " |",
       "| Not run | " + report.totals.verification.not_run + " |",
       "| Not supplied | " + report.totals.verification.not_supplied + " |",
       "",
@@ -149,6 +148,23 @@ export class ReportBuilder {
             decision.occurredAt +
             "）",
         );
+      }
+      lines.push("");
+    }
+
+    if (report.inProgress.total > 0) {
+      lines.push(
+        "## 進行中（未計入完成）",
+        "",
+        "這些是尚未完成的工作記錄（verification 為 in_progress），不計入上方的完成數字。",
+        "",
+      );
+      for (const item of report.inProgress.sessions) {
+        const started = item.startedAt ? "開始 " + item.startedAt + "，" : "";
+        lines.push("- " + markdownInline(item.title) + "（" + started + "更新 " + item.updatedAt + "）");
+      }
+      if (report.inProgress.total > report.inProgress.sessions.length) {
+        lines.push("- 另有 " + (report.inProgress.total - report.inProgress.sessions.length) + " 筆未列出");
       }
       lines.push("");
     }

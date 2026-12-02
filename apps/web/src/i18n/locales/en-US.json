@@ -1359,6 +1359,7 @@
     "eventsThatDay": "Events that day",
     "existingReportsAndPastVersions": "Existing reports and past versions are kept.",
     "filterEvidenceKind": "Filter Evidence kind",
+    "inProgressNotCounted": "In progress (not counted as completed)",
     "keyOutcomes": "Key outcomes",
     "loadAReportBeforeExporting": "Load a report before exporting.",
     "loadingTheWorkReport": "Loading the work report…",

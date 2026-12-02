@@ -7,8 +7,9 @@ const report = {
     changedFiles: 0,
     changedFilesOversizedSessions: 0,
     passedWithGaps: 0,
-    verification: { passed: 400, failed: 1, in_progress: 10, not_run: 40, not_supplied: 49 },
+    verification: { passed: 400, failed: 1, in_progress: 0, not_run: 40, not_supplied: 49 },
   },
+  inProgress: { total: 10, sessions: [] },
   comparison: {
     sessions: { current: 500, previous: 0, delta: 500, direction: "up" as const },
     events: { current: 0, previous: 0, delta: 0, direction: "flat" as const },
@@ -31,7 +32,8 @@ describe("weekly insights", () => {
     const next = structuredClone(report);
     next.totals.verification.failed = 0;
     expect(dashboardInsights(next).verification).toBe("in_progress");
-    next.totals.verification.in_progress = 0;
+    expect(dashboardInsights(next)).toMatchObject({ verification: "in_progress", count: 10 });
+    next.inProgress.total = 0;
     expect(dashboardInsights(next)).toMatchObject({ verification: "incomplete", notSupplied: 49, notRun: 40 });
     next.totals.verification.not_supplied = 0;
     next.totals.verification.not_run = 0;

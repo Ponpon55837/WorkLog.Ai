@@ -28,7 +28,7 @@ const verificationCounts = computed(() => ({
   passed: report.totals.verification.passed,
   passedWithGaps: report.totals.passedWithGaps,
   failed: report.totals.verification.failed,
-  inProgress: report.totals.verification.in_progress,
+  inProgress: report.inProgress.total,
   notRun: report.totals.verification.not_run,
   notSupplied: report.totals.verification.not_supplied,
 }));
@@ -66,6 +66,16 @@ const spanningGroups = computed(() => {
           project: project(item),
           completed: formatDate(item.completedAt),
           updated: formatDate(item.updatedAt),
+        }),
+    },
+    {
+      key: "inProgress",
+      title: t("reports.inProgressNotCounted"),
+      items: report.inProgress.sessions,
+      meta: (item: ReportSpanningSession) =>
+        t("reports.started", {
+          project: project(item),
+          started: formatDate(item.startedAt ?? item.completedAt),
         }),
     },
   ];

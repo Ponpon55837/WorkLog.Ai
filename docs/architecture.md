@@ -149,6 +149,8 @@ MCP runtime identity 以根目錄版本與 MCP、core、project-policy、schema�
 
 每個 MCP process 在設定目錄（`configDirectory()`，與 `agent-observations.json` 同一處）的 `mcp-runtime/<scope>/` 下，以安裝根目錄雜湊（真實路徑，Windows 不分大小寫與分隔符、8.3 短名）作 scope，原子更新一份獨立 heartbeat lease；正常退出刪除自己的 lease，崩潰或強制終止的 lease 由 TTL 忽略。MCP read operations 直接比較該程序的 startup fingerprint 與磁碟建置；`pnpm check` 與 `/api/system/status` 則掃描並彙總同一組 leases，再與磁碟建置比對。registry 不可讀寫或建置身份未知時都回報未知；任一活躍舊 lease 都要求重新連線。舊版（1.6.59 以前）放在 OS 暫存目錄的 lease 在過渡期仍會被讀取（1.8.0 移除）。MCP 把自己的 lease scope、目錄是否可寫與失敗原因寫進 `agent-observations.json` 的選用欄位 `lease`（不含路徑，版本仍為 1，舊版 App 讀取不受影響）；Web 系統狀態與診斷摘要據此說明連線數為 0 的原因（範圍不同、目錄不可寫、Agent 已斷線）。projectRoot 只用於查詢專案 policy，不用來定位 MCP 安裝。
 
+報告完成規則：報告、趨勢、時段、期間比較、報告來源快照（`report_synthesis_requests.source_session_ids_json`）與 Agent 自主決策統計只計 verification 不是 `in_progress` 的 Session，條件由 `session-repository.ts` 的 `SESSION_NOT_IN_PROGRESS_SQL` 在 SQL 內套用（缺少或無法解析的 verification 視為未進行中）。開工記錄另列在報告的 `inProgress`。已保存的舊請求不改寫來源清單，讀取 context 與儲存摘要時排除仍在進行中、或請求建立後才原地完成（`completed_at` 與 `updated_at` 都晚於 `requested_at`）的來源，並以 `coverage.unavailableSessions` 回報。
+
 日期邊界：timestamp 一律以 UTC ISO 保存；報告區間、趨勢分桶與 `from`／`to` 篩選把日曆日期換算成 server 所在系統時區的當地午夜，所以凌晨完成的工作會算在使用者看到的那一天。Session 列表與 Knowledge 搜尋的關鍵字中，`%`、`_`、`\` 照字面比對。
 
 標題、主摘要、五段 workSummary 與 verification 可以由 Agent（MCP）或 Web UI（Session 面板「編輯 Session」）就地更新，都會留下紀錄（標題的原值記成 `note` 事件，verification 的前後值與來源記在 `session_verification_updates`）；Session 與 Evidence 可作廢／還原（`void_audit`），已作廢的 Session 可由使用者在 Web 永久刪除；changed files、events 與 evidence 內容在 UI 維持唯讀。

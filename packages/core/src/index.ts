@@ -1287,6 +1287,11 @@ export interface ReportSpanningSessions {
   updatedInPeriod: ReportSpanningSession[];
 }
 
+export interface ReportInProgressSessions {
+  total: number;
+  sessions: ReportSpanningSession[];
+}
+
 export interface WorkReport {
   outcome: "report";
   period: WorkReportPeriod;
@@ -1309,6 +1314,7 @@ export interface WorkReport {
     events: number;
     changedFiles: number;
     changedFilesOversizedSessions: number;
+    /** The in_progress count is always 0: start records are listed under `inProgress`. */
     verification: Record<ReportVerificationStatus, number>;
     /** Sessions counted under passed that list verification gaps. */
     passedWithGaps: number;
@@ -1327,6 +1333,8 @@ export interface WorkReport {
   /** Six slots for a day report, counted over every Session of the day; empty for other periods. */
   timeSlots: ReportTimeSlot[];
   spanning: ReportSpanningSessions;
+  /** Start records (verification in_progress) of the period; they are not counted as completed work. */
+  inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
   evidencePageInfo: PageInfo;
 }

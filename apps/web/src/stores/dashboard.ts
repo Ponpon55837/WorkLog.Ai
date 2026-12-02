@@ -63,7 +63,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
       passed: totals?.verification.passed ?? 0,
       passedWithGaps: totals?.passedWithGaps ?? 0,
       failed: totals?.verification.failed ?? 0,
-      inProgress: totals?.verification.in_progress ?? 0,
+      inProgress: weekReport.value?.inProgress.total ?? 0,
       notRun: totals?.verification.not_run ?? 0,
       notSupplied: totals?.verification.not_supplied ?? 0,
     };

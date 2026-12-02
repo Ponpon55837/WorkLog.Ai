@@ -4,6 +4,7 @@ import type {
   ReportEvidenceKind,
   ReportExportFormat,
   ReportExportResult,
+  ReportInProgressSessions,
   ReportPeriod,
   ReportQueryResult,
   ReportRange,
@@ -22,7 +23,7 @@ import { createPageInfo } from "./pagination.js";
 import { buildSourceReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import { nextCalendarDate, type SessionListOptions } from "./session-repository.js";
+import { nextCalendarDate, SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
 import {
   buildReportTimeSlots,
   buildReportTrends,
@@ -88,6 +89,19 @@ type ReportTimelineQueryRow = { completed_at: string; events: number };
 
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_PENDING_DECISION_LIMIT = 20;
+const REPORT_IN_PROGRESS_LIMIT = 20;
+const REPORT_VERIFICATION_JSON = "CASE WHEN json_valid(s.verification_json) THEN s.verification_json END";
+
+function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSession {
+  return {
+    id: session.id,
+    title: session.title,
+    ...(session.projectName ? { projectName: session.projectName } : {}),
+    ...(session.startedAt ? { startedAt: session.startedAt } : {}),
+    completedAt: session.completedAt,
+    updatedAt: session.updatedAt,
+  };
+}
 
 export class ReportReadService {
   private readonly reportBuilder = new ReportBuilder();
@@ -111,33 +125,46 @@ export class ReportReadService {
     projectId: string | undefined,
   ): ReportSpanningSessions {
     const limit = 20;
-    const digest = (session: WorkSessionRecord): ReportSpanningSession => ({
-      id: session.id,
-      title: session.title,
-      ...(session.projectName ? { projectName: session.projectName } : {}),
-      ...(session.startedAt ? { startedAt: session.startedAt } : {}),
-      completedAt: session.completedAt,
-      updatedAt: session.updatedAt,
-    });
     const periodStart = localDayStartIso(range.from) ?? range.from;
-    const scope = { projectId, trackedOnly: true, limit };
+    const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
     return {
       startedEarlier: sessions
         .filter((session) => session.startedAt && session.startedAt < periodStart)
         .slice(0, limit)
-        .map(digest),
+        .map(digestSpanningSession),
       continuedLater: this.listSessions({
         ...scope,
         startedFrom: range.from,
         startedTo: range.to,
         completedAfter: range.to,
-      }).map(digest),
+      }).map(digestSpanningSession),
       updatedInPeriod: this.listSessions({
         ...scope,
         updatedFrom: range.from,
         updatedTo: range.to,
         completedBefore: range.from,
-      }).map(digest),
+      }).map(digestSpanningSession),
+    };
+  }
+
+  private getReportInProgress(range: ReportRange, projectId?: string): ReportInProgressSessions {
+    const filter = this.getReportSessionFilter(range, projectId, "in_progress");
+    const total = this.db
+      .prepare(`SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id WHERE ${filter.sql}`)
+      .get(...filter.parameters) as { count: number };
+    if (total.count === 0) {
+      return { total: 0, sessions: [] };
+    }
+    return {
+      total: total.count,
+      sessions: this.listSessions({
+        from: range.from,
+        to: range.to,
+        projectId,
+        trackedOnly: true,
+        limit: REPORT_IN_PROGRESS_LIMIT,
+        inProgress: "only",
+      }).map(digestSpanningSession),
     };
   }
 
@@ -185,6 +212,7 @@ export class ReportReadService {
       projectId: project?.id,
       trackedOnly: true,
       limit: REPORT_SESSION_LIMIT,
+      inProgress: "exclude",
     });
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
     const currentMetrics = this.getReportPeriodMetrics(range, project?.id);
@@ -242,9 +270,12 @@ export class ReportReadService {
     const oversizedNote = currentMetrics.changedFilesOversizedSessions
       ? `（另有 ${currentMetrics.changedFilesOversizedSessions} 個 Session 列出超過 ${CHANGED_FILES_NORMAL} 個檔案，未計入）`
       : "";
-    const periodSummary = currentMetrics.sessions
-      ? `${range.from} 至 ${range.to}，${periodScope}完成 ${currentMetrics.sessions} 個 Session，留下 ${currentMetrics.events} 個事件與 ${currentMetrics.changedFiles} 筆檔案變更 metadata${oversizedNote}。`
-      : `${range.from} 至 ${range.to} 沒有可彙整的完成工作。`;
+    const inProgress = this.getReportInProgress(range, project?.id);
+    const inProgressNote = inProgress.total ? `另有 ${inProgress.total} 筆進行中的工作記錄，未計入完成。` : "";
+    const periodSummary =
+      (currentMetrics.sessions
+        ? `${range.from} 至 ${range.to}，${periodScope}完成 ${currentMetrics.sessions} 個 Session，留下 ${currentMetrics.events} 個事件與 ${currentMetrics.changedFiles} 筆檔案變更 metadata${oversizedNote}。`
+        : `${range.from} 至 ${range.to} 沒有可彙整的完成工作。`) + inProgressNote;
 
     const sessionById = new Map(sessions.map((session) => [session.id, session]));
     const eventsBySession = new Map<string, ReportEventRow[]>();
@@ -289,11 +320,6 @@ export class ReportReadService {
         status: "not_run",
         label: "Verification 明確標示未執行",
         detail: "由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。",
-      },
-      {
-        status: "in_progress",
-        label: "Verification 進行中",
-        detail: "回報 verification 正在進行；結果尚未確定，不能視為通過或失敗。",
       },
       { status: "failed", label: "Verification 失敗", detail: "回報 failed，請回到來源工作檢查驗證事件。" },
     ] as const;
@@ -423,14 +449,20 @@ export class ReportReadService {
       trends,
       timeSlots,
       spanning,
+      inProgress,
       evidence: pageEvidence,
       evidencePageInfo,
     };
   }
 
-  private getReportSessionFilter(range: ReportRange, projectId?: string): { sql: string; parameters: string[] } {
+  private getReportSessionFilter(
+    range: ReportRange,
+    projectId?: string,
+    state: "finished" | "in_progress" = "finished",
+  ): { sql: string; parameters: string[] } {
+    const progress = state === "finished" ? SESSION_NOT_IN_PROGRESS_SQL : `NOT (${SESSION_NOT_IN_PROGRESS_SQL})`;
     return {
-      sql: `p.status = 'tracked' AND s.voided_at IS NULL
+      sql: `p.status = 'tracked' AND s.voided_at IS NULL AND ${progress}
            AND s.completed_at >= ? AND s.completed_at < ? ${projectId ? "AND s.project_id = ?" : ""}`,
       parameters: [
         localDayStartIso(range.from) ?? range.from,
@@ -467,8 +499,8 @@ export class ReportReadService {
            SELECT s.project_id, p.name AS project_name,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
-                  COALESCE(json_array_length(s.verification_json, '$.gaps'), 0) AS gaps
+                  COALESCE(json_extract(${REPORT_VERIFICATION_JSON}, '$.status'), 'not_supplied') AS status,
+                  COALESCE(json_array_length(${REPORT_VERIFICATION_JSON}, '$.gaps'), 0) AS gaps
            FROM sessions s
            JOIN projects p ON p.id = s.project_id
            WHERE ${sessionFilter}
@@ -538,7 +570,7 @@ export class ReportReadService {
          FROM session_decisions d
          CROSS JOIN sessions s ON s.id = d.session_id
          CROSS JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'tracked' AND s.voided_at IS NULL
+         WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous'
            AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}`,
       )
@@ -551,7 +583,7 @@ export class ReportReadService {
          FROM session_decisions d
          CROSS JOIN sessions s ON s.id = d.session_id
          CROSS JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'tracked' AND s.voided_at IS NULL
+         WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
            AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC

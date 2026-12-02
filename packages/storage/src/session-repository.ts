@@ -58,7 +58,11 @@ export type SessionListOptions = {
   completedBefore?: string;
   updatedFrom?: string;
   updatedTo?: string;
+  inProgress?: "exclude" | "only";
 };
+
+export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.verification_json)
+  THEN json_extract(s.verification_json, '$.status') END, '') <> 'in_progress'`;
 
 export function nextCalendarDate(date: string): string {
   const parsed = Date.parse(`${date}T00:00:00.000Z`);
@@ -161,7 +165,7 @@ export class SessionRepository {
   }
 
   public listReportIds(options: Pick<SessionListOptions, "from" | "to" | "projectId">): string[] {
-    const { clauses, parameters } = this.buildFilter({ ...options, trackedOnly: true });
+    const { clauses, parameters } = this.buildFilter({ ...options, trackedOnly: true, inProgress: "exclude" });
     const rows = this.db
       .prepare(
         `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
@@ -173,21 +177,34 @@ export class SessionRepository {
 
   public listReportSources(
     ids: readonly string[],
-    options: { page?: number; pageSize?: number; projectId?: string },
+    options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
   ): SessionListResult {
     const sourceJson = JSON.stringify([...new Set(ids)]);
     const scope = options.projectId ?? null;
+    const requestedAt = options.requestedAt ?? null;
     const from = `FROM json_each(?) source
       CROSS JOIN sessions s ON s.id = source.value
       CROSS JOIN projects p ON p.id = s.project_id
-      WHERE p.status = 'tracked' AND s.voided_at IS NULL AND (? IS NULL OR s.project_id = ?)`;
-    const total = this.db.prepare(`SELECT COUNT(*) AS count ${from}`).get(sourceJson, scope, scope) as {
+      WHERE p.status = 'tracked' AND s.voided_at IS NULL AND (? IS NULL OR s.project_id = ?)
+        AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)`;
+    const total = this.db
+      .prepare(`SELECT COUNT(*) AS count ${from}`)
+      .get(sourceJson, scope, scope, requestedAt, requestedAt, requestedAt) as {
       count: number;
     };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, total.count, 100);
     const rows = this.db
       .prepare(`SELECT s.*, p.name AS project_name ${from} ORDER BY CAST(source.key AS INTEGER) LIMIT ? OFFSET ?`)
-      .all(sourceJson, scope, scope, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as SessionRow[];
+      .all(
+        sourceJson,
+        scope,
+        scope,
+        requestedAt,
+        requestedAt,
+        requestedAt,
+        pageInfo.pageSize,
+        (pageInfo.page - 1) * pageInfo.pageSize,
+      ) as SessionRow[];
     return { outcome: "sessions", items: rows.map(this.mapSession), pageInfo };
   }
 
@@ -321,6 +338,12 @@ export class SessionRepository {
       clauses.push("s.voided_at IS NULL");
     } else if (voided === "only") {
       clauses.push("s.voided_at IS NOT NULL");
+    }
+
+    if (options.inProgress === "exclude") {
+      clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
+    } else if (options.inProgress === "only") {
+      clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
