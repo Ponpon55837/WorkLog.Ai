@@ -7,17 +7,20 @@ import {
   type ReportPresentation,
   type ReportPresentationState,
   type ReportPresentationExport,
+  type ReportPresentationHistoryResult,
   type ReportSummary,
 } from "@work-intelligence/core";
 import {
   reportPresentationStateSchema,
   reportPresentationExportQuerySchema,
+  reportPresentationHistoryQuerySchema,
   saveReportSummaryInputSchema,
   updateReportPresentationSchema,
 } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { redactValue } from "./secret-redaction.js";
 import { reportPresentationMarkdown } from "./report-presentation-export.js";
+import { readPresentationHistoryPage } from "./report-presentation-history.js";
 import { runReadTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
@@ -72,6 +75,18 @@ export class ReportPresentationService {
     return runReadTransaction(this.db, () => {
       this.base(summaryId);
       return this.read(summaryId);
+    });
+  }
+
+  public history(input: { summaryId: string; cursor?: string; limit?: number }): ReportPresentationHistoryResult {
+    const parsed = reportPresentationHistoryQuerySchema.safeParse(input);
+    if (!parsed.success) throw new ReportPresentationError("invalid_input");
+    return runReadTransaction(this.db, () => {
+      this.base(parsed.data.summaryId);
+      const page = readPresentationHistoryPage(this.db, parsed.data.summaryId, parsed.data);
+      return "outcome" in page
+        ? page
+        : { outcome: "report_presentation_history", summaryId: parsed.data.summaryId, ...page };
     });
   }
 
@@ -132,11 +147,8 @@ export class ReportPresentationService {
         `SELECT revision,state_json,created_at FROM report_presentations WHERE summary_id=? ORDER BY revision DESC LIMIT 1`,
       )
       .get(summaryId) as { revision: number; state_json: string; created_at: string } | undefined;
-    const rows = this.db
-      .prepare(
-        `SELECT revision,created_at,actor FROM report_presentations WHERE summary_id=? ORDER BY revision DESC LIMIT 20`,
-      )
-      .all(summaryId) as Array<{ revision: number; created_at: string; actor: "web" }>;
+    const history = readPresentationHistoryPage(this.db, summaryId, {});
+    if ("outcome" in history) throw new ReportPresentationError("not_found");
     let state = emptyReportPresentation();
     if (latest) {
       try {
@@ -151,7 +163,8 @@ export class ReportPresentationService {
       revision: latest?.revision ?? 0,
       state,
       updatedAt: latest?.created_at,
-      history: rows.map((row) => ({ revision: row.revision, createdAt: row.created_at, actor: row.actor })),
+      history: history.items,
+      historyCompleteness: history.completeness,
     };
   }
 }

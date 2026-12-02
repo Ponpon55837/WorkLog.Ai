@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { REPORT_SECTION_KEYS } from "@work-intelligence/core";
+import { cursorSchema } from "./cursor.js";
 
 const sections = z
   .array(z.enum(REPORT_SECTION_KEYS))
@@ -37,6 +38,12 @@ export const updateReportPresentationSchema = reportPresentationQuerySchema
   })
   .strict();
 
+export const reportPresentationHistoryQuerySchema = reportPresentationQuerySchema
+  .extend({
+    cursor: cursorSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
 export const reportPresentationExportQuerySchema = reportPresentationQuerySchema
   .extend({
     revision: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),

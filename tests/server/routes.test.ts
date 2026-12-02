@@ -19,6 +19,7 @@ const EXPECTED_ROUTES = [
   "PATCH /api/attention/preferences",
   "GET /api/reports/summaries/:summaryId/presentation",
   "GET /api/reports/summaries/:summaryId/presentation/export",
+  "GET /api/reports/summaries/:summaryId/presentation/history",
   "PATCH /api/reports/summaries/:summaryId/presentation",
   "GET /api/sessions/:sessionId/related",
   "GET /api/dashboard",

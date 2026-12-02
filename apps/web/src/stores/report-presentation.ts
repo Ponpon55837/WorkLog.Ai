@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   emptyReportPresentation,
+  type Completeness,
   type ReportPresentation,
+  type ReportPresentationHistoryEntry,
+  type ReportPresentationHistoryResult,
   type ReportPresentationState,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
@@ -11,13 +14,32 @@ import { errorMessage } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
+function nextCursorOf(completeness: Completeness | undefined): string | undefined {
+  return completeness?.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+}
+
 export const useReportPresentationStore = defineStore("report-presentation", () => {
   const cache = useQueryCache();
   const summaryId = ref("");
+  const historyCursor = ref<string | undefined>();
+  const historyPageCursor = ref("");
+  const historyExtra = ref<ReportPresentationHistoryEntry[]>([]);
+  const historyLoadingMore = ref(false);
+  const historyError = ref("");
+  const historyGeneration = ref(0);
   const query = useQuery<ReportPresentation>({
     key: () => [...queryKeys.reportPresentation, summaryId.value],
     enabled: computed(() => Boolean(summaryId.value)),
     query: ({ signal }) => useApi().client.getReportPresentation(summaryId.value, signal),
+  });
+  const historyPageQuery = useQuery<ReportPresentationHistoryResult>({
+    key: () => [...queryKeys.reportPresentation, summaryId.value, "history", historyPageCursor.value],
+    enabled: false,
+    query: ({ signal }) =>
+      useApi().client.listReportPresentationHistory(
+        { summaryId: summaryId.value, cursor: historyPageCursor.value },
+        signal,
+      ),
   });
   const mutation = useMutation({
     mutation: (input: { summaryId: string; expectedRevision: number; state: ReportPresentationState }) =>
@@ -32,9 +54,19 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
     !query.error.value && query.data.value?.summaryId === summaryId.value ? query.data.value : null,
   );
   const state = computed(() => data.value?.state ?? emptyReportPresentation());
+  const history = computed(() => (data.value ? [...data.value.history, ...historyExtra.value] : []));
+  const historyHasMore = computed(() => Boolean(historyCursor.value));
   const loading = computed(() => query.isLoading.value);
   const saving = computed(() => mutation.isLoading.value);
   const error = computed(() => (query.error.value ? errorMessage(query.error.value, t("presentation.failed")) : ""));
+  watch(data, (loaded) => {
+    historyGeneration.value += 1;
+    historyExtra.value = [];
+    historyLoadingMore.value = false;
+    historyError.value = "";
+    historyCursor.value = nextCursorOf(loaded?.historyCompleteness);
+  });
+
   function setSummary(id: string): void {
     summaryId.value = id;
   }
@@ -55,8 +87,49 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
   }): Promise<ReportPresentation> {
     return mutation.mutateAsync(input);
   }
+  async function loadMoreHistory(): Promise<void> {
+    const cursor = historyCursor.value;
+    if (!cursor || historyLoadingMore.value) return;
+    const generation = historyGeneration.value;
+    historyError.value = "";
+    historyPageCursor.value = cursor;
+    historyLoadingMore.value = true;
+    await nextTick();
+    try {
+      const response = await historyPageQuery.refetch(true);
+      if (generation !== historyGeneration.value || response.status !== "success") return;
+      if (response.data.outcome !== "report_presentation_history") {
+        historyError.value = t("presentation.historyChanged");
+        return;
+      }
+      historyExtra.value = [...historyExtra.value, ...response.data.items];
+      historyCursor.value = nextCursorOf(response.data.completeness);
+    } catch (caught) {
+      if (generation === historyGeneration.value && !useApi().isAbortError(caught)) {
+        historyError.value = errorMessage(caught, t("presentation.failed"));
+      }
+    } finally {
+      if (generation === historyGeneration.value) historyLoadingMore.value = false;
+    }
+  }
   function exportMarkdown(id: string, revision: number, locale: "zh-TW" | "en-US", signal?: AbortSignal) {
     return useApi().client.exportReportPresentation({ summaryId: id, revision, locale }, signal);
   }
-  return { exportMarkdown, data, state, loading, saving, error, setSummary, reload, read, save };
+  return {
+    exportMarkdown,
+    data,
+    state,
+    history,
+    historyHasMore,
+    historyLoadingMore,
+    historyError,
+    loading,
+    saving,
+    error,
+    setSummary,
+    reload,
+    read,
+    save,
+    loadMoreHistory,
+  };
 });

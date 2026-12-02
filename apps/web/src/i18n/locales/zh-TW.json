@@ -2217,7 +2217,9 @@
     "revision": "呈現版本 {revision}",
     "unknown": "報告呈現尚未載入。",
     "different": "目前顯示的報告已改變；此草稿仍屬於下列原始版本。",
-    "loading": "載入報告呈現中"
+    "loading": "載入報告呈現中",
+    "loadOlderRevisions": "載入更早的版本",
+    "historyChanged": "這份報告已變動，請重新載入以查看其餘的版本紀錄。"
   },
   "insights": {
     "title": "本週洞察",

@@ -139,13 +139,6 @@
       "reason": "wrapper over a posting subquery"
     }
   },
-  "packages/storage/src/report-presentation-service.ts": {
-    "windows": {
-      "constants": ["LIMIT 20"],
-      "reason": "revision history of one report, newest 20",
-      "registry": ["report.presentationHistory"]
-    }
-  },
   "packages/storage/src/report-service.ts": {
     "selectStar": {
       "count": 2,

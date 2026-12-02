@@ -137,6 +137,7 @@ export {
   reportPresentationStateSchema,
   reportPresentationQuerySchema,
   reportPresentationExportQuerySchema,
+  reportPresentationHistoryQuerySchema,
   updateReportPresentationSchema,
 } from "./report-presentation.js";
 export {

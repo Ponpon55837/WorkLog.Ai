@@ -1,6 +1,7 @@
 import { ReportPresentationError } from "@work-intelligence/storage";
 import {
   reportPresentationExportQuerySchema,
+  reportPresentationHistoryQuerySchema,
   reportPresentationQuerySchema,
   updateReportPresentationSchema,
 } from "@work-intelligence/schema";
@@ -29,6 +30,18 @@ function guarded(handler: Route["handler"]): Route["handler"] {
   };
 }
 export const reportPresentationRoutes: Route[] = [
+  {
+    method: "GET",
+    pattern: "/api/reports/summaries/:summaryId/presentation/history",
+    handler: guarded(
+      validatedRoute(
+        reportPresentationHistoryQuerySchema,
+        "Invalid report presentation history query.",
+        ({ params, url }) => ({ ...Object.fromEntries(url.searchParams), summaryId: params.summaryId }),
+        ({ store }, input) => store.listReportPresentationHistory(input),
+      ),
+    ),
+  },
   {
     method: "GET",
     pattern: "/api/reports/summaries/:summaryId/presentation/export",

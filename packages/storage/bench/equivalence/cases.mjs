@@ -8,6 +8,7 @@ import {
   largestKnowledgeProject,
   largestSessionProject,
   mostAuditedKnowledge,
+  mostRevisedReport,
   mostVersionedPage,
   newestSessionRange,
   newestSessionText,
@@ -218,6 +219,29 @@ const knowledgeCases = [
         state = next.completeness;
       }
       return { ids, facts: { versionCount: first.versionCount } };
+    },
+  ),
+  both(
+    "report.presentationHistory",
+    1,
+    "sequence",
+    (db) => {
+      const report = mostRevisedReport(db);
+      return report ? { summaryId: report.id } : undefined;
+    },
+    (store, input) => {
+      const first = store.getReportPresentation(input.summaryId);
+      const ids = first.history.map((item) => String(item.revision));
+      // The base has no history cursor, so it stops after the newest 20 revisions.
+      let state = first.historyCompleteness;
+      while (state?.state === "partial" && typeof store.listReportPresentationHistory === "function") {
+        const next = rows(
+          store.listReportPresentationHistory({ summaryId: input.summaryId, cursor: state.nextCursor }),
+        );
+        ids.push(...next.items.map((item) => String(item.revision)));
+        state = next.completeness;
+      }
+      return { ids, facts: { revision: first.revision } };
     },
   ),
   both(

@@ -112,7 +112,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `attention.pages` | `knowledge-page-service.ts` `newest 200 Knowledge pages (attentionPages)` | 200 | 舊旗標 | 否 | 階段 3 |
 | `candidates.decidedList` | `knowledge-candidates.ts` `decided candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
 | `candidates.pendingList` | `knowledge-candidates.ts` `pending candidate list` | 200 | 無 | 否 | 階段 3，階段 1 加標記 |
-| `report.presentationHistory` | `report-presentation-service.ts` `report presentation history` | 20 | 無 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |

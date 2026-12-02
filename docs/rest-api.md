@@ -380,7 +380,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 報告段落呈現
 
-`GET /api/reports/summaries/:id/presentation` 回傳 summaryId、revision、state 與最近 20 筆 revision 的 Web 修改歷程。state 包含 pinned（釘選順序）、hidden（隱藏群組）及 overrides（section、原始 ordinal、title、detail）；七種 section 為 themes、highlights、verification、comparison、risks、decisions、nextSteps。沒有修改時 revision 為 0。
+`GET /api/reports/summaries/:id/presentation` 回傳 summaryId、revision、state、最近 20 筆 revision 的 Web 修改歷程（`history`）與 `historyCompleteness`；還有更早的 revision 時 `historyCompleteness` 為 `partial`，以 `GET /api/reports/summaries/:id/presentation/history?cursor=...`（`limit` 1–100，預設 20）讀下一頁，回應為 `{ outcome: "report_presentation_history", summaryId, items, completeness }`，無效的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`，未知欄位回 400。state 包含 pinned（釘選順序）、hidden（隱藏群組）及 overrides（section、原始 ordinal、title、detail）；七種 section 為 themes、highlights、verification、comparison、risks、decisions、nextSteps。沒有修改時 revision 為 0。
 
 `PATCH /api/reports/summaries/:id/presentation` 接受嚴格的 `{expectedRevision,state}` JSON。未知欄位、重複身份、不存在的段落或空群組操作回 400；每筆 title 最多 300、detail 最多 4000 字元，全部改稿合計最多 8000。相同狀態不建立新 revision。版本不符回 409 `conflict`，客戶端保留草稿並取得最新狀態供明確比較及套用。
 

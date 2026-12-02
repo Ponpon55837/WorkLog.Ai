@@ -12,6 +12,19 @@
     },
     "phase": 1
   },
+  "report.presentationHistory": {
+    "allowed": ["old_dropped"],
+    "issue": "#659",
+    "why": "The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor.",
+    "exact": {
+      "W": {
+        "old_dropped": 11
+      },
+      "S": {},
+      "M": {}
+    },
+    "phase": 1
+  },
   "graph (first page to last page)": {
     "allowed": ["old_dropped"],
     "issue": "#651",

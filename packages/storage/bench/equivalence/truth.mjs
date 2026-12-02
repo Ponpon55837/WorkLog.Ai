@@ -132,6 +132,12 @@ export const TRUTH = {
       .map((row) => row.id);
     return { ids, facts: { versionCount: ids.length } };
   },
+  "report.presentationHistory": (db, input) => {
+    const rows = db
+      .prepare("SELECT revision FROM report_presentations WHERE summary_id = ? ORDER BY revision DESC")
+      .all(input.summaryId);
+    return { ids: rows.map((row) => String(row.revision)), facts: { revision: rows[0]?.revision ?? 0 } };
+  },
   "graph (first page to last page)": graphTruth,
   "graph (path search)": graphPathTruth,
   "sessions.walk (sort key updated)": (db, input) => ({ ids: liveSessions(db, input.projectId).map((row) => row.id) }),
