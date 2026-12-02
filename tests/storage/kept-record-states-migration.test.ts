@@ -18,8 +18,8 @@ afterEach(() => {
 
 /**
  * Builds the four confirmation shapes with today's code, then turns the database back into what a 1.7 build left:
- * the withdrawn row deleted (a 1.7 withdrawal deleted it), one feedback row missing as if its import was skipped,
- * and schema 47.
+ * the withdrawn row deleted (a 1.7 withdrawal deleted it), one feedback row missing as if its import was skipped
+ * (its Knowledge still shows that confirmation), and schema 47.
  */
 function confirmationsBeforeTheFix() {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -115,7 +115,7 @@ describe("kept-record-states migration", () => {
     }
   });
 
-  it("puts a confirmation withdrawn before the fix back as reversed and leaves the others alone", () => {
+  it("puts a confirmation withdrawn before the fix back as reversed and leaves the others alone, including one the Knowledge still shows", () => {
     const { db, ids, withdrawnAt, reversedAt } = confirmationsBeforeTheFix();
     try {
       const rows = () =>
@@ -135,11 +135,11 @@ describe("kept-record-states migration", () => {
         occurred_at: withdrawnAt,
         reversed_at: reversedAt,
       });
-      expect(byKnowledge.get(ids.notImported)).toMatchObject({
-        kind: "manual_confirm",
-        reversed_at: expect.any(String),
-      });
-      expect(rows()).toHaveLength(4);
+      expect(
+        db.prepare("SELECT last_confirmed_at IS NOT NULL AS shown FROM knowledge WHERE id = ?").get(ids.notImported),
+      ).toEqual({ shown: 1 });
+      expect(byKnowledge.has(ids.notImported)).toBe(false);
+      expect(rows()).toHaveLength(3);
 
       const again = rows();
       undoMigrationsAfter(db, 47);

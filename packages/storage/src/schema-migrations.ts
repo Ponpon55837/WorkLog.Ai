@@ -1256,8 +1256,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // Repair: before this version a withdrawal deleted the manual confirmation's feedback row. Such a confirmation is
     // still recognisable: its audit row (same ID as the feedback row) set lastConfirmedAt to its own time with no
     // confirming Session, and no feedback row has that ID. It is put back as reversed, at the time of the audit row that
-    // took that confirmation back, so the next import from the other computer lands on a reversed row. An audit row
-    // whose feedback row was never imported looks the same and is also put back as reversed, which counts for nothing.
+    // took that confirmation back, so the next import from the other computer lands on a reversed row. A Knowledge item
+    // that still shows the confirmation as its last one was not withdrawn (its feedback row was never imported), so it is
+    // left alone. An older confirmation whose row was never imported looks like a withdrawn one and is put back as
+    // reversed, which counts for nothing.
     sql: `
       ALTER TABLE session_decisions ADD COLUMN retired_at TEXT;
       ALTER TABLE knowledge_feedback ADD COLUMN reversed_at TEXT;
@@ -1280,6 +1282,7 @@ const MIGRATIONS: SchemaMigration[] = [
         AND json_extract(a.after_json, '$.lastConfirmedSessionId') IS NULL
         AND (a.before_json IS NULL OR NOT json_valid(a.before_json)
              OR COALESCE(json_extract(a.before_json, '$.lastConfirmedAt'), '') <> a.occurred_at)
+        AND k.last_confirmed_at IS NOT a.occurred_at
         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.id = a.id);
     `,
   },

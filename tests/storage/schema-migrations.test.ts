@@ -196,7 +196,7 @@ describe("custom report synthesis migration", () => {
           created_at TEXT NOT NULL DEFAULT '2026-09-01T00:00:00.000Z',
           updated_at TEXT
         );
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE search_chunks (
           id INTEGER PRIMARY KEY,
           doc_type TEXT NOT NULL,
@@ -403,7 +403,7 @@ describe("custom report synthesis migration", () => {
           created_at TEXT NOT NULL DEFAULT '2026-09-01T00:00:00.000Z',
           updated_at TEXT
         );
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE search_chunks (
           id INTEGER PRIMARY KEY,
           doc_type TEXT NOT NULL,
@@ -470,7 +470,7 @@ describe("custom report synthesis migration", () => {
           applied_at TEXT NOT NULL
         );
         CREATE TABLE session_links (id TEXT PRIMARY KEY);
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE knowledge_audit (
           id TEXT PRIMARY KEY,
           knowledge_id TEXT,
@@ -696,7 +696,7 @@ describe("outstanding cleanup review migration", () => {
           applied_at TEXT NOT NULL
         );
         CREATE TABLE session_links (id TEXT PRIMARY KEY);
-        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT);
+        CREATE TABLE knowledge (id TEXT PRIMARY KEY, project_id TEXT, last_confirmed_at TEXT);
         CREATE TABLE knowledge_audit (
           id TEXT PRIMARY KEY,
           knowledge_id TEXT,
