@@ -20,6 +20,18 @@ export function largestSessionProject(db) {
     .get();
 }
 
+/** The largest tracked project that a walk can read whole (more than one page of 20, at most 2,000 live Sessions). */
+export function walkableSessionProject(db) {
+  return db
+    .prepare(
+      `SELECT p.id FROM projects p
+       JOIN sessions s ON s.project_id = p.id AND s.voided_at IS NULL
+       WHERE p.status = 'tracked'
+       GROUP BY p.id HAVING COUNT(*) BETWEEN 21 AND 2000 ORDER BY COUNT(*) DESC, p.id ASC LIMIT 1`,
+    )
+    .get();
+}
+
 export function largestKnowledgeProject(db) {
   return db
     .prepare(

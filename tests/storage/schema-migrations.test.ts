@@ -132,6 +132,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (45, 'search-symbol-language-tokens', 'fixture')",
   ).run();
+  // Migration 47 only adds indexes on sessions columns these partial fixtures lack; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (47, 'bounded-query-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

@@ -208,5 +208,25 @@
         "both_missed": 1
       }
     }
+  },
+  "sessions.walk (sort key updated)": {
+    "allowed": ["old_dropped", "old_duplicated"],
+    "issue": "audit item 1",
+    "why": "The old Sessions list pages by completed_at, so a Session completed in place between two pages jumps across the cursor and is never reached; the walk orders by the immutable creation time.",
+    "exact": {
+      "W": {
+        "old_dropped": 1,
+        "old_duplicated": 1
+      },
+      "S": {
+        "old_dropped": 1,
+        "old_duplicated": 1
+      },
+      "M": {
+        "old_dropped": 1,
+        "old_duplicated": 1
+      }
+    },
+    "phase": 1
   }
 }

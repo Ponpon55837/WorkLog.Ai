@@ -15,6 +15,7 @@ import {
   projectSessionRange,
   projectWithMostPending,
   relatedWorkSession,
+  walkableSessionProject,
 } from "./selectors.mjs";
 
 const PAGE = 100;
@@ -566,6 +567,63 @@ const selectAllCase = both(
   },
 );
 
+const WALK_PAGE = 20;
+const FAR_FUTURE = "2999-01-01T00:00:00.000Z";
+
+/** Completes the oldest Session in place: its `completed_at` jumps to the top of the display order, as a start record does. */
+function completeOldestInPlace(db, projectId) {
+  const oldest = db
+    .prepare(
+      "SELECT id FROM sessions WHERE project_id = ? AND voided_at IS NULL ORDER BY completed_at ASC, id ASC LIMIT 1",
+    )
+    .get(projectId);
+  db.prepare("UPDATE sessions SET completed_at = ?, updated_at = ? WHERE id = ?").run(
+    FAR_FUTURE,
+    FAR_FUTURE,
+    oldest.id,
+  );
+}
+
+/**
+ * A walk over every Session of a project while one Session's sort key changes after the first page. The old read pages
+ * by `completed_at` with OFFSET, so the moved row is never reached; the branch walk orders by the immutable creation time.
+ */
+const sessionWalkCase = {
+  name: "sessions.walk (sort key updated)",
+  sincePhase: 1,
+  compare: "set",
+  select: (db) => {
+    const project = walkableSessionProject(db);
+    return project ? { projectId: project.id } : undefined;
+  },
+  base: (store, input, { db }) => {
+    const ids = [];
+    for (let page = 1; ids.length < WALK_LIMIT; page += 1) {
+      const result = rows(
+        store.listSessionsPage({ projectId: input.projectId, trackedOnly: true, page, pageSize: WALK_PAGE }),
+      );
+      for (const item of result.items) ids.push(item.id);
+      if (page === 1) completeOldestInPlace(db, input.projectId);
+      if (!result.pageInfo.hasNext) break;
+    }
+    return { ids: ids.slice(0, WALK_LIMIT) };
+  },
+  branch: (store, input, { db }) => {
+    const ids = [];
+    let cursor;
+    for (let page = 1; ids.length < WALK_LIMIT; page += 1) {
+      const result = rows(
+        store.walkSessionIds({ projectId: input.projectId, trackedOnly: true }, { cursor, limit: WALK_PAGE }),
+      );
+      for (const id of result.sessionIds) ids.push(id);
+      if (page === 1) completeOldestInPlace(db, input.projectId);
+      if (result.completeness.state === "complete") break;
+      cursor = result.completeness.nextCursor;
+    }
+    return { ids: ids.slice(0, WALK_LIMIT) };
+  },
+};
+
 const RAW_CASES = [
   ...sessionListCases,
   ...outstandingCases,
@@ -577,10 +635,12 @@ const RAW_CASES = [
   ...laterPhaseCases,
   overlapCase,
   selectAllCase,
+  // Last: it rewrites sort keys, which would move the oldest Session that the date-based cases select.
+  sessionWalkCase,
 ];
 
-/** These two write, so a repeated run would measure a different database; the timing mode skips them. */
-const WRITE_CASES = new Set(["candidates.overlap", "outstanding.selectAll"]);
+/** These write, so a repeated run would measure a different database; the timing mode skips them. */
+const WRITE_CASES = new Set(["candidates.overlap", "outstanding.selectAll", "sessions.walk (sort key updated)"]);
 
 export const CASES = RAW_CASES.map((entry) => ({
   ...entry,

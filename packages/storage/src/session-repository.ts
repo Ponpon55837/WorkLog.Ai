@@ -120,6 +120,12 @@ export class SessionRepository {
     return rows.map(this.mapSession);
   }
 
+  /** The WHERE clauses and parameters of a list, for the keyset readers that page the same rows another way. */
+  public filterFor(options: SessionListOptions): { clauses: string[]; parameters: Array<string | number | null> } {
+    const { clauses, parameters } = this.buildFilter(options);
+    return { clauses, parameters };
+  }
+
   public listPage(options: SessionListOptions = {}): SessionListResult {
     const { clauses, parameters, terms, warnings } = this.buildFilter(options);
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";

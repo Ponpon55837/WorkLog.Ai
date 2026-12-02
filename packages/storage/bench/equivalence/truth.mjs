@@ -134,6 +134,7 @@ export const TRUTH = {
   },
   "graph (first page to last page)": graphTruth,
   "graph (path search)": graphPathTruth,
+  "sessions.walk (sort key updated)": (db, input) => ({ ids: liveSessions(db, input.projectId).map((row) => row.id) }),
   "hotspots (all time)": hotspotTruth("path"),
   "hotspots (date range)": hotspotTruth("path"),
   "hotspots (directory)": hotspotTruth("directory"),

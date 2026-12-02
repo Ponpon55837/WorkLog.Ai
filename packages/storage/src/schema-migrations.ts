@@ -1235,6 +1235,18 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_sessions_project_receipt ON sessions(project_id, receipt_revision) WHERE receipt_revision > 0;
     `,
   },
+  {
+    // Provisional number: renumbered after a merge of main that adds a migration. Indexes only: no data change, no trigger.
+    version: 47,
+    name: "bounded-query-indexes",
+    sql: `
+      -- Sessions of one project in display order (completed_at) and in walk order (created_at), each with a unique tail.
+      CREATE INDEX idx_sessions_project_completed_id ON sessions(project_id, completed_at DESC, id DESC);
+      CREATE INDEX idx_sessions_project_created_id ON sessions(project_id, created_at DESC, id DESC);
+      -- Walk order across projects.
+      CREATE INDEX idx_sessions_created_id ON sessions(created_at DESC, id DESC);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

@@ -248,6 +248,7 @@ import { ReportReadService } from "./report-service.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { SessionRepository, type SessionListOptions, type SessionRow } from "./session-repository.js";
+import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
   configureWorkIntelligenceDatabaseConnection,
@@ -1290,6 +1291,11 @@ export class WorkIntelligenceStore {
 
   public listSessionsPage(options: SessionListOptions = {}): SessionListResult {
     return this.sessions.listPage(options);
+  }
+
+  /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */
+  public walkSessionIds(options: SessionWalkOptions = {}, request: { cursor?: string; limit?: number } = {}) {
+    return walkSessionIds(this.db, this.sessions.filterFor(options), options, request);
   }
 
   public listSessionAgentClients(): string[] {
