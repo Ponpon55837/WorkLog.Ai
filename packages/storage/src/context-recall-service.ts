@@ -42,7 +42,10 @@ import type {
   SessionLinkRecord,
   SkippedResult,
   WorkSessionRecord,
+  Completeness,
+  ScanCompleteness,
 } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
 import {
@@ -55,6 +58,7 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
+import { AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
@@ -282,6 +286,8 @@ const CONVENTION_POINTER_SECTIONS: ReadonlySet<string> = new Set([
 const omittedIdsByContext = new WeakMap<ContextResult, Set<string>>();
 
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
+/** The Knowledge scans behind `relevant` (first round and inferred paths), kept only when one left records unread. */
+const scanByRelevant = new WeakMap<RelevantContext, Completeness>();
 interface InferredKnowledge {
   id: string;
   title: string;
@@ -296,6 +302,7 @@ interface InferredKnowledge {
 interface InferredMatches {
   items: InferredKnowledge[];
   matchedIds: Set<string>;
+  scan: ScanCompleteness;
 }
 
 const inferredKnowledgeByRelevant = new WeakMap<RelevantContext, InferredMatches>();
@@ -469,6 +476,12 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
   };
 }
 
+/** D3 omits a complete completeness here: the field appears only when a Knowledge scan behind `relevant` was cut. */
+function scanCompletenessOf(relevant: RelevantContext | undefined): { completeness?: Completeness } {
+  const scanned = relevant ? scanByRelevant.get(relevant) : undefined;
+  return scanned ? { completeness: scanned } : {};
+}
+
 export class ContextRecallService {
   /** Always true in the product; docs/experiments/task-path-replay.mjs and tests turn it off. */
   private inferTaskPaths = true;
@@ -524,6 +537,7 @@ export class ContextRecallService {
         (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
       ).length,
       ...(relevant ? { relevant } : {}),
+      ...scanCompletenessOf(relevant),
       pendingRequests: this.getPendingRequests(),
       metadataFollowUps: this.getMetadataFollowUps(),
       recentSessions: recentSessions.map((session) =>
@@ -723,6 +737,7 @@ export class ContextRecallService {
         (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
       ).length,
       ...(relevant ? { relevant } : {}),
+      ...scanCompletenessOf(relevant),
       pendingRequests: this.getPendingRequests(project.id),
       metadataFollowUps: this.getMetadataFollowUps(project.id),
       recentSessions: recentSessions.map((session) =>
@@ -1346,8 +1361,10 @@ export class ContextRecallService {
       ...(hotspots.some((hint) => hint.totalSessions > sessions.length)
         ? { fileHistoryReadWith: "work_get_file_history" as const }
         : {}),
+      ...(recalled.appliesToScanTruncated ? { appliesToScanTruncated: true as const } : {}),
     };
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
+    let scanned = recalled.completeness;
     if (task && paths.length === 0 && projectId && this.inferTaskPaths) {
       const inferred = this.inferredKnowledge(
         sessions.map(({ hit, record }) => ({ id: record.id, score: hit.score, changedFiles: record.changedFiles })),
@@ -1355,7 +1372,12 @@ export class ContextRecallService {
         new Set(knowledgeHits.map((hit) => hit.id)),
       );
       if (inferred.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred);
+      if (inferred.scan.state === "partial") {
+        relevant.appliesToScanTruncated = true;
+        scanned = combineCompleteness(scanned, [inferred.scan]);
+      }
     }
+    if (scanned.state === "partial") scanByRelevant.set(relevant, scanned);
     return relevant;
   }
 
@@ -1454,17 +1476,20 @@ export class ContextRecallService {
     projectId: string,
     firstRoundIds: ReadonlySet<string>,
   ): InferredMatches {
-    const none: InferredMatches = { items: [], matchedIds: new Set() };
+    const none: InferredMatches = { items: [], matchedIds: new Set(), scan: COMPLETE };
     const weights = weighTaskPaths(sources);
     if (weights.size === 0) return none;
     const wanted = INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT + firstRoundIds.size;
     const matchedIds = new Set<string>();
+    const window = new AppliesToScanWindow();
     const ranked = this.searchIndex.knowledgeForWeightedPaths(
       new Map([...weights].map(([path, { weight }]) => [path, weight])),
       projectId,
       wanted,
       matchedIds,
+      window,
     );
+    const scan = window.completeness();
     for (const id of firstRoundIds) matchedIds.delete(id);
     const matched = ranked
       .filter((item) => !firstRoundIds.has(item.id))
@@ -1473,7 +1498,7 @@ export class ContextRecallService {
           new Set(item.files.flatMap((file) => weights.get(file)?.sessionIds ?? [])).size >= INFERRED_MIN_SESSIONS,
       )
       .slice(0, INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT);
-    if (matched.length === 0) return { items: [], matchedIds };
+    if (matched.length === 0) return { items: [], matchedIds, scan };
     const trusted = this.store.getKnowledgeWithTrustMany(matched.map((item) => item.id));
     const items = matched.flatMap((item): InferredKnowledge[] => {
       const record = trusted.get(item.id);
@@ -1490,7 +1515,7 @@ export class ContextRecallService {
         },
       ];
     });
-    return { items, matchedIds };
+    return { items, matchedIds, scan };
   }
 
   private contextHit(hit: RecallHit): RecallHit {

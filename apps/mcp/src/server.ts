@@ -949,7 +949,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_recall", {
     title: "Recall related work",
     description:
-      'Ranked recall across tracked-project Sessions (title, summary, five-section workSummary, changed files, branch, events, and raw handoff sections) and active Knowledge. Use it before starting a task (describe the task in q and pass the files you will change as paths), when an error appears (pass the error message), or when the user asks about past work. Multi-word and Chinese queries are supported; words are matched independently and records containing more of them rank higher. Structured Session fields (title, summary, and workSummary) carry more weight than raw handoff text. Raw section content is normalized and hashed per project; only the earliest Session reference keeps full raw weight and later duplicates are downweighted. This helps completed implementation records rank ahead of repeated old planning excerpts while keeping raw-only answers searchable. A Session that continues an earlier hit and scores at least 30% of it is placed directly above that hit, so the latest state of a chain comes first and the earlier record follows. For ranking, query words found only in raw handoff text count half; raw-only answers are still returned, just lower. paths match changed files, Knowledge references, and (for Knowledge) appliesTo by path suffix (absolute, project-prefixed, or relative). Returns confidence, knowledgeConfidence, and ranked hits with id, type, title, matchedIn (up to 4 fields), matchedVia "synonym" when only a built-in synonym matched (weaker), raw section heading, an excerpt capped at 110 characters, and score; truncated excerpts are marked. confidence is "none" when no hit has meaningful query coverage or a path match, "low" for weak partial matches or matches found only in raw handoff text, and "high" when a hit matches most of the query in its title, summary, workSummary, or Knowledge, or matches a path. When confidence is "none", hits is empty and you must not use the result as evidence; rephrase the query or try a path. "high" and "low" only measure how much of the query wording a hit matches, not whether it answers the question: a question no record answers can still be "high", and a correct answer is often "low". knowledgeConfidence is the same rule over Knowledge hits alone; "none" does not mean no Knowledge applies: repeat with the files you will change as paths. Read the full record before citing it. Raw section headings are capped at 24 characters, and related Session links keep their ids and relations without repeating titles. With projectRoot, the project appears once as project { id, name } and hits omit projectId and projectName. Read full records with work_get_session or work_search_knowledge and cite the sessionId or knowledgeId you rely on. termHits lists words that matched nothing so you can rephrase; termHitsTruncated: true means words past the first 32 terms were not searched. When the user names a time ("last week", "in June", "yesterday"), pass from and/or to as calendar dates in the server time zone (get today from work_get_project_status clock); Sessions are dated by completion and Knowledge by its last update. A projectRoot scope is policy-gated first.',
+      'Ranked recall across tracked-project Sessions (title, summary, five-section workSummary, changed files, branch, events, and raw handoff sections) and active Knowledge. Use it before starting a task (describe the task in q and pass the files you will change as paths), when an error appears (pass the error message), or when the user asks about past work. Multi-word and Chinese queries are supported; words are matched independently and records containing more of them rank higher. Structured Session fields (title, summary, and workSummary) carry more weight than raw handoff text. Raw section content is normalized and hashed per project; only the earliest Session reference keeps full raw weight and later duplicates are downweighted. This helps completed implementation records rank ahead of repeated old planning excerpts while keeping raw-only answers searchable. A Session that continues an earlier hit and scores at least 30% of it is placed directly above that hit, so the latest state of a chain comes first and the earlier record follows. For ranking, query words found only in raw handoff text count half; raw-only answers are still returned, just lower. paths match changed files, Knowledge references, and (for Knowledge) appliesTo by path suffix (absolute, project-prefixed, or relative). Returns confidence, knowledgeConfidence, and ranked hits with id, type, title, matchedIn (up to 4 fields), matchedVia "synonym" when only a built-in synonym matched (weaker), raw section heading, an excerpt capped at 110 characters, and score; truncated excerpts are marked. confidence is "none" when no hit has meaningful query coverage or a path match, "low" for weak partial matches or matches found only in raw handoff text, and "high" when a hit matches most of the query in its title, summary, workSummary, or Knowledge, or matches a path. When confidence is "none", hits is empty and you must not use the result as evidence; rephrase the query or try a path. "high" and "low" only measure how much of the query wording a hit matches, not whether it answers the question: a question no record answers can still be "high", and a correct answer is often "low". knowledgeConfidence is the same rule over Knowledge hits alone; "none" does not mean no Knowledge applies: repeat with the files you will change as paths. Read the full record before citing it. Raw section headings are capped at 24 characters, and related Session links keep their ids and relations without repeating titles. With projectRoot, the project appears once as project { id, name } and hits omit projectId and projectName. Read full records with work_get_session or work_search_knowledge and cite the sessionId or knowledgeId you rely on. appliesToScanTruncated (completeness partial) means older Knowledge was not compared; "none" is then not proof. termHits lists words that matched nothing so you can rephrase; termHitsTruncated: true means words past the first 32 terms were not searched. When the user names a time ("last week", "in June", "yesterday"), pass from and/or to as calendar dates in the server time zone (get today from work_get_project_status clock); Sessions are dated by completion and Knowledge by its last update. A projectRoot scope is policy-gated first.',
     inputShape: recallQuerySchemaBase.shape,
     schema: recallQuerySchema,
     validationNotes: [
@@ -967,8 +967,8 @@ export function createWorkIntelligenceMcpServer(
         ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
         ...(hit.related ? { related: hit.related.map(({ id, relation }) => ({ id, relation })) } : {}),
       }));
-      if (!input.projectRoot || !result.project) return { ...result, hits };
-      return {
+      if (!input.projectRoot || !result.project) return omitWhenComplete({ ...result, hits });
+      return omitWhenComplete({
         outcome: result.outcome,
         project: { id: result.project.id, name: result.project.name },
         confidence: result.confidence,
@@ -977,7 +977,9 @@ export function createWorkIntelligenceMcpServer(
         ...(result.termHits ? { termHits: result.termHits } : {}),
         ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
         ...(result.warnings ? { warnings: result.warnings } : {}),
-      };
+        ...(result.appliesToScanTruncated ? { appliesToScanTruncated: result.appliesToScanTruncated } : {}),
+        completeness: result.completeness,
+      });
     },
   });
 
@@ -1046,7 +1048,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_file_history", {
     title: "Get the history of a file",
     description:
-      "Before editing a file, read what happened to it: for 1–3 repository-relative paths of a tracked project, every non-voided Session whose recorded changedFiles contain the path (nothing inferred). Each path returns totals over the whole history (Sessions, first/last dates, counts by verification status, Sessions with decisions, pending outstanding items from them, broad changes over 20 files), the newest Sessions as digests (default 5, limit up to 10; first decisions and pending items shortened), and older failed or not_run Sessions as attention (at most 3). omitted counts what was left out; pass nextCursor back as cursor (with that one path) to page older Sessions. knowledge lists active Knowledge whose appliesTo covers a path, so call it again whenever another file you will change becomes known. Capped at 4,000 characters for one path, 3,000 more per extra path; budgetTrimmed marks shortened digests. Reads stored records only; non-tracked projects are skipped quietly. Read a full Session with work_get_session.",
+      "Before editing a file, read what happened to it: for 1–3 repository-relative paths of a tracked project, every non-voided Session whose recorded changedFiles contain the path (nothing inferred). Each path returns totals over the whole history (Sessions, first/last dates, counts by verification status, Sessions with decisions, pending outstanding items from them, broad changes over 20 files), the newest Sessions as digests (default 5, limit up to 10; first decisions and pending items shortened), and older failed or not_run Sessions as attention (at most 3). omitted counts what was left out; pass nextCursor back as cursor (with that one path) to page older Sessions. knowledge lists active Knowledge whose appliesTo covers a path, so call it again whenever another file you will change becomes known. Capped at 4,000 characters for one path, 3,000 more per extra path; budgetTrimmed marks shortened digests. appliesToScanTruncated: older Knowledge was not compared. Reads stored records only; non-tracked projects are skipped quietly. Read a full Session with work_get_session.",
     inputShape: fileHistoryQuerySchemaBase.shape,
     schema: fileHistoryQuerySchema,
     validationNotes: [
@@ -1055,7 +1057,7 @@ export function createWorkIntelligenceMcpServer(
     ],
     annotations: READ_ONLY,
     invalidMessage: "Invalid file history query.",
-    run: (input) => store.getFileHistory(input),
+    run: (input) => omitWhenComplete(store.getFileHistory(input)),
   });
 
   registerStoreTool("work_update_session_metadata", {
@@ -1195,7 +1197,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, appliesToScanTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without projects or per-item projectId and projectName. view "compact" (for long lists and cleanup) keeps the same filters, order and pageInfo but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, appliesToScanTruncated (with a partial completeness: older Knowledge was not compared), and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without projects or per-item projectId and projectName. view "compact" (for long lists and cleanup) keeps the same filters, order and pageInfo but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
@@ -1205,8 +1207,8 @@ export function createWorkIntelligenceMcpServer(
       const result = compact ? store.searchKnowledgeCompactForAgent(input) : store.searchKnowledgeForAgent(input);
       if (result.outcome !== "knowledge") return result;
       const view = compact ? COMPACT_KNOWLEDGE_VIEW : {};
-      if (!result.project) return { ...result, ...view };
-      return {
+      if (!result.project) return omitWhenComplete({ ...result, ...view });
+      return omitWhenComplete({
         outcome: result.outcome,
         project: scopeProject(result.project),
         ...view,
@@ -1219,11 +1221,12 @@ export function createWorkIntelligenceMcpServer(
         ...(result.effectiveQuery ? { effectiveQuery: result.effectiveQuery } : {}),
         ...(result.queryTruncated ? { queryTruncated: result.queryTruncated } : {}),
         ...(result.appliesToScanTruncated ? { appliesToScanTruncated: result.appliesToScanTruncated } : {}),
+        ...(result.completeness ? { completeness: result.completeness } : {}),
         ...(result.termHits ? { termHits: result.termHits } : {}),
         ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
         ...(result.warnings ? { warnings: result.warnings } : {}),
         ...(result.hint ? { hint: result.hint } : {}),
-      };
+      });
     },
   });
 

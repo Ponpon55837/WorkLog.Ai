@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { KNOWLEDGE_STATUSES } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness, KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import type {
   KnowledgeKind,
   KnowledgeStatus,
@@ -8,11 +8,12 @@ import type {
   RecallField,
   RecallHit,
   RecallTermHits,
+  Completeness,
+  ScanCompleteness,
 } from "@work-intelligence/core";
 import { localDayStartIso, truncateText } from "@work-intelligence/shared";
 import { AppliesToFileIndex } from "./applies-to-file-index.js";
 import {
-  APPLIES_TO_SCAN_LIMIT,
   appliesToColumnSql,
   appliesToEntries,
   appliesToStrength,
@@ -33,6 +34,8 @@ import {
   type QueryWord,
 } from "./search-text.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
+import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { windowHit } from "./query/scan-window.js";
 import { nextCalendarDate } from "./session-repository.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
@@ -65,6 +68,8 @@ const PATH_SCAN_TRUNCATED_WARNING =
   "Some stored paths are longer than the 4 KB a path comparison reads and were not compared, so path matches may be incomplete.";
 const APPLIES_TO_TRUNCATED_WARNING =
   "Some Knowledge appliesTo entries were not compared within the match budget, so file-scope matches may be incomplete.";
+const APPLIES_TO_WINDOW_WARNING =
+  "Only the newest 2,000 Knowledge with appliesTo were compared; an older record that applies to these paths was not read, so file-scope matches may be incomplete.";
 const RECALL_APPLIES_TO_SHARE = 0.85;
 const EXCERPT_LENGTH = 220;
 const MAX_SYNONYM_TERMS = 32;
@@ -242,6 +247,9 @@ export interface RecallComputation {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
+  /** Set when the appliesTo scan was cut, by its window or its match budget; `completeness` then says how. */
+  appliesToScanTruncated?: true;
+  completeness: Completeness;
 }
 
 export interface KnowledgeRankOptions {
@@ -265,6 +273,8 @@ export interface KnowledgeRanking {
   termHits: RecallTermHits[];
   termHitsTruncated?: true;
   appliesToScanTruncated?: true;
+  /** Partial when the appliesTo scan or the path comparison skipped records; agrees with `appliesToScanTruncated`. */
+  completeness: Completeness;
   queryTruncated?: true;
 }
 
@@ -356,6 +366,22 @@ function expandSoftwareTermSynonyms(terms: string[]): string[] {
     .slice(0, MAX_SYNONYM_TERMS);
 }
 
+/** The completeness of a ranked read: the appliesTo scan, and stored paths too long to compare (`examined` counts them). */
+function scanCompleteness(appliesToScan: ScanCompleteness, pathScanSkipped: number): Completeness {
+  return combineCompleteness(COMPLETE, [
+    appliesToScan,
+    ...(pathScanSkipped > 0
+      ? [windowHit("search.pathRowBytes", pathScanSkipped, PATH_SEARCH_ROW_BYTES, "work_budget")]
+      : []),
+  ]);
+}
+
+function appliesToWarning(scan: ScanCompleteness): string {
+  return scan.state === "partial" && scan.reason === "scan_window"
+    ? APPLIES_TO_WINDOW_WARNING
+    : APPLIES_TO_TRUNCATED_WARNING;
+}
+
 export class SearchRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
@@ -422,8 +448,8 @@ export class SearchRepository {
 
   public recall(options: RecallOptions): RecallComputation {
     this.syncIndexForRead();
-    const { words, terms, termsTruncated, idf, docs, ranked, pathScanTruncated, appliesToScanTruncated } =
-      this.rank(options);
+    const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(options);
+    const appliesToScanTruncated = appliesToScan.state === "partial";
     const excerptTerms = terms
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
@@ -456,14 +482,16 @@ export class SearchRepository {
       knowledgeConfidence,
       ...(termHits.some((entry) => entry.count === 0) ? { termHits } : {}),
       ...(termsTruncated ? { termHitsTruncated: true as const } : {}),
-      ...(pathScanTruncated || appliesToScanTruncated
+      ...(pathScanSkipped > 0 || appliesToScanTruncated
         ? {
             warnings: [
-              ...(pathScanTruncated ? [PATH_SCAN_TRUNCATED_WARNING] : []),
-              ...(appliesToScanTruncated ? [APPLIES_TO_TRUNCATED_WARNING] : []),
+              ...(pathScanSkipped > 0 ? [PATH_SCAN_TRUNCATED_WARNING] : []),
+              ...(appliesToScanTruncated ? [appliesToWarning(appliesToScan)] : []),
             ],
           }
         : {}),
+      ...(appliesToScanTruncated ? { appliesToScanTruncated: true as const } : {}),
+      completeness: scanCompleteness(appliesToScan, pathScanSkipped),
     };
   }
 
@@ -475,7 +503,7 @@ export class SearchRepository {
       .filter((reference) => reference.kind === "path")
       .map((reference) => reference.value);
     const uniquePaths = [...new Set(paths)];
-    const { words, terms, termsTruncated, docs, ranked, appliesToScanTruncated, pathScanTruncated } = this.rank({
+    const { words, terms, termsTruncated, docs, ranked, appliesToScan, pathScanSkipped } = this.rank({
       q: options.q,
       paths: uniquePaths.slice(0, MAX_QUERY_PATH_WORDS),
       projectId: options.projectId,
@@ -511,7 +539,8 @@ export class SearchRepository {
           matchedTerms: terms.filter((_, index) => doc.terms.has(index)).slice(0, MAX_MATCHED_TERMS),
           ...(doc.matchedPaths.size > 0 ? { matchedPaths: [...doc.matchedPaths].slice(0, MAX_MATCHED_PATHS) } : {}),
         })),
-      ...(appliesToScanTruncated || pathScanTruncated ? { appliesToScanTruncated: true as const } : {}),
+      ...(appliesToScan.state === "partial" || pathScanSkipped > 0 ? { appliesToScanTruncated: true as const } : {}),
+      completeness: scanCompleteness(appliesToScan, pathScanSkipped),
       ...(queryTruncated ? { queryTruncated: true as const } : {}),
     };
   }
@@ -591,6 +620,7 @@ export class SearchRepository {
     projectId: string,
     count: number,
     matched?: Set<string>,
+    scan?: AppliesToScanWindow,
   ): WeightedPathKnowledge[] {
     if (weights.size === 0 || count <= 0) return [];
     const contexts = this.pathContexts(projectId);
@@ -631,7 +661,7 @@ export class SearchRepository {
          WHERE k.applies_to_json <> '[]' AND ${appliesToScope.clause}
          ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
-      .iterate(...appliesToScope.parameters, APPLIES_TO_SCAN_LIMIT) as Iterable<{
+      .iterate(...appliesToScope.parameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
       id: string;
       applies_to_json: string | null;
       name: string;
@@ -640,7 +670,7 @@ export class SearchRepository {
     const budget = createAppliesToBudget();
     const index = new AppliesToFileIndex(files.map(([file]) => file));
     const strengths = new Float64Array(files.length);
-    for (const row of rows) {
+    for (const row of (scan ?? new AppliesToScanWindow()).rows(rows)) {
       const rowContexts = [{ name: row.name, rootPath: row.root_path }];
       const entries = appliesToEntries(row.applies_to_json, rowContexts, budget).map(
         (pattern) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const,
@@ -754,8 +784,8 @@ export class SearchRepository {
     idf: number[];
     docs: Map<string, DocAccumulator>;
     ranked: RankedDoc[];
-    appliesToScanTruncated: boolean;
-    pathScanTruncated: boolean;
+    appliesToScan: ScanCompleteness;
+    pathScanSkipped: number;
   } {
     const words = options.q ? parseQueryWords(options.q) : [];
     const allTerms = [...new Set(words.flatMap((word) => word.terms))];
@@ -793,12 +823,12 @@ export class SearchRepository {
     if (synonyms.length > 0) {
       this.scoreSynonyms(synonyms, accumulator, options);
     }
-    let appliesToScanTruncated = false;
-    let pathScanTruncated = false;
+    let appliesToScan: ScanCompleteness = COMPLETE;
+    let pathScanSkipped = 0;
     if (queriedPaths.length > 0) {
-      pathScanTruncated = this.scorePaths(queriedPaths, accumulator, options);
+      pathScanSkipped = this.scorePaths(queriedPaths, accumulator, options);
       if (options.matchAppliesTo || !options.types || options.types.includes("knowledge")) {
-        appliesToScanTruncated = this.scoreAppliesTo(
+        appliesToScan = this.scoreAppliesTo(
           queriedPaths,
           accumulator,
           options,
@@ -847,7 +877,7 @@ export class SearchRepository {
             (entry.doc.bestSynonymRaw?.score ?? 0) > 0),
       )
       .sort((left, right) => right.score - left.score || right.doc.date.localeCompare(left.doc.date));
-    return { words, terms, termsTruncated, idf, docs, ranked, appliesToScanTruncated, pathScanTruncated };
+    return { words, terms, termsTruncated, idf, docs, ranked, appliesToScan, pathScanSkipped };
   }
 
   private preferContinuations<T extends { doc: { type: DocType; id: string }; score: number }>(ranked: T[]): T[] {
@@ -1139,7 +1169,7 @@ export class SearchRepository {
     queriedPaths: string[],
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
-  ): boolean {
+  ): number {
     const { clause, parameters } = this.scopeClause("sp", options);
     const statement = this.db.prepare(
       `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
@@ -1159,7 +1189,7 @@ export class SearchRepository {
       },
       PATH_SEARCH_ROW_BYTES,
     );
-    return scan.overBound > 0;
+    return scan.overBound;
   }
 
   private scorePath(
@@ -1189,7 +1219,7 @@ export class SearchRepository {
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
     share: number,
-  ): boolean {
+  ): ScanCompleteness {
     const { clause, parameters } = this.scopeClause("k", {
       ...options,
       types: undefined,
@@ -1211,7 +1241,7 @@ export class SearchRepository {
          WHERE k.applies_to_json <> '[]' AND ${[clause, ...dateClauses].join(" AND ")}
          ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
-      .iterate(...parameters, ...dateParameters, APPLIES_TO_SCAN_LIMIT) as Iterable<{
+      .iterate(...parameters, ...dateParameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
       id: string;
       project_id: string;
       updated_at: string;
@@ -1220,7 +1250,8 @@ export class SearchRepository {
       root_path: string;
     }>;
     const budget = createAppliesToBudget();
-    for (const row of rows) {
+    const window = new AppliesToScanWindow();
+    for (const row of window.rows(rows)) {
       const contexts = [{ name: row.name, rootPath: row.root_path }];
       let best = 0;
       let bestPattern = "";
@@ -1234,14 +1265,14 @@ export class SearchRepository {
         }
       }
       // A row the budget cut short is left out whole, so a partial best never ranks it.
-      if (budget.exhausted) return true;
+      if (budget.exhausted) return window.completeness(budget);
       if (best > 0) {
         const doc = accumulator("knowledge", row.id, row.project_id, row.updated_at);
         doc.pathScore += best * PATH_WEIGHT * share;
         doc.matchedPaths.add(bestPattern);
       }
     }
-    return budget.skippedEntries > 0;
+    return window.completeness(budget);
   }
 
   private scopeClause(alias: string, options: RecallOptions): { clause: string; parameters: string[] } {

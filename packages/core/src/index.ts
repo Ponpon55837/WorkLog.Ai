@@ -1055,6 +1055,8 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   hint?: string;
+  /** Set on a relaxed search: partial when its appliesTo scan left records unread (agrees with `appliesToScanTruncated`). */
+  completeness?: Completeness;
 }
 
 export interface KnowledgeHistoryQuery {
@@ -2937,6 +2939,8 @@ export interface ContextResult {
   relevant?: RelevantContext;
   knowledgePages: KnowledgePageDigest[];
   omitted?: ContextOmission[];
+  /** Only when partial: the Knowledge scans behind `relevant` left records unread (D3 omits a complete one here). */
+  completeness?: Completeness;
 }
 
 export interface ContextOmission {
@@ -3056,6 +3060,10 @@ export interface RecallResult {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
+  /** The newest 2,000 Knowledge with appliesTo were all read, or their match budget ran out; `completeness` says which. */
+  appliesToScanTruncated?: true;
+  /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
+  completeness: Completeness;
 }
 
 export type RecallQueryResult = RecallResult | SkippedContextResult;
@@ -3587,6 +3595,8 @@ export interface RelevantContext {
   termHitsTruncated?: true;
   hotspots?: HotspotHint[];
   fileHistoryReadWith?: "work_get_file_history";
+  /** The path Knowledge scan stopped at its window or budget; `completeness` on the context says how. */
+  appliesToScanTruncated?: true;
 }
 
 export interface TimelineQuery extends DateRange {

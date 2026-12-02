@@ -1,4 +1,5 @@
 import type { ReportVerificationStatus } from "./index.js";
+import type { Completeness } from "./query-contract.js";
 
 export interface FileHistoryQuery {
   projectRoot: string;
@@ -52,6 +53,8 @@ export interface FileHistoryResult {
   knowledge: Array<{ type: "knowledge"; id: string; title: string }>;
   knowledgeOmitted?: number;
   appliesToScanTruncated?: true;
+  /** Partial when the appliesTo scan left records unread; agrees with `appliesToScanTruncated`. */
+  completeness: Completeness;
   budgetTrimmed?: true;
   readWith: "work_get_session";
   readArguments: { view: "handoff" };

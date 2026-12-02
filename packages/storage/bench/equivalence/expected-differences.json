@@ -71,23 +71,16 @@
   "knowledge.appliesTo (file history)": {
     "allowed": ["marker_added"],
     "issue": "#612",
-    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest. Proves nothing for Phase 1: the old read already reports appliesToScanTruncated, so no marker is added and the row stays both_missed until the scan is removed in phase 3.",
+    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest. The old read set appliesToScanTruncated only when the match budget ran out, so the window cut was silent; the row stays both_missed until the scan is removed in phase 3.",
     "exact": {
       "W": {
-        "both_missed": 1
+        "both_missed": 1,
+        "marker_added": 1
       },
       "S": {},
       "M": {}
     },
     "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 1
-      },
-      "S": {},
-      "M": {}
-    },
     "removedIn": 3
   },
   "knowledge.appliesTo (recall)": {
@@ -103,14 +96,6 @@
       "M": {}
     },
     "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 1
-      },
-      "S": {},
-      "M": {}
-    },
     "removedIn": 3
   },
   "knowledge.appliesTo (getContext)": {
@@ -126,14 +111,6 @@
       "M": {}
     },
     "phase": 1,
-    "pending": true,
-    "before": {
-      "W": {
-        "both_missed": 1
-      },
-      "S": {},
-      "M": {}
-    },
     "removedIn": 3
   },
   "candidates.overlap": {
