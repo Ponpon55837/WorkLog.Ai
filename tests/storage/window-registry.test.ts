@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { WINDOW_REGISTRY, type WindowEntry } from "../../packages/storage/src/query/window-registry.js";
@@ -7,6 +7,17 @@ import { WINDOW_REGISTRY, type WindowEntry } from "../../packages/storage/src/qu
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const START = "<!-- window-registry:start -->";
 const END = "<!-- window-registry:end -->";
+
+const WINDOW_NAME = /_LIMITS?$|_WINDOW$|_SCAN/;
+const CONSTANT_DECLARATION = /^(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\b/gm;
+
+function storageSources(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return storageSources(path);
+    return entry.name.endsWith(".ts") && entry.name !== "window-registry.ts" ? [path] : [];
+  });
+}
 
 function declaredLimit(source: string, constant: string): number | undefined {
   const match = new RegExp(`const ${constant}\\s*=\\s*([0-9_]+)`).exec(source);
@@ -105,6 +116,42 @@ describe("window registry", () => {
         entry.expression?.includes("LIMIT") === true || scanned?.constants.includes(entry.constant);
       if (isLiteralOrConstant && !claimed.has(entry.id))
         problems.push(`${entry.id}: scanned by the ratchet but not claimed by the allowlist`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("knows every module constant that looks like a read window", () => {
+    const notWindows = JSON.parse(
+      readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "not-read-window-constants.json"), "utf8"),
+    ) as { files: Record<string, string[]> };
+    const allowlist = JSON.parse(
+      readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "query-contract-allowlist.json"), "utf8"),
+    ) as Record<string, { windows?: { displayCaps?: string[] } }>;
+    const registered = new Set(WINDOW_REGISTRY.map((entry) => `${entry.file}|${entry.constant}`));
+    const problems: string[] = [];
+    const seen = new Set<string>();
+    for (const path of storageSources(join(repositoryRoot, "packages", "storage", "src")).sort()) {
+      const file = relative(repositoryRoot, path).split("\\").join("/");
+      const text = readFileSync(path, "utf8");
+      for (const match of text.matchAll(CONSTANT_DECLARATION)) {
+        const name = match[1] as string;
+        if (!WINDOW_NAME.test(name)) continue;
+        seen.add(`${file}|${name}`);
+        const known =
+          registered.has(`${file}|${name}`) ||
+          allowlist[file]?.windows?.displayCaps?.includes(name) === true ||
+          notWindows.files[file]?.includes(name) === true;
+        if (!known)
+          problems.push(`${file}: ${name} is neither in the window registry nor in not-read-window-constants.json`);
+      }
+    }
+    for (const [file, names] of Object.entries(notWindows.files)) {
+      for (const name of names) {
+        if (!seen.has(`${file}|${name}`))
+          problems.push(`${file}: ${name} is listed as not a read window but no longer exists`);
+        if (registered.has(`${file}|${name}`))
+          problems.push(`${file}: ${name} is in the registry, remove it from the not-a-window list`);
+      }
     }
     expect(problems).toEqual([]);
   });
