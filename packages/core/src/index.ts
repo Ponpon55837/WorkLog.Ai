@@ -1133,6 +1133,8 @@ export type GraphPathResult =
       steps: GraphPathStep[];
       searchedNodes: number;
       reason?: string;
+      /** `partial` when `found` is false and the search did not see the whole scoped graph: not evidence of absence. */
+      completeness: Completeness;
     }
   | GraphSkippedResult;
 

@@ -25,9 +25,8 @@
     "issue": 616,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-616.test.ts",
-    "name": "#616: a path through the oldest Session of a busy project is found",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-616.test.ts",
+    "name": "#616: a path through the oldest Session of a busy project is found"
   },
   {
     "issue": 612,

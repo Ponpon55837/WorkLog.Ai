@@ -213,11 +213,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     constant: "PATH_SEARCH_LIMITS",
     limit: 500,
     expression: "maxNodes: 500, maxEdges: 1_000",
-    signal: "none",
+    also: [{ constant: "PATH_SEARCH_SESSION_LIMIT", limit: 200 }],
+    signal: "completeness",
     resumable: false,
     removedIn: 2,
-    markerIn: 1,
-    reason: "Reason text appears only when an endpoint is missing; a negative path answer is silent.",
+    reason:
+      "Recorded relations are walked from SQL within PATH_SEARCH_BUDGET (graph-path-search.ts); the derived-edge mode still reads the bounded graph (200 Sessions per project). A `found: false` answer carries `completeness` partial when a budget ran out.",
   },
   {
     id: "candidates.existingTitles",

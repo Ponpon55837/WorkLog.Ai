@@ -128,6 +128,7 @@ import { parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
+import { omitWhenComplete } from "./omit-complete.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
   isTransientStartupFailure,
@@ -1337,12 +1338,12 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_graph_path", {
     title: "Explain how two graph nodes are related",
     description:
-      "Find the shortest chain of relations between two nodes of the tracked-project graph (node ids from work_get_graph, such as a Session and a file) and explain each step in plain language. Only recorded relations are walked unless includeDerived is set, which also allows co_changed steps (files several Sessions changed together). The search covers the first 500 nodes of the scoped graph; found: false comes with a reason. Read-only.",
+      "Find the shortest chain of relations between two nodes of the tracked-project graph (node ids from work_get_graph, such as a Session and a file) and explain each step in plain language. Only recorded relations are walked unless includeDerived is set, which also allows co_changed steps (files several Sessions changed together). Recorded relations are read from the database as the search walks them (500 nodes, 1,000 relations), so older Sessions count; found: false comes with a reason, and a completeness field marks a search that ran out of budget: then found: false is not evidence that no relation exists. Read-only.",
     inputShape: graphPathQuerySchema.shape,
     schema: graphPathQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph path query.",
-    run: (input) => store.getGraphPath(input),
+    run: (input) => omitWhenComplete(store.getGraphPath(input)),
   });
 
   registerStoreTool("work_get_report", {

@@ -715,7 +715,7 @@ Graph 也回傳 `totalNodes`、`totalEdges`、`totalNodesByKind` 與 `truncation
 
 ## `work_get_graph_path`
 
-唯讀。傳入兩個節點 id（來自 `work_get_graph`，例如 `session:<id>`、`file:<projectId>:<path>`），在同範圍最多 500 個節點的圖譜內以 BFS 找最短路徑，回傳每一段的邊與白話理由（例如「Session「A」修改了 src/x.ts」）。長度相同時優先經過具體關係，最後才經過「專案包含」。`includeDerived: true` 時也可以經過推導的「一起修改」邊。節點不在範圍內或找不到路徑時回傳 `found: false` 與原因。
+唯讀。傳入兩個節點 id（來自 `work_get_graph`，例如 `session:<id>`、`file:<projectId>:<path>`），以 BFS 找最短路徑，回傳每一段的邊與白話理由（例如「Session「A」修改了 src/x.ts」）。長度相同時優先經過具體關係，最後才經過「專案包含」。已記錄的關係（`contains`、`changed_file`、`has_knowledge`、`has_evidence`、`session_link`）在搜尋過程中直接從資料庫讀取，不受 `work_get_graph` 預設每專案 50 筆 Session 的顯示範圍限制，所以經過較早 Session 的路徑也找得到；一次搜尋最多探索 500 個節點、1,000 條關係，並限制為找檔案所涉及的 Session 讀取量。`includeDerived: true` 時也可以經過推導的「一起修改」邊，這個模式沿用有界的圖（每專案最近 200 筆 Session、500 節點、1,000 邊）。節點不在範圍內或找不到路徑時回傳 `found: false` 與原因。搜尋沒讀完整張圖就達到上限時，回應會多一個 `completeness`（`partial`，`unresumable.window` 為 `graph.pathSearch`），`reason` 也說明這點：這時的 `found: false` 不是「兩者沒有關係」的證據，請縮小範圍（傳 `projectId`）再查。沒有 `completeness` 欄位代表搜尋已讀完所有可達的關係，`found: false` 就是確實沒有路徑；`found: true` 的路徑一定是真的。
 
 選擇新增唯讀工具，而不是在 `work_get_graph` 加上 `pathFrom`／`pathTo`：`work_get_graph` 是可分頁的大量輸出，路徑查詢則是一次性的小結果；分開讓兩者的參數與回傳形狀都保持單純。
 

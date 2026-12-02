@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type {
+  Completeness,
   GraphEdge,
   GraphNode,
   GraphNodeTotals,
@@ -16,8 +17,10 @@ import type {
   ProjectRecord,
   VerificationSummary,
 } from "@work-intelligence/core";
+import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdges, shortestPath } from "./graph-derivation.js";
+import { GraphPathSearch } from "./graph-path-search.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 
 type GraphKnowledgeRow = {
@@ -97,6 +100,8 @@ type RecordedGraphResult = (Omit<GraphResult, "edges"> & { edges: RecordedEdge[]
 const GRAPH_CURSOR_VERSION = 2;
 const DEFAULT_CO_CHANGE_SESSIONS = 3;
 const PATH_SEARCH_LIMITS = { maxNodes: 500, maxEdges: 1_000 };
+/** The path search reads as many Sessions per project as a graph read allows, so a relay older than the newest 50 is still seen. */
+const PATH_SEARCH_SESSION_LIMIT = 200;
 
 type GraphCursorPhase = "projects" | "sessions" | "project_knowledge";
 
@@ -179,15 +184,34 @@ export class GraphBuilder {
   }
 
   public findPath(query: GraphPathQuery): GraphPathResult {
+    if (!query.includeDerived) {
+      // Recorded relations are walked straight from the database, so a relay Session older than any display window is found.
+      return new GraphPathSearch(this.db, this.dependencies).run(query);
+    }
+    // Derived co-change edges are computed over the loaded files only, so that mode keeps the bounded graph (Phase 2).
     const graph = this.build({
       projectRoot: query.projectRoot,
       projectId: query.projectId,
       includeDerived: query.includeDerived,
+      limit: PATH_SEARCH_SESSION_LIMIT,
       ...PATH_SEARCH_LIMITS,
     });
     if (graph.outcome !== "graph") {
       return graph;
     }
+    // A negative answer is only "no path exists" when the search saw the whole scoped graph.
+    const seenAll = !graph.truncation.nodesTruncated && !graph.truncation.edgesTruncated;
+    const notSeenAll: Completeness = seenAll
+      ? COMPLETE
+      : {
+          state: "partial",
+          reason: "scan_window",
+          unresumable: graph.truncation.nodesTruncated
+            ? { window: "graph.pathSearch", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
+            : { window: "graph.pathSearch", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
+        };
+    const partialReason =
+      "；搜尋只涵蓋每個專案最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";
     const nodeIds = new Set(graph.nodes.map((node) => node.id));
     const missing = [query.from, query.to].filter((id) => !nodeIds.has(id));
     if (missing.length > 0) {
@@ -196,16 +220,27 @@ export class GraphBuilder {
         found: false,
         steps: [],
         searchedNodes: graph.nodes.length,
-        reason: `節點不在搜尋範圍（最多 ${PATH_SEARCH_LIMITS.maxNodes} 個節點）內：${missing.join("、")}`,
+        reason: `節點不在搜尋範圍（最多 ${PATH_SEARCH_LIMITS.maxNodes} 個節點）內：${missing.join("、")}${seenAll ? "" : partialReason}`,
+        completeness: notSeenAll,
       };
     }
     const steps = shortestPath(graph.nodes, graph.edges, query.from, query.to);
+    if (steps) {
+      return {
+        outcome: "graph_path",
+        found: true,
+        steps,
+        searchedNodes: graph.nodes.length,
+        completeness: COMPLETE,
+      };
+    }
     return {
       outcome: "graph_path",
-      found: steps !== undefined,
-      steps: steps ?? [],
+      found: false,
+      steps: [],
       searchedNodes: graph.nodes.length,
-      ...(steps ? {} : { reason: "在已記錄的關係中找不到連結這兩個節點的路徑。" }),
+      reason: `在已記錄的關係中找不到連結這兩個節點的路徑${seenAll ? "。" : partialReason}`,
+      completeness: notSeenAll,
     };
   }
 

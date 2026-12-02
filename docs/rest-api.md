@@ -159,7 +159,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/knowledge-pages/:id/versions/:versionId`   | 單一版本的完整內容與它引用的 Session；版本不屬於該頁時 `not_found` |
 | DELETE   | `/api/knowledge-pages/:id`                       | 刪除自訂知識頁（body `{ "confirm": true }`）：在單一交易刪除頁面、全部歷史版本、待處理的更新請求與注意事項偏好，回傳 `deletedCounts`（`knowledgePageVersions`、`attentionPreferences`），只留不含內容的刪除紀錄。預設頁回 409 `knowledge_page_default`，找不到回 404 `knowledge_page_not_found`，專案未追蹤時回 200 `skipped`。MCP 沒有對應工具 |
 | GET      | `/api/graph`                                     | 讀取 tracked-only deterministic work graph                                             |
-| GET      | `/api/graph/path?from=&to=`                      | 兩個節點間的最短關聯（500 節點內 BFS），逐段附理由；可帶 `projectId`、`includeDerived=true` |
+| GET      | `/api/graph/path?from=&to=`                      | 兩個節點間的最短關聯（從資料庫逐步探索的 BFS，最多 500 節點），逐段附理由，回應帶 `completeness`（搜尋沒看到整張圖且 `found: false` 時為 `partial`，不能當成沒有關係）；可帶 `projectId`、`includeDerived=true` |
 | PATCH    | `/api/diagrams/:id/void`                         | 作廢（`voided: true` 需 `reason`）或還原 Session 圖表；圖表不能刪除                     |
 | GET      | `/api/insights/timeline`                         | 時間軸：期間內（預設最近 30 天，最長 366 天）的 Session（開始～完成）、Knowledge 事件與 Session 關聯；可帶 `projectId`、`from`、`to`；超過 2,000 筆 Session 時保留最新並標示 `truncated` |
 | GET      | `/api/insights/activity`                         | 工作熱度日曆：`from`、`to`（必填，含頭尾，最長 400 天）期間內每個「伺服器時區本地日」完成的 Session 數，回傳 `{ outcome: "activity", from, to, days: [{ date, sessions }] }`，只列有工作的日期；僅 tracked 專案、排除作廢；可帶 `projectId` |
