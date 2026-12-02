@@ -57,7 +57,7 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { isLiveDecision, isLiveFeedback } from "./query/validity.js";
+import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
@@ -193,6 +193,8 @@ const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> 
   outstanding_cleanup_proposals: ["created_at", "decided_at"],
   agent_review_requests: ["requested_at", "started_at", "completed_at"],
   agent_review_request_items: ["decided_at", "overturned_at"],
+  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
+  session_links: ["created_at", "changed_at"],
 };
 
 /** Columns the product itself rewrites (knowledge.session_id, knowledge_candidates.knowledge_id) are deliberately absent. */
@@ -207,6 +209,7 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
   agent_review_submissions: ["request_id"],
   agent_review_request_items: ["request_id", "item_kind", "item_id"],
+  session_links: ["session_id", "related_session_id"],
 };
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set(["content", "newer_content"]);
 const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw_snapshots: ["source_path"] };
@@ -1939,6 +1942,13 @@ function planFeedbackReversal(current: ProjectDataRow, row: ProjectDataRow, addP
   return true;
 }
 
+/** Link and unlink can alternate, so the later change wins (`VERSION_TIME_FIELDS`); at the same time, removed wins. */
+function linkTieOrder(current: ProjectDataRow, row: ProjectDataRow): "keep" | "update" | undefined {
+  if (versionRank("session_links", current) !== versionRank("session_links", row)) return undefined;
+  if (isLiveLink(current) === isLiveLink(row)) return undefined;
+  return isLiveLink(row) ? "keep" : "update";
+}
+
 function keepLocalVerdict(current: ProjectDataRow, row: ProjectDataRow): void {
   const localVerdict =
     current.review_status !== "pending" ||
@@ -2604,6 +2614,11 @@ function makePlan(
         if (!isLiveDecision(current)) row.position = current.position ?? null;
       }
       if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
+      const linkTie = current && table === "session_links" ? linkTieOrder(current, row) : undefined;
+      if (linkTie === "keep") {
+        addPlan(table, row, "keep");
+        continue;
+      }
       if (current) {
         const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
         planExistingRow(
@@ -2624,7 +2639,7 @@ function makePlan(
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
           decisionSets.releasedLocalIds,
-          table === "session_decisions" && decisionSets.followUpdateIds.has(id),
+          (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
         );
         continue;

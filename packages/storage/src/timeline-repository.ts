@@ -8,7 +8,7 @@ import type {
 } from "@work-intelligence/core";
 import { localDayStartIso } from "@work-intelligence/shared";
 import { nextCalendarDate } from "./session-repository.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 
 export interface TimelineOptions {
   projectIds: readonly string[];
@@ -69,8 +69,8 @@ export class TimelineRepository {
     const links = (
       this.db
         .prepare(
-          `SELECT session_id, related_session_id, relation FROM session_links
-           WHERE session_id IN (SELECT value FROM json_each(?))
+          `SELECT l.session_id, l.related_session_id, l.relation FROM session_links l
+           WHERE ${LIVE_LINK_SQL("l")} AND l.session_id IN (SELECT value FROM json_each(?))
              AND related_session_id IN (SELECT value FROM json_each(?))`,
         )
         .all(sessionIds, sessionIds) as Array<{

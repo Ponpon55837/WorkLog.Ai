@@ -22,6 +22,7 @@ import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdges, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
+import { LIVE_LINK_SQL } from "./query/validity.js";
 
 type GraphKnowledgeRow = {
   id: string;
@@ -430,7 +431,9 @@ export class GraphBuilder {
       file: distinctFileCount,
     };
     const sessionLinks = (
-      this.db.prepare("SELECT session_id, related_session_id FROM session_links").all() as Array<{
+      this.db
+        .prepare(`SELECT l.session_id, l.related_session_id FROM session_links l WHERE ${LIVE_LINK_SQL("l")}`)
+        .all() as Array<{
         session_id: string;
         related_session_id: string;
       }>

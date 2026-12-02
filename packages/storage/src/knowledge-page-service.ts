@@ -54,6 +54,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { LIVE_LINK_SQL } from "./query/validity.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -2449,8 +2450,9 @@ export class KnowledgePageService {
            AND (
              EXISTS (
                SELECT 1 FROM session_links l
-               WHERE (l.session_id = s.id AND l.related_session_id IN (SELECT value FROM json_each(?)))
-                  OR (l.related_session_id = s.id AND l.session_id IN (SELECT value FROM json_each(?)))
+               WHERE ${LIVE_LINK_SQL("l")}
+                 AND ((l.session_id = s.id AND l.related_session_id IN (SELECT value FROM json_each(?)))
+                  OR (l.related_session_id = s.id AND l.session_id IN (SELECT value FROM json_each(?))))
              )
              OR EXISTS (
                SELECT 1 FROM ${files("s")} f
@@ -2540,11 +2542,12 @@ export class KnowledgePageService {
     const linksByNew = new Map<string, string[]>();
     for (const link of this.db
       .prepare(
-        `SELECT session_id AS new_id, related_session_id AS cited_id FROM session_links
-         WHERE session_id IN (SELECT value FROM json_each(?)) AND related_session_id IN (SELECT value FROM json_each(?))
+        `SELECT session_id AS new_id, related_session_id AS cited_id FROM session_links l
+         WHERE ${LIVE_LINK_SQL("l")}
+           AND session_id IN (SELECT value FROM json_each(?)) AND related_session_id IN (SELECT value FROM json_each(?))
          UNION
-         SELECT related_session_id, session_id FROM session_links
-         WHERE related_session_id IN (SELECT value FROM json_each(?)) AND session_id IN (SELECT value FROM json_each(?))`,
+         SELECT related_session_id, session_id FROM session_links l
+         WHERE ${LIVE_LINK_SQL("l")} AND related_session_id IN (SELECT value FROM json_each(?)) AND session_id IN (SELECT value FROM json_each(?))`,
       )
       .all(newIds, citedIds, newIds, citedIds) as Array<{ new_id: string; cited_id: string }>) {
       const linked = linksByNew.get(link.new_id) ?? [];

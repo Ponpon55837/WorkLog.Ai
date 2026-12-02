@@ -92,8 +92,7 @@
     "issue": 662,
     "phase": 1,
     "kind": "test",
-    "file": "tests/redesign/open/issue-662-link.test.ts",
-    "name": "#662: a Session link removed on one computer stays removed after importing the other computer's export",
-    "status": "open"
+    "file": "tests/redesign/fixed/issue-662-link.test.ts",
+    "name": "#662: a Session link removed on one computer stays removed after importing the other computer's export"
   }
 ]

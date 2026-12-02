@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   LIVE_DECISION_SQL,
   LIVE_FEEDBACK_SQL,
+  LIVE_LINK_SQL,
   isLiveDecision,
   isLiveFeedback,
+  isLiveLink,
 } from "../../packages/storage/src/query/validity.js";
 
 const STATES = [null, "", "2026-10-01T00:00:00.000Z", 0] as const;
@@ -20,6 +22,7 @@ const DEFINITIONS = [
     sql: LIVE_FEEDBACK_SQL,
     live: (value: unknown) => isLiveFeedback({ reversed_at: value as never }),
   },
+  { column: "removed_at", sql: LIVE_LINK_SQL, live: (value: unknown) => isLiveLink({ removed_at: value as never }) },
 ] as const;
 
 describe("kept-state definitions", () => {

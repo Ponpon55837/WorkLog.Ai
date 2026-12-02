@@ -23,3 +23,12 @@ export function LIVE_FEEDBACK_SQL(alias: string): string {
 export function isLiveFeedback(row: { reversed_at?: StateValue }): boolean {
   return row.reversed_at === null || row.reversed_at === undefined;
 }
+
+/** A Session link a person has not removed (`removed_at` is set by an unlink; a later link clears it). */
+export function LIVE_LINK_SQL(alias: string): string {
+  return `${alias}.removed_at IS NULL`;
+}
+
+export function isLiveLink(row: { removed_at?: StateValue }): boolean {
+  return row.removed_at === null || row.removed_at === undefined;
+}

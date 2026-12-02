@@ -15,6 +15,7 @@ import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
+import { LIVE_LINK_SQL } from "./query/validity.js";
 
 /** Work a recorded-relation path search may do: nodes it discovers, relations it follows, Session rows it scans for a file. */
 const PATH_SEARCH_BUDGET = { maxNodes: 500, maxEdges: 1_000, maxScannedSessions: 20_000 } as const;
@@ -480,8 +481,8 @@ export class GraphPathSearch {
       }
       const links = this.db
         .prepare(
-          `SELECT session_id, related_session_id FROM session_links
-           WHERE session_id = ? OR related_session_id = ? LIMIT ?`,
+          `SELECT l.session_id, l.related_session_id FROM session_links l
+           WHERE (l.session_id = ? OR l.related_session_id = ?) AND ${LIVE_LINK_SQL("l")} LIMIT ?`,
         )
         .all(session.id, session.id, limit) as Array<{ session_id: string; related_session_id: string }>;
       for (const link of clip(links)) {

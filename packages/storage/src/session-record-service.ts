@@ -83,6 +83,7 @@ import {
 } from "./session-decision-service.js";
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
+import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
 
 function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
   const listed = new Set(files.map(changedFileIdentity));
@@ -189,27 +190,39 @@ export class SessionRecordService {
       return { outcome: "invalid_link", sessionId: input.sessionId, reason: problem };
     }
     return runImmediateSqlTransaction(this.db, () => {
-      const existing = this.db
+      // A removed link keeps its row, so an import cannot add it back; at most one direction of a pair is live.
+      const rows = this.db
         .prepare(
-          `SELECT session_id, related_session_id, relation FROM session_links
+          `SELECT id, session_id, related_session_id, relation, removed_at FROM session_links
            WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
         )
-        .get(input.sessionId, input.relatedSessionId, input.relatedSessionId, input.sessionId) as
-        { session_id: string; related_session_id: string; relation: SessionLinkRelation } | undefined;
-      const same =
-        existing?.session_id === input.sessionId &&
-        existing.related_session_id === input.relatedSessionId &&
-        existing.relation === input.relation;
-      const duplicate = input.linked ? same : !existing;
+        .all(input.sessionId, input.relatedSessionId, input.relatedSessionId, input.sessionId) as Array<{
+        id: string;
+        session_id: string;
+        related_session_id: string;
+        relation: SessionLinkRelation;
+        removed_at: string | null;
+      }>;
+      const live = rows.filter(isLiveLink);
+      const forward = rows.find((row) => row.session_id === input.sessionId);
+      const duplicate = input.linked
+        ? live.length === 1 && live[0] === forward && forward?.relation === input.relation
+        : live.length === 0;
       if (!duplicate) {
-        this.db
-          .prepare(
-            `DELETE FROM session_links
-             WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
-          )
-          .run(input.sessionId, input.relatedSessionId, input.relatedSessionId, input.sessionId);
         const changedAt = nowIso();
-        if (input.linked) {
+        const remove = this.db.prepare(
+          `UPDATE session_links SET removed_at = ?, changed_at = ? WHERE id = ? AND ${LIVE_LINK_SQL("session_links")}`,
+        );
+        for (const row of live) {
+          if (!input.linked || row !== forward) remove.run(changedAt, changedAt, row.id);
+        }
+        if (input.linked && forward) {
+          this.db
+            .prepare(
+              "UPDATE session_links SET relation = ?, source = ?, removed_at = NULL, changed_at = ? WHERE id = ?",
+            )
+            .run(input.relation, source, changedAt, forward.id);
+        } else if (input.linked) {
           this.writeSessionLink(input.sessionId, input.relatedSessionId, input.relation, source, changedAt);
         }
         this.touchSession(input.sessionId, changedAt, { content: false });
@@ -250,7 +263,11 @@ export class SessionRecordService {
       .prepare(
         `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
          VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(session_id, related_session_id) DO UPDATE SET relation = excluded.relation, source = excluded.source`,
+         ON CONFLICT(session_id, related_session_id) DO UPDATE SET
+           relation = excluded.relation, source = excluded.source,
+           changed_at = CASE WHEN session_links.relation = excluded.relation AND session_links.source = excluded.source
+                             THEN session_links.changed_at ELSE excluded.created_at END
+         WHERE ${LIVE_LINK_SQL("session_links")}`,
       )
       .run(randomUUID(), sessionId, relatedSessionId, relation, source, createdAt);
   }
@@ -262,7 +279,7 @@ export class SessionRecordService {
          FROM session_links l
          JOIN sessions s ON s.id = CASE WHEN l.session_id = ? THEN l.related_session_id ELSE l.session_id END
          JOIN projects p ON p.id = s.project_id
-         WHERE (l.session_id = ? OR l.related_session_id = ?) AND p.status = 'tracked'
+         WHERE (l.session_id = ? OR l.related_session_id = ?) AND ${LIVE_LINK_SQL("l")} AND p.status = 'tracked'
          ORDER BY s.completed_at ASC, s.id ASC`,
       )
       .all(sessionId, sessionId, sessionId) as Array<{

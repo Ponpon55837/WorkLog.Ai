@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -101,7 +101,7 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
              json_extract(s.verification_json, '$.status') = 'passed'
              AND EXISTS (
                SELECT 1 FROM session_links l JOIN sessions earlier ON earlier.id = l.related_session_id
-               WHERE l.session_id = s.id AND l.relation = 'continues'
+               WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
                  AND json_extract(earlier.verification_json, '$.status') = 'failed'
              )
            )
@@ -109,7 +109,7 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
          (
            SELECT COUNT(*) FROM session_links l
            JOIN sessions later ON later.id = l.session_id AND later.voided_at IS NULL
-           WHERE l.related_session_id = s.id
+           WHERE l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
          ) AS inbound_links,
          (
            SELECT COUNT(*) FROM (
