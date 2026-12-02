@@ -269,18 +269,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "The list of one status stops at the newest 200 candidates with no flag.",
   },
   {
-    id: "report.presentationHistory",
-    file: "packages/storage/src/report-presentation-service.ts",
-    constant: "report presentation history",
-    expression: "ORDER BY revision DESC LIMIT 20",
-    limit: 20,
-    signal: "none",
-    resumable: false,
-    removedIn: "kept",
-    reason:
-      "Only the history list is cut; the state always comes from the latest revision, so no answer depends on older rows.",
-  },
-  {
     id: "cleanup.completedAfterRequest",
     file: "packages/storage/src/outstanding-cleanup-service.ts",
     constant: "COMPLETED_AFTER_REQUEST_LIMIT",

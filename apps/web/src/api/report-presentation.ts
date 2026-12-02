@@ -1,4 +1,9 @@
-import type { ReportPresentation, ReportPresentationExport, ReportPresentationState } from "@work-intelligence/core";
+import type {
+  ReportPresentation,
+  ReportPresentationExport,
+  ReportPresentationHistoryResult,
+  ReportPresentationState,
+} from "@work-intelligence/core";
 import { appendQuery, type ApiTransport } from "./transport";
 export interface ReportPresentationApi {
   exportReportPresentation(
@@ -6,6 +11,10 @@ export interface ReportPresentationApi {
     signal?: AbortSignal,
   ): Promise<ReportPresentationExport>;
   getReportPresentation(summaryId: string, signal?: AbortSignal): Promise<ReportPresentation>;
+  listReportPresentationHistory(
+    input: { summaryId: string; cursor: string },
+    signal?: AbortSignal,
+  ): Promise<ReportPresentationHistoryResult>;
   updateReportPresentation(input: {
     summaryId: string;
     expectedRevision: number;
@@ -24,6 +33,11 @@ export function createReportPresentationApi(client: ApiTransport): ReportPresent
       ),
     getReportPresentation: (id, signal) =>
       client.request(`/api/reports/summaries/${encodeURIComponent(id)}/presentation`, { signal }),
+    listReportPresentationHistory: ({ summaryId, cursor }, signal) =>
+      client.request(
+        appendQuery(`/api/reports/summaries/${encodeURIComponent(summaryId)}/presentation/history`, { cursor }),
+        { signal },
+      ),
     updateReportPresentation: ({ summaryId, ...input }) =>
       client.write(`/api/reports/summaries/${encodeURIComponent(summaryId)}/presentation`, "PATCH", input),
   };

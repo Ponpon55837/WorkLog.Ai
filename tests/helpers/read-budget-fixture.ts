@@ -17,6 +17,7 @@ export interface ReadBudgetFixture {
   root: string;
   projectId: string;
   newestSessionId: string;
+  summaryId: string;
   close(): void;
 }
 
@@ -95,6 +96,11 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     run: ({ store, projectId }) => store.listAgentReads({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
   },
   {
+    name: "report.presentationHistory",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, summaryId }) => store.listReportPresentationHistory({ summaryId, limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
     name: "session.detail",
     items: 1,
     run: ({ store, newestSessionId }) => store.getSessionDetail(newestSessionId),
@@ -150,6 +156,41 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     });
     store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
   }
+  // One report citing the newest Session, with one saved presentation revision per Session of history.
+  const reportRequest = store.createReportSynthesisRequest({
+    period: "week",
+    date: "2026-01-01",
+    projectId: project.id,
+  });
+  if (reportRequest.outcome !== "report_synthesis_request") throw new Error("Expected a report request");
+  store.getReportSynthesisContext({ requestId: reportRequest.request.id });
+  const reportBlock = { title: "Hive outcome", detail: "Hive report detail.", sourceSessionIds: [newestSessionId] };
+  const report = store.saveReportSummary({
+    requestId: reportRequest.request.id,
+    title: "Hive weekly report",
+    executiveSummary: "Hive report summary.",
+    themes: [reportBlock],
+    highlights: [reportBlock],
+    verification: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: [newestSessionId],
+    generatedByAgent: "budget-fixture",
+    promptVersion: "budget-v1",
+  });
+  if (report.outcome !== "report_summary_saved") throw new Error("Expected a report summary");
+  const addRevision = store.databaseHandle.prepare(
+    `INSERT INTO report_presentations (id, summary_id, revision, state_json, actor, created_at)
+     VALUES (?, ?, ?, '{"pinned":[],"hidden":[],"overrides":[]}', 'web', ?)`,
+  );
+  for (let revision = 1; revision <= history; revision += 1)
+    addRevision.run(
+      `budget-revision-${revision}`,
+      report.summary.id,
+      revision,
+      new Date(Date.UTC(2026, 2, 1, 0, 0, revision)).toISOString(),
+    );
   for (let index = 0; index < Math.max(1, Math.floor(history / 4)); index += 1) {
     store.requestKnowledgePageUpdate({
       projectRoot: root,
@@ -163,6 +204,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     root,
     projectId: project.id,
     newestSessionId,
+    summaryId: report.summary.id,
     close() {
       store.close();
       rmSync(base, { recursive: true, force: true });

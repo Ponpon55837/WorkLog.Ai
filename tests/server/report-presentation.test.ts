@@ -56,6 +56,30 @@ describe("report presentation REST boundary", () => {
     expect((await fetch(url)).status).toBe(404);
     expect((await fetch(url + "/export?revision=1")).status).toBe(404);
   });
+  it("serves older revisions by cursor, refuses a bad cursor with 200 and an unknown field with 400", async () => {
+    const { url, store, summary } = await fixture();
+    const insert = store.databaseHandle.prepare(
+      `INSERT INTO report_presentations (id, summary_id, revision, state_json, actor, created_at)
+       VALUES (?, ?, ?, '{"pinned":[],"hidden":[],"overrides":[]}', 'web', ?)`,
+    );
+    for (let revision = 1; revision <= 25; revision += 1)
+      insert.run(`rp-${revision}`, summary.id, revision, new Date(Date.UTC(2026, 8, 10, 0, 0, revision)).toISOString());
+    const first = (await (await fetch(url)).json()) as {
+      history: unknown[];
+      historyCompleteness: { state: string; nextCursor?: string };
+    };
+    expect(first.history).toHaveLength(20);
+    expect(first.historyCompleteness.state).toBe("partial");
+    const older = await fetch(`${url}/history?cursor=${first.historyCompleteness.nextCursor}`);
+    expect(older.status).toBe(200);
+    expect(await older.json()).toMatchObject({
+      outcome: "report_presentation_history",
+      items: [{ revision: 5 }, { revision: 4 }, { revision: 3 }, { revision: 2 }, { revision: 1 }],
+      completeness: { state: "complete" },
+    });
+    expect(await (await fetch(`${url}/history?cursor=bad`)).json()).toMatchObject({ outcome: "invalid_cursor" });
+    expect((await fetch(`${url}/history?extra=1`)).status).toBe(400);
+  });
   it("enforces strict JSON, Origins, CAS and unavailable-source masking", async () => {
     const { url, store, sourceId } = await fixture();
     const body = { expectedRevision: 0, state: { pinned: [], hidden: ["risks"], overrides: [] } };

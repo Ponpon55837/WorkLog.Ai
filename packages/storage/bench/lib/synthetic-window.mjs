@@ -11,6 +11,7 @@ export const WINDOW_COUNTS = {
   graphFiles: 18,
   pathSessions: 51,
   pendingItems: 120,
+  presentationRevisions: 31,
 };
 
 const WIDGET_PATH = "src/special/widget.ts";
@@ -146,12 +147,41 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     nextSteps: ["Pending step 0"],
     decisions: [{ text: "Window decision awaiting confirmation", origin: "agent_autonomous" }],
   });
+  const reportProject = project("report");
+  const reportSession = finalize(reportProject, "r-0", {
+    title: "Report project Session",
+    completedAt: at(140),
+    files: ["src/report/file.ts"],
+  });
+  const reportRequest = store.createReportSynthesisRequest({
+    period: "week",
+    date: at(140).slice(0, 10),
+    projectId: reportProject.id,
+  });
+  if (reportRequest.outcome !== "report_synthesis_request") throw new Error("Could not request the report.");
+  store.getReportSynthesisContext({ requestId: reportRequest.request.id });
+  const reportBlock = { title: "Window outcome", detail: "Window report detail.", sourceSessionIds: [reportSession] };
+  const report = store.saveReportSummary({
+    requestId: reportRequest.request.id,
+    title: "Window weekly report",
+    executiveSummary: "Window report summary.",
+    themes: [reportBlock],
+    highlights: [reportBlock],
+    verification: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: [reportSession],
+    generatedByAgent: "window-fixture",
+    promptVersion: "window-v1",
+  });
+  if (report.outcome !== "report_summary_saved") throw new Error("Could not save the report.");
 
   // #661: three decisions, two of them reviewed, for the decisions.rewrite case.
   const decisionProject = project("decisions");
   const decisionSession = finalize(decisionProject, "d-0", {
     title: "Reviewed decisions Session",
-    completedAt: at(140),
+    completedAt: at(160),
     files: ["src/decisions/file.ts"],
     decisions: ["Confirmed window decision", "Rejected window decision", "Unreviewed window decision"].map((text) => ({
       text,
@@ -184,7 +214,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     idempotencyKey: "t-0",
     title: "Contradicting Session",
     summary: "Window fixture Session t-0.",
-    completedAt: at(150),
+    completedAt: at(170),
     workSummary: workSummary(),
     changedFiles: ["src/trust/rule.ts"],
     verification: { status: "passed", summary: "synthetic" },
@@ -254,6 +284,17 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     const addItem = copier(database, "outstanding_items", itemTemplate);
     for (let index = 1; index < WINDOW_COUNTS.pendingItems; index += 1)
       addItem({ id: `woi-${index}`, position: index, text: `Pending step ${index}`, status: "pending" });
+    const addRevision = database.prepare(
+      `INSERT INTO report_presentations (id, summary_id, revision, state_json, actor, created_at)
+       VALUES (?, ?, ?, '{"pinned":[],"hidden":[],"overrides":[]}', 'web', ?)`,
+    );
+    for (let revision = 1; revision <= WINDOW_COUNTS.presentationRevisions; revision += 1)
+      addRevision.run(
+        `wrp-${revision}`,
+        report.summary.id,
+        revision,
+        new Date(BASE_MS + revision * 60_000).toISOString(),
+      );
     database.exec("COMMIT");
   } finally {
     database.close();

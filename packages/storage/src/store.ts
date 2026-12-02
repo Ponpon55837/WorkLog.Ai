@@ -8,6 +8,7 @@ import type {
   MatchingProject,
   ReportPresentation,
   ReportPresentationExport,
+  ReportPresentationHistoryResult,
   ReportPresentationState,
   AttachEvidenceInput,
   RedactionSummary,
@@ -1144,6 +1145,14 @@ export class WorkIntelligenceStore {
 
   public getReportPresentation(summaryId: string): ReportPresentation {
     return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).get(summaryId);
+  }
+
+  public listReportPresentationHistory(input: {
+    summaryId: string;
+    cursor?: string;
+    limit?: number;
+  }): ReportPresentationHistoryResult {
+    return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).history(input);
   }
 
   public exportReportPresentation(input: {

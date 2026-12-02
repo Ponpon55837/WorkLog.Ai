@@ -4,7 +4,13 @@ import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 function result(summaryId: string, revision = 0) {
-  return { summaryId, revision, state: { pinned: [], hidden: [], overrides: [] }, history: [] };
+  return {
+    summaryId,
+    revision,
+    state: { pinned: [], hidden: [], overrides: [] },
+    history: [],
+    historyCompleteness: { state: "complete" },
+  };
 }
 afterEach(async () => harness?.cleanup());
 describe("report presentation scoped queries", () => {
@@ -58,5 +64,30 @@ describe("report presentation scoped queries", () => {
     harness.setResponder(() => jsonResponse({ code: "report_presentation_conflict", error: "Conflict" }, 409));
     await expect(store.save(input)).rejects.toMatchObject({ status: 409 });
     expect(store.saving).toBe(false);
+  });
+  it("loads older revisions by cursor and starts over when the presentation reloads", async () => {
+    harness = createStoreHarness(({ url }) => {
+      if (url.pathname.endsWith("/presentation/history"))
+        return url.searchParams.get("cursor") === "older"
+          ? {
+              outcome: "report_presentation_history",
+              summaryId: "fixture",
+              items: [{ revision: 1, createdAt: "2026-09-10T00:00:00.000Z", actor: "web" }],
+              completeness: { state: "complete" },
+            }
+          : { outcome: "invalid_cursor", reason: "malformed" };
+      return {
+        ...result("fixture", 2),
+        history: [{ revision: 2, createdAt: "2026-09-10T00:00:01.000Z", actor: "web" }],
+        historyCompleteness: { state: "partial", reason: "page_limit", nextCursor: "older" },
+      };
+    });
+    const store = useReportPresentationStore();
+    store.setSummary("fixture");
+    await vi.waitFor(() => expect(store.historyHasMore).toBe(true));
+    await store.loadMoreHistory();
+    expect(store.history.map((item) => item.revision)).toEqual([2, 1]);
+    expect(store.historyHasMore).toBe(false);
+    expect(harness.count("/api/reports/summaries/fixture/presentation/history")).toBe(1);
   });
 });

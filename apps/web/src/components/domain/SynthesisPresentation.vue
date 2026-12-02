@@ -29,7 +29,8 @@ import { t } from "../../i18n";
 const props = defineProps<{ summary: ReportSummary; themeHint?: string }>();
 const emit = defineEmits<{ openSources: [sessionIds: string[]] }>();
 const presentation = useReportPresentationStore();
-const { data, state, error, saving, loading } = storeToRefs(presentation);
+const { data, state, error, saving, loading, history, historyHasMore, historyLoadingMore, historyError } =
+  storeToRefs(presentation);
 const reports = useReportsStore();
 const editor = ref<InstanceType<typeof ReportBlockEditor> | null>(null);
 const actionError = ref("");
@@ -187,16 +188,22 @@ onBeforeUnmount(() => presentation.setSummary(""));
           @click="edit(section.key, ordinal)"
       /></template>
     </SynthesisBlock>
-    <UiDisclosure
-      v-if="data?.history.length"
-      :title="t('presentation.history')"
-      :icon="History"
-      :count="data.history.length"
+    <UiDisclosure v-if="history.length" :title="t('presentation.history')" :icon="History" :count="history.length"
       ><ul class="synthesis-presentation__history">
-        <li v-for="item in data.history" :key="item.revision">
+        <li v-for="item in history" :key="item.revision">
           {{ t("presentation.revision", { revision: item.revision }) }} · {{ formatDate(item.createdAt) }} · Web
         </li>
-      </ul></UiDisclosure
+      </ul>
+      <UiFlash v-if="historyError" tone="danger">{{ historyError }}</UiFlash>
+      <UiButton
+        v-if="historyHasMore"
+        size="sm"
+        variant="invisible"
+        data-testid="presentation-history-more"
+        :disabled="historyLoadingMore"
+        @click="presentation.loadMoreHistory()"
+        >{{ t("presentation.loadOlderRevisions") }}</UiButton
+      ></UiDisclosure
     >
     <ReportBlockEditor ref="editor" :displayed-summary-id="summary.id" @open-sources="emit('openSources', $event)" />
   </div>

@@ -2221,7 +2221,9 @@
     "revision": "Presentation revision {revision}",
     "unknown": "Report presentation has not loaded.",
     "different": "The displayed report changed. This draft still belongs to the original version shown below.",
-    "loading": "Loading report presentation"
+    "loading": "Loading report presentation",
+    "loadOlderRevisions": "Load older revisions",
+    "historyChanged": "This report changed. Reload it to see the rest of its history."
   },
   "insights": {
     "title": "Weekly insights",

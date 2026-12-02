@@ -306,3 +306,13 @@ export function cheapestSessionLink(db) {
     )
     .get();
 }
+
+/** The report with the most saved presentation revisions. */
+export function mostRevisedReport(db) {
+  return db
+    .prepare(
+      `SELECT summary_id AS id FROM report_presentations
+       GROUP BY summary_id ORDER BY COUNT(*) DESC, summary_id ASC LIMIT 1`,
+    )
+    .get();
+}
