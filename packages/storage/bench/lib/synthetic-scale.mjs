@@ -287,6 +287,62 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
         addAudit({ id: `audit-0-${index}`, knowledge_id: "k-0-0", project_id: projects[0].id });
       }
     }
+    const feedbackKinds = ["applied", "contradicted", "manual_confirm"];
+    const addFeedback = copier(database, "knowledge_feedback", {
+      id: "",
+      knowledge_id: "",
+      project_id: "",
+      session_id: null,
+      kind: "applied",
+      occurred_at: "",
+    });
+    projects.forEach((project, projectIndex) => {
+      const ids = sessionIdsByProject[projectIndex];
+      const stride = Math.max(1, Math.floor(knowledgeCounts[projectIndex] / 60));
+      for (let index = 0; index < knowledgeCounts[projectIndex]; index += stride) {
+        const kind = feedbackKinds[(index / stride) % feedbackKinds.length];
+        addFeedback({
+          id: `kf-${projectIndex}-${index}`,
+          knowledge_id: `k-${projectIndex}-${index}`,
+          project_id: project.id,
+          session_id: kind === "manual_confirm" ? null : ids[index % ids.length],
+          kind,
+          occurred_at: new Date(START_MS + (index + 1) * 3600_000).toISOString(),
+        });
+      }
+    });
+    const addEvidence = copier(database, "evidence", {
+      id: "",
+      session_id: "",
+      project_id: "",
+      kind: "commit",
+      reference: "",
+      summary: "Synthetic evidence",
+      captured_at: "",
+      voided_at: null,
+      void_reason: null,
+      state_changed_at: null,
+    });
+    projects.forEach((project, projectIndex) => {
+      const ids = sessionIdsByProject[projectIndex];
+      for (let index = 0; index < ids.length; index += 5) {
+        addEvidence({
+          id: `ev-${projectIndex}-${index}`,
+          session_id: ids[index],
+          project_id: project.id,
+          kind: index % 10 === 0 ? "commit" : "test",
+          reference: `synthetic-ref-${projectIndex}-${index}`,
+          captured_at: new Date(START_MS + (index + 1) * 60_000).toISOString(),
+        });
+      }
+      // Voided Sessions stay in the table and must be filtered out of every read.
+      for (let index = 3; index < ids.length - 1; index += 50) {
+        if (index === Math.floor(ids.length / 2)) continue;
+        database
+          .prepare("UPDATE sessions SET voided_at = ?, void_reason = 'synthetic' WHERE id = ?")
+          .run(new Date(START_MS + SPAN_MS).toISOString(), ids[index]);
+      }
+    });
     database.exec("COMMIT");
     log(`Knowledge copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
 
@@ -379,6 +435,67 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           related_session_id: ids[link],
           relation: link % 2 === 0 ? "continues" : "related",
           created_at: new Date(START_MS).toISOString(),
+        });
+      }
+    });
+    const addRequest = copier(database, "knowledge_candidate_requests", {
+      id: "",
+      project_id: "",
+      status: "completed",
+      requested_at: "",
+      started_at: null,
+      completed_at: "",
+      failure_reason: null,
+      source_session_ids_json: "[]",
+      candidate_count: 0,
+    });
+    const addCandidate = copier(database, "knowledge_candidates", {
+      id: "",
+      request_id: "",
+      project_id: "",
+      session_id: null,
+      kind: "pattern",
+      title: "",
+      body: "",
+      tags_json: "[]",
+      references_json: "[]",
+      applies_to_json: "[]",
+      rationale: "Synthetic rationale",
+      status: "proposed",
+      knowledge_id: null,
+      created_at: "",
+      decided_at: null,
+      overlaps_json: null,
+      reviewed_by: null,
+      review_reason: null,
+      review_request_id: null,
+    });
+    // The largest project holds more candidates than any fixed read window, so every tier fills the windows the same way.
+    const candidateTotal = Math.max(400, Math.floor(spec.knowledge / 10));
+    const candidateCounts = skewedCounts(candidateTotal, 300, spec.projects);
+    projects.forEach((project, projectIndex) => {
+      const requestId = `cr-${projectIndex}`;
+      const at = new Date(START_MS + SPAN_MS - 3600_000).toISOString();
+      addRequest({
+        id: requestId,
+        project_id: project.id,
+        requested_at: at,
+        completed_at: at,
+        candidate_count: candidateCounts[projectIndex],
+      });
+      for (let index = 0; index < candidateCounts[projectIndex]; index += 1) {
+        const status = index % 3 === 0 ? "rejected" : "proposed";
+        const stamp = new Date(START_MS + SPAN_MS - 3600_000 + index * 1000).toISOString();
+        addCandidate({
+          id: `kc-${projectIndex}-${index}`,
+          request_id: requestId,
+          project_id: project.id,
+          session_id: sessionIdsByProject[projectIndex][index % sessionIdsByProject[projectIndex].length],
+          title: `Synthetic candidate ${index} ${TOPICS[index % TOPICS.length]}`,
+          body: `Synthetic candidate body ${index}.`,
+          status,
+          created_at: stamp,
+          decided_at: status === "proposed" ? null : stamp,
         });
       }
     });

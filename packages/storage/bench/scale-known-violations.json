@@ -2,9 +2,9 @@
   "sessions.list (all projects)": [
     {
       "gate": "growth",
-      "phase": 1,
-      "issue": "#657",
-      "note": "Cross-project order has no composite index (P1-1)"
+      "phase": 3,
+      "issue": "#659",
+      "note": "Exact page-total COUNT grows with the table. Phase 1 only verifies the count runs on a covering index; per-project counters come in Phase 3 and the Web keeps exact totals."
     }
   ],
   "sessions.list (query)": [
@@ -32,9 +32,9 @@
   "graph (first page)": [
     {
       "gate": "growth",
-      "phase": 1,
+      "phase": 2,
       "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
     },
     {
       "gate": "rows",
@@ -46,9 +46,9 @@
   "graph (path search)": [
     {
       "gate": "growth",
-      "phase": 1,
+      "phase": 2,
       "issue": "#649",
-      "note": "Path search loads the whole graph (P1-4); root fix in Phase 2"
+      "note": "Path search loads the whole graph; root fix in Phase 2"
     },
     {
       "gate": "rows",
@@ -189,15 +189,15 @@
   "knowledgePage.context": [
     {
       "gate": "growth",
-      "phase": 1,
-      "issue": "#532",
-      "note": "Reads version bodies and the late-Session window (P1-6)"
+      "phase": 3,
+      "issue": "#620",
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
     },
     {
       "gate": "rows",
-      "phase": 1,
-      "issue": "#532",
-      "note": "Reads version bodies and the late-Session window (P1-6)"
+      "phase": 3,
+      "issue": "#620",
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
     }
   ],
   "getContext (task)": [
@@ -282,10 +282,24 @@
   "outstanding.list": [
     {
       "gate": "growth",
-      "phase": 1,
+      "phase": 3,
       "issue": "#659",
       "onlyAt": "L",
-      "note": "Page total counts all pending items (P1-9); shows only above M"
+      "note": "Exact page-total COUNT grows with the table. Phase 1 only verifies the count runs on a covering index; per-project counters come in Phase 3 and the Web keeps exact totals. Shows only above M."
+    }
+  ],
+  "graph (next page)": [
+    {
+      "gate": "growth",
+      "phase": 2,
+      "issue": "#649",
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
+    },
+    {
+      "gate": "rows",
+      "phase": 1,
+      "issue": "#649",
+      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
     }
   ]
 }

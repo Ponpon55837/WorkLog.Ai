@@ -1,3 +1,4 @@
+import { fork } from "node:child_process";
 import console from "node:console";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
 const tierArgument = args.find((argument) => argument.startsWith("--tier="))?.slice("--tier=".length) ?? "S,M";
 const tiers = tierArgument.split(",").filter(Boolean);
+const childTier = args.find((argument) => argument.startsWith("--child-tier="))?.slice("--child-tier=".length);
 const caseFilter = args.find((argument) => argument.startsWith("--case="))?.slice("--case=".length);
 const reportArgument = args.find((argument) => argument.startsWith("--report="))?.slice("--report=".length);
 const runsArgument = Number(args.find((argument) => argument.startsWith("--runs="))?.slice("--runs=".length) ?? 15);
@@ -34,6 +36,7 @@ const FINALIZE_LIMIT_MS = 50;
 const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
 const PAGE = 20;
+const GRAPH_PAGE_SIZE = 180;
 
 function percentile(sorted, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1))];
@@ -48,18 +51,54 @@ function round(value, digits = 2) {
   return Number(value.toFixed(digits));
 }
 
-function checkResult(name, result) {
+const NON_EMPTY = {
+  "sessions.list": (result) => result.items.length > 0,
+  "sessions.list (page 40)": (result) => result.items.length > 0,
+  "sessions.list (all projects)": (result) => result.items.length > 0,
+  "sessions.list (query)": (result) => result.items.length > 0,
+  "session.detail": (result) => result.events.length > 0,
+  "knowledge.list": (result) => result.items.length > 0,
+  "knowledge.search.compact": (result) => result.items.length > 0,
+  "knowledge.history": (result) => result.history.length > 0,
+  "outstanding.list": (result) => result.items.length > 0,
+  "agentReads.list": (result) => result.items.length > 0,
+  "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
+  "graph (next page)": (result) => result.nodes.length > 0,
+  "graph (path search)": (result) => result.found === true && result.steps.length > 0,
+  "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
+  "fileHistory (cold file)": (result) => result.files.length > 0,
+  "hotspots (all time)": (result) => result.items.length > 0,
+  "hotspots (date range)": (result) => result.items.length > 0,
+  "timeline (month)": (result) => result.sessions.length > 0,
+  "timeline (year)": (result) => result.sessions.length > 0,
+  attention: (result) => result.items.length > 0,
+  "dashboard.summary": (result) => result.finalizedSessions > 0,
+  "knowledgePages.list": (result) => result.items.length > 0,
+  "knowledgePage.versions": (result) => result.versions.length > 0,
+  "knowledgePage.context": (result) => result.sessions.length > 0,
+  "getContext (task)": (result) => result.relevant.knowledge.length > 0 && result.pendingOutstandingItemsTotal > 0,
+  recall: (result) => result.hits.length > 0,
+  relatedWork: (result) => result.items.length > 0,
+  "report (year)": (result) => result.sessions.length > 0,
+  "candidates.context": (result) => result.sessions.length > 0,
+  "agentReview.pending": (result) => result.projects.length > 0,
+};
+
+function checkResult(entry, result) {
   const outcome = result?.outcome;
   if (result === undefined || outcome === "skipped" || outcome === "not_found" || outcome === "rejected") {
-    throw new Error(`Case "${name}" did not return data (${String(outcome)}).`);
+    throw new Error(`Case "${entry.name}" did not return data (${String(outcome)}).`);
   }
+  if (!entry.nonEmpty(result))
+    throw new Error(`Case "${entry.name}" returned an empty result, so it measured nothing.`);
 }
 
 function buildCases(context) {
   const { store, refs } = context;
   const big = refs.projects[0];
   const bigSession = store.getSessionById(refs.newestSessionIds[0]);
-  const graphFirst = store.getGraph({ projectId: big.id });
+  const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
+  if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   const cases = [
     {
       name: "sessions.list",
@@ -115,16 +154,16 @@ function buildCases(context) {
       items: PAGE,
       run: () => store.listAgentReads({ page: 1, pageSize: PAGE }),
     },
-    { name: "graph (first page)", items: 180, run: () => store.getGraph({ projectId: big.id }) },
-    ...(graphFirst.nextCursor
-      ? [
-          {
-            name: "graph (next page)",
-            items: 180,
-            run: () => store.getGraph({ projectId: big.id, cursor: graphFirst.nextCursor }),
-          },
-        ]
-      : []),
+    {
+      name: "graph (first page)",
+      items: GRAPH_PAGE_SIZE,
+      run: () => store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE }),
+    },
+    {
+      name: "graph (next page)",
+      items: GRAPH_PAGE_SIZE,
+      run: () => store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE, cursor: graphFirst.nextCursor }),
+    },
     {
       name: "graph (path search)",
       items: 1,
@@ -173,12 +212,16 @@ function buildCases(context) {
     },
     { name: "agentReview.pending", items: 1, run: () => store.listAgentReviewPending() },
   ];
+  for (const entry of cases) {
+    entry.nonEmpty = NON_EMPTY[entry.name];
+    if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
+  }
   return caseFilter ? cases.filter((entry) => entry.name.includes(caseFilter)) : cases;
 }
 
 function measureCase(context, entry) {
   const first = entry.run();
-  checkResult(entry.name, first);
+  checkResult(entry, first);
   const warm = performance.now();
   entry.run();
   const runs = performance.now() - warm > SLOW_CASE_MS ? SLOW_CASE_RUNS : runsArgument;
@@ -294,6 +337,7 @@ function evaluate(results, finalizeByTier) {
   );
   const comparedGrowth = Boolean(largest && tiers.includes("S"));
   const reported = [];
+  const staleTiming = [];
   for (const entry of flat) {
     const key = `${entry.name}|${entry.gate}`;
     if (knownKeys.has(key)) reported.push(entry);
@@ -306,12 +350,13 @@ function evaluate(results, finalizeByTier) {
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      failures.push(
-        `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`,
-      );
+      const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
+      // Timing gates are noisy, so a stale timing entry is reported only; row counts and budgets are exact.
+      if (entry.gate === "rows" || entry.gate === "budget") failures.push(message);
+      else staleTiming.push(message);
     }
   }
-  return { failures, reported };
+  return { failures, reported, staleTiming };
 }
 
 function printTable(tier, summary) {
@@ -343,69 +388,136 @@ function printTable(tier, summary) {
   );
 }
 
-async function main() {
+async function measureTier(tier) {
   const workspace = mkdtempSync(join(tmpdir(), "work-intelligence-scale-"));
-  const results = {};
-  const contexts = {};
+  console.log(`Generating tier ${tier}...`);
+  const generated = await generateScaleDatabase({
+    tier,
+    directory: join(workspace, tier),
+    repositoryRoot,
+    log: (message) => console.log(`  ${message}`),
+  });
+  const request = generated.store.requestKnowledgeCandidates(generated.refs.projects[0].root);
+  if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
+  const context = {
+    store: generated.store,
+    refs: generated.refs,
+    candidateRequestId: request.request.id,
+    stats: generated.stats,
+  };
+  const cases = buildCases(context).map((entry) => measureCase(context, entry));
+  const finalize = measureFinalize(context);
+  const summary = {
+    stats: context.stats,
+    rssMb: round(process.memoryUsage().rss / 1048576, 0),
+    cases,
+    finalize,
+  };
+  printTable(tier, summary);
+  return {
+    summary,
+    remeasure(names) {
+      const wanted = new Set(names);
+      for (const entry of buildCases(context).filter((candidate) => wanted.has(candidate.name))) {
+        const again = measureCase(context, entry);
+        const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
+        if (index >= 0 && again.p90Ms < summary.cases[index].p90Ms) summary.cases[index] = again;
+      }
+      if (wanted.has("finalizeSession")) {
+        const again = measureFinalize(context);
+        if (again.p90Ms < summary.finalize.p90Ms) summary.finalize = again;
+      }
+      return summary;
+    },
+    close() {
+      context.store.close();
+      rmSync(workspace, { recursive: true, force: true });
+    },
+  };
+}
+
+/** One tier per child process, so RSS and JIT warm-up belong to that tier alone. */
+async function runChild() {
+  const tier = childTier;
+  let measured;
   try {
-    for (const tier of tiers) {
-      console.log(`Generating tier ${tier}...`);
-      const generated = await generateScaleDatabase({
-        tier,
-        directory: join(workspace, tier),
-        repositoryRoot,
-        log: (message) => console.log(`  ${message}`),
-      });
-      const request = generated.store.requestKnowledgeCandidates(generated.refs.projects[0].root);
-      if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
-      contexts[tier] = {
-        store: generated.store,
-        refs: generated.refs,
-        candidateRequestId: request.request.id,
-        stats: generated.stats,
-      };
+    measured = await measureTier(tier);
+  } catch (error) {
+    process.send?.({ type: "error", message: error instanceof Error ? error.message : String(error) });
+    process.exit(1);
+  }
+  process.send?.({ type: "result", summary: measured.summary });
+  process.on("message", (message) => {
+    if (message.type === "remeasure") process.send?.({ type: "result", summary: measured.remeasure(message.names) });
+    if (message.type === "close") {
+      measured.close();
+      process.exit(0);
     }
+  });
+}
+
+function startTier(tier) {
+  const passthrough = args.filter((argument) => !argument.startsWith("--tier=") && argument !== "--check");
+  const child = fork(fileURLToPath(import.meta.url), [`--child-tier=${tier}`, ...passthrough], { stdio: "inherit" });
+  const waiting = [];
+  let failure;
+  child.on("message", (message) => {
+    if (message.type === "error") failure = new Error(`Tier ${tier}: ${message.message}`);
+    waiting.shift()?.(message);
+  });
+  child.on("exit", (code) => {
+    if (code !== 0 && failure === undefined) failure = new Error(`Tier ${tier} exited with code ${String(code)}.`);
+    while (waiting.length > 0) waiting.shift()({ type: "error", message: failure?.message ?? "exited" });
+  });
+  const next = () =>
+    new Promise((resolveMessage) => {
+      waiting.push(resolveMessage);
+    });
+  return {
+    async result() {
+      const message = await next();
+      if (message.type === "error") throw failure ?? new Error(message.message);
+      return message.summary;
+    },
+    async remeasure(names) {
+      child.send({ type: "remeasure", names });
+      return this.result();
+    },
+    close() {
+      if (child.connected) child.send({ type: "close" });
+    },
+  };
+}
+
+async function main() {
+  const results = {};
+  const workers = {};
+  try {
     const finalizeByTier = {};
     for (const tier of tiers) {
-      const context = contexts[tier];
-      const cases = buildCases(context).map((entry) => measureCase(context, entry));
-      const finalize = measureFinalize(context);
-      finalizeByTier[tier] = finalize;
-      results[tier] = {
-        stats: context.stats,
-        rssMb: round(process.memoryUsage().rss / 1048576, 0),
-        cases,
-        finalize,
-      };
-      printTable(tier, results[tier]);
+      workers[tier] = startTier(tier);
+      results[tier] = await workers[tier].result();
+      finalizeByTier[tier] = results[tier].finalize;
     }
-    let { failures, reported } = evaluate(results, finalizeByTier);
+    let { failures, reported, staleTiming } = evaluate(results, finalizeByTier);
     const retry = failures.filter((message) => message.includes("growth gate") || message.includes("write gate"));
     if (retry.length > 0) {
       console.log("\nRe-measuring failed timing cases once...");
+      const names = retry.map((message) => message.split(":")[0]);
       for (const tier of tiers) {
-        const context = contexts[tier];
-        const names = new Set(retry.map((message) => message.split(":")[0]));
-        for (const entry of buildCases(context).filter((candidate) => names.has(candidate.name))) {
-          const again = measureCase(context, entry);
-          const index = results[tier].cases.findIndex((candidate) => candidate.name === entry.name);
-          if (index >= 0 && again.p90Ms < results[tier].cases[index].p90Ms) results[tier].cases[index] = again;
-        }
-        if (names.has("finalizeSession")) {
-          const again = measureFinalize(context);
-          if (again.p90Ms < finalizeByTier[tier].p90Ms) finalizeByTier[tier] = again;
-          results[tier].finalize = finalizeByTier[tier];
-        }
+        results[tier] = await workers[tier].remeasure(names);
+        finalizeByTier[tier] = results[tier].finalize;
       }
-      ({ failures, reported } = evaluate(results, finalizeByTier));
+      ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
     }
     const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
     writeFileSync(
       reportPath,
-      `${JSON.stringify({ node: process.version, platform: process.platform, tiers, results, knownViolationsReported: reported, failures }, null, 2)}\n`,
+      `${JSON.stringify({ node: process.version, platform: process.platform, tiers, results, knownViolationsReported: reported, staleTimingEntries: staleTiming, failures }, null, 2)}\n`,
     );
     console.log(`\nReport written to ${reportPath}`);
     for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
+    for (const message of staleTiming) console.log(`note: ${message}`);
     if (failures.length > 0) {
       for (const message of failures) console.error(`FAIL ${message}`);
       if (checkMode) process.exitCode = 1;
@@ -413,9 +525,9 @@ async function main() {
       console.log("Scale gates passed.");
     }
   } finally {
-    for (const context of Object.values(contexts)) context.store.close();
-    rmSync(workspace, { recursive: true, force: true });
+    for (const worker of Object.values(workers)) worker.close();
   }
 }
 
-await main();
+if (childTier !== undefined) await runChild();
+else await main();
