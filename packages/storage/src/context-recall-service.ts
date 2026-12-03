@@ -1611,17 +1611,20 @@ export class ContextRecallService {
 
   /**
    * The reads behind the supplements, done before the context is fitted: the source Sessions (the first live Session
-   * hits), their applied Knowledge and, per source, its parents and related Sessions. Nothing a read decides depends
-   * on the fit:
+   * hits), their applied Knowledge and, per source, its parents and related Sessions. They choose nothing: the selector
+   * after the fit (`contextSupplementsFor`) is the only place that chooses and counts. What they owe it:
    *
-   * - Each link read's limit is `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE`, whatever the other reads found.
-   * - The ids whose exclusion the fit can change are known before reading: every Session id of a Session section,
-   *   shown or omitted. A read keeps such candidates but does not count them toward its limit, and the same holds for
-   *   the candidates of the reads before it (an earlier source may take them). Its meter is the limit plus one row per
-   *   such id and range (rule form 2: rows the caller can name before reading).
+   * - The known ids at the start: every Session id of a Session section, shown or omitted (the ids the fit may still
+   *   exclude), then everything an earlier read returned (an earlier source may take it).
+   * - Each read holds `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` distinct ids new to the known set, or all there are, or it
+   *   was cut. An item counts when its id is new; it then joins the set, so a second row of the same neighbour (A → B
+   *   and B → A) never counts twice. Nothing is dropped inside a read.
+   * - The meter is `(limit + known ids at the start) × ranges` (rule form 2: rows the caller can name before reading):
+   *   a row either brings a new id, at most `limit` of which count, or repeats a known one, each at most once per
+   *   range by the unique index. Every physical row costs one, chosen or not.
    *
-   * So after the fit, filtering by the final exclusions leaves each read at least its limit of usable candidates, or
-   * all there are, or the read was cut. A cut (the meter ran out first) puts `context.supplementLinks` into the
+   * So whatever the fit excludes and whatever earlier sources take, each source's selector finds its slots' worth of
+   * usable candidates, or all there are, or the read was cut. A cut puts `context.supplementLinks` into the
    * completeness here, whichever sources the fit keeps: the fit measures the final text.
    */
   private readSupplementSources(context: ContextResult): SupplementRead {
@@ -1630,7 +1633,7 @@ export class ContextRecallService {
       const record = this.store.getSessionById(hit.id);
       return record && !record.voided ? [record] : [];
     });
-    const named = this.undecidedSessionIds(context);
+    const known = this.undecidedSessionIds(context);
     const appliedBySession =
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map((record) => record.id))
@@ -1638,18 +1641,23 @@ export class ContextRecallService {
     const appliedKnowledge = this.store.getKnowledgeWithTrustMany([...new Set([...appliedBySession.values()].flat())]);
     const limit = CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE;
     const readLinks = (sourceSessionId: string, read: "parents" | "related"): SupplementLinkRead => {
-      const meter: ReadMeter = { remaining: limit + named.size * LINK_READ_RANGES[read] };
+      const meter: ReadMeter = { remaining: (limit + known.size) * LINK_READ_RANGES[read] };
       const budget = meter.remaining;
-      const counts = (item: LinkSupplement): boolean => !named.has(item.id);
+      let fresh = 0;
+      const counts = (item: LinkSupplement): boolean => {
+        if (known.has(item.id)) return false;
+        known.add(item.id);
+        fresh += 1;
+        return true;
+      };
       const result = readBounded(linkCandidates(this.db, read, sourceSessionId, 0), {
         accept: (row) => supplementLink(row, sourceSessionId),
         limit,
         meter,
         counts,
       });
-      // Cut: the meter ran out before the read found its limit of candidates no fit outcome can exclude.
-      const cut = result.state !== "ended" && result.items.filter(counts).length < limit;
-      for (const item of result.items) named.add(item.id);
+      // Cut: the meter ran out before the read found its limit of ids new to the known set.
+      const cut = result.state !== "ended" && fresh < limit;
       return { items: result.items, cut, examined: budget - meter.remaining, limit: budget };
     };
     const reads = sources.map((record): SupplementSourceRead => ({
@@ -1721,24 +1729,19 @@ export class ContextRecallService {
     const supplements: ContextSupplementIndicator[] = [];
     for (const source of read.reads) {
       if (!shown.has(source.record.id)) continue;
-      const slots = Math.min(CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE, CONTEXT_SUPPLEMENT_LIMIT - supplements.length);
-      if (slots <= 0) break;
+      if (supplements.length >= CONTEXT_SUPPLEMENT_LIMIT) break;
       const knowledgeCandidates = this.appliedKnowledgeOf(
         source.record,
         read.appliedBySession,
         read.appliedKnowledge,
         excludedIds,
       );
-      const parents = source.parents.items.filter((item) => !excludedIds.has(item.id)).slice(0, slots);
-      const relatedWanted = slots - parents.length - Math.min(knowledgeCandidates.length, 1);
-      const related = source.related.items
-        .filter((item) => !excludedIds.has(item.id))
-        .slice(0, Math.max(relatedWanted, 0));
-      // Parents first, then one applied Knowledge, then related Sessions in the slots left, then the other Knowledge.
+      // One sequence in priority order: parents, one applied Knowledge, related Sessions, the other Knowledge. This loop
+      // is the only place that chooses and counts: a slot is used when a candidate is chosen, never before.
       const orderedCandidates = [
-        ...parents,
+        ...source.parents.items,
         ...knowledgeCandidates.slice(0, 1),
-        ...related,
+        ...source.related.items,
         ...knowledgeCandidates.slice(1),
       ];
       let sourceCount = 0;

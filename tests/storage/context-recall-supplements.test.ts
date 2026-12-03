@@ -726,3 +726,32 @@ describe("task-aware context supplements", () => {
     expect(parentRows).toBe(2 + undecided + 1);
   });
 });
+
+describe("supplements: one selector after the fit (review r6, R2 as restated in r6b)", () => {
+  // B6 is reproduced in tests/redesign/fixed/review-r6-supplements.test.ts.
+  it.each(["related", "parent"] as const)(
+    "B7: with the neighbour's second row, a fit that omits the %s neighbour leaves the result of a read after the fit",
+    (linkedAs) => {
+      const { root, store } = createTrackedProject();
+      const db = (store as unknown as { db: DatabaseSync }).db;
+      const { linked, older, source } = sourceWithCrowdedLink(store, root, linkedAs);
+      // The neighbour's second row, as an import can bring it (linked → source `related`), read before the older links.
+      const unlinkOlder = db.prepare("DELETE FROM session_links WHERE session_id = ? AND related_session_id = ?");
+      for (const id of older) unlinkOlder.run(source, id);
+      db.prepare(
+        `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+         VALUES ('r6-reverse', ?, ?, 'related', 'web', '2030-01-01T00:00:00.000Z')`,
+      ).run(linked, source);
+      for (const id of older)
+        store.linkSessions({ sessionId: source, relatedSessionId: id, relation: "related", linked: true });
+      const probed = withReadProbe(db, () => contextFor(store, root, "quartz relay alignment"));
+      const context = probed.value;
+      expect(context.recentSessions.map((session) => session.id)).not.toContain(linked);
+      expect(chosenSessionSupplements(context)).toEqual(older);
+      expect(context.completeness).toEqual({ state: "complete" });
+      // Both rows of the neighbour are read and paid for, then the two older links.
+      const rows = probed.totals.bySql.get(LINK_READS.related.replace(/\s+/g, " ").trim())?.rows ?? 0;
+      expect(rows).toBeGreaterThanOrEqual(linkedAs === "related" ? 4 : 3);
+    },
+  );
+});

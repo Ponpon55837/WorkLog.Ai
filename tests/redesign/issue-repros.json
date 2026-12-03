@@ -206,5 +206,21 @@
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-r6-instants.test.ts",
     "name": "review r6 K: an upgrade meeting a key time no writer produced stops, names the row and changes nothing"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/redesign/fixed/review-r6-supplements.test.ts",
+    "name": "review r6 F5a: A → B, B → A and A → C related through the import: A's context lists B and C"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/redesign/fixed/review-r6-supplements.test.ts",
+    "name": "review r6 F5a: A → B continues, B → A and A → C related through the import: parent B and related C"
   }
 ]
