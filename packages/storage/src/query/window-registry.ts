@@ -165,6 +165,30 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   },
   {
     id: "graph.pathSearch",
+    file: "packages/storage/src/graph-path-search.ts",
+    constant: "PATH_SEARCH_BUDGET",
+    limit: 1000,
+    expression: "maxEdges: 1_000",
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The one work budget of a recorded-relation path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest-path proof costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). An answer not proven (no path, or a path not proven shortest) is `completeness` partial with `examined` = candidates read. Its value is derived at the C4 gate from rows per millisecond at L; Phase 2's valid-adjacency projection makes every candidate a real relation, so the unit becomes relations but the budget stays. It is not a request input in Phase 1 (decided at C4 from how often L-tier queries end partial).",
+  },
+  {
+    id: "graph.pathSearch.scan",
+    file: "packages/storage/src/graph-path-search.ts",
+    constant: "PATH_SEARCH_BUDGET",
+    limit: 20000,
+    expression: "maxScannedSessions: 20_000",
+    signal: "completeness",
+    resumable: false,
+    removedIn: 2,
+    reason:
+      "A file's Sessions are found by scanning its project's live Sessions (json_each over changed files), charged in full before the read; a search that would pass 20,000 scanned Sessions stops that side with `completeness` partial, window graph.pathSearch.scan. It stands in for the missing file index: once session_paths (P2-6e) makes a file's Sessions an index range, they cost candidates on the graph.pathSearch meter and this budget goes.",
+  },
+  {
+    id: "graph.pathDerived",
     file: "packages/storage/src/graph-builder.ts",
     constant: "PATH_SEARCH_LIMITS",
     limit: 500,
@@ -174,7 +198,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "Recorded relations are walked from SQL within PATH_SEARCH_BUDGET (graph-path-search.ts), where maxEdges counts candidate relations read, valid or not, on one meter for the whole search; the derived-edge mode still reads the bounded graph (200 Sessions per project). An answer the search did not prove (no path, or a path not proven shortest) carries `completeness` partial.",
+      "With includeDerived the path search runs over the bounded graph (200 Sessions per project, 500 nodes, 1,000 edges), because derived co-change edges are computed over the loaded files only; a cut graph makes a no-path answer `completeness` partial. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
   },
   {
     id: "context.supplementLinks",

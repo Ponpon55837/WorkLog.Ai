@@ -208,8 +208,8 @@ export class GraphBuilder {
           state: "partial",
           reason: "scan_window",
           unresumable: graph.truncation.nodesTruncated
-            ? { window: "graph.pathSearch", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
-            : { window: "graph.pathSearch", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
+            ? { window: "graph.pathDerived", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
+            : { window: "graph.pathDerived", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
         };
     const partialReason =
       "；搜尋只涵蓋每個專案最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";

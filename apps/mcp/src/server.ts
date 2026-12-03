@@ -1359,7 +1359,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_graph_path", {
     title: "Explain how two graph nodes are related",
     description:
-      "Find the shortest chain of relations between two nodes of the tracked-project graph (node ids from work_get_graph, such as a Session and a file) and explain each step in plain language. Only recorded relations are walked unless includeDerived is set, which also allows co_changed steps (files several Sessions changed together). Recorded relations are read from the database as the search walks them (500 nodes, 1,000 relations), so older Sessions count; found: false comes with a reason, and a completeness field marks a search that ran out of budget: then found: false is not evidence that no relation exists, and a path that comes with it is real but not proven shortest. Read-only.",
+      "Find the shortest chain of relations between two nodes of the tracked-project graph (node ids from work_get_graph, such as a Session and a file) and explain each step in plain language. Only recorded relations are walked unless includeDerived is set, which also allows co_changed steps (files several Sessions changed together). Recorded relations are read from the database as the search walks them (1,000 candidate relations, valid or not), so older Sessions count; found: false comes with a reason, and a completeness field marks a search that ran out of budget: then found: false is not evidence that no relation exists, and a path that comes with it is real but not proven shortest. Read-only.",
     inputShape: graphPathQuerySchema.shape,
     schema: graphPathQuerySchema,
     annotations: READ_ONLY,

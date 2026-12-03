@@ -1195,7 +1195,10 @@ export type GraphPathResult =
       steps: GraphPathStep[];
       searchedNodes: number;
       reason?: string;
-      /** `partial` when `found` is false and the search did not see the whole scoped graph: not evidence of absence. */
+      /**
+       * `partial` when a budget stopped the search before it proved the answer: `found: false` is then not evidence of
+       * absence, and a found path is real but not proven shortest. `unresumable` names the budget that cut it.
+       */
       completeness: Completeness;
     }
   | GraphSkippedResult;

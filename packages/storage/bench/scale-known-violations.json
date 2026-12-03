@@ -56,7 +56,14 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "Path search loads the whole graph; root fix in Phase 2"
+      "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range)."
+    },
+    {
+      "gate": "rows",
+      "phase": 2,
+      "issue": "#649",
+      "onlyAt": "L",
+      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature."
     }
   ],
   "fileHistory (hot file)": [

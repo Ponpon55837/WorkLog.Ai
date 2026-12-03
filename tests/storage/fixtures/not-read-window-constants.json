@@ -1,5 +1,5 @@
 {
-  "_comment": "Module constants named *_LIMIT, *_WINDOW or *_SCAN* that are not a fixed read window of the registry. Each carries one category: input-cap, display-cap-with-count, ranked-top-n, work-budget, cache or text. A new name has to be added to the registry or here with a category, after a review of whether it can hide rows from a read.",
+  "_comment": "Module constants named *_LIMIT, *_WINDOW, *_SCAN* or *_BUDGET that are not a fixed read window of the registry. Each carries one category: input-cap, display-cap-with-count, ranked-top-n, work-budget, cache or text. A new name has to be added to the registry or here with a category, after a review of whether it can hide rows from a read.",
   "categories": ["input-cap", "display-cap-with-count", "ranked-top-n", "work-budget", "cache", "text"],
   "notes": {
     "packages/storage/src/file-history-service.ts|ATTENTION_LIMIT": "Shows the first 3 failing Sessions of a file history; it inherits the file-history window (Phase 2), so it is not a separate window."
@@ -10,6 +10,7 @@
     },
     "packages/storage/src/agent-review-service.ts": {
       "BODY_LIMIT": "text",
+      "CONTEXT_BUDGET": "text",
       "KNOWLEDGE_REASON_LIMIT": "text",
       "RATIONALE_LIMIT": "text",
       "SESSION_OUTCOME_LIMIT": "text",
@@ -39,6 +40,8 @@
     "packages/storage/src/file-history-service.ts": {
       "ATTENTION_LIMIT": "display-cap-with-count",
       "DEFAULT_SESSION_LIMIT": "input-cap",
+      "EXTRA_PATH_BUDGET": "text",
+      "FIRST_PATH_BUDGET": "text",
       "KNOWLEDGE_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/graph-derivation.ts": {
@@ -51,13 +54,17 @@
       "SOURCE_SESSION_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/knowledge-candidates.ts": {
-      "EXISTING_TITLE_LIMIT": "text"
+      "EXISTING_TITLE_LIMIT": "text",
+      "HANDOFF_BUDGET": "text"
     },
     "packages/storage/src/knowledge-page-service.ts": {
+      "CONTEXT_CHAR_BUDGET": "text",
       "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
       "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count",
       "NOT_FOUND_SLUG_LIMIT": "display-cap-with-count",
-      "REVIEW_TOKEN_FIELD_LIMIT": "text"
+      "REVIEW_SECTION_CONTENT_BUDGET": "text",
+      "REVIEW_TOKEN_FIELD_LIMIT": "text",
+      "UNMAPPED_SESSION_CHAR_BUDGET": "text"
     },
     "packages/storage/src/knowledge-review-hint.ts": {
       "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n",
@@ -72,6 +79,9 @@
       "RECENT_RAW_LIMIT": "work-budget",
       "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
       "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
+    },
+    "packages/storage/src/outstanding-cleanup-service.ts": {
+      "CONTEXT_BUDGET": "text"
     },
     "packages/storage/src/outstanding-item-relevance.ts": {
       "RELATED_PENDING_UNIT_LIMIT": "work-budget"

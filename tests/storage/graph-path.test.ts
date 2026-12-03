@@ -12,11 +12,10 @@ type PathResult = {
   found: boolean;
   steps: Array<{ from: { id: string }; to: { id: string }; edge: { from: string; to: string } }>;
   reason?: string;
-  completeness: { state: string };
+  completeness: { state: string; unresumable?: unknown; alsoUnresumable?: unknown };
 };
 
 const UNBOUNDED: PathSearchBudget = {
-  maxNodes: Number.POSITIVE_INFINITY,
   maxEdges: Number.POSITIVE_INFINITY,
   maxScannedSessions: Number.POSITIVE_INFINITY,
 };
@@ -200,6 +199,42 @@ function randomWorld(seed: number) {
   return { f, queries };
 }
 
+/**
+ * A seeded sparse, long world (review of F2, S1): Sessions each in a project of their own and changing no files, so no
+ * project or file shortens a path; links form a chain with a few chords, and some Sessions are voided. Shortest paths
+ * run to many steps, so meetings happen deep in both searches, where a wrong proof rule shows.
+ */
+function sparseWorld(seed: number) {
+  const random = mulberry32(seed * 7_919);
+  const f = fixture();
+  const count = 8 + Math.floor(random() * 10);
+  const sessions = Array.from({ length: count }, (_, index) =>
+    f.finalize(f.project(`s${seed}-${index}`), `s${seed}-${index}`, { completedAt: at(1, index), files: [] }),
+  );
+  const order = [...sessions].sort(() => random() - 0.5);
+  for (let index = 1; index < order.length; index += 1) {
+    f.store.linkSessions({
+      sessionId: order[index - 1]!,
+      relatedSessionId: order[index]!,
+      relation: "related",
+      linked: true,
+    });
+  }
+  for (let chords = Math.floor(random() * 3); chords > 0; chords -= 1) {
+    const [a, b] = [order[Math.floor(random() * count)]!, order[Math.floor(random() * count)]!];
+    if (a !== b) f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true });
+  }
+  for (const session of sessions) {
+    if (random() < 0.1) f.store.setSessionVoid({ sessionId: session, voided: true, reason: "test" });
+  }
+  const queries = Array.from({ length: 8 }, () => ({
+    from: `session:${order[Math.floor(random() * count)]!}`,
+    to: `session:${order[Math.floor(random() * count)]!}`,
+    projectId: undefined,
+  }));
+  return { f, queries };
+}
+
 const SEEDS = Array.from({ length: 30 }, (_, index) => index + 1);
 
 /** Two tracked projects; both endpoints link to a relay Session that is the oldest of the first project (#616). */
@@ -260,10 +295,11 @@ describe("graph path search", () => {
     const far = f.finalize(second, "far", { completedAt: at(2), files: ["src/far.ts"] });
     const result = f.store.getGraphPath({ from: `session:${start}`, to: `session:${far}` }) as unknown as PathResult;
     expect(result.found).toBe(false);
-    expect(result.completeness).toMatchObject({
+    // The candidate meter made the cut, so the answer reports it: candidates read against maxEdges (review F2, M2).
+    expect(result.completeness).toEqual({
       state: "partial",
       reason: "work_budget",
-      unresumable: { window: "graph.pathSearch" },
+      unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 },
     });
     expect(result.reason).toContain("不能當成兩者沒有關係");
   });
@@ -335,7 +371,7 @@ describe("graph path search", () => {
     const { search } = relayFixture(205);
     const result = search(true);
     expect(result.found).toBe(false);
-    expect(result.completeness).toMatchObject({ state: "partial", unresumable: { window: "graph.pathSearch" } });
+    expect(result.completeness).toMatchObject({ state: "partial", unresumable: { window: "graph.pathDerived" } });
   });
 
   it("finds a project's path to a file in the newest Session within budget at a realistic fan-out (#616)", () => {
@@ -488,6 +524,7 @@ describe("graph path search", () => {
 
   describe("acceptance (F2)", () => {
     it.each(SEEDS)("agrees with an unbounded breadth-first search on random world %i", (seed) => {
+      // Not F2 evidence: this also passes on the search before F2 (review F2, S2); it guards behaviour that was right.
       const { f, queries } = randomWorld(seed);
       for (const query of queries) {
         const graph = referenceGraph(f.db, query.projectId);
@@ -502,18 +539,36 @@ describe("graph path search", () => {
       }
     });
 
+    it.each(SEEDS)("agrees with an unbounded breadth-first search on sparse long world %i", (seed) => {
+      const { f, queries } = sparseWorld(seed);
+      for (const query of queries) {
+        const graph = referenceGraph(f.db);
+        const result = searchWith(f, {}, query);
+        expect(result.completeness).toEqual({ state: "complete" });
+        const expected =
+          graph.has(query.from) && graph.has(query.to) ? distance(graph, query.from, query.to) : undefined;
+        expect(result.found).toBe(expected !== undefined);
+        if (expected === undefined) continue;
+        expect(result.steps).toHaveLength(expected);
+        expectValidPath(graph, result, query.from, query.to);
+      }
+    });
+
     it("under small budgets is complete and equal to the reference, or partial and never wrong", () => {
       const seen = { complete: 0, partialPath: 0, partialNone: 0 };
-      for (const seed of SEEDS) {
-        const { f, queries } = randomWorld(seed);
+      for (const [seed, world] of SEEDS.flatMap((seed) => [
+        [seed, randomWorld] as const,
+        [seed, sparseWorld] as const,
+      ])) {
+        const { f, queries } = world(seed);
         for (const query of queries) {
           const graph = referenceGraph(f.db, query.projectId);
           const expected =
             graph.has(query.from) && graph.has(query.to) ? distance(graph, query.from, query.to) : undefined;
-          for (const maxEdges of [1, 3, 8, 21]) {
-            for (const maxNodes of [2, 5, 13]) {
-              for (const maxScannedSessions of [0, 100]) {
-                const result = searchWith(f, { maxEdges, maxNodes, maxScannedSessions }, query);
+          for (const maxEdges of [1, 2, 3, 5, 8, 13, 21]) {
+            for (const maxScannedSessions of [0, 3, 100]) {
+              {
+                const result = searchWith(f, { maxEdges, maxScannedSessions }, query);
                 if (result.completeness.state === "complete") {
                   seen.complete += 1;
                   expect(result.found).toBe(expected !== undefined);
@@ -530,11 +585,66 @@ describe("graph path search", () => {
           }
         }
       }
-      // Every outcome the rule allows occurs, so none of the checks above is vacuous.
+      // Both common outcomes occur, so the checks above are not vacuous. A partial answer with a path needs one side cut
+      // by the scan budget in mid-level and the other cut by the meter after meeting it; these worlds rarely build that,
+      // so the meeting-order cases below cover it.
       expect(seen.complete).toBeGreaterThan(0);
-      expect(seen.partialPath).toBeGreaterThan(0);
       expect(seen.partialNone).toBeGreaterThan(0);
     }, 30_000);
+
+    /**
+     * Forward x0: files f1, f2, a link to b. Backward z0: a link to w, and its project of ten Sessions, so the forward
+     * side (weight 5) expands level 1 first. It expands f1, which adds a (depth 2), and is cut by the scan budget at f2:
+     * its closed radius stays 1 while it holds a at depth 2. The backward side then expands w, whose links read a first
+     * (a path of 4, not proven: 4 > 1 + 1 + 1) and b second (a path of 3, proven). The first meeting of the level is one
+     * step too long (review F2, S1).
+     */
+    function meetingOrderWorld() {
+      const f = fixture();
+      const [px, pz, pb] = [f.project("px"), f.project("pz"), f.project("pb")];
+      const x0 = f.finalize(px, "x0", { completedAt: at(1), files: ["src/f1.ts", "src/f2.ts"] });
+      const a = f.finalize(px, "a", { completedAt: at(2), files: ["src/f1.ts"] });
+      const b = f.finalize(pb, "b", { completedAt: at(1), files: [] });
+      const z0 = f.finalize(pz, "z0", { completedAt: at(1), files: [] });
+      const w = f.finalize(pz, "w", { completedAt: at(2), files: [] });
+      for (let index = 0; index < 8; index += 1)
+        f.finalize(pz, `pz-${index}`, { completedAt: at(3, index), files: [] });
+      f.store.linkSessions({ sessionId: x0, relatedSessionId: b, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: z0, relatedSessionId: w, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: w, relatedSessionId: a, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: w, relatedSessionId: b, relation: "related", linked: true });
+      return { f, ids: { a, b, w, z0 }, query: { from: `session:${x0}`, to: `session:${z0}` } };
+    }
+
+    it("returns the shorter of two meetings found in one level when the other side was cut mid-level (F2 S1)", () => {
+      const { f, ids, query } = meetingOrderWorld();
+      const result = searchWith(f, { maxScannedSessions: 2 }, query);
+      expect(result.completeness).toEqual({ state: "complete" });
+      expect(result.steps.map((step) => step.to.id)).toEqual([
+        `session:${ids.b}`,
+        `session:${ids.w}`,
+        `session:${ids.z0}`,
+      ]);
+    });
+
+    it("is partial with the real longer path when the meter ends between the two meetings (F2 S1)", () => {
+      const { f, query } = meetingOrderWorld();
+      const results = Array.from({ length: 40 }, (_, budget) =>
+        searchWith(f, { maxEdges: budget + 1, maxScannedSessions: 2 }, query),
+      );
+      for (const result of results) {
+        if (result.completeness.state === "complete") expect(result.steps).toHaveLength(3);
+        else if (result.found) expect(result.steps.length).toBeGreaterThanOrEqual(3);
+      }
+      // Some budget reads w's link to a and not the one to b: the first meeting is a real path, and not proven shortest.
+      const unproven = results.filter((result) => result.found && result.completeness.state === "partial");
+      expect(unproven.length).toBeGreaterThan(0);
+      for (const result of unproven) {
+        expect(result.steps).toHaveLength(4);
+        expect(result.reason).toContain("可能有更短的路徑");
+      }
+      expect(results.at(-1)!.completeness).toEqual({ state: "complete" });
+    });
 
     it("finds the 2-step path behind 600 links to voided Sessions, and is partial when the budget is below them", () => {
       const f = fixture();
@@ -554,6 +664,7 @@ describe("graph path search", () => {
     });
 
     it("does not follow a link into another project under a project scope, and still proves the answer", () => {
+      // Not F2 evidence: this also passes on the search before F2 (review F2, S2); it guards behaviour that was right.
       const f = fixture();
       const [home, away] = [f.project("home"), f.project("away")];
       const a = f.finalize(home, "a", { completedAt: at(1), files: ["src/shared.ts"] });
@@ -580,6 +691,7 @@ describe("graph path search", () => {
     });
 
     it("reads at most maxEdges candidates at a hub of 5,000 live neighbours, and no more as the hub grows", () => {
+      // Not F2 evidence: this also passes on the search before F2 (review F2, S2); it guards behaviour that was right.
       const rowsAt = (neighbours: number) => {
         const f = fixture();
         const [busy, quiet] = [f.project("busy"), f.project("quiet")];
@@ -636,7 +748,35 @@ describe("graph path search", () => {
       expect(result.completeness).toEqual({ state: "complete" });
       // Against another file of the same project both sides are cut, and the same budget gives a partial answer.
       const cut = searchWith(f, { maxScannedSessions: 10 }, { from: hot, to: `file:${big.id}:src/cold.ts` });
-      expect(cut).toMatchObject({ found: false, completeness: { state: "partial" } });
+      // Both sides were cut by the scan budget before reading a candidate: the answer reports that budget, not the meter.
+      expect(cut).toMatchObject({ found: false });
+      expect(cut.completeness).toEqual({
+        state: "partial",
+        reason: "work_budget",
+        unresumable: { window: "graph.pathSearch.scan", examined: 0, limit: 10 },
+      });
+    });
+
+    it("reports both budgets when the meter cut one side and the scan budget the other (review F2, M2)", () => {
+      const f = fixture();
+      const [big, lone] = [f.project("big"), f.project("lone")];
+      for (let index = 0; index < 30; index += 1) {
+        f.finalize(big, `big-${index}`, { completedAt: at(1, index), files: ["src/hot.ts"] });
+      }
+      const hub = f.finalize(lone, "hub", { completedAt: at(1), files: [] });
+      deadLinks(f, hub, 50, "dead");
+      const result = searchWith(
+        f,
+        { maxEdges: 20, maxScannedSessions: 10 },
+        { from: `file:${big.id}:src/hot.ts`, to: `session:${hub}` },
+      );
+      expect(result.found).toBe(false);
+      expect(result.completeness).toEqual({
+        state: "partial",
+        reason: "work_budget",
+        unresumable: { window: "graph.pathSearch", examined: 20, limit: 20 },
+        alsoUnresumable: [{ window: "graph.pathSearch.scan", examined: 0, limit: 10 }],
+      });
     });
 
     it("reads no changed files for a neighbour it does not expand", () => {
@@ -660,6 +800,7 @@ describe("graph path search", () => {
     });
 
     it("shares one candidate meter across the whole search", () => {
+      // Not F2 evidence: this also passes on the search before F2 (review F2, S2); it guards behaviour that was right.
       const f = fixture();
       const [left, right] = [f.project("left"), f.project("right")];
       const a = f.finalize(left, "a", { completedAt: at(1), files: [] });

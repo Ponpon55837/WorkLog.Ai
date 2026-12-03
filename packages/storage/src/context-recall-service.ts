@@ -60,7 +60,13 @@ import type { SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
 import { AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
-import { linkCandidates, readBounded, type LinkCandidate, type ReadMeter } from "./query/link-candidates.js";
+import {
+  linkCandidates,
+  METER_ONLY,
+  readBounded,
+  type LinkCandidate,
+  type ReadMeter,
+} from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
 import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
@@ -1587,7 +1593,7 @@ export class ContextRecallService {
 
       const read = readBounded(linkCandidates(this.db, source.record.id, 0), {
         accept: (row) => supplementLink(row, source.record.id),
-        limit: Infinity,
+        limit: METER_ONLY,
         meter,
       });
       if (read.state !== "ended") cut = true;

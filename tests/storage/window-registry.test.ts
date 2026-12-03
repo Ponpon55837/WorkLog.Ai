@@ -8,7 +8,8 @@ const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 const START = "<!-- window-registry:start -->";
 const END = "<!-- window-registry:end -->";
 
-const WINDOW_NAME = /_LIMITS?$|_WINDOW$|_SCAN/;
+// A budget is a window too: PATH_SEARCH_BUDGET went unchecked while its registry entry named another file (review F2, M2).
+const WINDOW_NAME = /_LIMITS?$|_WINDOW$|_SCAN|_BUDGET$/;
 const CONSTANT_DECLARATION = /^(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\b/gm;
 
 function storageSources(directory: string): string[] {

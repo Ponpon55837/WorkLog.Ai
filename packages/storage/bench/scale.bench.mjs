@@ -388,9 +388,10 @@ function evaluate(results, finalizeByTier) {
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
       const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
-      // Timing gates are noisy, so a stale timing entry is reported only; row counts and budgets are exact.
+      // Row counts and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
+      // timing entry is measured again, and fails only when it passes under the worse of both runs (see main).
       if (entry.gate === "rows" || entry.gate === "budget") failures.push(message);
-      else staleTiming.push(message);
+      else staleTiming.push({ name, message });
     }
   }
   return { failures, reported, staleTiming };
@@ -497,15 +498,19 @@ function measureInChild(tier, extraArguments = []) {
   });
 }
 
-/** Runs the failed timing cases again in a fresh child (a new database of the same tier) and keeps the better p90. */
-async function remeasureTier(tier, summary, names) {
+/**
+ * Runs timing cases again in a fresh child (a new database of the same tier) and keeps, per case, the run `keep`
+ * prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
+ */
+async function remeasureTier(tier, summary, names, keep) {
+  const prefer = (again, before) => (keep === "faster" ? again < before : again > before);
   const caseNames = names.filter((name) => name !== "finalizeSession");
   const again = await measureInChild(tier, [`--cases=${caseNames.join("|")}`]);
   for (const entry of again.cases) {
     const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
-    if (index >= 0 && entry.p90Ms < summary.cases[index].p90Ms) summary.cases[index] = entry;
+    if (index >= 0 && prefer(entry.p90Ms, summary.cases[index].p90Ms)) summary.cases[index] = entry;
   }
-  if (names.includes("finalizeSession") && again.finalize.p90Ms < summary.finalize.p90Ms)
+  if (names.includes("finalizeSession") && prefer(again.finalize.p90Ms, summary.finalize.p90Ms))
     summary.finalize = again.finalize;
   return summary;
 }
@@ -523,10 +528,24 @@ async function main() {
     console.log("\nRe-measuring failed timing cases once...");
     const names = retry.map((message) => message.split(":")[0]);
     for (const tier of tiers) {
-      results[tier] = await remeasureTier(tier, results[tier], names);
+      results[tier] = await remeasureTier(tier, results[tier], names, "faster");
       finalizeByTier[tier] = results[tier].finalize;
     }
     ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
+  }
+  // A ratchet for timing entries: a known timing violation that passed is measured again, keeping the slower run at the
+  // largest tier and the faster one at S (the worse growth). One that still passes is stale and fails the check, so a
+  // fixed case leaves the list in the commit that fixed it.
+  if (staleTiming.length > 0) {
+    console.log("\nRe-measuring known timing violations that passed...");
+    const names = [...new Set(staleTiming.map((entry) => entry.name))];
+    const largest = tiers.at(-1);
+    for (const tier of tiers) {
+      results[tier] = await remeasureTier(tier, results[tier], names, tier === largest ? "slower" : "faster");
+      finalizeByTier[tier] = results[tier].finalize;
+    }
+    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
+    failures.push(...staleTiming.map((entry) => entry.message));
   }
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
@@ -536,7 +555,7 @@ async function main() {
       tiers,
       results,
       knownViolationsReported: reported,
-      staleTimingEntries: staleTiming,
+      staleTimingEntries: staleTiming.map((entry) => entry.message),
       failures,
     },
     null,
@@ -547,7 +566,6 @@ async function main() {
   console.log(`\n${REPORT_BEGIN}\n${reportJson}\n${REPORT_END}`);
   console.log(`\nReport written to ${reportPath}`);
   for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
-  for (const message of staleTiming) console.log(`note: ${message}`);
   if (failures.length > 0) {
     for (const message of failures) console.error(`FAIL ${message}`);
     if (checkMode) process.exitCode = 1;

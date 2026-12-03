@@ -63,13 +63,16 @@ export function linkCandidates(db: DatabaseSync, endpoint: string, after: number
   return db.prepare(LINK_CANDIDATES_SQL).iterate(endpoint, after, endpoint, after) as Iterator<LinkCandidate>;
 }
 
+/** The `limit` of a read that wants every row the meter allows: no row limit, only the request's meter bounds it. */
+export const METER_ONLY = Number.POSITIVE_INFINITY;
+
 /**
  * Reads `stream` until `limit` rows are accepted or `meter` is spent, deciding each raw row with `accept` (an item, or
  * undefined to pass it over). Every raw row decided costs one from the meter, accepted or not. Then it pulls one more
  * row without deciding on it, only to tell "ended" from "more"; that row is read again by the next call. On a meter
  * already spent it reads nothing ("not_read"). So a call reads at most `meter.remaining + 1` raw rows, and "more" means
- * at least one row was decided. Neither bound has a default: the caller derives both from its own limits (`limit` may
- * be Infinity when only the meter bounds the read). The stream is closed before it returns.
+ * at least one row was decided. Neither bound has a default: the caller derives both from its own limits (`limit` is
+ * METER_ONLY when only the meter bounds the read). The stream is closed before it returns.
  */
 export function readBounded<Row, Item>(
   stream: Iterator<Row>,

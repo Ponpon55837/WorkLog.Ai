@@ -9,22 +9,23 @@ import type {
   GraphSkippedResult,
   PolicyDecision,
   ProjectRecord,
+  UnresumableWindow,
   VerificationSummary,
 } from "@work-intelligence/core";
 import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
-import { linkCandidates, readBounded, type ReadMeter } from "./query/link-candidates.js";
+import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 
 /**
- * Work a recorded-relation path search may do: nodes it discovers, candidate relations it reads (valid or not, from every
- * node it expands), Session rows it scans for a file.
+ * Work a recorded-relation path search may do: candidate relations it reads (valid or not, from every node it expands;
+ * every node after the two ends is found by one, so nodes are at most maxEdges + 2), and Session rows it scans for a
+ * file (a project scan until a file's Sessions are an index range, Phase 2 P2-6e).
  */
-const PATH_SEARCH_BUDGET: PathSearchBudget = { maxNodes: 500, maxEdges: 1_000, maxScannedSessions: 20_000 };
+const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000, maxScannedSessions: 20_000 };
 
 export interface PathSearchBudget {
-  readonly maxNodes: number;
   readonly maxEdges: number;
   readonly maxScannedSessions: number;
 }
@@ -53,8 +54,8 @@ interface SearchSide {
    * distance `closed` of this side's start is in `reached` with its exact distance.
    */
   closed: number;
-  /** The budget ended inside this side's level `closed`: it expands no further, and its `closed` stays exact. */
-  cut: boolean;
+  /** The budget that ended this side inside its level `closed`; it expands no further, and its `closed` stays exact. */
+  cut: "meter" | "scan" | undefined;
 }
 
 function newSide(start: string): SearchSide {
@@ -62,7 +63,7 @@ function newSide(start: string): SearchSide {
     reached: new Map([[start, { previous: start, edge: undefined as unknown as GraphEdge, depth: 0 }]]),
     frontier: [start],
     closed: 0,
-    cut: false,
+    cut: undefined,
   };
 }
 
@@ -177,11 +178,26 @@ export class GraphPathSearch {
     let best: { node: string; length: number } | undefined = fromId === toId ? { node: fromId, length: 0 } : undefined;
     const discovered = () => forward.reached.size + backward.reached.size - shared;
     const proven = () => best !== undefined && best.length <= forward.closed + backward.closed + 1;
-    const partial = (): Completeness => ({
-      state: "partial",
-      reason: "work_budget",
-      unresumable: { window: "graph.pathSearch", examined: discovered(), limit: budget.maxNodes },
-    });
+    // The window of each budget that cut a side: the candidate meter against maxEdges, the file scan against its own.
+    const partial = (): Completeness => {
+      const cuts = new Set([forward.cut, backward.cut]);
+      const windows: UnresumableWindow[] = [];
+      if (cuts.has("meter"))
+        windows.push({
+          window: "graph.pathSearch",
+          examined: budget.maxEdges - meter.remaining,
+          limit: budget.maxEdges,
+        });
+      if (cuts.has("scan"))
+        windows.push({ window: "graph.pathSearch.scan", examined: scanned, limit: budget.maxScannedSessions });
+      const [first, ...rest] = windows as [UnresumableWindow, ...UnresumableWindow[]];
+      return {
+        state: "partial",
+        reason: "work_budget",
+        unresumable: first,
+        ...(rest.length > 0 ? { alsoUnresumable: rest } : {}),
+      };
+    };
     // Level by level, always from the side with fewer nodes waiting (a project that holds every Session waits behind a
     // file that only a few Sessions changed); a side the budget cut stops and the other goes on. The choice of side does
     // not enter the proof.
@@ -207,24 +223,20 @@ export class GraphPathSearch {
       for (const current of side.frontier) {
         const reserve = this.scanCost(current);
         if (scanned + reserve > budget.maxScannedSessions) {
-          side.cut = true;
+          side.cut = "scan";
           break;
         }
         scanned += reserve;
+        // Breadth-first search needs every neighbour of a node, so only the meter bounds the read.
         const read = readBounded(this.candidates(current), {
           accept: (candidate: Candidate) => candidate ?? undefined,
-          limit: Number.POSITIVE_INFINITY,
+          limit: METER_ONLY,
           meter,
         });
         const depth = side.reached.get(current)!.depth + 1;
-        // Every candidate already read is looked at, even past the node limit: a meeting with a known node adds none.
         for (const { next: node, edge } of read.items) {
           if (side.reached.has(node)) continue;
           const there = other.reached.get(node);
-          if (!there && discovered() >= budget.maxNodes) {
-            side.cut = true;
-            continue;
-          }
           side.reached.set(node, { previous: current, edge, depth });
           next.push(node);
           if (!there) continue;
@@ -232,8 +244,10 @@ export class GraphPathSearch {
           if (best === undefined || depth + there.depth < best.length) best = { node, length: depth + there.depth };
           if (proven()) return this.path(forward, backward, best.node, discovered(), COMPLETE);
         }
-        if (read.state !== "ended") side.cut = true;
-        if (side.cut) break;
+        if (read.state !== "ended") {
+          side.cut = "meter";
+          break;
+        }
       }
       if (side.cut) continue;
       side.closed += 1;
