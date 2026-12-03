@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { nowIso } from "@work-intelligence/shared";
+import { canonicalTimeZone } from "@work-intelligence/core";
+import { localTimeZone, nowIso } from "@work-intelligence/shared";
 
 interface SchemaMigration {
   version: number;
   name: string;
   sql: string;
+  /** A step that needs a value only Node has (such as the server's IANA zone), run right after `sql` in the same transaction. */
+  after?: (db: DatabaseSync) => void;
 }
 
 // Migration 31 is a historical snapshot. New project-data tables need triggers in their own migration.
@@ -1339,8 +1342,24 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 50,
     name: "report-request-time-zone",
     // The IANA zone whose calendar days a report synthesis request's range names, set when it is created and exported
-    // with it. A request from before this version has none and is read in the server's zone, as it was created.
+    // with it. A request from before this version was created in the server's zone, so the upgrade stores that zone;
+    // the value only names what was already meant, so the data revision stays. A row a format-1 file brings has no
+    // zone and is read in the server's zone.
     sql: `ALTER TABLE report_synthesis_requests ADD COLUMN time_zone TEXT;`,
+    after: (db) => {
+      // The revision triggers write change_revisions; a database without that table has no revision to keep.
+      const counted = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'change_revisions'")
+        .get();
+      const revision = counted
+        ? (db.prepare("SELECT data_revision AS value FROM change_revisions WHERE singleton = 1").get() as
+            { value: number } | undefined)
+        : undefined;
+      db.prepare("UPDATE report_synthesis_requests SET time_zone = ? WHERE time_zone IS NULL").run(
+        canonicalTimeZone(localTimeZone()),
+      );
+      if (revision) db.prepare("UPDATE change_revisions SET data_revision = ? WHERE singleton = 1").run(revision.value);
+    },
   },
 ];
 
@@ -1381,6 +1400,7 @@ export function applySchemaMigrations(db: DatabaseSync): void {
       continue;
     }
     db.exec(migration.sql);
+    migration.after?.(db);
     record.run(migration.version, migration.name, nowIso());
   }
 }

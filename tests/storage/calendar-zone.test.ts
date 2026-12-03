@@ -114,19 +114,26 @@ describe("calendar dates are days of the reading zone", () => {
     expect(retried.request.timeZone).toBe("Asia/Taipei");
   });
 
-  it("reads a report synthesis request from before schema 50 in the server's zone", () => {
+  it("stores the server's zone on report synthesis requests from before schema 50, without a data change", () => {
     const { f } = seeded();
     const created = f.store.createReportSynthesisRequest({ period: "day", date: "2026-01-01" });
     if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
     undoMigrationsAfter(f.db, 49);
+    const revision = () => f.db.prepare("SELECT data_revision AS value FROM change_revisions").get();
+    const before = revision();
     f.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(f.db);
     f.db.exec("COMMIT");
-    expect(f.db.prepare("SELECT time_zone FROM report_synthesis_requests").get()).toEqual({ time_zone: null });
+    expect(f.db.prepare("SELECT time_zone FROM report_synthesis_requests").get()).toEqual({ time_zone: "UTC" });
+    expect(revision()).toEqual(before);
     const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
     expect(context.report.timezone).toBe("UTC");
     expect(context.sessions.map((item) => item.id)).toEqual(created.request.sourceSessionIds);
+    // A row a format-1 file brings has no zone and is read in the server's zone.
+    f.db.prepare("UPDATE report_synthesis_requests SET time_zone = NULL").run();
+    const imported = f.store.getReportSynthesisRequest(created.request.id);
+    expect(imported).toMatchObject({ request: { timeZone: "UTC" } });
   });
 
   it("dates recall in the server's zone for Agents and echoes the zone only when a range was given", () => {
