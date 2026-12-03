@@ -116,6 +116,28 @@ function verify(entry, baseRoot, workspace) {
     return { base: "-", branch: "-", verdict: "NOT PROVEN: unknown kind" };
   const run = runner(entry);
   const open = entry.status === "open";
+  // A branch-only entry reproduces a problem in a contract the base does not have, so there is nothing to run there: the
+  // branch fails by assertion while the entry is open and passes once it is fixed.
+  if (entry.branchOnly) {
+    if (baseOnly) return { base: "-", branch: "-", verdict: "branch only (no base contract)" };
+    const branch = run(root, entry.file, entry.name, workspace);
+    if (open)
+      return {
+        base: "-",
+        branch: branch.status,
+        verdict:
+          branch.status === "failed" && branch.assertion
+            ? "open branch-only (fails on the branch by assertion)"
+            : "NOT OPEN: the branch no longer fails by assertion; flip the entry",
+        detail: branch.detail,
+        detailFrom: "branch",
+      };
+    return {
+      base: "-",
+      branch: branch.status,
+      verdict: branch.status === "passed" ? "proven (branch only)" : "branch-only problem not fixed",
+    };
+  }
   // Browser reproductions run from this checkout against the base build (WI_REPRO_BUILD_ROOT); only vitest files are copied.
   const copied = entry.kind === "e2e" ? [] : [entry.file, ...supportFiles(entry.file, baseRoot)];
   for (const path of copied) {
@@ -130,6 +152,30 @@ function verify(entry, baseRoot, workspace) {
   }
   const baseLabel =
     base.status === "failed" ? (base.assertion ? "fails (assertion)" : "fails (NOT an assertion)") : base.status;
+  // A regression entry reproduces a problem the branch introduced: the base must pass, and the branch fails while the
+  // entry is open and passes once it is fixed.
+  if (entry.regression) {
+    if (base.status !== "passed")
+      return { base: baseLabel, branch: "-", verdict: `NOT PROVEN: a regression must pass on base, base ${baseLabel}` };
+    if (baseOnly) return { base: baseLabel, branch: "-", verdict: "passes on base (regression)" };
+    const branch = run(root, entry.file, entry.name, workspace);
+    if (open)
+      return {
+        base: baseLabel,
+        branch: branch.status,
+        verdict:
+          branch.status === "failed" && branch.assertion
+            ? "open regression (fails on the branch by assertion)"
+            : "NOT OPEN: the branch no longer fails by assertion; flip the entry",
+        detail: branch.detail,
+        detailFrom: "branch",
+      };
+    return {
+      base: baseLabel,
+      branch: branch.status,
+      verdict: branch.status === "passed" ? "proven (regression fixed)" : "regression not fixed on the branch",
+    };
+  }
   if (!(base.status === "failed" && base.assertion))
     return {
       base: baseLabel,
@@ -178,11 +224,15 @@ try {
   for (const entry of entries) {
     const result = verify(entry, baseRoot, workspace);
     console.log([`#${entry.issue}`, entry.kind, result.base, result.branch, result.verdict].join("  |  "));
-    if (result.detail) console.log(`      base: ${result.detail}`);
+    if (result.detail) console.log(`      ${result.detailFrom ?? "base"}: ${result.detail}`);
     const accepted =
-      result.verdict === "proven" ||
+      result.verdict.startsWith("proven") ||
       result.verdict.startsWith("harness") ||
       result.verdict.startsWith("open (") ||
+      result.verdict.startsWith("open regression") ||
+      result.verdict.startsWith("open branch-only") ||
+      (baseOnly && result.verdict.startsWith("branch only")) ||
+      (baseOnly && result.verdict === "passes on base (regression)") ||
       (baseOnly && result.verdict.startsWith("fails on base by"));
     if (!accepted) failed = true;
   }

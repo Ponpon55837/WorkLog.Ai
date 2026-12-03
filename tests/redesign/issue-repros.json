@@ -91,5 +91,92 @@
     "kind": "test",
     "file": "tests/redesign/fixed/issue-662-link.test.ts",
     "name": "#662: a Session link removed on one computer stays removed after importing the other computer's export"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/review-f1-effective-decision.test.ts",
+    "name": "review F1: in one millisecond the list shows the verdict the reversal undoes",
+    "regression": true
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/review-f1-effective-decision.test.ts",
+    "name": "review F1: reversing the newest verdict leaves the earlier one standing"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/review-f2-shortest-path.test.ts",
+    "name": "review F2: finds the 2-step path behind 600 links to voided Sessions",
+    "regression": true
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/review-f3-timeline-links.test.ts",
+    "name": "review F3: a one-row page does not grow with the hub's links or the range's Knowledge"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/review-f4-calendar-range.test.ts",
+    "name": "review F4: an impossible date, a future start and a 36-year start are refused without a throw"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "branchOnly": true,
+    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "name": "review MF1: a link whose created_at an import rewrites between pages is not listed twice"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "branchOnly": true,
+    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "name": "review MF1: equal-time links in both directions with Unicode ids are all listed"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "branchOnly": true,
+    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "name": "review MF1: a legal long Chinese link id makes a cursor"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "branchOnly": true,
+    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "name": "review MF1: a one-link page checks a bounded number of candidates"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "status": "open",
+    "branchOnly": true,
+    "file": "tests/redesign/open/review-mf1-recall-links.test.ts",
+    "name": "review MF1: a recall hit does not grow with its Session's links"
   }
 ]
