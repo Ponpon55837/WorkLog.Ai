@@ -48,7 +48,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     return pages.value.find((page) => page.id === openPageId.value) ?? fromVersions ?? null;
   });
   const versions = computed(() =>
-    versionsQuery.data.value?.outcome === "knowledge_page_versions" ? versionsQuery.data.value.versions : [],
+    versionsQuery.data.value?.outcome === "knowledge_page_versions" ? versionsQuery.data.value.versions.items : [],
   );
   const sources = computed(() =>
     versionsQuery.data.value?.outcome === "knowledge_page_versions" ? versionsQuery.data.value.sources : [],

@@ -98,6 +98,7 @@ import {
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type GitRunner,
+  omitWhenComplete,
 } from "@work-intelligence/storage";
 import {
   registerAgentResources,
@@ -128,7 +129,6 @@ import { parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
-import { omitWhenComplete } from "./omit-complete.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
   isTransientStartupFailure,
@@ -1038,11 +1038,13 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid context query.",
     includeServerStatus: true,
     run: (input) =>
-      store.getContext(input.projectRoot, {
-        task: input.task,
-        paths: input.paths,
-        linkedSessionIds: input.linkedSessionIds,
-      }),
+      omitWhenComplete(
+        store.getContext(input.projectRoot, {
+          task: input.task,
+          paths: input.paths,
+          linkedSessionIds: input.linkedSessionIds,
+        }),
+      ),
   });
 
   registerStoreTool("work_get_file_history", {

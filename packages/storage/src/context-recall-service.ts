@@ -45,7 +45,7 @@ import type {
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness, omitWhenComplete } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
 import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
@@ -287,8 +287,6 @@ const CONVENTION_POINTER_SECTIONS: ReadonlySet<string> = new Set([
 const omittedIdsByContext = new WeakMap<ContextResult, Set<string>>();
 
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
-/** The Knowledge scans behind `relevant` (first round and inferred paths), kept only when one left records unread. */
-const scanByRelevant = new WeakMap<RelevantContext, Completeness>();
 interface InferredKnowledge {
   id: string;
   title: string;
@@ -477,10 +475,9 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
   };
 }
 
-/** D3 omits a complete completeness here: the field appears only when a Knowledge scan behind `relevant` was cut. */
-function scanCompletenessOf(relevant: RelevantContext | undefined): { completeness?: Completeness } {
-  const scanned = relevant ? scanByRelevant.get(relevant) : undefined;
-  return scanned ? { completeness: scanned } : {};
+/** The length of the MCP text block the Agent receives: compact JSON of the Agent form (a complete completeness omitted). */
+function agentLength(context: ContextResult): number {
+  return JSON.stringify(omitWhenComplete(context)).length;
 }
 
 /** Instants bounding a date range in its reading zone, for the search index. */
@@ -529,7 +526,7 @@ export class ContextRecallService {
     }
 
     const projects = this.store.listProjects().filter((project) => project.status === "tracked");
-    const relevant = this.getRelevantContext(focus);
+    const { relevant, completeness } = this.getRelevantContext(focus);
     const recentSessions = this.store.listSessions({ limit: 12, trackedOnly: true });
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
@@ -553,7 +550,7 @@ export class ContextRecallService {
         (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
       ).length,
       ...(relevant ? { relevant } : {}),
-      ...scanCompletenessOf(relevant),
+      completeness,
       pendingRequests: this.getPendingRequests(),
       metadataFollowUps: this.getMetadataFollowUps(),
       recentSessions: recentSessions.map((session) =>
@@ -721,7 +718,7 @@ export class ContextRecallService {
   }
 
   private buildContext(project: ProjectRecord, focus: ContextFocus): ContextResult {
-    const relevant = this.getRelevantContext(focus, project.id);
+    const { relevant, completeness } = this.getRelevantContext(focus, project.id);
     const conventions = this.getConventions(project.id);
     const recentSessions = this.store.listSessions({ projectId: project.id, limit: 12, trackedOnly: true });
     const pendingBySession = this.groupOutstandingItems(
@@ -753,7 +750,7 @@ export class ContextRecallService {
         (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
       ).length,
       ...(relevant ? { relevant } : {}),
-      ...scanCompletenessOf(relevant),
+      completeness,
       pendingRequests: this.getPendingRequests(project.id),
       metadataFollowUps: this.getMetadataFollowUps(project.id),
       recentSessions: recentSessions.map((session) =>
@@ -872,7 +869,7 @@ export class ContextRecallService {
             CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
           );
     // Measured as the MCP text block the Agent receives (compact JSON).
-    const responseLength = () => JSON.stringify(context).length;
+    const responseLength = () => agentLength(context);
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
     const sourceIdOrder = [
@@ -1253,11 +1250,15 @@ export class ContextRecallService {
     return context;
   }
 
-  private getRelevantContext(focus: ContextFocus, projectId?: string): RelevantContext | undefined {
+  /** The task-first part of the context and the completeness of the Knowledge scans behind it (first round and inferred paths). */
+  private getRelevantContext(
+    focus: ContextFocus,
+    projectId?: string,
+  ): { relevant?: RelevantContext; completeness: Completeness } {
     const task = focus.task?.trim();
     const paths = (focus.paths ?? []).map((path) => path.trim()).filter(Boolean);
     if (!task && paths.length === 0) {
-      return undefined;
+      return { completeness: COMPLETE };
     }
     const recalled = this.searchIndex.recall({
       q: task,
@@ -1393,8 +1394,7 @@ export class ContextRecallService {
         scanned = combineCompleteness(scanned, [inferred.scan]);
       }
     }
-    if (scanned.state === "partial") scanByRelevant.set(relevant, scanned);
-    return relevant;
+    return { relevant, completeness: scanned };
   }
 
   /** Never changes first-round content (relevant.*); when nothing fits, the response stays exactly as it was. */
@@ -1447,7 +1447,7 @@ export class ContextRecallService {
     };
     const fits = (selectedCount: number, shortenCount: number, popCount: number): boolean => {
       apply(selectedCount, shortenCount, popCount);
-      return JSON.stringify(context).length <= limit;
+      return agentLength(context) <= limit;
     };
 
     for (let selectedCount = supplements.length; selectedCount >= 0; selectedCount -= 1) {
@@ -1463,7 +1463,7 @@ export class ContextRecallService {
       return;
     }
     apply(0, 0, 0, false);
-    if (JSON.stringify(context).length <= limit) return;
+    if (agentLength(context) <= limit) return;
     // Keeps the baseline response byte-for-byte intact.
     delete relevant.supplements;
     context.recentKnowledge = baseRecent;

@@ -87,7 +87,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
     markerIn: 1,
     reason:
-      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `overlapScan` partial on the submit result, its replay and the Agent review context (#551).",
+      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
   },
   {
     id: "relatedWork.postings",

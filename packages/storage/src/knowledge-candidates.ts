@@ -557,7 +557,7 @@ export class KnowledgeCandidateService {
       outcome: "knowledge_candidates_submitted",
       request: this.getRequest(request.id)!,
       candidates: stored.ids.map((id, index) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
-      overlapScan: combineCompleteness(COMPLETE, [overlapScan]),
+      completeness: combineCompleteness(COMPLETE, [overlapScan]),
       redactions,
       ...nextField(stored.next),
     };
@@ -610,6 +610,9 @@ export class KnowledgeCandidateService {
     );
     if ("outcome" in page) return page;
     const items = this.withStoredOverlaps(page.items);
+    const listed = { outcome: "knowledge_candidates" as const, items, completeness: page.completeness };
+    // A cursor call continues the list alone; the total, the open requests and the backlog belong to the first page.
+    if (input.cursor) return listed;
     const openRequests = (
       this.db
         .prepare(
@@ -623,14 +626,7 @@ export class KnowledgeCandidateService {
         (counts) => counts.highValueSessions > 0,
       ),
     );
-    return {
-      outcome: "knowledge_candidates",
-      items,
-      completeness: page.completeness,
-      total: page.total,
-      openRequests,
-      backlog,
-    };
+    return { ...listed, total: page.total!, openRequests, backlog };
   }
 
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
@@ -763,7 +759,7 @@ export class KnowledgeCandidateService {
       ),
       // The same scope as the first answer, counted against today's records: once records leave the counted statuses,
       // a replay can say complete where the first answer said partial (Phase 1, #551).
-      overlapScan: combineCompleteness(COMPLETE, [overlapScanOf(this.db, scope)]),
+      completeness: combineCompleteness(COMPLETE, [overlapScanOf(this.db, scope)]),
       redactions: combineRedactionSummaries(...sanitized.map((candidate) => candidate.redactions)),
       ...nextField(this.existingNextRequest(request.projectId)),
     };

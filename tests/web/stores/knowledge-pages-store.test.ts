@@ -35,7 +35,10 @@ function responder({ url, method }: StoreRequest): unknown {
     return {
       outcome: "knowledge_page_versions",
       page,
-      versions: [{ id: "v2", pageId: "page-1", version: 2, author: "web" }],
+      versions: {
+        items: [{ id: "v2", pageId: "page-1", version: 2, author: "web" }],
+        completeness: { state: "complete" },
+      },
       versionCount: 2,
       sources: [{ id: "session-1", title: "Source Session" }],
     };

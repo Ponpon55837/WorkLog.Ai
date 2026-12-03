@@ -49,7 +49,8 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
       expect(context.completeness).toEqual(CUT);
       expect(context.relevant?.appliesToScanTruncated).toBe(true);
     } else {
-      expect(context.completeness).toBeUndefined();
+      // Storage always says; MCP leaves a complete one out (D3).
+      expect(context.completeness).toEqual({ state: "complete" });
       expect(context.relevant?.appliesToScanTruncated).toBeUndefined();
       expect(JSON.stringify(context)).toContain("rk-0");
     }

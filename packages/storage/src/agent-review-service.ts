@@ -529,7 +529,7 @@ export class AgentReviewService {
         };
       }),
       completeness: page.completeness,
-      total: page.total,
+      ...(page.total !== undefined ? { total: page.total } : {}),
     };
   }
 
@@ -582,7 +582,7 @@ export class AgentReviewService {
       items,
       sessions,
       pageInfo,
-      overlapScan,
+      completeness: overlapScan,
       truncated:
         items.some(
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,

@@ -28,32 +28,33 @@ export const READ_BUDGETS = {
   // row only ids; the fixed part is the Knowledge row, the scope check, the database id and the two look-ahead rows.
   // Measured 27 rows and 10,848 bytes for 10 + 10 items at 40 and 400 rows of history; times 1.5.
   "knowledge.history": { rowsPerItem: 1, rowsFixed: 11, bytesPerItem: 750, bytesFixed: 1500 },
-  // A later page of one project's pending list: per item a candidate row. Fixed: the database id, the tracked check, the
-  // exact total, the open requests and the look-ahead row (the backlog counts are cached per data revision). Measured
-  // 15 rows and 2,395 bytes for 10 items at 40 and 400 candidates; times 1.5.
+  // A later page of one project's pending list: per item a candidate row. Fixed: the database id, the tracked check and
+  // the look-ahead row (a cursor call answers with its list alone: the exact total, the open requests and the backlog
+  // come with the first page). Measured 13 rows and 2,339 bytes for 10 items at 40 and 400 candidates (15 rows with the
+  // total and the open requests on every page).
   "candidates.list": { rowsPerItem: 1, rowsFixed: 13, bytesPerItem: 300, bytesFixed: 600 },
   // A later page of one project's standing Agent verdicts: per item the verdict row and its Knowledge row. Fixed: the
-  // scope check, the database id, the exact total, the trust counts and the look-ahead rows. Measured 25 rows and 4,222
-  // bytes for 10 items at 40 and 400 Sessions of history; times 1.5. (The fixture's Knowledge has no appliesTo, so the
-  // staleness read of later Sessions, a window of its own, is not part of this path.)
+  // scope check, the database id, the trust counts and the look-ahead rows (the exact total comes with the first page).
+  // Measured 24 rows and 4,212 bytes for 10 items at 40 and 400 Sessions of history. (The fixture's Knowledge has no
+  // appliesTo, so the staleness read of later Sessions, a window of its own, is not part of this path.)
   "agentReview.reviewedKnowledge": { rowsPerItem: 2, rowsFixed: 18, bytesPerItem: 500, bytesFixed: 1400 },
-  // A later page of every tracked project's pending candidates (the fixture's five). Per item a
-  // candidate row; per partition (project) its head row, its tracked-project row and its exact total. Fixed: the
-  // database id and the look-ahead row. Measured 27 rows and 3,318 bytes for 10 items and 5 projects at 40 and 400
-  // candidates (a page per project, the merge before C2, read 63 rows); times 1.5 on the fixed part.
+  // A later page of every tracked project's pending candidates (the fixture's five). Per item a candidate row; per
+  // partition (project) its head row and its tracked-project row. Fixed: the database id and the look-ahead row.
+  // Measured 21 rows and 3,230 bytes for 10 items and 5 projects at 40 and 400 candidates (27 with an exact total per
+  // page, 63 with a page per project before the lazy merge); times 1.5 on the fixed part.
   "candidates.list (all projects)": {
     rowsPerItem: 1,
-    rowsPerPartition: 3,
+    rowsPerPartition: 2,
     rowsFixed: 4,
     bytesPerItem: 300,
     bytesFixed: 2000,
   },
   // A later page of every tracked project's standing Agent verdicts: per item the verdict row and its Knowledge row; per
-  // partition its head row, its tracked-project row and its exact total. Measured 37 rows and 4,969 bytes for 10 items
-  // and 5 projects (73 rows with a page per project); times 1.5 on the fixed part.
+  // partition its head row and its tracked-project row. Measured 32 rows and 4,931 bytes for 10 items and 5 projects
+  // (37 with an exact total per page, 73 with a page per project); times 1.5 on the fixed part.
   "agentReview.reviewedKnowledge (all projects)": {
     rowsPerItem: 2,
-    rowsPerPartition: 3,
+    rowsPerPartition: 2,
     rowsFixed: 4,
     bytesPerItem: 500,
     bytesFixed: 2500,

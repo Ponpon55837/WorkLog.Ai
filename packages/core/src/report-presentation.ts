@@ -1,5 +1,5 @@
 import type { ReportSummary, ReportSummaryBlock } from "./index.js";
-import type { Completeness } from "./query-contract.js";
+import type { Page } from "./query-contract.js";
 
 export const REPORT_SOURCE_SESSION_LIMIT = 10_000;
 export const REPORT_BLOCK_SOURCE_SESSION_LIMIT = 100;
@@ -33,10 +33,7 @@ export interface ReportPresentationHistoryEntry {
   createdAt: string;
   actor: "web";
 }
-export interface ReportPresentationHistoryPage {
-  items: ReportPresentationHistoryEntry[];
-  completeness: Completeness;
-}
+export type ReportPresentationHistoryPage = Page<ReportPresentationHistoryEntry>;
 export type ReportPresentationHistoryResult =
   | ({ outcome: "report_presentation_history"; summaryId: string } & ReportPresentationHistoryPage)
   | { outcome: "invalid_cursor"; reason: string };

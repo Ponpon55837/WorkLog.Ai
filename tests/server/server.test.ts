@@ -1611,7 +1611,7 @@ describe("Work Intelligence REST API", () => {
     const versions = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions`);
     expect(versions.body).toMatchObject({
       outcome: "knowledge_page_versions",
-      versions: [{ version: 1, author: "web" }],
+      versions: { items: [{ version: 1, author: "web" }], completeness: { state: "complete" } },
     });
     const missing = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/versions");
     expect(missing.body).toMatchObject({ outcome: "not_found" });
@@ -1669,12 +1669,12 @@ describe("Work Intelligence REST API", () => {
       "Declare before use.",
     ]);
     for (const section of page?.sections ?? []) expect(section).not.toHaveProperty("sourcedThrough");
-    const versions = await requestJson<{ versions: Array<{ sections: Array<Record<string, unknown>> }> }>(
+    const versions = await requestJson<{ versions: { items: Array<{ sections: Array<Record<string, unknown>> }> } }>(
       baseUrl,
       `/api/knowledge-pages/${page?.id}/versions`,
     );
-    expect(versions.body.versions.length).toBeGreaterThan(0);
-    for (const version of versions.body.versions) {
+    expect(versions.body.versions.items.length).toBeGreaterThan(0);
+    for (const version of versions.body.versions.items) {
       for (const section of version.sections) expect(section).not.toHaveProperty("sourcedThrough");
     }
   });
@@ -1742,7 +1742,9 @@ describe("Work Intelligence REST API", () => {
     expect(first.body).toMatchObject({ total: 3, items: { length: 2 }, completeness: { state: "partial" } });
     const cursor = (first.body as { completeness: { nextCursor: string } }).completeness.nextCursor;
     const second = await requestJson(baseUrl, `${listUrl}&cursor=${encodeURIComponent(cursor)}`);
-    expect(second.body).toMatchObject({ total: 3, items: { length: 1 }, completeness: { state: "complete" } });
+    // A cursor call answers with the list alone: no total, open requests or backlog.
+    expect(second.body).toMatchObject({ items: { length: 1 }, completeness: { state: "complete" } });
+    expect(Object.keys(second.body as object).sort()).toEqual(["completeness", "items", "outcome"]);
     const accepted = await requestJson(
       baseUrl,
       `/api/knowledge/candidates?projectRoot=${encodeURIComponent(root)}&status=accepted&cursor=${encodeURIComponent(cursor)}`,

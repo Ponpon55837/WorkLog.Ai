@@ -3,6 +3,7 @@ import {
   COMPLETE,
   combineCompleteness,
   isComplete,
+  omitWhenComplete,
   type Completeness,
   type ScanCompleteness,
 } from "../../packages/core/src/index.js";
@@ -70,5 +71,26 @@ describe("completeness contract", () => {
     expect(combineCompleteness(windowPartial, [windowPartial])).toBe(windowPartial);
     const merged = combineCompleteness(COMPLETE, [windowPartial]);
     expect("nextCursor" in merged).toBe(false);
+  });
+});
+
+describe("omitWhenComplete (the Agent form, D3)", () => {
+  it("drops a complete completeness at the top and inside each embedded page, and keeps a partial one", () => {
+    const partial = cursorPartial("next");
+    const result = {
+      outcome: "x",
+      completeness: COMPLETE,
+      history: { items: [1], completeness: COMPLETE },
+      feedback: { items: [2], completeness: partial },
+      plain: [3],
+    };
+    expect(omitWhenComplete(result)).toEqual({
+      outcome: "x",
+      history: { items: [1] },
+      feedback: { items: [2], completeness: partial },
+      plain: [3],
+    });
+    const open = { outcome: "x", completeness: partial, other: null };
+    expect(omitWhenComplete(open)).toBe(open);
   });
 });

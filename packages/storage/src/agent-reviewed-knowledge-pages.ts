@@ -40,11 +40,11 @@ const REVIEWED_KNOWLEDGE: KeysetSpec<ReviewedKnowledgeRow> = {
 };
 
 export type ReviewedKnowledgePage =
-  | { rows: ReviewedKnowledgeRow[]; completeness: Completeness; total: number }
+  | { rows: ReviewedKnowledgeRow[]; completeness: Completeness; total?: number }
   | { outcome: "invalid_cursor"; reason: string };
 
 /**
- * One page of standing verdicts and their exact count. Each project is read through
+ * One page of standing verdicts, and on the first page (no cursor) their exact count. Each project is read through
  * `idx_agent_review_items_project_kind_decided (project_id, item_kind, decided_at DESC, id DESC)` in key order and the
  * pages are merged, so a page costs the page size per project.
  */
@@ -72,6 +72,8 @@ export function readReviewedKnowledgePage(
     { databaseId: readDatabaseId(db) },
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+  // A cursor call continues the list alone; the count belongs to the first page.
+  if (request.cursor) return { rows: page.items, completeness: page.completeness };
   const count = db.prepare(`SELECT COUNT(*) AS total FROM agent_review_request_items i WHERE ${STANDING_SQL}`);
   let total = 0;
   for (const project of projects) total += (count.get(project) as { total: number }).total;

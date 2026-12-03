@@ -195,7 +195,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   );
   const reviewedKnowledgeTotal = computed(() =>
     reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
-      ? reviewedKnowledgeQuery.data.value.total
+      ? (reviewedKnowledgeQuery.data.value.total ?? 0)
       : 0,
   );
   const reviewedKnowledgeHasMore = computed(() => reviewedKnowledgePages.hasMore.value);

@@ -1,6 +1,6 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
-import type { Completeness, ListPage } from "./query-contract.js";
+import type { Completeness, Page } from "./query-contract.js";
 
 export * from "./applies-to.js";
 export * from "./day-boundaries.js";
@@ -1087,9 +1087,9 @@ export interface KnowledgeHistoryQueryResult {
   project: ProjectRecord;
   knowledge: KnowledgeRecord;
   /** Audit rows, newest first. */
-  history: ListPage<KnowledgeAuditRecord>;
+  history: Page<KnowledgeAuditRecord>;
   /** Live confirmations and contradictions, newest first. */
-  feedback: ListPage<KnowledgeFeedbackRecord>;
+  feedback: Page<KnowledgeFeedbackRecord>;
 }
 
 /** The next page of one list, answering a `cursor`. */
@@ -2471,8 +2471,8 @@ export type SubmitKnowledgeCandidatesResult =
       duplicate?: true;
       request: KnowledgeCandidateRequest;
       candidates: KnowledgeCandidate[];
-      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551); `overlaps` is then not exhaustive. */
-      overlapScan?: Completeness;
+      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551, window `candidates.overlap`); `overlaps` is then not exhaustive. */
+      completeness: Completeness;
       redactions?: RedactionSummary;
       next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
     }
@@ -2828,12 +2828,11 @@ export type KnowledgePageVersionsResult =
   | {
       outcome: "knowledge_page_versions";
       page: KnowledgePageRecord;
-      versions: KnowledgePageVersionRecord[];
-      /** Every stored version of the page; versions lists at most the newest 50. */
+      /** At most the newest 50, newest first; partial with a cursor while older versions remain, continued by the version summary list. */
+      versions: Page<KnowledgePageVersionRecord>;
+      /** Every stored version of the page. */
       versionCount: number;
       sources: Array<{ id: string; title: string }>;
-      /** Partial with a cursor while older versions remain; continue it with the version summary list. */
-      completeness: Completeness;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
   | KnowledgePageSkippedResult;
@@ -2853,7 +2852,8 @@ export type KnowledgePageVersionListResult =
   | {
       outcome: "knowledge_page_version_list";
       pageId: string;
-      versionCount: number;
+      /** First page only (a cursor call answers with the list it continues): every stored version of the page. */
+      versionCount?: number;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
     }
@@ -2917,10 +2917,12 @@ export type KnowledgeCandidateListResult =
       /** Pending: newest first by creation. Decided and Agent-reviewed: latest decision first. */
       items: KnowledgeCandidate[];
       completeness: Completeness;
-      /** Every candidate the list holds, over all its pages. */
-      total: number;
-      openRequests: KnowledgeCandidateRequest[];
-      backlog: KnowledgeCandidateBacklog[];
+      /** First page only (a cursor call answers with the list it continues): every candidate the list holds. */
+      total?: number;
+      /** First page only, as `total`. */
+      openRequests?: KnowledgeCandidateRequest[];
+      /** First page only, as `total`. */
+      backlog?: KnowledgeCandidateBacklog[];
     }
   | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult;
@@ -2986,8 +2988,8 @@ export interface ContextResult {
   relevant?: RelevantContext;
   knowledgePages: KnowledgePageDigest[];
   omitted?: ContextOmission[];
-  /** Only when partial: the Knowledge scans behind `relevant` left records unread (D3 omits a complete one here). */
-  completeness?: Completeness;
+  /** Partial when the Knowledge scans behind `relevant` left records unread; MCP omits a complete one (D3). */
+  completeness: Completeness;
 }
 
 export interface ContextOmission {
@@ -3485,8 +3487,8 @@ export interface AgentReviewContext {
   existingKnowledgeOmitted?: number;
   truncated: boolean;
   hint: string;
-  /** Partial when an overlap comparison of this page (live for decisions, at submission for candidates) left records unread (#551). */
-  overlapScan?: Completeness;
+  /** Partial when an overlap comparison of this page (live for decisions, at submission for candidates) left records unread (#551, window `candidates.overlap`). */
+  completeness: Completeness;
 }
 
 export type AgentReviewRejectedReason =
@@ -3613,8 +3615,8 @@ export type AgentReviewedKnowledgeListResult =
       /** The standing verdict per Knowledge, latest first. */
       items: AgentReviewedKnowledge[];
       completeness: Completeness;
-      /** Every standing verdict the list holds, over all its pages. */
-      total: number;
+      /** First page only (a cursor call answers with the list it continues): every standing verdict the list holds. */
+      total?: number;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | AgentReviewSkippedResult;

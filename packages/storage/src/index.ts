@@ -30,6 +30,8 @@ export { combineRedactionSummaries, redactText, redactValue } from "./secret-red
 export { weighTaskPaths, type InferredPathSource, type WeightedTaskPath } from "./inferred-task-paths.js";
 export { toSessionDigest, toSessionDigests } from "./digest.js";
 export type { SessionDigest } from "@work-intelligence/core";
+// The Agent form of a result (decision D3), for the MCP server, which reads core only through storage.
+export { omitWhenComplete } from "@work-intelligence/core";
 export { backupOptionsFromEnvironment } from "./backup-environment.js";
 export {
   DEFAULT_BACKUP_KEEP,

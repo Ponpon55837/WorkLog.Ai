@@ -54,7 +54,7 @@ export interface CandidateListFilter {
 }
 
 export type CandidatePage =
-  { items: CandidateRow[]; completeness: Completeness; total: number } | { outcome: "invalid_cursor"; reason: string };
+  { items: CandidateRow[]; completeness: Completeness; total?: number } | { outcome: "invalid_cursor"; reason: string };
 
 function listedProjects(db: DatabaseSync, projectId: string | undefined): string[] {
   if (projectId) return [projectId];
@@ -71,7 +71,7 @@ function scopeSql(filter: CandidateListFilter): { sql: string; parameters: SQLIn
 }
 
 /**
- * One page of a candidate list and its exact total. Each project is read through its own index in key order (pending:
+ * One page of a candidate list, and on the first page (no cursor) its exact total. Each project is read through its own index in key order (pending:
  * `(project_id, status, created_at, id)`; decided: `(project_id, status, decided_at, id)`; Agent-reviewed:
  * `(project_id, reviewed_by, decided_at, id)`), and the pages are merged, so a page costs the page size per project.
  */
@@ -100,6 +100,8 @@ export function readCandidatePage(
     { databaseId: readDatabaseId(db) },
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+  // A cursor call continues the list alone; the total belongs to the first page.
+  if (request.cursor) return { items: page.items, completeness: page.completeness };
   const count = db.prepare(`SELECT COUNT(*) AS total FROM knowledge_candidates c WHERE ${scope.sql}`);
   let total = 0;
   for (const projectId of projects) total += (count.get(projectId, ...scope.parameters) as { total: number }).total;

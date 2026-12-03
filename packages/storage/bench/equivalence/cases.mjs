@@ -60,10 +60,7 @@ function walkPages(read, idOf) {
 
 /** 1 when a result says it did not read everything: the shipped legacy flags, or `completeness.state` of the contract. */
 function partialOf(result) {
-  return result?.completeness?.state === "partial" ||
-    result?.overlapScan?.state === "partial" ||
-    result?.appliesToScanTruncated ||
-    result?.existingKnowledgeOmitted
+  return result?.completeness?.state === "partial" || result?.appliesToScanTruncated || result?.existingKnowledgeOmitted
     ? 1
     : 0;
 }
@@ -283,9 +280,11 @@ const knowledgeCases = [
     },
     (store, input) => {
       const first = rows(store.listKnowledgePageVersions(input.pageId));
-      const ids = first.versions.map((version) => version.id);
+      // The base lists the versions as an array; the branch embeds them as a page `{ items, completeness }`.
+      const page = Array.isArray(first.versions) ? { items: first.versions } : first.versions;
+      const ids = page.items.map((version) => version.id);
       // A client reads on while the read says it is partial; the base has no cursor, so it stops after the newest 50.
-      let state = first.completeness;
+      let state = page.completeness;
       while (state?.state === "partial" && typeof store.listVersionSummaries === "function") {
         const next = rows(store.listVersionSummaries({ pageId: input.pageId, cursor: state.nextCursor }));
         ids.push(...next.versions.map((version) => version.id));

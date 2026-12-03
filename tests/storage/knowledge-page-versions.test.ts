@@ -45,6 +45,8 @@ describe("page version list and by-ID read", () => {
     for (let cursor = cursorOf(state); cursor !== undefined; cursor = cursorOf(state)) {
       const next = f.store.listVersionSummaries({ pageId, cursor, limit: 100 });
       if (next.outcome !== "knowledge_page_version_list") throw new Error(next.outcome);
+      // The count comes with the first page only.
+      expect(next).not.toHaveProperty("versionCount");
       seen.push(...next.versions);
       state = next.completeness;
     }
@@ -55,8 +57,8 @@ describe("page version list and by-ID read", () => {
     const { f, pageId } = pageWithVersions(60);
     const full = f.store.listKnowledgePageVersions(pageId);
     if (full.outcome !== "knowledge_page_versions") throw new Error(full.outcome);
-    expect(full.versions).toHaveLength(50);
-    const cursor = cursorOf(full.completeness);
+    expect(full.versions.items).toHaveLength(50);
+    const cursor = cursorOf(full.versions.completeness);
     if (cursor === undefined) throw new Error("expected partial");
     const rest = f.store.listVersionSummaries({ pageId, cursor });
     if (rest.outcome !== "knowledge_page_version_list") throw new Error(rest.outcome);
@@ -114,7 +116,7 @@ describe("page version list and by-ID read", () => {
   it("refuses a cursor whose version row was renumbered by an import", () => {
     const { f, pageId } = pageWithVersions(60);
     const full = f.store.listKnowledgePageVersions(pageId);
-    const cursor = full.outcome === "knowledge_page_versions" ? cursorOf(full.completeness) : undefined;
+    const cursor = full.outcome === "knowledge_page_versions" ? cursorOf(full.versions.completeness) : undefined;
     if (cursor === undefined) throw new Error("expected partial");
     // The row the cursor stood on (version 11) now carries another number.
     f.db.prepare("UPDATE knowledge_page_versions SET version = 1000 WHERE page_id = ? AND version = 11").run(pageId);

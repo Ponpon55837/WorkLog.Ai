@@ -70,12 +70,19 @@ function nextOf(completeness: Completeness): string | undefined {
 
 function walk(f: Fixture, input: KnowledgeCandidateListInput) {
   const ids: string[] = [];
-  const totals: number[] = [];
+  // The exact total comes with the first page only; a cursor call answers with its list.
+  const totals: Array<number | undefined> = [];
   const sizes: number[] = [];
   let cursor: string | undefined;
   do {
     const page = f.store.listKnowledgeCandidates({ ...input, cursor });
     if (page.outcome !== "knowledge_candidates") throw new Error(`Expected candidates: ${page.outcome}`);
+    // The first page also carries the open requests and the backlog; a cursor call answers with its list alone.
+    expect(Object.keys(page).sort()).toEqual(
+      cursor
+        ? ["completeness", "items", "outcome"]
+        : ["backlog", "completeness", "items", "openRequests", "outcome", "total"],
+    );
     ids.push(...page.items.map((item) => item.id));
     totals.push(page.total);
     sizes.push(page.items.length);
@@ -92,7 +99,7 @@ describe("candidate list cursors (knowledgeCandidates.byCreated, knowledgeCandid
     expect(new Set(listed.ids)).toEqual(new Set(all));
     expect(listed.ids).toHaveLength(520);
     expect(listed.sizes).toEqual([200, 200, 120]);
-    expect(listed.totals).toEqual([520, 520, 520]);
+    expect(listed.totals).toEqual([520, undefined, undefined]);
     // Newest first across projects; inside one creation time the larger ID comes first.
     const order = f.db
       .prepare("SELECT id FROM knowledge_candidates WHERE status = 'proposed' ORDER BY created_at DESC, id DESC")
@@ -115,10 +122,11 @@ describe("candidate list cursors (knowledgeCandidates.byCreated, knowledgeCandid
       own.filter((_, index) => keep(pattern(index))).sort((a, b) => (a < b ? 1 : -1));
     const accepted = walk(f, { projectRoot: root, status: "accepted", limit: 7 });
     expect(accepted.ids).toEqual(pick((seed) => seed.status === "accepted"));
-    expect(new Set(accepted.totals)).toEqual(new Set([30]));
+    expect(accepted.totals).toEqual([30, undefined, undefined, undefined, undefined]);
     const agent = walk(f, { projectRoot: root, reviewedBy: "agent", limit: 7 });
     expect(agent.ids).toEqual(pick((seed) => seed.reviewedBy === "agent"));
-    expect(new Set(agent.totals)).toEqual(new Set([agent.ids.length]));
+    expect(agent.totals[0]).toBe(agent.ids.length);
+    expect(new Set(agent.totals.slice(1))).toEqual(new Set([undefined]));
     const pending = walk(f, { projectRoot: root, limit: 50 });
     expect(pending.totals[0]).toBe(30);
   });

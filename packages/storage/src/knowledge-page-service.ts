@@ -1123,7 +1123,13 @@ export class KnowledgePageService {
             )
             .all(JSON.stringify(cited)) as Array<{ id: string; title: string }>);
     const completeness = completenessAfter(this.db, pageId, versions[versions.length - 1]);
-    return { outcome: "knowledge_page_versions", page, versions, versionCount, sources, completeness };
+    return {
+      outcome: "knowledge_page_versions",
+      page,
+      versions: { items: versions, completeness },
+      versionCount,
+      sources,
+    };
   }
 
   public listVersionSummaries(input: {
@@ -1137,6 +1143,8 @@ export class KnowledgePageService {
     if (!decision.allowed) return skipped(decision);
     const page = readVersionSummaries(this.db, input.pageId, input);
     if ("outcome" in page) return page;
+    // A cursor call continues the list alone; the count belongs to the first page.
+    if (input.cursor) return { outcome: "knowledge_page_version_list", pageId: input.pageId, ...page };
     const versionCount = (
       this.db.prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?").get(input.pageId) as {
         count: number;

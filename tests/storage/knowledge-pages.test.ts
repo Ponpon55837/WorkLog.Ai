@@ -413,7 +413,7 @@ describe("Knowledge pages", () => {
     const versions = store.listKnowledgePageVersions(saved.page.id);
     expect(
       versions.outcome === "knowledge_page_versions" &&
-        versions.versions.map((version) => [version.version, version.author]),
+        versions.versions.items.map((version) => [version.version, version.author]),
     ).toEqual([
       [2, "web"],
       [1, "agent"],
@@ -568,7 +568,7 @@ describe("Knowledge pages", () => {
     expect(checked.page.updatedAt).toBe(original.updatedAt);
     expect(store.listKnowledgePageVersions(checked.page.id)).toMatchObject({
       outcome: "knowledge_page_versions",
-      versions: [{ version: 1 }],
+      versions: { items: [{ version: 1 }] },
     });
     expect(store.markKnowledgePageChecked({ projectRoot, slug: "pitfalls", throughSessionId: cited })).toMatchObject({
       outcome: "invalid_cursor",
@@ -587,7 +587,7 @@ describe("Knowledge pages", () => {
       page: { version: 1, status: "fresh", newSessionCount: 0, needsReview: true },
     });
     const finalVersions = store.listKnowledgePageVersions(checked.page.id);
-    expect(finalVersions.outcome === "knowledge_page_versions" && finalVersions.versions).toHaveLength(1);
+    expect(finalVersions.outcome === "knowledge_page_versions" && finalVersions.versions.items).toHaveLength(1);
   });
 
   it("reviews a written page with only its new Sessions and changed sources, oldest first", () => {
@@ -1367,7 +1367,7 @@ describe("Knowledge pages", () => {
           page: { version: 1 },
         });
         const versions = store.listKnowledgePageVersions(requested.page.id);
-        expect(versions.outcome === "knowledge_page_versions" && versions.versions).toHaveLength(1);
+        expect(versions.outcome === "knowledge_page_versions" && versions.versions.items).toHaveLength(1);
       });
 
       it("treats a key reused with different content, or across a full save and a section update, as a conflict", () => {

@@ -306,16 +306,18 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   );
   /** Every pending candidate the list holds, beyond the pages loaded so far. */
   const candidateTotal = computed(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.total : 0,
+    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.total ?? 0) : 0,
   );
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);
   const openCandidateRequests = computed(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.openRequests : [],
+    candidatesQuery.data.value?.outcome === "knowledge_candidates"
+      ? (candidatesQuery.data.value.openRequests ?? [])
+      : [],
   );
   const candidateBacklog = computed(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value.backlog : [],
+    candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.backlog ?? []) : [],
   );
   const candidateRequesting = computed(
     () => requestKnowledgeCandidatesMutation.isLoading.value || cancelCandidateRequestMutation.isLoading.value,

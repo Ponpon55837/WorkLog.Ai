@@ -87,7 +87,7 @@ describe("Knowledge page maintenance", () => {
   const versionsOf = (store: WorkIntelligenceStore, pageId: string) => {
     const listed = store.listKnowledgePageVersions(pageId);
     if (listed.outcome !== "knowledge_page_versions") throw new Error("Expected versions");
-    return listed.versions;
+    return listed.versions.items;
   };
   const citedIds = (sections: KnowledgePageSection[]) => [...new Set(sections.flatMap((s) => s.sourceSessionIds))];
 

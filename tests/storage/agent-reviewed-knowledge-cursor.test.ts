@@ -72,7 +72,8 @@ function nextOf(completeness: Completeness): string | undefined {
 
 function walk(f: Fixture, input: AgentReviewedKnowledgeQuery) {
   const ids: string[] = [];
-  const totals: number[] = [];
+  // The exact total comes with the first page only; a cursor call answers with its list.
+  const totals: Array<number | undefined> = [];
   let cursor: string | undefined;
   do {
     const page = f.store.listAgentReviewedKnowledge({ ...input, cursor });
@@ -92,7 +93,7 @@ describe("reviewed Knowledge cursor (agentReview.reviewedKnowledge)", () => {
     const listed = walk(f, { limit: 200 });
     expect(listed.ids).toHaveLength(520);
     expect(new Set(listed.ids).size).toBe(520);
-    expect(listed.totals).toEqual([520, 520, 520]);
+    expect(listed.totals).toEqual([520, undefined, undefined]);
     const order = f.db
       .prepare(
         `SELECT item_id || '@' || decided_at AS id FROM agent_review_request_items
@@ -120,7 +121,8 @@ describe("reviewed Knowledge cursor (agentReview.reviewedKnowledge)", () => {
     const listed = walk(f, { projectRoot: owners[0]!.root, limit: 7 });
     const standing = [...Array.from({ length: 30 }, (_, index) => `rk-${33 - index}`), "rk-0", "rk-1"];
     expect(listed.ids.map((id) => id.split("@")[0])).toEqual(standing);
-    expect(new Set(listed.totals)).toEqual(new Set([32]));
+    expect(new Set(listed.totals)).toEqual(new Set([32, undefined]));
+    expect(listed.totals[0]).toBe(32);
     const first = f.store.listAgentReviewedKnowledge({ projectRoot: owners[0]!.root, limit: 50 });
     if (first.outcome !== "agent_reviewed_knowledge") throw new Error("Expected reviewed Knowledge.");
     expect(first.items.find((item) => item.knowledge.id === "rk-0")?.requestId).toBe("rq-0-00002");

@@ -36,8 +36,13 @@ export type Completeness =
     }
   | { state: "pending"; projection: string };
 
-/** A list embedded in a larger result that pages on its own; its `completeness.nextCursor` goes back as `cursor`. */
-export interface ListPage<Item> {
+/**
+ * One shape for every page. A result that is one list carries the list and its `completeness` at the top; a result
+ * about a record (or with several lists) embeds each list that pages as a `Page` under its own name, and its top-level
+ * `completeness`, when it has one, speaks only for the scans behind the whole answer. A cursor call answers with the
+ * list it continues and nothing else. `completeness.nextCursor` goes back as `cursor`.
+ */
+export interface Page<Item> {
   items: Item[];
   completeness: Completeness;
 }
@@ -69,4 +74,30 @@ export function combineCompleteness(paged: Completeness, scans: readonly ScanCom
   }
   if (windows.length === windowsOf(paged).length) return paged;
   return { ...paged, ...unresumable };
+}
+
+/** An embedded list page `{ items, completeness }` (for example Knowledge history and feedback). */
+function isPage(value: unknown): value is Page<unknown> {
+  return typeof value === "object" && value !== null && Array.isArray((value as { items?: unknown }).items);
+}
+
+/**
+ * The Agent's form of a result (decision D3): a completeness appears only when it is not complete, at the top and inside
+ * each embedded page; no field means complete. Storage and REST always carry it. MCP answers in this form, and a
+ * response budget that measures what the Agent receives measures this form.
+ */
+export function omitWhenComplete<T extends object>(result: T): T {
+  const rest = { ...result } as Record<string, unknown>;
+  let changed = false;
+  for (const [field, value] of Object.entries(rest)) {
+    if (field === "completeness" && (value as Completeness | undefined)?.state === "complete") {
+      delete rest[field];
+      changed = true;
+    } else if (isPage(value) && value.completeness?.state === "complete") {
+      const { completeness: _complete, ...page } = value;
+      rest[field] = page;
+      changed = true;
+    }
+  }
+  return changed ? (rest as T) : result;
 }

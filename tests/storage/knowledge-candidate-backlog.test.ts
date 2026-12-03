@@ -66,7 +66,7 @@ function setup() {
   const backlog = (): KnowledgeCandidateBacklog | undefined => {
     const result = store.listKnowledgeCandidates({ projectRoot: root });
     if (result.outcome !== "knowledge_candidates") throw new Error("Expected a candidate list");
-    return result.backlog[0];
+    return result.backlog![0];
   };
   const request = () => {
     const result = store.requestKnowledgeCandidates(root);
@@ -341,14 +341,14 @@ describe("request size and coverage", () => {
     finalizeIn(quarry.root, "quarry-1", []);
     const all = fixture.store.listKnowledgeCandidates({});
     if (all.outcome !== "knowledge_candidates") throw new Error("Expected a candidate list");
-    expect(Object.fromEntries(all.backlog.map((entry) => [entry.projectId, entry]))).toEqual({
+    expect(Object.fromEntries(all.backlog!.map((entry) => [entry.projectId, entry]))).toEqual({
       [fixture.projectId]: { projectId: fixture.projectId, uncoveredSessions: 3, highValueSessions: 2 },
       [other.id]: { projectId: other.id, uncoveredSessions: 1, highValueSessions: 1 },
     });
     fixture.store.updateProject(other.id, { status: "paused" });
     const paused = fixture.store.listKnowledgeCandidates({});
     if (paused.outcome !== "knowledge_candidates") throw new Error("Expected a candidate list");
-    expect(paused.backlog.map((entry) => entry.projectId)).toEqual([fixture.projectId]);
+    expect(paused.backlog!.map((entry) => entry.projectId)).toEqual([fixture.projectId]);
     expect(fixture.store.listKnowledgeCandidates({ projectRoot: other.root }).outcome).toBe("skipped");
   });
 });

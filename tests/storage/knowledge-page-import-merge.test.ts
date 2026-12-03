@@ -170,7 +170,7 @@ function pageOf(store: WorkIntelligenceStore, projectRoot: string): KnowledgePag
 function historyOf(store: WorkIntelligenceStore, pageId: string) {
   const result = store.listKnowledgePageVersions(pageId);
   if (result.outcome !== "knowledge_page_versions") throw new Error("Expected page versions.");
-  return [...result.versions].sort((left, right) => left.version - right.version);
+  return [...result.versions.items].sort((left, right) => left.version - right.version);
 }
 
 function publicSections(sections: readonly KnowledgePageSection[]) {
