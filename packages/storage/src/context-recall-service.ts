@@ -298,7 +298,11 @@ const CONVENTION_POINTER_SECTIONS: ReadonlySet<string> = new Set([
   "relevant.supplements",
 ]);
 
-const omittedIdsByContext = new WeakMap<ContextResult, Set<string>>();
+/** The sections whose entries are Sessions: the only ids a link read can hand back. */
+const SESSION_SECTIONS: ReadonlySet<string> = new Set(["relevant.sessions", "recentSessions", "recentDecisions"]);
+
+/** The ids each context left out, with the section each was left out of. */
+const omittedIdsByContext = new WeakMap<ContextResult, Map<string, string>>();
 
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 interface InferredKnowledge {
@@ -429,10 +433,10 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   }
   let omittedIds = omittedIdsByContext.get(context);
   if (!omittedIds) {
-    omittedIds = new Set();
+    omittedIds = new Map();
     omittedIdsByContext.set(context, omittedIds);
   }
-  omittedIds.add(item.id);
+  omittedIds.set(item.id, section);
   if (item.reason.startsWith(DUPLICATE_REASON_PREFIX)) {
     omission.duplicates = (omission.duplicates ?? 0) + 1;
     return;
@@ -1590,16 +1594,21 @@ export class ContextRecallService {
       ...relevant.sessions.map((session) => session.id),
       ...relevant.knowledge.map((knowledge) => knowledge.id),
     ]);
-    for (const id of omittedIdsByContext.get(context) ?? []) excludedIds.add(id);
+    // The excluded ids a link read can meet: Sessions only, as a Knowledge id is never a link endpoint.
+    const excludedSessionIds = new Set(relevant.sessions.map((session) => session.id));
+    for (const [id, section] of omittedIdsByContext.get(context) ?? []) {
+      excludedIds.add(id);
+      if (SESSION_SECTIONS.has(section)) excludedSessionIds.add(id);
+    }
 
     const supplements: ContextSupplementIndicator[] = [];
     // Each link read decides at most its own limit of new items (decision 9). Its meter is that limit plus one row for
-    // each id already shown, which it passes over at most once per range; a read cut short by links it may not use
-    // (voided, untracked) says so in the context's completeness.
+    // each Session id already shown, which it passes over at most once per range; a read cut short by links it may not
+    // use (voided, untracked) says so in the context's completeness.
     const links = { examined: 0, limit: 0, cut: false };
     const readLinks = (sourceSessionId: string, read: "parents" | "related", limit: number): LinkSupplement[] => {
       if (limit <= 0) return [];
-      const meter: ReadMeter = { remaining: limit + excludedIds.size * LINK_READ_RANGES[read] };
+      const meter: ReadMeter = { remaining: limit + excludedSessionIds.size * LINK_READ_RANGES[read] };
       const budget = meter.remaining;
       const result = readBounded(linkCandidates(this.db, read, sourceSessionId, 0), {
         accept: (row) => {

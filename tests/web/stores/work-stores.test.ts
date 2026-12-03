@@ -22,6 +22,7 @@ function workResponder({ url, method }: StoreRequest): unknown {
     const pageSize = Number(url.searchParams.get("pageSize") ?? 10);
     return {
       items: url.searchParams.has("q") ? [{ id: "source" }, { id: "candidate" }] : [],
+      ...(url.searchParams.has("q") ? { createdKnowledge: { source: 3 } } : {}),
       pageInfo: {
         page,
         pageSize,
@@ -78,6 +79,17 @@ describe("work data stores", () => {
     expect(harness.calls.find(({ url }) => url.pathname === "/api/sessions")?.url.searchParams.get("pageSize")).toBe(
       "20",
     );
+  });
+
+  it("reads each Session's created Knowledge from the list's own response, under any filter", async () => {
+    const store = useSessionsStore();
+    store.setSessionsListActive(true);
+    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    expect(store.sessionsCreatedKnowledge).toEqual({});
+    store.searchTerm = "relay";
+    await store.loadSessions();
+    await vi.waitFor(() => expect(store.sessionsCreatedKnowledge).toEqual({ source: 3 }));
+    expect(harness.count("/api/insights/timeline")).toBe(0);
   });
 
   it("keys Session list requests by every active filter and pagination value", async () => {

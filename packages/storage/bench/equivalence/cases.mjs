@@ -68,7 +68,8 @@ function partialOf(result) {
 /** Every candidate of tracked projects in one status: the base answers once (at most 200), the branch walks its cursor. */
 /**
  * Every Session, Knowledge event and link of the range. The base answers once (at most 2,000 Sessions and 2,000
- * events); the branch walks one stream by cursor, and a link that two pages both list is kept once.
+ * events; a link with one end on its page); the branch walks one stream by cursor, where each link is one row under its
+ * older end. The set keeps the two comparable.
  */
 function timelineProjection(store, input) {
   const first = rows(store.getTimeline({ from: input.from, to: input.to, limit: 2_000 }));

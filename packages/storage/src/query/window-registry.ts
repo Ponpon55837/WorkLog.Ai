@@ -209,7 +209,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per id already shown and range (decision 9); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2) holds only usable neighbours, so the reads become plain ranges and this goes.",
+      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per Session id already shown and range (decision 9; a Knowledge id is never a link endpoint, so it is not counted); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2) holds only usable neighbours, so the reads become plain ranges and this goes.",
   },
   {
     id: "candidates.existingTitles",

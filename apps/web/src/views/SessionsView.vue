@@ -52,6 +52,7 @@ const narrow = useMediaQuery("(max-width: 639px)");
 const sessionsStore = useSessionsStore();
 const {
   sessions,
+  sessionsCreatedKnowledge,
   sessionsLoading,
   sessionsLoaded,
   sessionsAppliedScope,
@@ -390,7 +391,7 @@ onBeforeUnmount(() => {
             :session="item"
             timeline
             :highlight="sessionsAppliedScope?.q"
-            :created-knowledge="dayInsights?.createdBySession.get(item.id)"
+            :created-knowledge="sessionsCreatedKnowledge[item.id]"
             @open="openSession"
           />
         </template>

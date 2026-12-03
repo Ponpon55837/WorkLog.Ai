@@ -80,7 +80,7 @@ describe("keyset callers", () => {
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
         "SESSION_LINKS_BY_WALK",
-        "streamSpec",
+        "TIMELINE_STREAM",
       ].sort(),
     );
   });

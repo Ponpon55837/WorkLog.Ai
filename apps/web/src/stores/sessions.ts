@@ -318,6 +318,8 @@ export const useSessionsStore = defineStore("sessions", () => {
   });
 
   const sessions = computed(() => sessionsQuery.data.value?.items ?? []);
+  /** Knowledge whose source is each Session of the page, by Session ID (the REST list counts it for its page). */
+  const sessionsCreatedKnowledge = computed(() => sessionsQuery.data.value?.createdKnowledge ?? {});
   const sessionsLoading = computed(() => sessionsQuery.isLoading.value);
   const sessionsLoaded = computed(() => sessionsQuery.data.value !== undefined);
   /** Null while the list still shows placeholder data; consumers comparing against the list use this, not the typed filters. */
@@ -478,6 +480,7 @@ export const useSessionsStore = defineStore("sessions", () => {
 
   return {
     sessions,
+    sessionsCreatedKnowledge,
     sessionsLoading,
     sessionsLoaded,
     sessionsAppliedScope,

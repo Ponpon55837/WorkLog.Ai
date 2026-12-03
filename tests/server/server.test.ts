@@ -1158,6 +1158,34 @@ describe("Work Intelligence REST API", () => {
     });
   });
 
+  it("adds the Knowledge each Session of the page is the source of, in both list modes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-created-knowledge-test-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    const project = store.addProject("Created Knowledge project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const base = { projectRoot: root, summary: "Fictional work.", changedFiles: [] as string[] };
+    const source = store.finalizeSession({ ...base, idempotencyKey: "c1", title: "Source" });
+    store.finalizeSession({ ...base, idempotencyKey: "c2", title: "Without Knowledge" });
+    if (source.outcome !== "finalized") throw new Error("Expected a Session.");
+    for (const key of ["k1", "k2"]) {
+      store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Fictional ${key}`,
+        body: "Fictional body.",
+        sessionId: source.session.id,
+      });
+    }
+    const expected = { [source.session.id]: 2 };
+    const byPage = await requestJson<{ createdKnowledge: Record<string, number> }>(baseUrl, "/api/sessions");
+    expect(byPage.body.createdKnowledge).toEqual(expected);
+    const byCursor = await requestJson<{ createdKnowledge: Record<string, number> }>(baseUrl, "/api/sessions?limit=5");
+    expect(byCursor.body.createdKnowledge).toEqual(expected);
+  });
+
   it("lists, paginates, and updates outstanding items through the Web API", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-outstanding-items-test-"));
     const store = new WorkIntelligenceStore(":memory:");

@@ -92,6 +92,15 @@ const sessionFilterParams = (url: URL) => ({
   timeZone: textParam(url, "timeZone"),
 });
 
+/** The REST list adds, for the Sessions of its page, how much Knowledge each is the source of (the MCP list does not). */
+function withCreatedKnowledge<Result extends { outcome: string; items?: ReadonlyArray<{ id: string }> }>(
+  store: RouteContext["store"],
+  result: Result,
+): Result {
+  if (result.outcome !== "sessions" || !result.items) return result;
+  return { ...result, createdKnowledge: store.countKnowledgeBySession(result.items.map((item) => item.id)) };
+}
+
 const sessionsByPage = validatedRoute(
   sessionsQuerySchema,
   "Invalid session filters.",
@@ -101,19 +110,22 @@ const sessionsByPage = validatedRoute(
     pageSize: numberParam(url, "pageSize"),
   }),
   ({ store }, data) =>
-    store.listSessionsPage({
-      query: data.q,
-      projectId: data.projectId,
-      agentClient: data.agent,
-      voided: data.voided,
-      from: data.from,
-      to: data.to,
-      timeZone: data.timeZone,
-      page: data.page,
-      pageSize: data.pageSize,
-      // Tracked projects only, matching Session detail, search and reports.
-      trackedOnly: true,
-    }),
+    withCreatedKnowledge(
+      store,
+      store.listSessionsPage({
+        query: data.q,
+        projectId: data.projectId,
+        agentClient: data.agent,
+        voided: data.voided,
+        from: data.from,
+        to: data.to,
+        timeZone: data.timeZone,
+        page: data.page,
+        pageSize: data.pageSize,
+        // Tracked projects only, matching Session detail, search and reports.
+        trackedOnly: true,
+      }),
+    ),
 );
 
 const sessionsByCursor = validatedRoute(
@@ -127,18 +139,21 @@ const sessionsByCursor = validatedRoute(
     pageSize: numberParam(url, "pageSize"),
   }),
   ({ store }, data) =>
-    store.listSessionsByCursor(
-      {
-        query: data.q,
-        projectId: data.projectId,
-        agentClient: data.agent,
-        voided: data.voided,
-        from: data.from,
-        to: data.to,
-        timeZone: data.timeZone,
-        trackedOnly: true,
-      },
-      { cursor: data.cursor, limit: data.limit },
+    withCreatedKnowledge(
+      store,
+      store.listSessionsByCursor(
+        {
+          query: data.q,
+          projectId: data.projectId,
+          agentClient: data.agent,
+          voided: data.voided,
+          from: data.from,
+          to: data.to,
+          timeZone: data.timeZone,
+          trackedOnly: true,
+        },
+        { cursor: data.cursor, limit: data.limit },
+      ),
     ),
 );
 

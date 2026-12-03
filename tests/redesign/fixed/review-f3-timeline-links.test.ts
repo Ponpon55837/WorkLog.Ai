@@ -52,8 +52,11 @@ function timelineWithLinks(linked: number) {
 
 describe("review F3: timeline page size", () => {
   it("review F3: a one-row page does not grow with the hub's links or the range's Knowledge", () => {
-    const small = JSON.stringify(timelineWithLinks(12)).length;
-    const large = JSON.stringify(timelineWithLinks(1_200)).length;
+    // Counts are written as 0: the range's totals legitimately say 12 or 1,200; their entries and the links may not grow.
+    const size = (result: unknown) =>
+      JSON.stringify(result, (_key, value: unknown) => (typeof value === "number" ? 0 : value)).length;
+    const small = size(timelineWithLinks(12));
+    const large = size(timelineWithLinks(1_200));
     expect(large).toBe(small);
   });
 });

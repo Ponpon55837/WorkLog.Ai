@@ -163,7 +163,7 @@ describe("timeline stream (timeline.stream)", () => {
     }
   });
 
-  it("counts days, events and Knowledge per Session over the whole range in SQL, in the caller's zone", () => {
+  it("counts days and events over the whole range in SQL, in the caller's zone", () => {
     // The server runs in UTC (the test environment); the viewer is in Taipei, so both bounds and days move 8 hours.
     const { f } = seeded(300);
     const zone = "Asia/Taipei";
@@ -208,17 +208,8 @@ describe("timeline stream (timeline.stream)", () => {
       contradicted: feedback.filter((row) => row.kind === "contradicted").length,
       superseded: stream.filter((id) => id.startsWith("r:")).length,
     });
-    const created = f.db
-      .prepare(
-        `SELECT session_id, COUNT(*) AS n FROM knowledge
-         WHERE session_id IS NOT NULL AND created_at >= ? AND created_at < ? GROUP BY session_id`,
-      )
-      .all(start, end) as Array<{ session_id: string; n: number }>;
-    expect(first.totals?.createdBySession).toEqual(
-      created
-        .map((row) => ({ sessionId: row.session_id, created: row.n }))
-        .sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
-    );
+    expect(first.totals?.completedAfterRange).toEqual({ sessions: 0, passed: 0, failed: 0, partial: 0 });
+    expect(first.totals).not.toHaveProperty("createdBySession");
   });
 
   it("reads the server's zone through the same boundaries when the caller sends none, and says which", () => {
@@ -259,7 +250,7 @@ describe("timeline stream (timeline.stream)", () => {
     ]);
   });
 
-  it("lists a link whose Sessions sit on different pages once both pages are read", () => {
+  it("lists a link whose Sessions sit on different pages once, on the page of its older end", () => {
     const { f, sessionIds } = seeded(120);
     const newest = sessionIds[0]![119]!;
     const oldest = sessionIds[0]![1]!;
@@ -273,8 +264,9 @@ describe("timeline stream (timeline.stream)", () => {
     const pages = walk(f, { from: FROM, to: TO, limit: 40 });
     const holding = (id: string) => pages.findIndex((page) => page.sessions.some((session) => session.id === id));
     expect(holding(newest)).not.toBe(holding(oldest));
-    const links = pages.flatMap((page) => page.links);
-    expect(links).toContainEqual({ sessionId: newest, relatedSessionId: oldest, relation: "related" });
+    const link = { sessionId: newest, relatedSessionId: oldest, relation: "related" };
+    expect(pages.flatMap((page) => page.links)).toEqual([link]);
+    expect(pages[holding(oldest)]!.links).toEqual([link]);
   });
 
   it("refuses a cursor of another scope, range or zone", () => {

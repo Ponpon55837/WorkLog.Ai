@@ -119,8 +119,7 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/review-f3-timeline-links.test.ts",
+    "file": "tests/redesign/fixed/review-f3-timeline-links.test.ts",
     "name": "review F3: a one-row page does not grow with the hub's links or the range's Knowledge"
   },
   {

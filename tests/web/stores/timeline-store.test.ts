@@ -63,7 +63,7 @@ describe("timeline store", () => {
 });
 
 describe("timeline pages", () => {
-  it("reads the first page whole and appends later pages of the stream, keeping each link once", async () => {
+  it("reads the first page whole and appends later pages of the stream, with each link on the page of its older end", async () => {
     const session = (id: string, completedAt: string) => ({
       id,
       projectId: "p",
@@ -86,16 +86,14 @@ describe("timeline pages", () => {
         : {
             ...base,
             sessions: [session("s-new", "2031-03-19T00:00:00.000Z")],
-            links: [link],
+            links: [],
             completeness: { state: "partial", reason: "page_limit", nextCursor: "page-2" },
             truncated: true,
             totals: {
-              days: [
-                { date: "2031-03-01", sessions: 1, passed: 1, failed: 0, partial: 0 },
-                { date: "2031-03-19", sessions: 1, passed: 1, failed: 0, partial: 0 },
-              ],
+              // One Session completed in the range's days and one after them: the total counts both.
+              days: [{ date: "2031-03-01", sessions: 1, passed: 1, failed: 0, partial: 0 }],
+              completedAfterRange: { sessions: 1, passed: 1, failed: 0, partial: 0 },
               knowledgeEvents: { created: 0, confirmed: 0, contradicted: 0, superseded: 0 },
-              createdBySession: [],
             },
           };
     });

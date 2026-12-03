@@ -1,0 +1,273 @@
+// Review F3: link rows inside the timeline stream, each under its older end, read under the page's own meter; totals
+// inside the range; created Knowledge per Session outside the timeline.
+import { describe, expect, it } from "vitest";
+import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { capture, explain } from "../helpers/query-plan.js";
+import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
+
+const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" } as const;
+const START = "2031-03-01T00:00:00.000Z";
+const END = "2031-04-01T00:00:00.000Z";
+const minute = (index: number) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
+
+/** One tracked project with `count` Sessions a minute apart (index 0 the oldest), plus a second tracked project. */
+function sessions(count: number) {
+  const f = fixture();
+  const project = f.project("main");
+  const other = f.project("other");
+  const template = f.db
+    .prepare("SELECT * FROM sessions WHERE id = ?")
+    .get(f.finalize(project, "template", { completedAt: "2030-01-01T00:00:00.000Z", files: [] })) as Record<
+    string,
+    unknown
+  >;
+  const add = copyRows(f.db, "sessions", template);
+  const ids: string[] = [];
+  f.db.exec("BEGIN");
+  for (let index = 0; index < count; index += 1) {
+    const id = `s-${String(index).padStart(5, "0")}`;
+    add({ id, idempotency_key: id, completed_at: minute(index), started_at: null });
+    ids.push(id);
+  }
+  f.db.exec("COMMIT");
+  const insertLink = f.db.prepare(
+    `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+     VALUES (?, ?, ?, ?, 'web', '2031-03-01T00:00:00.000Z')`,
+  );
+  let links = 0;
+  const link = (from: string, to: string, relation: "related" | "continues" = "related") => {
+    links += 1;
+    insertLink.run(`l-${String(links).padStart(6, "0")}`, from, to, relation);
+  };
+  return { f, project, other, ids, add, link };
+}
+
+function nextOf(completeness: Completeness): string | undefined {
+  return completeness.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+}
+
+function walk(f: Fixture, query: TimelineQuery, maxPages = 10_000) {
+  const pages: Timeline[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = f.store.getTimeline({ ...RANGE, ...query, cursor });
+    if (page.outcome !== "timeline") throw new Error(`Expected a timeline: ${page.outcome}`);
+    pages.push(page);
+    cursor = nextOf(page.completeness);
+    if (cursor !== undefined && pages.length >= maxPages) throw new Error("The walk did not end.");
+  } while (cursor);
+  return pages;
+}
+
+const key = (link: TimelineLink) => `${link.sessionId}>${link.relatedSessionId}:${link.relation}`;
+
+/** Every live link whose both ends are live Sessions of the stream (the read before F3, over the whole range). */
+function linksOfRange(f: Fixture): string[] {
+  const rows = f.db
+    .prepare(
+      `SELECT l.session_id, l.related_session_id, l.relation FROM session_links l
+       JOIN sessions a ON a.id = l.session_id JOIN sessions b ON b.id = l.related_session_id
+       JOIN projects pa ON pa.id = a.project_id JOIN projects pb ON pb.id = b.project_id
+       WHERE l.removed_at IS NULL AND a.voided_at IS NULL AND b.voided_at IS NULL
+         AND pa.status = 'tracked' AND pb.status = 'tracked'
+         AND a.completed_at >= ? AND b.completed_at >= ? AND a.completed_at < ? AND b.completed_at < ?`,
+    )
+    .all(START, START, END, END) as Array<{
+    session_id: string;
+    related_session_id: string;
+    relation: TimelineLink["relation"];
+  }>;
+  return rows
+    .map((row) => key({ sessionId: row.session_id, relatedSessionId: row.related_session_id, relation: row.relation }))
+    .sort();
+}
+
+/** The rows of a page in stream order as the API lists them: Sessions newest first, each followed by its link rows. */
+function rowCount(page: Timeline): number {
+  return page.sessions.length + page.knowledgeEvents.length + page.links.length;
+}
+
+describe("timeline link rows (review F3)", () => {
+  it("lists a link once, on the page of its older end, both when the ends share a page and when they do not", () => {
+    const { f, ids, link } = sessions(30);
+    link(ids[29]!, ids[0]!); // ends on different pages at limit 10
+    link(ids[3]!, ids[2]!, "continues"); // both ends on the last page
+    const pages = walk(f, { limit: 10 });
+    const all = pages.flatMap((page) => page.links.map(key));
+    expect(all.sort()).toEqual(linksOfRange(f));
+    const pageOf = (id: string) => pages.findIndex((page) => page.sessions.some((session) => session.id === id));
+    expect(pages[pageOf(ids[0]!)]!.links.map(key)).toContain(
+      key({ sessionId: ids[29]!, relatedSessionId: ids[0]!, relation: "related" }),
+    );
+    expect(pages[pageOf(ids[2]!)]!.links.map(key)).toContain(
+      key({ sessionId: ids[3]!, relatedSessionId: ids[2]!, relation: "continues" }),
+    );
+    for (const page of pages) expect(rowCount(page)).toBeLessThanOrEqual(10);
+  });
+
+  it("lists a continues link whose parent completed after its child, under the child", () => {
+    const { f, ids, link } = sessions(5);
+    link(ids[1]!, ids[4]!, "continues"); // the older Session continues the newer one
+    const links = walk(f, { limit: 2 }).flatMap((page) => page.links);
+    expect(links).toEqual([{ sessionId: ids[1]!, relatedSessionId: ids[4]!, relation: "continues" }]);
+  });
+
+  it("reads at most `limit` candidates under a newest hub of 1,200 links and yields each link once over the walk", () => {
+    const { f, ids, link } = sessions(1_201);
+    const hub = ids[1_200]!;
+    for (let index = 0; index < 1_200; index += 1) link(hub, ids[index]!);
+    const calls = capture(f.db, /FROM session_links l/, () => {
+      const first = f.store.getTimeline({ ...RANGE, limit: 50 });
+      if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+      expect(first.sessions.map((session) => session.id)).toEqual([hub]);
+      expect(first.links).toEqual([]);
+      expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    });
+    expect(calls).toHaveLength(1);
+    const { totals } = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 50 }));
+    const candidateRows = [...totals.bySql].filter(([sql]) => /FROM session_links l/.test(sql));
+    expect(candidateRows.reduce((sum, [, statement]) => sum + statement.rows, 0)).toBeLessThanOrEqual(51);
+    const links = walk(f, { limit: 50 }).flatMap((page) => page.links.map(key));
+    expect(links).toHaveLength(1_200);
+    expect([...links].sort()).toEqual(linksOfRange(f));
+  });
+
+  it("walks past 1,200 candidates that all fail with empty, resumable pages that end", () => {
+    const { f, ids, project, other, add, link } = sessions(4);
+    const hub = ids[0]!;
+    f.db.exec("BEGIN");
+    for (let index = 0; index < 1_200; index += 1) {
+      const id = `x-${String(index).padStart(5, "0")}`;
+      const kind = index % 3;
+      add({
+        id,
+        idempotency_key: id,
+        project_id: kind === 0 ? other.id : project.id,
+        completed_at: kind === 2 ? "2031-05-01T00:00:00.000Z" : minute(10 + index),
+        started_at: null,
+        voided_at: kind === 1 ? minute(10 + index) : null,
+      });
+      link(hub, id);
+    }
+    f.db.exec("COMMIT");
+    // The other project is paused: its Sessions are no Sessions of the stream.
+    f.store.updateProject(other.id, { status: "paused" });
+    const pages = walk(f, { limit: 25 });
+    expect(pages.flatMap((page) => page.links)).toEqual([]);
+    expect(pages.some((page) => rowCount(page) === 0 && nextOf(page.completeness) !== undefined)).toBe(true);
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual([...ids].reverse());
+  });
+
+  it("ends the page at a Session whose next valid link is not found yet: nothing later in the stream is emitted", () => {
+    const { f, ids, link } = sessions(3_004);
+    // x has 3,000 links to older Sessions (rows under those, not under x), then one from a newer Session (a row under x).
+    const x = ids[3_002]!;
+    for (let index = 0; index < 3_000; index += 1) link(x, ids[index]!, index % 2 === 0 ? "related" : "continues");
+    link(ids[3_003]!, x);
+    const first = f.store.getTimeline({ ...RANGE, limit: 5 });
+    if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(first.sessions.map((session) => session.id)).toEqual([ids[3_003], x]);
+    expect(first.links).toEqual([]);
+    expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    const pages = walk(f, { limit: 50 });
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual([...ids].reverse());
+    const links = pages.flatMap((page) => page.links.map(key));
+    expect(links).toHaveLength(3_001);
+    expect([...links].sort()).toEqual(linksOfRange(f));
+  });
+
+  it("moves on every page at limit 1 and never stalls", () => {
+    const { f, ids, link } = sessions(3);
+    link(ids[2]!, ids[0]!);
+    link(ids[1]!, ids[0]!);
+    const pages = walk(f, { limit: 1 }, 20);
+    for (const page of pages) expect(rowCount(page)).toBeLessThanOrEqual(1);
+    expect(pages.flatMap((page) => page.links.map(key)).sort()).toEqual(linksOfRange(f));
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual([...ids].reverse());
+  });
+
+  it("drops the link rows of a cursor's Session that left the stream between pages", () => {
+    const { f, ids, link } = sessions(3);
+    link(ids[2]!, ids[1]!);
+    link(ids[0]!, ids[1]!);
+    const first = f.store.getTimeline({ ...RANGE, limit: 2 });
+    if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(first.sessions.map((session) => session.id)).toEqual([ids[2], ids[1]]);
+    f.db.prepare("UPDATE sessions SET voided_at = completed_at WHERE id = ?").run(ids[1]!);
+    const next = f.store.getTimeline({ ...RANGE, limit: 2, cursor: nextOf(first.completeness) });
+    if (next.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(next.links).toEqual([]);
+    expect(next.sessions.map((session) => session.id)).toEqual([ids[0]]);
+  });
+
+  it("keeps a page's rows within 2 x limit + partitions + fixed at degree 10 and 1,000", () => {
+    const rowsAt = (degree: number) => {
+      const { f, ids, link } = sessions(1_010);
+      // The hub is on the first page, and every one of its links is a candidate there.
+      const hub = ids[1_005]!;
+      for (let index = 0; index < degree; index += 1) link(hub, ids[index]!);
+      return withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 20 })).totals.rows;
+    };
+    // Two tracked projects, four sources each; fixed: the database id and the first page's totals.
+    const bound = 2 * 20 + 2 * 4 + 12;
+    expect(rowsAt(10)).toBeLessThanOrEqual(bound);
+    expect(rowsAt(1_000)).toBeLessThanOrEqual(bound);
+  });
+
+  it("reads one Session's link candidates through the relation-keyed indexes without a sort", () => {
+    const { f, ids, link } = sessions(20);
+    for (const id of ids.slice(1)) link(id, ids[0]!);
+    f.db.exec("ANALYZE");
+    const calls = capture(f.db, /FROM session_links l/, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      const detail = explain(f.db, call);
+      expect(detail).toMatch(/idx_session_links_from_walk/);
+      expect(detail).toMatch(/idx_session_links_to_walk/);
+      expect(detail).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});
+
+describe("timeline totals inside the range (review F3)", () => {
+  it("counts a Session that started in the range and completed after it apart, and keeps the days to `to`", () => {
+    const { f, ids, add } = sessions(3);
+    add({ id: "late", idempotency_key: "late", started_at: minute(5), completed_at: "2031-04-03T00:00:00.000Z" });
+    const result = f.store.getTimeline({ ...RANGE, limit: 50 });
+    if (result.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(result.sessions.map((session) => session.id)).toEqual(["late", ...[...ids].reverse()]);
+    expect(result.totals!.completedAfterRange).toEqual({ sessions: 1, passed: 1, failed: 0, partial: 0 });
+    expect(result.totals!.days.every((day) => day.date <= RANGE.to)).toBe(true);
+    const sum = result.totals!.days.reduce((total, day) => total + day.sessions, 0);
+    expect(sum + result.totals!.completedAfterRange.sessions).toBe(result.sessions.length);
+  });
+});
+
+describe("countKnowledgeBySession (review F3)", () => {
+  it("counts Knowledge from a Session whenever it was created, by a seek per ID", () => {
+    const { f, project, ids } = sessions(3);
+    const template = f.store.recordKnowledge({
+      projectRoot: project.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    });
+    if (template.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const row = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(template.knowledge.id) as Record<
+      string,
+      unknown
+    >;
+    const add = copyRows(f.db, "knowledge", row);
+    add({ id: "k-1", idempotency_key: "k-1", session_id: ids[0], created_at: "2035-01-01T00:00:00.000Z" });
+    add({ id: "k-2", idempotency_key: "k-2", session_id: ids[0], created_at: minute(1) });
+    add({ id: "k-3", idempotency_key: "k-3", session_id: ids[1], created_at: minute(2) });
+    expect(f.store.countKnowledgeBySession([ids[0]!, ids[1]!, ids[2]!])).toEqual({ [ids[0]!]: 2, [ids[1]!]: 1 });
+    expect(f.store.countKnowledgeBySession([])).toEqual({});
+    const calls = capture(f.db, /GROUP BY k\.session_id/, () => void f.store.countKnowledgeBySession([ids[0]!]));
+    expect(explain(f.db, calls[0]!)).toMatch(/SEARCH k USING (COVERING )?INDEX idx_knowledge_session_updated/);
+  });
+});

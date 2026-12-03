@@ -59,11 +59,12 @@ export const READ_BUDGETS = {
     bytesPerItem: 500,
     bytesFixed: 2500,
   },
-  // A later page of the timeline stream of every tracked project: per item a stream row; per partition (four sources
-  // per project) at most one head row; fixed the project list, the database id, the look-ahead row and links among the
-  // page's Sessions. Measured 21 rows and 3,066 bytes for 10 items and 20 partitions at 40 and 400 Sessions (57 rows
-  // with a page per partition); times 1.5 on the fixed part.
-  timeline: { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // A later page of the timeline stream of every tracked project: per item a stream or link row and at most one link
+  // candidate (the page's meter is its limit); per partition (four sources per project) at most one head row; fixed
+  // the project list, the database id, the cursor's Session and the look-ahead rows. Measured 21 rows and 3,066 bytes
+  // for 10 items and 20 partitions at 40 and 400 Sessions with no links (57 rows with a page per partition); times 1.5
+  // on the fixed part. `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
+  timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

@@ -39,7 +39,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     query: ({ signal }) => useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE }, signal),
   });
   const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
-  // Each later page is one item: it holds Sessions, Knowledge events and links of its slice of the stream.
+  // Each later page is one item: it holds Sessions, Knowledge events and link rows of its slice of the stream.
   const laterPages = useCursorPages<TimelinePage>({
     key: () => [...queryKeys.views.timeline, scope()],
     firstPage: () =>
@@ -59,25 +59,24 @@ export const useTimelineStore = defineStore("timeline", () => {
     failureMessage: () => t("graph.couldNotLoadTheTimeline"),
   });
 
-  /** The pages read so far as one timeline; links are kept once. */
+  /** The pages read so far as one timeline; each link arrives once, on the page of its older end. */
   const timeline = computed<TimelinePage | null>(() => {
     const first = firstPage.value;
     if (!first) return null;
     const pages = [first, ...laterPages.more.value];
-    const links = new Map(
-      pages.flatMap((page) => page.links).map((link) => [`${link.sessionId}|${link.relatedSessionId}`, link]),
-    );
     return {
       ...first,
       sessions: pages.flatMap((page) => page.sessions),
       knowledgeEvents: pages.flatMap((page) => page.knowledgeEvents),
-      links: [...links.values()],
+      links: pages.flatMap((page) => page.links),
     };
   });
   /** Every live Session of the range, also those on pages not read yet. */
-  const timelineSessionTotal = computed(
-    () => firstPage.value?.totals?.days.reduce((sum, day) => sum + day.sessions, 0) ?? 0,
-  );
+  const timelineSessionTotal = computed(() => {
+    const totals = firstPage.value?.totals;
+    if (!totals) return 0;
+    return totals.days.reduce((sum, day) => sum + day.sessions, totals.completedAfterRange.sessions);
+  });
   const timelineHasMore = computed(() => laterPages.hasMore.value);
   const timelineLoadingMore = computed(() => laterPages.loading.value);
   const timelineMoreError = computed(() => laterPages.error.value);

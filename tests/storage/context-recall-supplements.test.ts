@@ -505,5 +505,24 @@ describe("task-aware context supplements", () => {
       reason: "work_budget",
       unresumable: { window: "context.supplementLinks" },
     });
+
+    // Knowledge shown in the context is no link endpoint, so it adds nothing to the link reads' allowance.
+    for (let index = 0; index < 4; index += 1) {
+      recordKnowledge(
+        store,
+        root,
+        `meter-k-${index}`,
+        `Quartz relay alignment note ${index}`,
+        "Quartz relay alignment.",
+      );
+    }
+    const withKnowledge = withReadProbe(db, contextOf);
+    const shownSessions = withKnowledge.value.relevant!.sessions.length;
+    expect(withKnowledge.value.relevant!.knowledge.length).toBeGreaterThan(0);
+    // Every id the context left out is Knowledge too (before: each shown or left-out Knowledge id added a row per range).
+    expect((withKnowledge.value.omitted ?? []).map((omission) => omission.section)).not.toContain("recentSessions");
+    const parentRows = withKnowledge.totals.bySql.get(LINK_READS.parents.replace(/\s+/g, " ").trim())?.rows ?? 0;
+    // One source with voided parents: its limit (2) plus one row per Session shown, plus the row that tells "more".
+    expect(parentRows).toBe(2 + shownSessions + 1);
   });
 });

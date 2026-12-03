@@ -3,7 +3,7 @@ import type { KnowledgePageRecord, TimelineTotals } from "@work-intelligence/cor
 import { countKnowledgeEvents, countRevisedPages } from "../../../apps/web/src/utils/dashboard-cycle.js";
 
 function totals(knowledgeEvents: TimelineTotals["knowledgeEvents"]): TimelineTotals {
-  return { days: [], knowledgeEvents, createdBySession: [] };
+  return { days: [], completedAfterRange: { sessions: 0, passed: 0, failed: 0, partial: 0 }, knowledgeEvents };
 }
 
 function page(version: number, sourcedThrough?: string): KnowledgePageRecord {

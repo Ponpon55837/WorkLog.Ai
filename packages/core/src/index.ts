@@ -1005,6 +1005,8 @@ export interface PageInfo {
 export interface SessionCursorListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
+  /** REST only: Knowledge whose source is a Session of this page, by Session ID; Sessions with none are left out. */
+  createdKnowledge?: Record<string, number>;
   completeness: Completeness;
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
@@ -1015,6 +1017,8 @@ export interface SessionCursorListResult {
 export interface SessionListResult {
   outcome: "sessions";
   items: WorkSessionRecord[];
+  /** REST only: Knowledge whose source is a Session of this page, by Session ID; Sessions with none are left out. */
+  createdKnowledge?: Record<string, number>;
   pageInfo: PageInfo;
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
@@ -3710,7 +3714,7 @@ export interface RelevantContext {
 export interface TimelineQuery extends DateRange {
   projectRoot?: string;
   projectId?: string;
-  /** Stream rows per page (Sessions and Knowledge events together), 1-2,000 (default 500). */
+  /** Stream rows per page (Sessions, Knowledge events and link rows together), 1-2,000 (default 500). */
   limit?: number;
   /** `completeness.nextCursor` of the previous page of the same range and scope. */
   cursor?: string;
@@ -3746,10 +3750,8 @@ export interface TimelineLink {
   relation: "continues" | "related";
 }
 
-/** One calendar day of the range: live Sessions completed that day, by verification status. */
-export interface TimelineDayTotal {
-  /** A day of the result's `timeZone`; a Session counts on the day it completed. */
-  date: string;
+/** Live Sessions of the stream, by verification status. */
+export interface TimelineSessionCounts {
   sessions: number;
   passed: number;
   failed: number;
@@ -3757,12 +3759,21 @@ export interface TimelineDayTotal {
   partial: number;
 }
 
-/** Counts over the whole range, computed in SQL; they never depend on which page was read. */
+/** One calendar day of the range: live Sessions completed that day. */
+export interface TimelineDayTotal extends TimelineSessionCounts {
+  /** A day of the result's `timeZone`; a Session counts on the day it completed. */
+  date: string;
+}
+
+/**
+ * Counts over the whole range, computed in SQL; they never depend on which page was read. The days are the range's
+ * days only: the Sessions of the days plus `completedAfterRange` are the Sessions of the stream.
+ */
 export interface TimelineTotals {
   days: TimelineDayTotal[];
+  /** Sessions of the stream (started in the range) that completed after its last day. */
+  completedAfterRange: TimelineSessionCounts;
   knowledgeEvents: Record<TimelineKnowledgeEventKind, number>;
-  /** Knowledge created in the range, per source Session. */
-  createdBySession: Array<{ sessionId: string; created: number }>;
 }
 
 export type TimelineResult =
@@ -3779,7 +3790,10 @@ export type TimelineResult =
        */
       sessions: TimelineSession[];
       knowledgeEvents: TimelineKnowledgeEvent[];
-      /** Live links with one end on this page and the other a Session of the range. */
+      /**
+       * The page's link rows: a live link between two Sessions of the stream is a row directly after its older end (the
+       * one later in the stream), so it arrives once, on the page of that end, when both ends are listed.
+       */
       links: TimelineLink[];
       completeness: Completeness;
       /** Only on the first page (no cursor); later pages carry only their rows. */

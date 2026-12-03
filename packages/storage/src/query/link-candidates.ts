@@ -12,7 +12,10 @@ export interface LinkCandidate {
   /** 0: this Session made the link (it is `session_id`); 1: the link was made to it (it is `related_session_id`). */
   direction: 0 | 1;
   other_id: string | null;
+  /** The other Session's own `walk_seq`: with `completed_at`, its place in the timeline stream. */
+  other_walk_seq: number | null;
   title: string | null;
+  started_at: string | null;
   completed_at: string | null;
   voided_at: string | null;
   project_id: string | null;
@@ -44,7 +47,8 @@ const SIDES = [
 
 function range([index, relation]: LinkRange): string {
   const { side, other } = SIDES[index];
-  return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.title, s.completed_at, s.voided_at,
+  return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.walk_seq AS other_walk_seq, s.title,
+       s.started_at, s.completed_at, s.voided_at,
        p.id AS project_id, p.name AS project_name, p.status AS project_status
   FROM session_links l
   LEFT JOIN sessions s ON s.id = l.${other}

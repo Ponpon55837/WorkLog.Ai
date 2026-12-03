@@ -131,6 +131,18 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
 - 圖譜在每一頁讀入全部 Knowledge、Evidence 與 Session 連結，沒有視窗，是整表讀取，在階段 1 改為游標頁（#649）。
 
+### 讀取計量（meter）：三種形式
+
+有些讀取必須在 Node.js 裡逐筆決定候選（例如關聯的另一端是否已作廢、是否屬於追蹤中的專案），SQL 無法只回傳合格的列。這類讀取以 `ReadMeter` 限制讀入的原始列數（`query/link-candidates.ts` 的 `readBounded`：每決定一列扣一，接受或略過都算），計量值一律由呼叫端已有的上限推得，不另設常數。只有下面三種形式，其他地方不得新增計量：
+
+| 讀取種類 | 計量 | 用完時 | 存續 |
+| --- | --- | --- | --- |
+| 游標清單的一頁（Session 關聯頁、時間軸的關聯列） | 這一頁的列數上限（`limit`） | `partial`、`work_budget`，帶 cursor；頁面可能很短或是空的 | 到階段 2 的有效鄰接投影 |
+| 自帶列數上限的單次讀取（context 補充的 parent／related） | 該上限，加上呼叫端讀取前就能指名、會被略過的列（已顯示的 Session ID，每個索引範圍一次；Knowledge ID 不是關聯端點，不計） | `partial`、不可續讀，獨立視窗 `context.supplementLinks` | 同上 |
+| 證明搜尋（最短路徑） | 登錄表中的預算，數值經實測 | `partial`、不可續讀，列出每個用完的預算 | 保留 |
+
+時間軸的關聯列：串流（Session 依完成時間、Knowledge 事件依發生時間，鍵為 `(at, source_rank, walk_seq)`）每送出一個 Session x，就讀 x 的四個關聯索引範圍（`all`），接受另一端是串流中較早出現的 Session（未作廢、在範圍與讀取的專案內）的關聯，列在 x 之後，排序子鍵是關聯的 `walk_seq`。所以每條關聯只在它較舊的一端出現一次。`continues` 通常由較新的 Session 指向較舊的，但沒有規則禁止反向，所以四個範圍都讀，而不只讀「子 Session」範圍。整頁共用一個計量（`limit`）；x 的下一條合格關聯還沒找到就用完時，這一頁停在最後決定的位置 `(x 的鍵, 子鍵)`，串流中排在後面的列都不送出。cursor 指向 Session 時，下一頁先接著讀 x 的關聯；x 已不在串流中（作廢、改了完成時間）時略過。
+
 ## 設計原則與驗收基準
 
 以下需求來自實際用 MCP 回填既有 handoff 的使用經驗，作為目前版本的設計與驗收基準：

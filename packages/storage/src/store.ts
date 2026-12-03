@@ -1705,6 +1705,22 @@ export class WorkIntelligenceStore {
     return this.graphBuilder.findPath(query);
   }
 
+  /**
+   * Knowledge whose source is one of `sessionIds`, by Session ID, whenever it was created; Sessions with none are left
+   * out. One seek per ID on the `session_id` prefix of `idx_knowledge_session_updated`, so the cost follows the IDs
+   * and their Knowledge, not a date range.
+   */
+  public countKnowledgeBySession(sessionIds: readonly string[]): Record<string, number> {
+    if (sessionIds.length === 0) return {};
+    const rows = this.db
+      .prepare(
+        `SELECT k.session_id, COUNT(*) AS created FROM knowledge k
+         WHERE k.session_id IN (SELECT value FROM json_each(?)) GROUP BY k.session_id`,
+      )
+      .all(JSON.stringify(sessionIds)) as Array<{ session_id: string; created: number }>;
+    return Object.fromEntries(rows.map((row) => [row.session_id, row.created]));
+  }
+
   public getTimeline(query: TimelineQuery = {}): TimelineResult {
     // One project read: the scoped project from its policy check, otherwise the tracked set.
     let projects: ProjectRecord[];

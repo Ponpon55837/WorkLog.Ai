@@ -29,7 +29,7 @@ export const KEYSET_CURSOR_SHAPES = {
   feedbackHistory: { name: "knowledge.feedbackHistory", version: 3, kinds: ["timestamp", "integer"] },
   pageVersions: { name: "page.versions", version: 3, kinds: ["integer", "integer"] },
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },
-  timeline: { name: "timeline.stream", version: 2, kinds: ["timestamp", "integer", "integer"] },
+  timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },
 } as const satisfies Record<string, KeysetCursorShape>;
 
 export const CURSOR_FORMAT = 1;
