@@ -21,6 +21,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
+import { templateRow } from "./lib/synthetic-scale.mjs";
 
 const args = process.argv.slice(2);
 const sessionCountArgument = args.find((argument) => !argument.startsWith("--"));
@@ -534,7 +535,7 @@ function seedStoredTextWorstCases(baseRoot) {
     );
     database.prepare("UPDATE knowledge SET applies_to_json = ? WHERE idempotency_key = 'list-0'").run(appliesTo);
     const copyRows = (table, key, count, change) => {
-      const row = database.prepare(`SELECT * FROM ${table} WHERE idempotency_key = ?`).get(key);
+      const row = templateRow(database, `SELECT * FROM ${table} WHERE idempotency_key = ?`, key);
       const columns = Object.keys(row);
       const insert = database.prepare(
         `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -722,7 +723,7 @@ function seedDistinctPathStaleness(baseRoot) {
     ];
     database.exec("BEGIN");
     for (const [key, projectId, count, files] of copies) {
-      const row = database.prepare("SELECT * FROM sessions WHERE idempotency_key = ?").get(key);
+      const row = templateRow(database, "SELECT * FROM sessions WHERE idempotency_key = ?", key);
       const columns = Object.keys(row);
       const insert = database.prepare(
         `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -781,7 +782,7 @@ function seedAttentionKnowledge(baseRoot) {
     database
       .prepare("UPDATE knowledge SET created_at = ?, updated_at = ?")
       .run("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
-    const row = database.prepare("SELECT * FROM sessions WHERE idempotency_key = 'attention-template'").get();
+    const row = templateRow(database, "SELECT * FROM sessions WHERE idempotency_key = 'attention-template'");
     const columns = Object.keys(row);
     const insert = database.prepare(
       `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,

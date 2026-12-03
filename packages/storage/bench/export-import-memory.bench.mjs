@@ -10,6 +10,7 @@ import { clearInterval, setInterval } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
+import { templateRow } from "./lib/synthetic-scale.mjs";
 
 const { fetch } = globalThis;
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -101,7 +102,7 @@ async function seedDatabase(directory) {
 
   const db = new DatabaseSync(databasePath);
   try {
-    const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'template'").get();
+    const session = templateRow(db, "SELECT * FROM sessions WHERE idempotency_key = 'template'");
     const events = db.prepare("SELECT * FROM work_events WHERE session_id = ?").all(session.id);
     const insert = (table, row) =>
       db

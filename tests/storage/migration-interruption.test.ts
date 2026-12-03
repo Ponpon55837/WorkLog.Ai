@@ -30,14 +30,17 @@ const RESTORE_COMPARISON: FingerprintOptions = {
 const KILL_ITERATIONS = parseKillIterations(process.env.WI_MIGRATION_KILL_ITERATIONS);
 const KILL_BATCH_SIZE = 5;
 const KILL_SEED = Number(process.env.WI_MIGRATION_KILL_SEED ?? Math.floor(Math.random() * 2 ** 31));
-const KILL_TOTAL_BUDGET_MS = 60_000;
+/**
+ * A batch's time is bounded by its own work, not by a series-wide clock: every kill delay is drawn below the window,
+ * and the window is 1.5 times one uninterrupted upgrade measured on the same machine in the same batch. A batch is
+ * therefore about `KILL_BATCH_SIZE x (window + one upgrade)` plus its checks, and this timeout only catches a hang.
+ */
 const KILL_BATCH_TIMEOUT_MS = 90_000;
 const SOURCE_DATABASE = process.env.WI_MIGRATION_SOURCE_DB;
 
 let sandbox: BarrierSandbox;
 let sourcePath: string;
 let counter = 0;
-let killSeriesStartedAt: number | undefined;
 
 function parseKillIterations(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return 20;
@@ -196,7 +199,6 @@ describe.each(Array.from({ length: Math.ceil(KILL_ITERATIONS / KILL_BATCH_SIZE) 
       `leaves the database whole and finishes on the next open (seed ${KILL_SEED})`,
       async () => {
         const killLog: string[] = [];
-        const reference = uninterruptedUpgrade();
         const sourceContent = fingerprintDatabase(sourcePath);
         const first = batch * KILL_BATCH_SIZE;
         const count = Math.min(KILL_BATCH_SIZE, KILL_ITERATIONS - first);
@@ -205,7 +207,8 @@ describe.each(Array.from({ length: Math.ceil(KILL_ITERATIONS / KILL_BATCH_SIZE) 
           return { iteration: first + index, location, child: worker("open-store", location) };
         });
         await Promise.all(runs.map((run) => run.child.waitFor("ready")));
-        killSeriesStartedAt ??= Date.now();
+        // One uninterrupted upgrade in a worker both times the window and is the content every finished upgrade must
+        // match.
         const calibration = copyOfSource("calibration");
         const timer = worker("open-store", calibration);
         await timer.waitFor("ready");
@@ -213,14 +216,9 @@ describe.each(Array.from({ length: Math.ceil(KILL_ITERATIONS / KILL_BATCH_SIZE) 
         timer.send({ type: "go" });
         await timer.waitFor("done");
         const window = Math.max(25, (performance.now() - measuredFrom) * 1.5);
+        const reference = fingerprintDatabase(calibration.databasePath, UPGRADE_COMPARISON);
 
         for (const run of runs) {
-          const elapsed = Date.now() - killSeriesStartedAt;
-          if (elapsed > KILL_TOTAL_BUDGET_MS) {
-            throw new Error(
-              `Random kill series exceeded ${KILL_TOTAL_BUDGET_MS} ms at iteration ${run.iteration} (seed ${KILL_SEED}).\n${killLog.join("\n")}`,
-            );
-          }
           const delay = seededRandom(KILL_SEED + run.iteration)() * window;
           run.child.send({ type: "go" });
           await new Promise((resolve) => setTimeout(resolve, delay));

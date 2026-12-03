@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -14,8 +14,13 @@ function sources(directory: string, extensions: readonly string[]): string[] {
   });
 }
 
+/** A path relative to `root` with `/` separators on every platform, so file names compare as written here. */
+function posixRelative(root: string, path: string): string {
+  return relative(root, path).split(sep).join("/");
+}
+
 const storageFiles = sources(storageRoot, [".ts"]).map((path) => ({
-  path: relative(storageRoot, path),
+  path: posixRelative(storageRoot, path),
   text: readFileSync(path, "utf8"),
 }));
 
@@ -101,7 +106,9 @@ describe("keyset callers", () => {
     const serverFiles = sources(join(repositoryRoot, "apps/server/src"), [".ts"]);
     const webFiles = sources(join(repositoryRoot, "apps/web/src"), [".ts", ".vue"]);
     const named = (files: string[], pattern: RegExp) =>
-      files.filter((path) => pattern.test(readFileSync(path, "utf8"))).map((path) => relative(repositoryRoot, path));
+      files
+        .filter((path) => pattern.test(readFileSync(path, "utf8")))
+        .map((path) => posixRelative(repositoryRoot, path));
     // The Session and Knowledge walks have no route.
     expect(named(serverFiles, /walkSessionIds|KNOWLEDGE_BY_WALK/)).toEqual([]);
     // The outstanding-item walk reaches the Web only as a set of IDs for select-all.

@@ -1,13 +1,4 @@
 {
-  "sessions.list (all projects)": [
-    {
-      "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "onlyAt": "L",
-      "note": "Exact page-total COUNT over every live Session of tracked projects (the page-number path; the page itself reads idx_sessions_completed in order). Confirmed at L on 732de926: 0.68 ms at S, 10.15 ms at L. Phase 3: a per-project Session counter or the list projection; the Web keeps exact totals."
-    }
-  ],
   "sessions.list (query)": [
     {
       "gate": "growth",
@@ -28,13 +19,6 @@
       "phase": 3,
       "issue": "#659",
       "note": "Staleness reads the newest focused Sessions of the project"
-    },
-    {
-      "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "onlyAt": "L",
-      "note": "Staleness reads the newest focused Sessions of the project; p90 0.83 ms at S, 6.77 ms at L on the CI runner (the 2 ms floor hides it at M)"
     }
   ],
   "graph (first page)": [
@@ -86,13 +70,6 @@
       "phase": 2,
       "issue": "#658",
       "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
-    },
-    {
-      "gate": "growth",
-      "phase": 2,
-      "issue": "#658",
-      "onlyAt": "L",
-      "note": "Whole file history is loaded and filtered in memory; shows only above M"
     }
   ],
   "hotspots (all time)": [

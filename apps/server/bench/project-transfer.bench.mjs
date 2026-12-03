@@ -7,6 +7,7 @@ import process from "node:process";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { templateRow } from "../../../packages/storage/bench/lib/synthetic-scale.mjs";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const scriptPath = fileURLToPath(import.meta.url);
@@ -77,7 +78,7 @@ async function writeSyntheticExport(root, sessionCount, target) {
   });
   seed.close();
   const db = new DatabaseSync(databasePath);
-  const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'template'").get();
+  const session = templateRow(db, "SELECT * FROM sessions WHERE idempotency_key = 'template'");
   const events = db.prepare("SELECT * FROM work_events WHERE session_id = ?").all(session.id);
   const statements = new Map();
   const insert = (table, row) => {
