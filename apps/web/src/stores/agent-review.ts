@@ -169,6 +169,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const reviewedCandidatesHasMore = computed(() => reviewedCandidatePages.hasMore.value);
   const reviewedCandidatesLoadingMore = computed(() => reviewedCandidatePages.loading.value);
   const reviewedCandidatesMoreError = computed(() => reviewedCandidatePages.error.value);
+  const reviewedCandidatesCheckedNothing = computed(() => reviewedCandidatePages.checkedNothing.value);
   const reviewedCandidatesLoaded = computed(() => reviewedCandidatesQuery.data.value !== undefined);
   const reviewedCandidatesLoading = computed(() => reviewedCandidatesQuery.isLoading.value);
   const reviewedCandidatesError = computed(() =>
@@ -189,6 +190,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const reviewedKnowledgeHasMore = computed(() => reviewedKnowledgePages.hasMore.value);
   const reviewedKnowledgeLoadingMore = computed(() => reviewedKnowledgePages.loading.value);
   const reviewedKnowledgeMoreError = computed(() => reviewedKnowledgePages.error.value);
+  const reviewedKnowledgeCheckedNothing = computed(() => reviewedKnowledgePages.checkedNothing.value);
   const reviewedKnowledgeLoaded = computed(() => reviewedKnowledgeQuery.data.value !== undefined);
   const reviewedKnowledgeError = computed(() =>
     reviewedKnowledgeQuery.error.value
@@ -272,6 +274,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     reviewedCandidatesHasMore,
     reviewedCandidatesLoadingMore,
     reviewedCandidatesMoreError,
+    reviewedCandidatesCheckedNothing,
     loadMoreReviewedCandidates: reviewedCandidatePages.loadMore,
     reviewedCandidatesLoaded,
     reviewedCandidatesLoading,
@@ -281,6 +284,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     reviewedKnowledgeHasMore,
     reviewedKnowledgeLoadingMore,
     reviewedKnowledgeMoreError,
+    reviewedKnowledgeCheckedNothing,
     loadMoreReviewedKnowledge: reviewedKnowledgePages.loadMore,
     reviewedKnowledgeLoaded,
     reviewedKnowledgeError,

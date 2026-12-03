@@ -11,6 +11,7 @@
     "thisPageReloadsItsData": "This page reloads its data automatically once the API is back."
   },
   "common": {
+    "checkedRowsHeldNothing": "The rows checked held nothing to list. Load more to continue.",
     "addProject": "Add project",
     "added": "Added",
     "adjustTheSearchOrFilters": "Adjust the search or filters and try again.",

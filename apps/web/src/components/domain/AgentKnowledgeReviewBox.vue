@@ -30,6 +30,7 @@ const {
   reviewedKnowledgeHasMore,
   reviewedKnowledgeLoadingMore,
   reviewedKnowledgeMoreError,
+  reviewedKnowledgeCheckedNothing,
 } = storeToRefs(agentReviewStore);
 const { overturn } = useAgentReviewActions();
 
@@ -93,6 +94,12 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
       </template>
     </VirtualList>
     <UiFlash v-if="reviewedKnowledgeMoreError" tone="danger">{{ reviewedKnowledgeMoreError }}</UiFlash>
+    <UiFlash
+      v-else-if="reviewedKnowledgeLoaded && reviewedKnowledgeCheckedNothing"
+      tone="attention"
+      data-testid="agent-knowledge-checked-nothing"
+      >{{ t("common.checkedRowsHeldNothing") }}</UiFlash
+    >
     <UiButton
       v-if="reviewedKnowledgeLoaded && reviewedKnowledgeHasMore"
       class="agent-knowledge__more"

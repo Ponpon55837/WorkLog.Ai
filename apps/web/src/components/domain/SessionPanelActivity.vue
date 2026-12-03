@@ -52,7 +52,7 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const sessionsStore = useSessionsStore();
-const { selectedLinks, linksHaveMore, linksLoading, linksError } = storeToRefs(sessionsStore);
+const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError } = storeToRefs(sessionsStore);
 const session = computed(() => props.detail.session);
 const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch));
 const commitLink = computed(() =>
@@ -348,6 +348,9 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
       </VirtualList>
       <UiFlash v-if="linksError" tone="danger">{{ linksError }}</UiFlash>
       <div v-if="linksHaveMore" class="session-panel__item session-panel__item--action">
+        <span v-if="linksCheckedNothing" data-testid="session-links-checked-nothing">{{
+          t("common.checkedRowsHeldNothing")
+        }}</span>
         <UiButton
           size="sm"
           variant="invisible"

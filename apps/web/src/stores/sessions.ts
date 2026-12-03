@@ -341,6 +341,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   /** The selected Session's links: the page its detail embeds, then the pages loaded after it. */
   const selectedLinks = computed(() => [...(selectedDetail.value?.links.items ?? []), ...linkPages.more.value]);
   const linksHaveMore = linkPages.hasMore;
+  const linksCheckedNothing = linkPages.checkedNothing;
   const linksLoading = linkPages.loading;
   const linksError = linkPages.error;
   const linkCandidates = computed(
@@ -504,6 +505,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     selectedDetail,
     selectedLinks,
     linksHaveMore,
+    linksCheckedNothing,
     linksLoading,
     linksError,
     loadMoreLinks: linkPages.loadMore,

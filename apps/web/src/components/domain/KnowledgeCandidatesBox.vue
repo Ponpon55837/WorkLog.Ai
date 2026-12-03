@@ -54,6 +54,7 @@ const {
   candidatesHasMore,
   candidatesLoadingMore,
   candidatesMoreError,
+  candidatesCheckedNothing,
 } = storeToRefs(knowledgeStore);
 const agentReviewStore = useAgentReviewStore();
 const {
@@ -65,6 +66,7 @@ const {
   reviewedCandidatesHasMore,
   reviewedCandidatesLoadingMore,
   reviewedCandidatesMoreError,
+  reviewedCandidatesCheckedNothing,
 } = storeToRefs(agentReviewStore);
 const { overturn } = useAgentReviewActions();
 const sessionsStore = useSessionsStore();
@@ -142,6 +144,10 @@ const shownLoadingMore = computed(() =>
 );
 const shownMoreError = computed(() =>
   isAgentView.value ? reviewedCandidatesMoreError.value : candidatesMoreError.value,
+);
+
+const shownCheckedNothing = computed(() =>
+  isAgentView.value ? reviewedCandidatesCheckedNothing.value : candidatesCheckedNothing.value,
 );
 
 function loadMore(): void {
@@ -366,6 +372,12 @@ function onRequest(projectId: string): void {
       </template>
     </VirtualList>
     <UiFlash v-if="shownMoreError" tone="danger">{{ shownMoreError }}</UiFlash>
+    <UiFlash
+      v-else-if="shownLoaded && shownCheckedNothing"
+      tone="attention"
+      data-testid="knowledge-candidates-checked-nothing"
+      >{{ t("common.checkedRowsHeldNothing") }}</UiFlash
+    >
     <UiButton
       v-if="shownLoaded && shownHasMore"
       class="knowledge-candidates__more"

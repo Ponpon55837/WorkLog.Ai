@@ -317,7 +317,7 @@ describe("work data stores", () => {
 });
 
 describe("a Session's links pages", () => {
-  it("follows pages that come back empty with a cursor, so one load shows links or reaches the end", async () => {
+  it("reads one page per load; pages that come back empty with a cursor say so and the next load continues", async () => {
     const link = (sessionId: string) => ({
       sessionId,
       title: sessionId,
@@ -354,9 +354,16 @@ describe("a Session's links pages", () => {
     await store.openSessionDetail("hub");
     await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
 
+    for (const sent of [1, 2]) {
+      await store.loadMoreLinks();
+      expect(harness.count("/api/sessions/hub/links")).toBe(sent);
+      expect(store.linksCheckedNothing).toBe(true);
+      expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["first"]);
+    }
     await store.loadMoreLinks();
     expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["first", "second"]);
     expect(harness.count("/api/sessions/hub/links")).toBe(3);
+    expect(store.linksCheckedNothing).toBe(false);
     expect(store.linksHaveMore).toBe(true);
 
     await store.loadMoreLinks();
@@ -392,7 +399,7 @@ describe("a Session's links pages that do not move", () => {
     expect(store.linksHaveMore).toBe(false);
   });
 
-  it("follows an empty first page with a cursor by itself", async () => {
+  it("shows an empty first page with a cursor as checked rows with nothing to list, and sends nothing by itself", async () => {
     harness.setResponder((input) => {
       if (input.url.pathname === "/api/sessions/hub") return detail([], "c1");
       if (input.url.pathname !== "/api/sessions/hub/links") return workResponder(input);
@@ -400,7 +407,11 @@ describe("a Session's links pages that do not move", () => {
     });
     const store = useSessionsStore();
     await store.openSessionDetail("hub");
-    await vi.waitFor(() => expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["only"]));
+    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+    expect(store.linksCheckedNothing).toBe(true);
+    expect(harness.count("/api/sessions/hub/links")).toBe(0);
+    await store.loadMoreLinks();
+    expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["only"]);
     expect(harness.count("/api/sessions/hub/links")).toBe(1);
     expect(store.linksHaveMore).toBe(false);
   });

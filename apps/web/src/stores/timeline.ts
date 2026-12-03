@@ -10,9 +10,25 @@ import { t } from "../i18n";
 
 export type TimelineRange = "7" | "30" | "90" | "365";
 type TimelinePage = Extract<TimelineResult, { outcome: "timeline" }>;
+/** A row of the stream: a page lists Sessions, Knowledge events and link rows, and each one is progress. */
+type TimelineRow =
+  | { kind: "session"; row: TimelinePage["sessions"][number] }
+  | { kind: "knowledgeEvent"; row: TimelinePage["knowledgeEvents"][number] }
+  | { kind: "link"; row: TimelinePage["links"][number] };
 
 /** The API's default page; the counts come from the first page's totals, so the drawing needs no more rows than this. */
 const TIMELINE_PAGE = 500;
+
+function rowsOf(page: TimelinePage): { items: TimelineRow[]; completeness: TimelinePage["completeness"] } {
+  return {
+    items: [
+      ...page.sessions.map((row) => ({ kind: "session" as const, row })),
+      ...page.knowledgeEvents.map((row) => ({ kind: "knowledgeEvent" as const, row })),
+      ...page.links.map((row) => ({ kind: "link" as const, row })),
+    ],
+    completeness: page.completeness,
+  };
+}
 
 function rangeStart(days: TimelineRange, today = new Date()): string {
   const start = new Date(today);
@@ -39,11 +55,10 @@ export const useTimelineStore = defineStore("timeline", () => {
     query: ({ signal }) => useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE }, signal),
   });
   const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
-  // Each later page is one item: it holds Sessions, Knowledge events and link rows of its slice of the stream.
-  const laterPages = useCursorPages<TimelinePage>({
+  // The server's change event invalidates the first page; its new data starts the pages over (the live contract).
+  const laterPages = useCursorPages<TimelineRow>({
     key: () => [...queryKeys.views.timeline, scope()],
-    firstPage: () =>
-      firstPage.value ? { items: [firstPage.value], completeness: firstPage.value.completeness } : undefined,
+    firstPage: () => (firstPage.value ? rowsOf(firstPage.value) : undefined),
     loadPage: async (cursor, signal) => {
       // A later page continues the range the first page resolved, not today's: past midnight scope() moves.
       const first = firstPage.value!;
@@ -51,7 +66,7 @@ export const useTimelineStore = defineStore("timeline", () => {
         { projectId: projectId.value || undefined, from: first.from, to: first.to, limit: TIMELINE_PAGE, cursor },
         signal,
       );
-      if (page.outcome === "timeline") return { items: [page], completeness: page.completeness };
+      if (page.outcome === "timeline") return rowsOf(page);
       return {
         message: page.outcome === "invalid_cursor" ? t("graph.timelineChangedReload") : (page.reason ?? ""),
       };
@@ -63,12 +78,15 @@ export const useTimelineStore = defineStore("timeline", () => {
   const timeline = computed<TimelinePage | null>(() => {
     const first = firstPage.value;
     if (!first) return null;
-    const pages = [first, ...laterPages.more.value];
+    const more = laterPages.more.value;
     return {
       ...first,
-      sessions: pages.flatMap((page) => page.sessions),
-      knowledgeEvents: pages.flatMap((page) => page.knowledgeEvents),
-      links: pages.flatMap((page) => page.links),
+      sessions: [...first.sessions, ...more.flatMap((item) => (item.kind === "session" ? [item.row] : []))],
+      knowledgeEvents: [
+        ...first.knowledgeEvents,
+        ...more.flatMap((item) => (item.kind === "knowledgeEvent" ? [item.row] : [])),
+      ],
+      links: [...first.links, ...more.flatMap((item) => (item.kind === "link" ? [item.row] : []))],
     };
   });
   /** Every live Session of the range, also those on pages not read yet. */
@@ -78,6 +96,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     return totals.days.reduce((sum, day) => sum + day.sessions, totals.completedAfterRange.sessions);
   });
   const timelineHasMore = computed(() => laterPages.hasMore.value);
+  const timelineCheckedNothing = computed(() => laterPages.checkedNothing.value);
   const timelineLoadingMore = computed(() => laterPages.loading.value);
   const timelineMoreError = computed(() => laterPages.error.value);
   const timelineLoading = computed(() => query.isLoading.value);
@@ -97,6 +116,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     timeline,
     timelineSessionTotal,
     timelineHasMore,
+    timelineCheckedNothing,
     timelineLoadingMore,
     timelineMoreError,
     loadMoreTimeline: laterPages.loadMore,

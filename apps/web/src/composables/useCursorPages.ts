@@ -15,6 +15,8 @@ export interface CursorPages<Item> {
   /** Items of the pages after the first, in order. */
   more: Ref<Item[]>;
   hasMore: ComputedRef<boolean>;
+  /** The last page read (the first page, before any "load more") listed no rows and has a cursor: the rows the server checked held nothing to list, and the same "load more" continues. */
+  checkedNothing: ComputedRef<boolean>;
   loading: ComputedRef<boolean>;
   error: ComputedRef<string>;
   loadMore(): Promise<void>;
@@ -26,7 +28,11 @@ export function nextCursorOf(completeness: Completeness | undefined): string | u
 
 /**
  * "Load more" for a list whose first page comes from its own query. Later pages are read by cursor through a page
- * query that only runs on request, and appended; a new first page (a refresh or another filter) starts over.
+ * query that only runs on request, and appended; a new first page (a refresh, another filter or the server's change
+ * event) starts over. One action of the person is one request: the server bounds the work of a request (rows listed and
+ * candidates examined), so a page may list nothing and still carry a cursor; the list then says so and the next action
+ * continues from there. The cursor moves only when a response arrives, so a request aborted in flight leaves it where
+ * it was and the next action sends it again.
  */
 export function useCursorPages<Item>(options: {
   /** The first page's query key; the page query adds its cursor to it. */
@@ -38,6 +44,7 @@ export function useCursorPages<Item>(options: {
   const more = ref<Item[]>([]) as Ref<Item[]>;
   const cursor = ref<string | undefined>();
   const requested = ref<string | undefined>();
+  const lastListed = ref(0);
   const loadingMore = ref(false);
   const pageError = ref("");
   let generation = 0;
@@ -50,14 +57,13 @@ export function useCursorPages<Item>(options: {
     },
   });
   const hasMore = computed(() => Boolean(cursor.value));
+  const checkedNothing = computed(() => hasMore.value && lastListed.value === 0);
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
 
   /**
-   * Reads the next page; a page that came back empty with a cursor (the server spent its work budget on rows it does
-   * not list) is followed at once, so one request of the person shows rows or reaches the end. The server writes a
-   * cursor only past the position it was sent; a cursor sent back unchanged is a broken reader, and the loop stops with
-   * the list's failure message instead of asking again.
+   * Reads the next page once. The server writes a cursor only past the position it was sent; a cursor sent back
+   * unchanged is a broken reader, and the list shows its failure message instead of offering it again.
    */
   async function loadMore(): Promise<void> {
     if (!cursor.value || loadingMore.value) return;
@@ -65,27 +71,24 @@ export function useCursorPages<Item>(options: {
     pageError.value = "";
     loadingMore.value = true;
     try {
-      let listed = 0;
-      while (listed === 0 && cursor.value) {
-        requested.value = cursor.value;
-        await nextTick();
-        const response = await pageQuery.refetch(true);
-        if (started !== generation || response.status !== "success") return;
-        const page = response.data;
-        if ("message" in page) {
-          pageError.value = page.message;
-          return;
-        }
-        more.value = [...more.value, ...page.items];
-        const next = nextCursorOf(page.completeness);
-        if (next !== undefined && next === requested.value) {
-          cursor.value = undefined;
-          pageError.value = options.failureMessage();
-          return;
-        }
-        cursor.value = next;
-        listed = page.items.length;
+      requested.value = cursor.value;
+      await nextTick();
+      const response = await pageQuery.refetch(true);
+      if (started !== generation || response.status !== "success") return;
+      const page = response.data;
+      if ("message" in page) {
+        pageError.value = page.message;
+        return;
       }
+      more.value = [...more.value, ...page.items];
+      lastListed.value = page.items.length;
+      const next = nextCursorOf(page.completeness);
+      if (next !== undefined && next === requested.value) {
+        cursor.value = undefined;
+        pageError.value = options.failureMessage();
+        return;
+      }
+      cursor.value = next;
     } catch (failure) {
       if (started === generation && !useApi().isAbortError(failure)) pageError.value = options.failureMessage();
     } finally {
@@ -101,12 +104,11 @@ export function useCursorPages<Item>(options: {
       requested.value = undefined;
       loadingMore.value = false;
       pageError.value = "";
+      lastListed.value = first?.items.length ?? 0;
       cursor.value = nextCursorOf(first?.completeness);
-      // A first page that lists nothing but has a cursor is followed like any other empty page.
-      if (first && first.items.length === 0 && cursor.value) void loadMore();
     },
     { immediate: true },
   );
 
-  return { more, hasMore, loading, error, loadMore };
+  return { more, hasMore, checkedNothing, loading, error, loadMore };
 }

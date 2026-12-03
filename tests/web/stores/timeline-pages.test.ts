@@ -1,0 +1,183 @@
+// Gate B rows B10 and the Web half of B8 (review-r6.md, R3 as revised in r6b): one action of the person is one
+// request, a page that lists nothing says so and offers to continue, and the server's change event starts the
+// accumulated pages over.
+import { useQueryCache } from "@pinia/colada";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StoreRequest } from "../helpers/store-harness.js";
+import { createStoreHarness } from "../helpers/store-harness.js";
+import { invalidateActiveQueries } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
+
+const TIMELINE = "/api/insights/timeline";
+let harness: ReturnType<typeof createStoreHarness>;
+
+const session = (id: string, completedAt: string) => ({
+  id,
+  projectId: "p",
+  title: id,
+  completedAt,
+  verificationStatus: "passed",
+});
+
+function page(
+  sessions: ReturnType<typeof session>[],
+  next: string | undefined,
+  links: { sessionId: string; relatedSessionId: string; relation: string }[] = [],
+) {
+  return {
+    outcome: "timeline",
+    from: "2031-02-19",
+    to: "2031-03-20",
+    projects: [],
+    knowledgeEvents: [],
+    sessions,
+    links,
+    completeness: next ? { state: "partial", reason: "candidate_limit", nextCursor: next } : { state: "complete" },
+    truncated: Boolean(next),
+  };
+}
+
+/** Pages by cursor; the first page answers a request without one. */
+function pages(byCursor: Record<string, unknown>) {
+  harness.setResponder(({ url }: StoreRequest) => {
+    if (url.pathname !== TIMELINE) return {};
+    return byCursor[url.searchParams.get("cursor") ?? "first"];
+  });
+}
+
+const timelineRequests = () => harness.calls.filter((call) => call.url.pathname === TIMELINE);
+const cursorsSent = () => timelineRequests().map((call) => call.url.searchParams.get("cursor"));
+
+async function openTimeline() {
+  const store = useTimelineStore();
+  store.setActive(true);
+  await vi.waitFor(() => expect(store.timeline).not.toBeNull());
+  return store;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2031, 2, 20, 12));
+  harness = createStoreHarness();
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await harness.cleanup();
+});
+
+describe("B10: one action is one request", () => {
+  it("hub, empty page, older Session: each load more sends exactly one request and the empty page says so", async () => {
+    const hubLinks = [{ sessionId: "hub", relatedSessionId: "far", relation: "related" }];
+    pages({
+      first: page([session("hub", "2031-03-19T00:00:00.000Z")], "c2", hubLinks),
+      c2: page([], "c3"),
+      c3: page([session("older", "2031-03-01T00:00:00.000Z")], undefined),
+    });
+    const store = await openTimeline();
+    expect(timelineRequests()).toHaveLength(1);
+    expect(store.timelineCheckedNothing).toBe(false);
+
+    await store.loadMoreTimeline();
+    expect(cursorsSent()).toEqual([null, "c2"]);
+    expect(store.timelineCheckedNothing).toBe(true);
+    expect(store.timelineHasMore).toBe(true);
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["hub"]);
+
+    await store.loadMoreTimeline();
+    expect(cursorsSent()).toEqual([null, "c2", "c3"]);
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["hub", "older"]);
+    expect(store.timeline?.links).toEqual(hubLinks);
+    expect(store.timelineCheckedNothing).toBe(false);
+    expect(store.timelineHasMore).toBe(false);
+  });
+
+  it("40 empty pages in a row: 40 actions, 40 requests, none without an action, the cursor later after each", async () => {
+    const byCursor: Record<string, unknown> = { first: page([session("hub", "2031-03-19T00:00:00.000Z")], "e1") };
+    for (let index = 1; index <= 40; index += 1) byCursor[`e${index}`] = page([], `e${index + 1}`);
+    byCursor.e41 = page([session("older", "2031-03-01T00:00:00.000Z")], undefined);
+    pages(byCursor);
+    const store = await openTimeline();
+    for (let action = 1; action <= 40; action += 1) {
+      await store.loadMoreTimeline();
+      expect(timelineRequests()).toHaveLength(action + 1);
+      expect(cursorsSent().at(-1)).toBe(`e${action}`);
+      expect(store.timelineCheckedNothing).toBe(true);
+    }
+    await Promise.resolve();
+    expect(timelineRequests()).toHaveLength(41);
+    await store.loadMoreTimeline();
+    expect(cursorsSent().at(-1)).toBe("e41");
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["hub", "older"]);
+  });
+
+  it("a page holding only link rows is progress", async () => {
+    pages({
+      first: page([session("hub", "2031-03-19T00:00:00.000Z")], "c2"),
+      c2: page([], "c3", [{ sessionId: "hub", relatedSessionId: "x", relation: "related" }]),
+    });
+    const store = await openTimeline();
+    await store.loadMoreTimeline();
+    expect(store.timelineCheckedNothing).toBe(false);
+    expect(store.timeline?.links).toHaveLength(1);
+    expect(timelineRequests()).toHaveLength(2);
+  });
+
+  it("an action cancelled in flight leaves the cursor where it was, and the next action sends it again", async () => {
+    let hold = true;
+    harness.setResponder(({ url, signal }: StoreRequest) => {
+      if (url.pathname !== TIMELINE) return {};
+      const cursor = url.searchParams.get("cursor");
+      if (!cursor) return page([session("hub", "2031-03-19T00:00:00.000Z")], "c2");
+      if (hold)
+        return new Promise((_, reject) =>
+          signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+        );
+      return page([session("older", "2031-03-01T00:00:00.000Z")], undefined);
+    });
+    const store = await openTimeline();
+    const action = store.loadMoreTimeline();
+    await vi.waitFor(() => expect(timelineRequests()).toHaveLength(2));
+    await useQueryCache().cancelQueries();
+    await action;
+    expect(store.timelineMoreError).toBe("");
+    expect(store.timelineHasMore).toBe(true);
+    hold = false;
+    await store.loadMoreTimeline();
+    expect(cursorsSent()).toEqual([null, "c2", "c2"]);
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["hub", "older"]);
+  });
+
+  it("a first page with no rows and a cursor shows the same state and sends nothing by itself", async () => {
+    pages({ first: page([], "c2"), c2: page([session("older", "2031-03-01T00:00:00.000Z")], undefined) });
+    const store = await openTimeline();
+    await Promise.resolve();
+    expect(timelineRequests()).toHaveLength(1);
+    expect(store.timelineCheckedNothing).toBe(true);
+    await store.loadMoreTimeline();
+    expect(timelineRequests()).toHaveLength(2);
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["older"]);
+  });
+});
+
+describe("B8 (Web): the server's change event starts the pages over", () => {
+  it("after the event the accumulated timeline equals a fresh read", async () => {
+    const a = session("a", "2031-03-10T00:00:00.000Z");
+    const m = session("m", "2031-03-12T00:00:00.000Z");
+    const n = session("n", "2031-03-15T00:00:00.000Z");
+    pages({ first: page([m], "c2"), c2: page([a], undefined) });
+    const store = await openTimeline();
+    await store.loadMoreTimeline();
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["m", "a"]);
+
+    // Another writer adds N, completed after M and linked to A; the server sends its change event.
+    const linkNA = { sessionId: "n", relatedSessionId: "a", relation: "related" };
+    pages({ first: page([n], "d2"), d2: page([m], "d3"), d3: page([a], undefined, [linkNA]) });
+    await invalidateActiveQueries();
+    await vi.waitFor(() => expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n"]));
+    while (store.timelineHasMore) await store.loadMoreTimeline();
+    expect(cursorsSent().slice(-3)).toEqual([null, "d2", "d3"]);
+    expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m", "a"]);
+    expect(store.timeline?.links).toEqual([linkNA]);
+  });
+});

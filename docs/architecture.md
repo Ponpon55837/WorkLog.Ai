@@ -143,6 +143,10 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 時間軸的關聯列：串流（Session 依完成時間、Knowledge 事件依發生時間，鍵為 `(at, source_rank, walk_seq)`）每送出一個 Session x，就讀 x 的四個關聯索引範圍（`all`），接受另一端是串流中較早出現的 Session（未作廢、在範圍與讀取的專案內）的關聯，列在 x 之後，排序子鍵是關聯的 `walk_seq`。所以每條關聯只在它較舊的一端出現一次。`continues` 通常由較新的 Session 指向較舊的，但沒有規則禁止反向，所以四個範圍都讀，而不只讀「子 Session」範圍。整頁共用一個計量（`limit`）；x 的下一條合格關聯還沒找到就用完時，這一頁停在最後決定的位置 `(x 的鍵, 子鍵)`，串流中排在後面的列都不送出。cursor 指向 Session 時，下一頁先接著讀 x 的關聯；x 已不在串流中（作廢、改了完成時間）時略過。
 
+時間軸是 live paging：每一頁讀資料庫當下的內容，不保留快照（SQLite 不能在 HTTP 請求之間保留快照，唯一的變更訊號是全域資料版本，用它拒絕 cursor 等於任何無關寫入都讓時間軸重讀）。契約：一列關聯的兩個 Session 是讀這一頁時串流中的 Session，兩者都排在這一列之前；讀者邊分頁邊遇到寫入時，可能沒拿到較新的一端（新增、恢復作廢或更正完成時間後，進入讀者已經過的位置），這表示副本已過期。Web 的時間軸 store 把 server 的 `changed` 事件當成「已累積的頁過期」：第一頁的 query 被 invalidate，新的第一頁讓 `useCursorPages` 從頭開始。
+
+Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 候選、Agent 審核過的候選與 Knowledge）一個動作只送一個請求：server 已限定一個請求的工作量（最多列出 `limit` 列、檢查 `limit` 個候選，並回傳原因與 cursor），client 不再迴圈。cursor 只在回應到達時前進，所以進行中被中止的請求不改變 cursor，下一次動作重送同一個 cursor；沒有取消鈕、次數上限或 `examined` 欄位。一頁沒有列但有 cursor 時（第一頁也一樣），列表顯示「這次檢查的資料列沒有可列出的項目」並提供同一個「載入更多」，不會自動再送請求。時間軸一頁的列是 Session、Knowledge 事件與關聯列，store 把它們攤成一列一個項目，所以只有關聯列的一頁也算有進度。代價：階段 2 之前，一個有 20,000 個不合格鄰居的 hub 要按 40 次才能經過；階段 2 的鄰接範圍會移除這些空頁。
+
 檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。
 
 ## 設計原則與驗收基準

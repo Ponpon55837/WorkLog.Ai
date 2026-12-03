@@ -29,6 +29,7 @@ vi.mock("../../../apps/web/src/stores/knowledge", () => ({
       candidatesHasMore,
       candidatesLoadingMore: ref(false),
       candidatesMoreError: ref(""),
+      candidatesCheckedNothing: ref(false),
       loadMoreCandidates: vi.fn(),
     }),
 }));
@@ -43,6 +44,7 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
       reviewedCandidatesHasMore: ref(false),
       reviewedCandidatesLoadingMore: ref(false),
       reviewedCandidatesMoreError: ref(""),
+      reviewedCandidatesCheckedNothing: ref(false),
       loadMoreReviewedCandidates: vi.fn(),
     }),
 }));

@@ -11,6 +11,7 @@
     "thisPageReloadsItsData": "API 恢復連線後會自動重新載入目前頁面資料。"
   },
   "common": {
+    "checkedRowsHeldNothing": "這次檢查的資料列沒有可列出的項目；可以繼續載入。",
     "addProject": "加入專案",
     "added": "新增",
     "adjustTheSearchOrFilters": "調整搜尋或篩選條件後再試一次。",

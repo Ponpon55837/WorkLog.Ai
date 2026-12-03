@@ -98,6 +98,7 @@ const {
   timeline,
   timelineSessionTotal,
   timelineHasMore,
+  timelineCheckedNothing,
   timelineLoadingMore,
   timelineMoreError,
   timelineLoading,
@@ -521,7 +522,7 @@ onBeforeUnmount(() => {
     <UiFlash v-if="timelineError" tone="danger">{{ timelineError }}</UiFlash>
     <UiFlash v-else-if="timelineMoreError" tone="danger">{{ timelineMoreError }}</UiFlash>
     <UiFlash v-else-if="timelineHasMore" tone="attention" data-testid="timeline-more">
-      {{ t("graph.thisPeriodHasMoreThan") }}
+      {{ timelineCheckedNothing ? t("common.checkedRowsHeldNothing") : t("graph.thisPeriodHasMoreThan") }}
       <UiButton
         size="sm"
         variant="invisible"
