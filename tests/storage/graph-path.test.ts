@@ -1,12 +1,206 @@
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
+import {
+  GraphPathSearch,
+  type PathSearchBudget,
+  type PathSearchScope,
+} from "../../packages/storage/src/graph-path-search.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { at, copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 
 type PathResult = {
   found: boolean;
-  steps: Array<{ from: { id: string }; to: { id: string } }>;
+  steps: Array<{ from: { id: string }; to: { id: string }; edge: { from: string; to: string } }>;
   reason?: string;
   completeness: { state: string };
 };
+
+const UNBOUNDED: PathSearchBudget = {
+  maxNodes: Number.POSITIVE_INFINITY,
+  maxEdges: Number.POSITIVE_INFINITY,
+  maxScannedSessions: Number.POSITIVE_INFINITY,
+};
+
+/** The search with an injected budget, under the store's own project policy. */
+function searchWith(
+  f: Fixture,
+  budget: Partial<PathSearchBudget>,
+  query: { from: string; to: string; projectId?: string },
+): PathResult {
+  const scope = (f.store as unknown as { graphBuilder: { dependencies: PathSearchScope } }).graphBuilder.dependencies;
+  return new GraphPathSearch(f.db, scope, { ...UNBOUNDED, ...budget }).run(query) as unknown as PathResult;
+}
+
+/** `count` links from `from` to new voided Sessions of its project, inserted as rows (the F2 reproduction's shape). */
+function deadLinks(f: Fixture, from: string, count: number, prefix: string) {
+  const template = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(from) as Record<string, unknown>;
+  const addSession = copyRows(f.db, "sessions", template);
+  const link = f.db.prepare(
+    `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+     VALUES (?, ?, ?, 'related', 'web', ?)`,
+  );
+  f.db.exec("BEGIN");
+  for (let index = 0; index < count; index += 1) {
+    const id = `${prefix}-${String(index).padStart(5, "0")}`;
+    addSession({ id, idempotency_key: id, external_session_id: null, voided_at: at(9), changed_files_json: "[]" });
+    link.run(`${id}-link`, from, id, at(9, index % 24));
+  }
+  f.db.exec("COMMIT");
+}
+
+/**
+ * The recorded-relation graph built straight from the tables in a few lines, the reference the search must agree with:
+ * tracked projects in scope, their live Sessions, the files those changed, active Knowledge under its live Session or
+ * else its project, live Evidence, and live links between live Sessions.
+ */
+function referenceGraph(db: DatabaseSync, scopeProjectId?: string): Map<string, Set<string>> {
+  const graph = new Map<string, Set<string>>();
+  const node = (id: string) => graph.get(id) ?? graph.set(id, new Set()).get(id)!;
+  const relate = (a: string, b: string) => {
+    node(a).add(b);
+    node(b).add(a);
+  };
+  const tracked = new Set(
+    (db.prepare("SELECT id FROM projects WHERE status = 'tracked'").all() as Array<{ id: string }>)
+      .map((row) => row.id)
+      .filter((id) => scopeProjectId === undefined || id === scopeProjectId),
+  );
+  for (const project of tracked) node(`project:${project}`);
+  const live = new Map<string, string>();
+  for (const row of db
+    .prepare("SELECT id, project_id, changed_files_json FROM sessions WHERE voided_at IS NULL")
+    .all() as Array<{ id: string; project_id: string; changed_files_json: string }>) {
+    if (!tracked.has(row.project_id)) continue;
+    live.set(row.id, row.project_id);
+    relate(`project:${row.project_id}`, `session:${row.id}`);
+    for (const file of JSON.parse(row.changed_files_json) as string[]) {
+      relate(`session:${row.id}`, `file:${row.project_id}:${file}`);
+    }
+  }
+  for (const row of db
+    .prepare("SELECT session_id, related_session_id FROM session_links WHERE removed_at IS NULL")
+    .all() as Array<{ session_id: string; related_session_id: string }>) {
+    if (live.has(row.session_id) && live.has(row.related_session_id)) {
+      relate(`session:${row.session_id}`, `session:${row.related_session_id}`);
+    }
+  }
+  for (const row of db
+    .prepare("SELECT id, project_id, session_id FROM knowledge WHERE status = 'active'")
+    .all() as Array<{ id: string; project_id: string; session_id: string | null }>) {
+    if (!tracked.has(row.project_id)) continue;
+    const parent =
+      row.session_id && live.has(row.session_id) ? `session:${row.session_id}` : `project:${row.project_id}`;
+    relate(parent, `knowledge:${row.id}`);
+  }
+  for (const row of db.prepare("SELECT id, session_id FROM evidence WHERE voided_at IS NULL").all() as Array<{
+    id: string;
+    session_id: string;
+  }>) {
+    if (live.has(row.session_id)) relate(`session:${row.session_id}`, `evidence:${row.id}`);
+  }
+  return graph;
+}
+
+/** Unbounded breadth-first distance in the reference graph; undefined when there is no path. */
+function distance(graph: Map<string, Set<string>>, from: string, to: string): number | undefined {
+  const depth = new Map([[from, 0]]);
+  for (const queue = [from]; queue.length > 0;) {
+    const current = queue.shift()!;
+    if (current === to) return depth.get(current);
+    for (const next of graph.get(current) ?? []) {
+      if (depth.has(next)) continue;
+      depth.set(next, depth.get(current)! + 1);
+      queue.push(next);
+    }
+  }
+  return undefined;
+}
+
+/** Every step is a relation of the reference graph, and the steps chain from `from` to `to`. */
+function expectValidPath(graph: Map<string, Set<string>>, result: PathResult, from: string, to: string) {
+  let at = from;
+  for (const step of result.steps) {
+    expect(step.from.id).toBe(at);
+    expect(graph.get(step.from.id)?.has(step.to.id)).toBe(true);
+    expect([step.edge.from, step.edge.to].sort()).toEqual([step.from.id, step.to.id].sort());
+    at = step.to.id;
+  }
+  expect(at).toBe(to);
+}
+
+function mulberry32(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+/**
+ * A seeded random world: up to 12 Sessions over three projects (the third later paused), shared files, links (some
+ * removed), Knowledge on Sessions and on a project, Evidence, and voided Sessions. Returns queries over its nodes and a
+ * few ids that are not nodes.
+ */
+function randomWorld(seed: number) {
+  const random = mulberry32(seed);
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+  const f = fixture();
+  const projects = [f.project(`w${seed}-a`), f.project(`w${seed}-b`), f.project(`w${seed}-c`)];
+  const sessions: Array<{ id: string; owner: { id: string; root: string } }> = [];
+  const count = 2 + Math.floor(random() * 11);
+  for (let index = 0; index < count; index += 1) {
+    const owner = pick(projects);
+    const files = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"].filter(() => random() < 0.3);
+    sessions.push({ id: f.finalize(owner, `w${seed}-${index}`, { completedAt: at(1, index), files }), owner });
+  }
+  for (let index = Math.floor(random() * count * 1.5); index > 0; index -= 1) {
+    const [a, b] = [pick(sessions), pick(sessions)];
+    if (a.id === b.id) continue;
+    f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: true });
+    if (random() < 0.25) {
+      f.store.linkSessions({ sessionId: a.id, relatedSessionId: b.id, relation: "related", linked: false });
+    }
+  }
+  for (const [index, session] of sessions.entries()) {
+    if (random() < 0.3) {
+      f.store.recordKnowledge({
+        projectRoot: session.owner.root,
+        idempotencyKey: `w${seed}-k-${index}`,
+        kind: "pattern",
+        title: `Pattern ${index}`,
+        body: "Body.",
+        sessionId: session.id,
+      });
+    }
+    if (random() < 0.3) f.store.attachEvidence({ sessionId: session.id, kind: "test", reference: "pnpm test" });
+  }
+  if (random() < 0.5) {
+    const owner = pick(projects);
+    f.store.recordKnowledge({
+      projectRoot: owner.root,
+      idempotencyKey: `w${seed}-k-project`,
+      kind: "gotcha",
+      title: "Project rule",
+      body: "Body.",
+    });
+  }
+  for (const session of sessions) {
+    if (random() < 0.2) f.store.setSessionVoid({ sessionId: session.id, voided: true, reason: "test" });
+  }
+  f.store.updateProject(projects[2]!.id, { status: "paused" });
+  const nodes = [...referenceGraph(f.db).keys(), ...sessions.map((session) => `session:${session.id}`), "session:nope"];
+  const queries = Array.from({ length: 8 }, () => ({
+    from: pick(nodes),
+    to: pick(nodes),
+    projectId: random() < 0.3 ? projects[0]!.id : undefined,
+  }));
+  return { f, queries };
+}
+
+const SEEDS = Array.from({ length: 30 }, (_, index) => index + 1);
 
 /** Two tracked projects; both endpoints link to a relay Session that is the oldest of the first project (#616). */
 function relayFixture(sessionsInFirstProject: number) {
@@ -290,5 +484,202 @@ describe("graph path search", () => {
     const result = f.store.getGraphPath({ from: `session:${start}`, to: `session:${end}` }) as unknown as PathResult;
     expect(result.found).toBe(true);
     expect(result.steps).toHaveLength(2);
+  });
+
+  describe("acceptance (F2)", () => {
+    it.each(SEEDS)("agrees with an unbounded breadth-first search on random world %i", (seed) => {
+      const { f, queries } = randomWorld(seed);
+      for (const query of queries) {
+        const graph = referenceGraph(f.db, query.projectId);
+        const result = searchWith(f, {}, query);
+        expect(result.completeness).toEqual({ state: "complete" });
+        const expected =
+          graph.has(query.from) && graph.has(query.to) ? distance(graph, query.from, query.to) : undefined;
+        expect(result.found).toBe(expected !== undefined);
+        if (expected === undefined) continue;
+        expect(result.steps).toHaveLength(expected);
+        expectValidPath(graph, result, query.from, query.to);
+      }
+    });
+
+    it("under small budgets is complete and equal to the reference, or partial and never wrong", () => {
+      const seen = { complete: 0, partialPath: 0, partialNone: 0 };
+      for (const seed of SEEDS) {
+        const { f, queries } = randomWorld(seed);
+        for (const query of queries) {
+          const graph = referenceGraph(f.db, query.projectId);
+          const expected =
+            graph.has(query.from) && graph.has(query.to) ? distance(graph, query.from, query.to) : undefined;
+          for (const maxEdges of [1, 3, 8, 21]) {
+            for (const maxNodes of [2, 5, 13]) {
+              for (const maxScannedSessions of [0, 100]) {
+                const result = searchWith(f, { maxEdges, maxNodes, maxScannedSessions }, query);
+                if (result.completeness.state === "complete") {
+                  seen.complete += 1;
+                  expect(result.found).toBe(expected !== undefined);
+                  if (expected !== undefined) expect(result.steps).toHaveLength(expected);
+                } else if (result.found) {
+                  seen.partialPath += 1;
+                  expect(result.steps.length).toBeGreaterThanOrEqual(expected!);
+                } else {
+                  seen.partialNone += 1;
+                }
+                if (result.found) expectValidPath(graph, result, query.from, query.to);
+              }
+            }
+          }
+        }
+      }
+      // Every outcome the rule allows occurs, so none of the checks above is vacuous.
+      expect(seen.complete).toBeGreaterThan(0);
+      expect(seen.partialPath).toBeGreaterThan(0);
+      expect(seen.partialNone).toBeGreaterThan(0);
+    }, 30_000);
+
+    it("finds the 2-step path behind 600 links to voided Sessions, and is partial when the budget is below them", () => {
+      const f = fixture();
+      const [p1, p2, p3] = [f.project("p1"), f.project("p2"), f.project("p3")];
+      const start = f.finalize(p1, "S", { completedAt: at(1), files: [] });
+      const target = f.finalize(p2, "T", { completedAt: at(3), files: [] });
+      const middle = f.finalize(p3, "M", { completedAt: at(4), files: [] });
+      deadLinks(f, start, 600, "dead");
+      f.store.linkSessions({ sessionId: middle, relatedSessionId: start, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: middle, relatedSessionId: target, relation: "related", linked: true });
+      const query = { from: `session:${start}`, to: `session:${target}` };
+      const result = f.store.getGraphPath(query) as unknown as PathResult;
+      expect(result.found).toBe(true);
+      expect(result.steps).toHaveLength(2);
+      expect(result.completeness).toEqual({ state: "complete" });
+      expect(searchWith(f, { maxEdges: 600 }, query).completeness).toMatchObject({ state: "partial" });
+    });
+
+    it("does not follow a link into another project under a project scope, and still proves the answer", () => {
+      const f = fixture();
+      const [home, away] = [f.project("home"), f.project("away")];
+      const a = f.finalize(home, "a", { completedAt: at(1), files: ["src/shared.ts"] });
+      const b = f.finalize(home, "b", { completedAt: at(2), files: ["src/shared.ts"] });
+      const bridge = f.finalize(away, "bridge", { completedAt: at(1), files: [] });
+      f.store.linkSessions({ sessionId: a, relatedSessionId: bridge, relation: "related", linked: true });
+      f.store.linkSessions({ sessionId: bridge, relatedSessionId: b, relation: "related", linked: true });
+      const lone = f.finalize(away, "lone", { completedAt: at(3), files: [] });
+      const scoped = f.store.getGraphPath({
+        projectId: home.id,
+        from: `session:${a}`,
+        to: `session:${b}`,
+      }) as unknown as PathResult;
+      expect(scoped.completeness).toEqual({ state: "complete" });
+      expect(scoped.steps).toHaveLength(2);
+      expect(scoped.steps.flatMap((step) => [step.from.id, step.to.id])).not.toContain(`session:${bridge}`);
+      // Unscoped, the link is a relation: a reaches the other project's Session in one step.
+      const unscoped = f.store.getGraphPath({ from: `session:${a}`, to: `session:${bridge}` }) as unknown as PathResult;
+      expect(unscoped.steps).toHaveLength(1);
+      expect(f.store.getGraphPath({ from: `session:${lone}`, to: `session:${a}` })).toMatchObject({
+        found: true,
+        completeness: { state: "complete" },
+      });
+    });
+
+    it("reads at most maxEdges candidates at a hub of 5,000 live neighbours, and no more as the hub grows", () => {
+      const rowsAt = (neighbours: number) => {
+        const f = fixture();
+        const [busy, quiet] = [f.project("busy"), f.project("quiet")];
+        const hub = f.finalize(busy, "hub", { completedAt: at(1), files: [] });
+        const lone = f.finalize(quiet, "lone", { completedAt: at(1), files: [] });
+        deadLinks(f, hub, neighbours, "near");
+        f.db.prepare("UPDATE sessions SET voided_at = NULL WHERE id LIKE 'near-%'").run();
+        const read = withReadProbe(f.db, () => f.store.getGraphPath({ from: `session:${hub}`, to: `session:${lone}` }));
+        expect(read.value).toMatchObject({ found: false, completeness: { state: "partial", reason: "work_budget" } });
+        const byKind = { links: 0, other: 0 };
+        for (const [sql, totals] of read.totals.bySql) {
+          if (/FROM session_links l/.test(sql)) byKind.links += totals.rows;
+          else byKind.other += totals.rows;
+        }
+        return byKind;
+      };
+      const [small, large] = [rowsAt(2_000), rowsAt(5_000)];
+      // The link reader stops one row after the meter: 1,000 candidates decided and one read to tell there are more.
+      expect(large.links).toBeLessThanOrEqual(1_001);
+      expect(large).toEqual(small);
+    });
+
+    it("completes with the exact candidate budget its proof needs and is partial with one less", () => {
+      const { f, relay } = relayFixture(12);
+      void relay;
+      const query = (() => {
+        const ends = f.db
+          .prepare("SELECT id FROM sessions WHERE idempotency_key IN ('end-a', 'end-b') ORDER BY idempotency_key")
+          .all() as Array<{ id: string }>;
+        return { from: `session:${ends[0]!.id}`, to: `session:${ends[1]!.id}` };
+      })();
+      const states = Array.from({ length: 80 }, (_, budget) => searchWith(f, { maxEdges: budget + 1 }, query));
+      const exact = states.findIndex((result) => result.completeness.state === "complete");
+      expect(exact).toBeGreaterThan(0);
+      expect(states[exact - 1]!.completeness.state).toBe("partial");
+      for (const result of states.slice(exact)) {
+        expect(result.completeness).toEqual({ state: "complete" });
+        expect(result.steps).toHaveLength(2);
+      }
+    });
+
+    it("answers a complete no-path when one side runs out while the other was cut", () => {
+      const f = fixture();
+      const [big, lone] = [f.project("big"), f.project("lone")];
+      for (let index = 0; index < 30; index += 1) {
+        f.finalize(big, `big-${index}`, { completedAt: at(1, index), files: ["src/hot.ts"] });
+      }
+      f.finalize(big, "cold", { completedAt: at(2), files: ["src/cold.ts"] });
+      const isolated = f.finalize(lone, "iso", { completedAt: at(1), files: ["src/only.ts"] });
+      const hot = `file:${big.id}:src/hot.ts`;
+      // The file side scans 31 Sessions, over the scan budget of 10, so it is cut before it reads anything.
+      const result = searchWith(f, { maxScannedSessions: 10 }, { from: hot, to: `session:${isolated}` });
+      expect(result.found).toBe(false);
+      expect(result.completeness).toEqual({ state: "complete" });
+      // Against another file of the same project both sides are cut, and the same budget gives a partial answer.
+      const cut = searchWith(f, { maxScannedSessions: 10 }, { from: hot, to: `file:${big.id}:src/cold.ts` });
+      expect(cut).toMatchObject({ found: false, completeness: { state: "partial" } });
+    });
+
+    it("reads no changed files for a neighbour it does not expand", () => {
+      const filesRead = (neighbours: number) => {
+        const f = fixture();
+        const owner = f.project("probe");
+        const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts"] });
+        const b = f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
+        for (let index = 0; index < neighbours; index += 1) {
+          const other = f.finalize(owner, `n-${index}`, { completedAt: at(3, index), files: [`src/n-${index}.ts`] });
+          f.store.linkSessions({ sessionId: a, relatedSessionId: other, relation: "related", linked: true });
+        }
+        f.store.linkSessions({ sessionId: a, relatedSessionId: b, relation: "related", linked: true });
+        const read = withReadProbe(f.db, () => f.store.getGraphPath({ from: `session:${a}`, to: `session:${b}` }));
+        expect(read.value).toMatchObject({ found: true, completeness: { state: "complete" } });
+        return [...read.totals.bySql]
+          .filter(([sql]) => /changed_files_json/.test(sql))
+          .reduce((sum, [, totals]) => sum + totals.rows, 0);
+      };
+      expect(filesRead(20)).toBe(filesRead(1));
+    });
+
+    it("shares one candidate meter across the whole search", () => {
+      const f = fixture();
+      const [left, right] = [f.project("left"), f.project("right")];
+      const a = f.finalize(left, "a", { completedAt: at(1), files: [] });
+      const b = f.finalize(right, "b", { completedAt: at(1), files: [] });
+      // A second Session on each side keeps either side from running out of nodes before the meter does.
+      f.finalize(left, "a2", { completedAt: at(2), files: [] });
+      f.finalize(right, "b2", { completedAt: at(2), files: [] });
+      deadLinks(f, a, 600, "dead-a");
+      deadLinks(f, b, 600, "dead-b");
+      const read = withReadProbe(f.db, () =>
+        searchWith(f, { maxEdges: 1_000 }, { from: `session:${a}`, to: `session:${b}` }),
+      );
+      expect(read.value.completeness.state).toBe("partial");
+      const linkRows = [...read.totals.bySql]
+        .filter(([sql]) => /FROM session_links l/.test(sql))
+        .reduce((sum, [, totals]) => sum + totals.rows, 0);
+      // Each end has 600 links: separate meters would read all 1,200. One meter of 1,000 candidates reads the first end
+      // whole and stops inside the second, one row after the meter runs out at most.
+      expect(linkRows).toBeGreaterThan(600);
+      expect(linkRows).toBeLessThanOrEqual(1_001);
+    });
   });
 });

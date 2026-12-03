@@ -15,10 +15,19 @@ import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { linkCandidates, readBounded, type ReadMeter } from "./query/link-candidates.js";
 
-/** Work a recorded-relation path search may do: nodes it discovers, relations it follows, Session rows it scans for a file. */
-const PATH_SEARCH_BUDGET = { maxNodes: 500, maxEdges: 1_000, maxScannedSessions: 20_000 } as const;
+/**
+ * Work a recorded-relation path search may do: nodes it discovers, candidate relations it reads (valid or not, from every
+ * node it expands), Session rows it scans for a file.
+ */
+const PATH_SEARCH_BUDGET: PathSearchBudget = { maxNodes: 500, maxEdges: 1_000, maxScannedSessions: 20_000 };
+
+export interface PathSearchBudget {
+  readonly maxNodes: number;
+  readonly maxEdges: number;
+  readonly maxScannedSessions: number;
+}
 
 export interface PathSearchScope {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -31,27 +40,30 @@ interface Neighbour {
   next: string;
 }
 
+/** One candidate relation of a node as read: a neighbour, or null for a row read and found not to be one. */
+type Candidate = Neighbour | null;
+
 interface SearchSide {
   /** Every node this side reached, with the node it came from and its distance from this side's start. */
   reached: Map<string, { previous: string; edge: GraphEdge; depth: number }>;
-  /** Reached nodes whose neighbours have not been read yet. */
+  /** The nodes at depth `closed`, whose relations are read next. */
   frontier: string[];
-  /** Some neighbours of a node of this side were not read (a clipped read, or the work budget ended a level). */
-  clipped: boolean;
+  /**
+   * Levels fully expanded: every node of depth below `closed` had every candidate relation read. So every node within
+   * distance `closed` of this side's start is in `reached` with its exact distance.
+   */
+  closed: number;
+  /** The budget ended inside this side's level `closed`: it expands no further, and its `closed` stays exact. */
+  cut: boolean;
 }
 
 function newSide(start: string): SearchSide {
   return {
     reached: new Map([[start, { previous: start, edge: undefined as unknown as GraphEdge, depth: 0 }]]),
     frontier: [start],
-    clipped: false,
+    closed: 0,
+    cut: false,
   };
-}
-
-interface Expansion {
-  neighbours: Neighbour[];
-  /** More rows matched than the caller asked for. */
-  cut: boolean;
 }
 
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
@@ -74,9 +86,20 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
 }
 
 /**
- * Breadth-first search over the recorded relations, reading each node's neighbours from SQL when it is reached instead of
- * building the page-shaped graph first. A relay Session is therefore found wherever it sits in the project's history.
- * The search stops at PATH_SEARCH_BUDGET and then says so; only a search that ran out of neighbours answers "no path".
+ * Breadth-first search from both ends over the recorded relations, reading each node's relations from SQL when it is
+ * expanded instead of building the page-shaped graph first, so a relay Session is found wherever it sits in the
+ * project's history. Each node's relations are one lazy stream of candidates; a statement's WHERE holds only what its
+ * index serves, and everything else that decides whether a row is a relation (a voided Session, a project that is not
+ * tracked or out of scope, a removed Knowledge) is returned as a column and decided here, so every row SQLite reads is
+ * a candidate this search pays for. One meter of `maxEdges` candidates serves the whole search.
+ *
+ * Shortest-path proof: `closed` counts a side's fully expanded levels, so every node within that distance of its start
+ * is in its map with the exact distance; μ is the least depth sum of a node both sides hold. A path of length μ is
+ * shortest once μ ≤ closed_from + closed_to + 1: a shorter path would have a node within both closed radii, held by
+ * both with exact depths, so μ would be at most its length. A side the budget cuts stops with its `closed` unchanged
+ * and the other side goes on, so the proof still holds. A side with every level expanded and nothing left to expand
+ * holds its whole component exactly: μ is then the distance, or there is no path. When the budget stops both sides
+ * first, the answer is partial: the path of length μ (real, not proven shortest) or none.
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
@@ -86,6 +109,7 @@ export class GraphPathSearch {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly scope: PathSearchScope,
+    private readonly budget: PathSearchBudget = PATH_SEARCH_BUDGET,
   ) {}
 
   public run(query: GraphPathQuery): GraphPathResult {
@@ -144,120 +168,127 @@ export class GraphPathSearch {
   }
 
   private search(fromId: string, toId: string): GraphPathResult {
-    const budget = PATH_SEARCH_BUDGET;
+    const budget = this.budget;
     const forward = newSide(fromId);
     const backward = newSide(toId);
-    let edgesFollowed = 0;
+    const meter: ReadMeter = { remaining: budget.maxEdges };
     let scanned = 0;
-    let budgetHit = false;
-    let exhausted = false;
-    let meeting: string | undefined = fromId === toId ? fromId : undefined;
-    const discovered = () => forward.reached.size + backward.reached.size - this.overlap(forward, backward);
-    // Level by level, always from the side with fewer nodes waiting (a project that holds every Session waits behind a file
-    // that only a few Sessions changed). A level is finished before the sides are compared again, so when no read was clipped
-    // the first meeting is on a shortest path; after a clipped read the path is real but may not be the shortest. A side that
-    // runs out of nodes without a clipped read proves there is no path, whatever the other side holds.
-    while (meeting === undefined && !budgetHit) {
-      const side = this.cheaperSide(forward, backward);
-      if (side === undefined) break;
+    let shared = fromId === toId ? 1 : 0;
+    let best: { node: string; length: number } | undefined = fromId === toId ? { node: fromId, length: 0 } : undefined;
+    const discovered = () => forward.reached.size + backward.reached.size - shared;
+    const proven = () => best !== undefined && best.length <= forward.closed + backward.closed + 1;
+    const partial = (): Completeness => ({
+      state: "partial",
+      reason: "work_budget",
+      unresumable: { window: "graph.pathSearch", examined: discovered(), limit: budget.maxNodes },
+    });
+    // Level by level, always from the side with fewer nodes waiting (a project that holds every Session waits behind a
+    // file that only a few Sessions changed); a side the budget cut stops and the other goes on. The choice of side does
+    // not enter the proof.
+    for (;;) {
+      if (proven()) return this.path(forward, backward, best!.node, discovered(), COMPLETE);
+      // A side with every level expanded and nothing left to expand holds its whole component with exact distances, so
+      // the best meeting is exact and no meeting means no path.
+      if (forward.frontier.length === 0 || backward.frontier.length === 0) {
+        if (best) return this.path(forward, backward, best.node, discovered(), COMPLETE);
+        return {
+          outcome: "graph_path",
+          found: false,
+          steps: [],
+          searchedNodes: discovered(),
+          reason: "在已記錄的關係中找不到連結這兩個節點的路徑。",
+          completeness: COMPLETE,
+        };
+      }
+      const side = this.cheaperSide([forward, backward].filter((candidate) => !candidate.cut));
+      if (!side) break;
       const other = side === forward ? backward : forward;
-      const level = side.frontier;
-      side.frontier = [];
-      let best: { node: string; length: number } | undefined;
-      for (const current of level) {
-        const expansion = this.expand(current, budget.maxNodes - discovered() + 1, () => {
-          const cost = this.projectSessionCount(current);
-          if (scanned + cost > budget.maxScannedSessions) return false;
-          scanned += cost;
-          return true;
-        });
-        if (expansion === undefined) {
-          budgetHit = true;
-          side.clipped = true;
+      const next: string[] = [];
+      for (const current of side.frontier) {
+        const reserve = this.scanCost(current);
+        if (scanned + reserve > budget.maxScannedSessions) {
+          side.cut = true;
           break;
         }
-        if (expansion.cut) side.clipped = true;
-        for (const { next, edge } of expansion.neighbours) {
-          if (side.reached.has(next)) continue;
-          const meetsOther = other.reached.has(next);
-          edgesFollowed += 1;
-          if (!meetsOther && (discovered() >= budget.maxNodes || edgesFollowed > budget.maxEdges)) {
-            budgetHit = true;
-            side.clipped = true;
-            break;
+        scanned += reserve;
+        const read = readBounded(this.candidates(current), {
+          accept: (candidate: Candidate) => candidate ?? undefined,
+          limit: Number.POSITIVE_INFINITY,
+          meter,
+        });
+        const depth = side.reached.get(current)!.depth + 1;
+        // Every candidate already read is looked at, even past the node limit: a meeting with a known node adds none.
+        for (const { next: node, edge } of read.items) {
+          if (side.reached.has(node)) continue;
+          const there = other.reached.get(node);
+          if (!there && discovered() >= budget.maxNodes) {
+            side.cut = true;
+            continue;
           }
-          side.reached.set(next, { previous: current, edge, depth: side.reached.get(current)!.depth + 1 });
-          if (meetsOther) {
-            const length = side.reached.get(next)!.depth + other.reached.get(next)!.depth;
-            if (best === undefined || length < best.length) best = { node: next, length };
-          } else {
-            side.frontier.push(next);
-          }
+          side.reached.set(node, { previous: current, edge, depth });
+          next.push(node);
+          if (!there) continue;
+          shared += 1;
+          if (best === undefined || depth + there.depth < best.length) best = { node, length: depth + there.depth };
+          if (proven()) return this.path(forward, backward, best.node, discovered(), COMPLETE);
         }
-        if (budgetHit && best === undefined) break;
+        if (read.state !== "ended") side.cut = true;
+        if (side.cut) break;
       }
-      if (best !== undefined) {
-        meeting = best.node;
-        budgetHit = false;
-      } else if (side.frontier.length === 0 && !side.clipped) {
-        // This side read every neighbour of everything it reached and never met the other: no path exists.
-        exhausted = true;
-        break;
-      }
+      if (side.cut) continue;
+      side.closed += 1;
+      side.frontier = next;
     }
-    if (meeting === undefined) {
-      const incomplete = budgetHit || !exhausted;
-      const completeness: Completeness = incomplete
-        ? {
-            state: "partial",
-            reason: "work_budget",
-            unresumable: { window: "graph.pathSearch", examined: discovered(), limit: budget.maxNodes },
-          }
-        : COMPLETE;
+    if (best) {
       return {
-        outcome: "graph_path",
-        found: false,
-        steps: [],
-        searchedNodes: discovered(),
-        reason: incomplete
-          ? "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。"
-          : "在已記錄的關係中找不到連結這兩個節點的路徑。",
-        completeness,
+        ...this.path(forward, backward, best.node, discovered(), partial()),
+        reason: "這條路徑存在，但搜尋在證明它最短之前就達到工作上限；可能有更短的路徑，請縮小專案範圍再查。",
       };
     }
+    return {
+      outcome: "graph_path",
+      found: false,
+      steps: [],
+      searchedNodes: discovered(),
+      reason:
+        "搜尋在讀完所有關係前就達到工作上限；沒有看到的關係可能連結這兩個節點，不能當成兩者沒有關係，請縮小專案範圍再查。",
+      completeness: partial(),
+    };
+  }
+
+  /** The path through `meeting`, which both sides reached: forward from `from`, then backward to `to`. */
+  private path(
+    forward: SearchSide,
+    backward: SearchSide,
+    meeting: string,
+    searchedNodes: number,
+    completeness: Completeness,
+  ): GraphPathResult {
     const steps: GraphPathStep[] = [];
-    for (let current = meeting; current !== fromId;) {
+    for (let current = meeting; forward.reached.get(current)!.depth > 0;) {
       const { previous, edge } = forward.reached.get(current)!;
       const from = this.node(previous)!;
       const to = this.node(current)!;
       steps.unshift({ from, to, edge, reason: stepReason(edge, from, to) });
       current = previous;
     }
-    for (let current = meeting; current !== toId;) {
+    for (let current = meeting; backward.reached.get(current)!.depth > 0;) {
       const { previous, edge } = backward.reached.get(current)!;
       const from = this.node(current)!;
       const to = this.node(previous)!;
       steps.push({ from, to, edge, reason: stepReason(edge, from, to) });
       current = previous;
     }
-    return { outcome: "graph_path", found: true, steps, searchedNodes: discovered(), completeness: COMPLETE };
-  }
-
-  private overlap(a: SearchSide, b: SearchSide): number {
-    let shared = 0;
-    for (const id of a.reached.keys()) if (b.reached.has(id)) shared += 1;
-    return shared;
+    return { outcome: "graph_path", found: true, steps, searchedNodes, completeness };
   }
 
   /** The side to expand next: the one whose waiting nodes will add the fewest new nodes (a project adds all its Sessions). */
-  private cheaperSide(a: SearchSide, b: SearchSide): SearchSide | undefined {
-    const weight = (side: SearchSide): number =>
-      side.frontier.length === 0
-        ? Number.POSITIVE_INFINITY
-        : side.frontier.reduce((sum, id) => sum + this.expansionSize(id), 0);
-    const [wa, wb] = [weight(a), weight(b)];
-    if (wa === Number.POSITIVE_INFINITY && wb === Number.POSITIVE_INFINITY) return undefined;
-    return wa <= wb ? a : b;
+  private cheaperSide(sides: SearchSide[]): SearchSide | undefined {
+    const weight = (side: SearchSide): number => side.frontier.reduce((sum, id) => sum + this.expansionSize(id), 0);
+    return sides.reduce<SearchSide | undefined>(
+      (cheapest, side) => (cheapest === undefined || weight(side) < weight(cheapest) ? side : cheapest),
+      undefined,
+    );
   }
 
   private expansionSize(nodeId: string): number {
@@ -396,7 +427,8 @@ export class GraphPathSearch {
       : undefined;
   }
 
-  private projectSessionCount(nodeId: string): number {
+  /** Session rows a node's expansion scans beyond its candidates: a file's Sessions are found by scanning its project. */
+  private scanCost(nodeId: string): number {
     const parsed = parseNodeId(nodeId);
     return parsed?.kind === "file" ? this.liveSessionCount(parsed.parts[0]!) : 0;
   }
@@ -413,34 +445,52 @@ export class GraphPathSearch {
     return count;
   }
 
+  /** A Session reached by a relation is a node when it is live and its project is tracked and in scope. */
+  private sessionNodeAllowed(row: {
+    voided_at: string | null;
+    project_id: string | null;
+    project_status: string | null;
+  }) {
+    return (
+      row.voided_at === null &&
+      row.project_status === "tracked" &&
+      (this.scopeProjectId === undefined || row.project_id === this.scopeProjectId)
+    );
+  }
+
   /**
-   * Neighbours of a node, concrete relations first and "project contains Session" last: a project touches every Session, so
-   * walking through it explains little. `reserveScan` is asked before a file's Sessions are scanned and says no when the
-   * scan budget is spent. `cap` bounds how many rows one expansion reads.
+   * The candidate relations of a node, read lazily, concrete relations first and "project contains Session" last: a
+   * project touches every Session, so walking through it explains little. Every row read is one candidate, a relation
+   * or null. Each statement reads its index range in index order with no LIMIT and no sort, so the rows the search
+   * pulls are the rows SQLite reads.
    */
-  private expand(id: string, cap: number, reserveScan: () => boolean): Expansion | undefined {
+  private *candidates(id: string): Generator<Candidate> {
     const parsed = parseNodeId(id);
-    if (!parsed) return { neighbours: [], cut: false };
-    const concrete: Neighbour[] = [];
-    const contains: Neighbour[] = [];
-    let cut = false;
-    const limit = Math.max(cap, 1) + 1;
-    const clip = <T>(rows: T[]): T[] => {
-      if (rows.length > limit - 1) cut = true;
-      return rows.slice(0, limit - 1);
-    };
-    const scope = this.scopeSql();
+    if (!parsed) return;
     if (parsed.kind === "project") {
       const projectId = parsed.parts[0]!;
-      const sessions = this.db
+      // Knowledge of the project that no live Session holds (a live Session's Knowledge is reached through it).
+      for (const row of this.db
         .prepare(
-          `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
-           WHERE s.project_id = ? AND s.voided_at IS NULL AND ${scope.sql}
-           ORDER BY s.completed_at DESC, s.id DESC LIMIT ?`,
+          `SELECT k.id, s.voided_at AS session_voided_at, s.id AS session_found FROM knowledge k
+             LEFT JOIN sessions s ON s.id = k.session_id
+            WHERE k.project_id = ? AND k.status = 'active'
+            ORDER BY k.updated_at DESC, k.id DESC`,
         )
-        .all(projectId, ...scope.parameters, limit) as Array<{ id: string }>;
-      for (const row of clip(sessions)) {
-        contains.push({
+        .iterate(projectId) as Iterable<{
+        id: string;
+        session_voided_at: string | null;
+        session_found: string | null;
+      }>) {
+        yield row.session_found === null || row.session_voided_at !== null ? this.knowledgeEdge(row.id, id) : null;
+      }
+      for (const row of this.db
+        .prepare(
+          `SELECT s.id FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
+            ORDER BY s.completed_at DESC, s.id DESC`,
+        )
+        .iterate(projectId) as Iterable<{ id: string }>) {
+        yield {
           next: `session:${row.id}`,
           edge: recorded({
             id: `contains:${projectId}:${row.id}`,
@@ -448,74 +498,63 @@ export class GraphPathSearch {
             to: `session:${row.id}`,
             kind: "contains",
           }),
-        });
+        };
       }
-      const rows = this.db
-        .prepare(
-          `SELECT k.id FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE k.project_id = ? AND k.status = 'active' AND ${scope.sql}
-             AND (k.session_id IS NULL OR NOT EXISTS (
-               SELECT 1 FROM sessions s WHERE s.id = k.session_id AND s.voided_at IS NULL))
-           ORDER BY k.updated_at DESC, k.id DESC LIMIT ?`,
-        )
-        .all(projectId, ...scope.parameters, limit) as Array<{ id: string }>;
-      for (const row of clip(rows)) {
-        concrete.push(this.knowledgeEdge(row.id, id));
-      }
-    } else if (parsed.kind === "session") {
+      return;
+    }
+    if (parsed.kind === "session") {
       const session = this.session(parsed.parts[0]!);
-      if (!session) return { neighbours: [], cut: false };
+      if (!session) return;
       for (const file of session.changedFiles) {
         const fileId = `file:${session.projectId}:${file}`;
-        concrete.push({
+        yield {
           next: fileId,
           edge: recorded({ id: `changed-file:${session.id}:${file}`, from: id, to: fileId, kind: "changed_file" }),
-        });
+        };
       }
-      const knowledge = this.db
-        .prepare(
-          `SELECT k.id FROM knowledge k WHERE k.session_id = ? AND k.status = 'active'
-           ORDER BY k.updated_at DESC, k.id DESC LIMIT ?`,
-        )
-        .all(session.id, limit) as Array<{ id: string }>;
-      for (const row of clip(knowledge)) concrete.push(this.knowledgeEdge(row.id, id));
-      const evidence = this.db
-        .prepare(
-          `SELECT e.id FROM evidence e WHERE e.session_id = ? AND e.voided_at IS NULL
-           ORDER BY e.captured_at ASC, e.id ASC LIMIT ?`,
-        )
-        .all(session.id, limit) as Array<{ id: string }>;
-      for (const row of clip(evidence)) {
-        concrete.push({
-          next: `evidence:${row.id}`,
-          edge: recorded({
-            id: `has-evidence:${session.id}:${row.id}`,
-            from: id,
-            to: `evidence:${row.id}`,
-            kind: "has_evidence",
-          }),
-        });
+      for (const row of this.db
+        .prepare("SELECT k.id, k.status FROM knowledge k WHERE k.session_id = ? ORDER BY k.updated_at DESC")
+        .iterate(session.id) as Iterable<{ id: string; status: string }>) {
+        yield row.status === "active" ? this.knowledgeEdge(row.id, id) : null;
       }
-      const links = this.db
-        .prepare(
-          `SELECT l.session_id, l.related_session_id FROM session_links l
-           WHERE (l.session_id = ? OR l.related_session_id = ?) AND ${LIVE_LINK_SQL("l")} LIMIT ?`,
-        )
-        .all(session.id, session.id, limit) as Array<{ session_id: string; related_session_id: string }>;
-      for (const link of clip(links)) {
-        const otherId = link.session_id === session.id ? link.related_session_id : link.session_id;
-        if (this.node(`session:${otherId}`) === undefined) continue;
-        concrete.push({
-          next: `session:${otherId}`,
-          edge: recorded({
-            id: `session_link:${link.session_id}:${link.related_session_id}`,
-            from: `session:${link.related_session_id}`,
-            to: `session:${link.session_id}`,
-            kind: "session_link",
-          }),
-        });
+      for (const row of this.db
+        .prepare("SELECT e.id, e.voided_at FROM evidence e WHERE e.session_id = ? ORDER BY e.captured_at ASC")
+        .iterate(session.id) as Iterable<{ id: string; voided_at: string | null }>) {
+        yield row.voided_at === null
+          ? {
+              next: `evidence:${row.id}`,
+              edge: recorded({
+                id: `has-evidence:${session.id}:${row.id}`,
+                from: id,
+                to: `evidence:${row.id}`,
+                kind: "has_evidence",
+              }),
+            }
+          : null;
       }
-      contains.push({
+      const links = linkCandidates(this.db, session.id, 0);
+      try {
+        for (let row = links.next(); !row.done; row = links.next()) {
+          const link = row.value;
+          if (link.other_id === null || !this.sessionNodeAllowed(link)) {
+            yield null;
+            continue;
+          }
+          const [made, to] = link.direction === 0 ? [session.id, link.other_id] : [link.other_id, session.id];
+          yield {
+            next: `session:${link.other_id}`,
+            edge: recorded({
+              id: `session_link:${made}:${to}`,
+              from: `session:${to}`,
+              to: `session:${made}`,
+              kind: "session_link",
+            }),
+          };
+        }
+      } finally {
+        links.return?.();
+      }
+      yield {
         next: `project:${session.projectId}`,
         edge: recorded({
           id: `contains:${session.projectId}:${session.id}`,
@@ -523,20 +562,20 @@ export class GraphPathSearch {
           to: id,
           kind: "contains",
         }),
-      });
-    } else if (parsed.kind === "file") {
-      if (!reserveScan()) return undefined;
+      };
+      return;
+    }
+    if (parsed.kind === "file") {
       const [projectId, path] = parsed.parts as [string, string];
-      const rows = this.db
+      for (const row of this.db
         .prepare(
-          `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
-           WHERE s.project_id = ? AND s.voided_at IS NULL AND ${scope.sql}
-             AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?)
-           ORDER BY s.completed_at DESC, s.id DESC LIMIT ?`,
+          `SELECT s.id FROM sessions s
+            WHERE s.project_id = ? AND s.voided_at IS NULL
+              AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?)
+            ORDER BY s.completed_at DESC, s.id DESC`,
         )
-        .all(projectId, ...scope.parameters, path, limit) as Array<{ id: string }>;
-      for (const row of clip(rows)) {
-        concrete.push({
+        .iterate(projectId, path) as Iterable<{ id: string }>) {
+        yield {
           next: `session:${row.id}`,
           edge: recorded({
             id: `changed-file:${row.id}:${path}`,
@@ -544,41 +583,48 @@ export class GraphPathSearch {
             to: id,
             kind: "changed_file",
           }),
-        });
+        };
       }
-    } else if (parsed.kind === "knowledge") {
-      const node = this.node(id);
-      if (node) {
-        const parentId = this.parentOfKnowledge(node);
-        concrete.push({
-          next: parentId,
-          edge: recorded({
-            id: `has-knowledge:${parentId}:${parsed.parts[0]}`,
-            from: parentId,
-            to: id,
-            kind: "has_knowledge",
-          }),
-        });
-      }
-    } else {
-      const node = this.node(id);
-      if (node?.sessionId) {
-        concrete.push({
-          next: `session:${node.sessionId}`,
-          edge: recorded({
-            id: `has-evidence:${node.sessionId}:${parsed.parts[0]}`,
-            from: `session:${node.sessionId}`,
-            to: id,
-            kind: "has_evidence",
-          }),
-        });
-      }
+      return;
     }
-    return { neighbours: [...concrete, ...contains], cut };
+    if (parsed.kind === "knowledge") {
+      const node = this.node(id);
+      if (!node) return;
+      const parentId = this.parentOfKnowledge(parsed.parts[0]!, node);
+      yield {
+        next: parentId,
+        edge: recorded({
+          id: `has-knowledge:${parentId}:${parsed.parts[0]}`,
+          from: parentId,
+          to: id,
+          kind: "has_knowledge",
+        }),
+      };
+      return;
+    }
+    const node = this.node(id);
+    if (node?.sessionId) {
+      yield {
+        next: `session:${node.sessionId}`,
+        edge: recorded({
+          id: `has-evidence:${node.sessionId}:${parsed.parts[0]}`,
+          from: `session:${node.sessionId}`,
+          to: id,
+          kind: "has_evidence",
+        }),
+      };
+    }
   }
 
-  private parentOfKnowledge(node: GraphNode): string {
-    return node.sessionId && this.node(`session:${node.sessionId}`)
+  /** A Knowledge item's parent: its Session when that Session is a live node here, its project otherwise. */
+  private parentOfKnowledge(knowledgeId: string, node: GraphNode): string {
+    const row = this.db
+      .prepare(
+        `SELECT s.voided_at, s.project_id, p.status AS project_status FROM knowledge k
+           JOIN sessions s ON s.id = k.session_id JOIN projects p ON p.id = s.project_id WHERE k.id = ?`,
+      )
+      .get(knowledgeId) as { voided_at: string | null; project_id: string; project_status: string } | undefined;
+    return node.sessionId && row && this.sessionNodeAllowed(row)
       ? `session:${node.sessionId}`
       : `project:${node.projectId}`;
   }

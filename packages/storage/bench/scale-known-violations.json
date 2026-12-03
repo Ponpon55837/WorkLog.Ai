@@ -57,12 +57,6 @@
       "phase": 2,
       "issue": "#649",
       "note": "Path search loads the whole graph; root fix in Phase 2"
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#649",
-      "note": "Path search loads the whole graph (P1-4); root fix in Phase 2"
     }
   ],
   "fileHistory (hot file)": [

@@ -145,6 +145,7 @@ watch(
               </span>
             </li>
           </ol>
+          <p v-if="graphPath.found && graphPath.reason" class="node-panel__empty">{{ graphPath.reason }}</p>
         </template>
       </section>
 

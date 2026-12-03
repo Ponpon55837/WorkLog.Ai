@@ -174,7 +174,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "Recorded relations are walked from SQL within PATH_SEARCH_BUDGET (graph-path-search.ts); the derived-edge mode still reads the bounded graph (200 Sessions per project). A `found: false` answer carries `completeness` partial when a budget ran out.",
+      "Recorded relations are walked from SQL within PATH_SEARCH_BUDGET (graph-path-search.ts), where maxEdges counts candidate relations read, valid or not, on one meter for the whole search; the derived-edge mode still reads the bounded graph (200 Sessions per project). An answer the search did not prove (no path, or a path not proven shortest) carries `completeness` partial.",
   },
   {
     id: "candidates.existingTitles",

@@ -111,8 +111,7 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/review-f2-shortest-path.test.ts",
+    "file": "tests/redesign/fixed/review-f2-shortest-path.test.ts",
     "name": "review F2: finds the 2-step path behind 600 links to voided Sessions",
     "regression": true
   },
