@@ -89,3 +89,61 @@ export function budgetViolation(
   if (totals.bytes > allowedBytes) violation.bytes = { used: totals.bytes, allowed: allowedBytes };
   return violation.rows || violation.bytes ? violation : undefined;
 }
+
+/**
+ * Plan steps no index bounds (the read probe's `unbounded`) that a budget path may run, each with why its work stays
+ * bounded or which phase removes it. Any other such step on a budget path fails the read-budget test, and an entry no
+ * path uses fails it too.
+ *
+ * @internal test-only
+ */
+export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegExp; reason: string }> = [
+  {
+    step: "SCAN change_revisions",
+    sql: /^SELECT database_id AS databaseId FROM change_revisions LIMIT 1$/,
+    reason: "change_revisions holds one row (CHECK singleton = 1): the database id a cursor binds.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /^SELECT id FROM projects WHERE status = 'tracked' ORDER BY id$/,
+    reason:
+      "One row per registered project: the partition list of an all-projects merge, the dimension its budget counts.",
+  },
+  {
+    step: "SCAN projects",
+    sql: /^SELECT \* FROM projects ORDER BY updated_at DESC, name ASC$/,
+    reason: "One row per registered project: the timeline's project list, the dimension its budget counts.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /^SELECT \* FROM projects ORDER BY updated_at DESC, name ASC$/,
+    reason: "Sorts the project list above.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
+    reason:
+      "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; the probe counts the sorted rows (`sortedRows`) against the budget.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /^SELECT \* FROM raw_snapshots WHERE session_id = \? ORDER BY captured_at ASC$/,
+    reason: "The raw snapshots of one Session, every one of which the detail returns.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /^SELECT l\.session_id, l\.relation, s\.id AS other_id, .* FROM session_links l /,
+    reason: "The links of one Session, every one of which the detail returns.",
+  },
+  {
+    step: "SCAN a",
+    sql: /^SELECT DISTINCT a\.agent_client AS agent_client FROM agent_read_audit a /,
+    reason:
+      "Known unbounded read (Phase 3, counters): the Agent filter options read every audit row for its distinct clients. Returned rows stay one per client, so the scale gates do not see it; the 1.8.0 notes list it.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR DISTINCT",
+    sql: /^SELECT DISTINCT a\.agent_client AS agent_client FROM agent_read_audit a /,
+    reason: "The same read as above.",
+  },
+];

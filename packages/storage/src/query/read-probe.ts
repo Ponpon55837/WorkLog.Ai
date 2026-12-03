@@ -7,6 +7,8 @@ export interface ReadProbeSqlTotals {
   sortedRows: number;
   bytes: number;
   ms: number;
+  /** Plan steps of this read that no index bounds (see `UNBOUNDED_STEP`); empty when every step walks an index. */
+  unboundedSteps: string[];
 }
 
 export interface ReadProbeTotals {
@@ -16,6 +18,8 @@ export interface ReadProbeTotals {
   rows: number;
   sortedRows: number;
   bytes: number;
+  /** Reads whose plan has a step no index bounds, with those steps: the rows they return can hide the rows they read. */
+  unbounded: Array<{ sql: string; steps: string[] }>;
   bySql: Map<string, ReadProbeSqlTotals>;
 }
 
@@ -26,6 +30,13 @@ const PAGE_CLAUSE = /\sLIMIT\s+(\?\d*|\d+)(?:\s+OFFSET\s+(\?\d*|\d+))?\s*;?\s*$/
  * "RIGHT PART OF" or "LAST n TERMS OF" and still stops at the LIMIT, so it is not counted.
  */
 const FULL_SORT = /^USE TEMP B-TREE FOR ORDER BY$/;
+/**
+ * Plan steps whose work no index bounds: a table scan without an index (`SCAN t`, not `SCAN t USING INDEX ...`, a
+ * virtual table such as `json_each` over a bound argument, or a subquery's own rows), and a temporary B-tree for GROUP
+ * BY, DISTINCT or a full ORDER BY. The tie sorts ("RIGHT PART OF", "LAST n TERMS OF") stop at the LIMIT and are not
+ * listed. A read's returned rows say nothing about such a step, so it is listed by plan.
+ */
+const UNBOUNDED_STEP = /^(SCAN \w+(?: AS \w+)?|USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY))$/;
 
 let probeActive = false;
 
@@ -64,6 +75,12 @@ function sortedPageCounter(
   };
 }
 
+/** The plan steps of a read that no index bounds, read once per statement text. */
+function unboundedStepsOf(prepare: (sql: string) => StatementSync, sql: string): string[] {
+  const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>;
+  return plan.map((step) => step.detail).filter((detail) => UNBOUNDED_STEP.test(detail));
+}
+
 function wrapStatement(
   statement: StatementSync,
   sql: string,
@@ -73,11 +90,12 @@ function wrapStatement(
 ): StatementSync {
   const key = sql.replace(/\s+/g, " ").trim();
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
+  let planRead = false;
   const entry = (): ReadProbeSqlTotals | undefined => {
     if (!live()) return undefined;
     let found = totals.bySql.get(key);
     if (!found) {
-      found = { executions: 0, rows: 0, sortedRows: 0, bytes: 0, ms: 0 };
+      found = { executions: 0, rows: 0, sortedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
       totals.bySql.set(key, found);
     }
     return found;
@@ -89,9 +107,17 @@ function wrapStatement(
     const { matches } = sorted.counter.get(...counted) as { matches: number };
     return Math.max(0, matches - returned);
   };
-  const record = (rows: readonly unknown[], started: number, args: readonly unknown[]): void => {
+  const record = (rows: readonly unknown[], started: number, args: readonly unknown[], read = true): void => {
     const sqlTotals = entry();
     if (!sqlTotals) return;
+    if (read && !planRead) {
+      planRead = true;
+      const steps = unboundedStepsOf(prepare, sql);
+      if (steps.length > 0 && sqlTotals.unboundedSteps.length === 0) {
+        sqlTotals.unboundedSteps = steps;
+        totals.unbounded.push({ sql: key, steps });
+      }
+    }
     let bytes = 0;
     for (const row of rows) bytes += rowBytes(row);
     const ms = performance.now() - started;
@@ -142,7 +168,7 @@ function wrapStatement(
         return (...args: never[]) => {
           const started = performance.now();
           const result = target.run(...args);
-          record([], started, []);
+          record([], started, [], false);
           return result;
         };
       }
@@ -162,6 +188,7 @@ export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; to
     rows: 0,
     sortedRows: 0,
     bytes: 0,
+    unbounded: [],
     bySql: new Map(),
   };
   const hadOwnPrepare = Object.prototype.hasOwnProperty.call(db, "prepare");

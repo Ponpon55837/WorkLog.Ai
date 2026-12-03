@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { READ_BUDGETS, budgetViolation, type ReadPathName } from "../../packages/storage/src/query/read-budget.js";
+import {
+  READ_BUDGETS,
+  UNBOUNDED_PLAN_ALLOWANCES,
+  budgetViolation,
+  type ReadPathName,
+} from "../../packages/storage/src/query/read-budget.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
@@ -49,6 +54,28 @@ describe("read budgets", () => {
         ).toBeUndefined();
       }
     }
+  });
+
+  it("runs no plan step that no index bounds unless it is allowed with a reason", () => {
+    const fixture = createReadBudgetFixture(SMALL_HISTORY);
+    fixtures.push(fixture);
+    const used = new Set<number>();
+    const unexplained: string[] = [];
+    for (const path of READ_BUDGET_PATHS) {
+      const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
+      for (const read of totals.unbounded) {
+        for (const step of read.steps) {
+          const allowed = UNBOUNDED_PLAN_ALLOWANCES.findIndex(
+            (allowance) => allowance.step === step && allowance.sql.test(read.sql),
+          );
+          if (allowed === -1) unexplained.push(`${path.name}: ${step} in ${read.sql}`);
+          else used.add(allowed);
+        }
+      }
+    }
+    expect(unexplained).toEqual([]);
+    const unused = UNBOUNDED_PLAN_ALLOWANCES.filter((_, index) => !used.has(index)).map((entry) => entry.step);
+    expect(unused, "allowances no budget path uses").toEqual([]);
   });
 
   it("does not read more rows when the history is ten times larger", () => {

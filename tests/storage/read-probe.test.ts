@@ -109,6 +109,33 @@ describe("read probe", () => {
     expect(totals.rows).toBe(25 + 5 + 5 + 50);
   });
 
+  it("lists the plan steps no index bounds, even when a read returns few rows", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT, client TEXT, at TEXT)");
+    db.exec("CREATE INDEX k_project_at ON k (project, at DESC, id DESC)");
+    const insert = db.prepare("INSERT INTO k (project, client, at) VALUES (?, ?, ?)");
+    for (let index = 0; index < 50; index += 1) insert.run("a", index % 2 ? "x" : "y", `t${100 + index}`);
+    const distinct = "SELECT DISTINCT client FROM k ORDER BY client";
+    const grouped = "SELECT client, COUNT(*) AS n FROM k GROUP BY client";
+    const sought = "SELECT id FROM k WHERE project = ? ORDER BY at DESC, id DESC LIMIT 5";
+    const tieSorted = "SELECT id FROM k WHERE project = ? ORDER BY at DESC, id ASC LIMIT 5";
+    const listed = "SELECT value FROM json_each(?)";
+    const { totals } = withReadProbe(db, () => {
+      db.prepare(distinct).all();
+      db.prepare(grouped).all();
+      db.prepare(sought).all("a");
+      db.prepare(tieSorted).all("a");
+      db.prepare(listed).all("[1,2]");
+      db.prepare("UPDATE k SET client = client WHERE id = 1").run();
+    });
+    expect(totals.unbounded).toEqual([
+      { sql: distinct, steps: ["SCAN k", "USE TEMP B-TREE FOR DISTINCT"] },
+      { sql: grouped, steps: ["SCAN k", "USE TEMP B-TREE FOR GROUP BY"] },
+    ]);
+    expect(totals.bySql.get(sought)?.unboundedSteps).toEqual([]);
+  });
+
   it("cannot see a statement prepared before the probe started", () => {
     const db = setup();
     const early = db.prepare("SELECT id FROM t");
