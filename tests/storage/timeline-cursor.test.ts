@@ -223,7 +223,9 @@ describe("timeline stream (timeline.stream)", () => {
       expect(server).toMatchObject({ timeZone: "Asia/Taipei" });
       expect(server).toEqual(taipei);
     } finally {
-      process.env.TZ = previous;
+      // Assigning undefined would store the string "undefined", an unknown zone for every later test.
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
     }
     expect(utc).toMatchObject({ timeZone: "UTC" });
     if (utc.outcome !== "timeline" || taipei.outcome !== "timeline") throw new Error("Expected timelines.");

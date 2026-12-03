@@ -351,12 +351,11 @@ interface SupplementSourceRead {
   related: SupplementLinkRead;
 }
 
-/** The supplement reads of one context, done before it is fitted, and its completeness before them. */
+/** The supplement reads of one context, done before it is fitted. */
 interface SupplementRead {
   reads: SupplementSourceRead[];
   appliedBySession: Map<string, string[]>;
   appliedKnowledge: Map<string, KnowledgeRecord>;
-  before: Completeness;
 }
 
 /** The context's `context.supplementLinks` partial when any read was cut: links decided against the meters' sizes. */
@@ -1291,8 +1290,8 @@ export class ContextRecallService {
       hasPathPointers
         ? dropRecentKnowledgeIds() || trimRelevantBesidesKnowledge() || dropPathEntry() || trimRelevantKnowledge()
         : trimRelevant();
-    // The supplement link reads (at most 18 rows) run before the fit, so a cut read's partial completeness is part of
-    // the text the fit measures. After the fit it can only shrink: it is dropped or recounted over fewer sources.
+    // The supplement link reads run before the fit, and nothing they decide depends on it (see readSupplementSources):
+    // a cut read's partial completeness is part of the text the fit measures, and stays as it is.
     const supplementRead = context.relevant ? this.readSupplementSources(context) : undefined;
     let trimmed = false;
     while (
@@ -1612,11 +1611,18 @@ export class ContextRecallService {
 
   /**
    * The reads behind the supplements, done before the context is fitted: the source Sessions (the first live Session
-   * hits), their applied Knowledge and, per source, its parents and related Sessions. Each link read decides at most
-   * its own limit of new items (decision 9), the most a source can use (`CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE`), so at
-   * most 3 × ((2 + 1) + (2 + 1)) = 18 rows. Its meter is that limit plus one row for each Session id already shown,
-   * which it passes over at most once per range. When a read is cut short by links it may not use (voided, untracked),
-   * the context's completeness says so from here on; `contextSupplementsFor` keeps or recounts it after the fit.
+   * hits), their applied Knowledge and, per source, its parents and related Sessions. Nothing a read decides depends
+   * on the fit:
+   *
+   * - Each link read's limit is `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE`, whatever the other reads found.
+   * - The ids whose exclusion the fit can change are known before reading: every Session id of a Session section,
+   *   shown or omitted. A read keeps such candidates but does not count them toward its limit, and the same holds for
+   *   the candidates of the reads before it (an earlier source may take them). Its meter is the limit plus one row per
+   *   such id and range (rule form 2: rows the caller can name before reading).
+   *
+   * So after the fit, filtering by the final exclusions leaves each read at least its limit of usable candidates, or
+   * all there are, or the read was cut. A cut (the meter ran out first) puts `context.supplementLinks` into the
+   * completeness here, whichever sources the fit keeps: the fit measures the final text.
    */
   private readSupplementSources(context: ContextResult): SupplementRead {
     const relevant = context.relevant!;
@@ -1624,58 +1630,60 @@ export class ContextRecallService {
       const record = this.store.getSessionById(hit.id);
       return record && !record.voided ? [record] : [];
     });
-    const { excludedIds, excludedSessionIds } = this.supplementExclusions(context);
+    const named = this.undecidedSessionIds(context);
     const appliedBySession =
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map((record) => record.id))
         : new Map<string, string[]>();
     const appliedKnowledge = this.store.getKnowledgeWithTrustMany([...new Set([...appliedBySession.values()].flat())]);
-    const readLinks = (sourceSessionId: string, read: "parents" | "related", limit: number): SupplementLinkRead => {
-      if (limit <= 0) return { items: [], cut: false, examined: 0, limit: 0 };
-      const meter: ReadMeter = { remaining: limit + excludedSessionIds.size * LINK_READ_RANGES[read] };
+    const limit = CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE;
+    const readLinks = (sourceSessionId: string, read: "parents" | "related"): SupplementLinkRead => {
+      const meter: ReadMeter = { remaining: limit + named.size * LINK_READ_RANGES[read] };
       const budget = meter.remaining;
+      const counts = (item: LinkSupplement): boolean => !named.has(item.id);
       const result = readBounded(linkCandidates(this.db, read, sourceSessionId, 0), {
-        accept: (row) => {
-          const item = supplementLink(row, sourceSessionId);
-          return item && !excludedIds.has(item.id) ? item : undefined;
-        },
+        accept: (row) => supplementLink(row, sourceSessionId),
         limit,
         meter,
+        counts,
       });
-      // Cut: the meter ran out before the read found its limit of usable links.
-      const cut = result.state !== "ended" && result.items.length < limit;
+      // Cut: the meter ran out before the read found its limit of candidates no fit outcome can exclude.
+      const cut = result.state !== "ended" && result.items.filter(counts).length < limit;
+      for (const item of result.items) named.add(item.id);
       return { items: result.items, cut, examined: budget - meter.remaining, limit: budget };
     };
-    const reads = sources.map((record): SupplementSourceRead => {
-      const knowledge = this.appliedKnowledgeOf(record, appliedBySession, appliedKnowledge, excludedIds);
-      const parents = readLinks(record.id, "parents", CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE);
-      const related = readLinks(
-        record.id,
-        "related",
-        CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE - parents.items.length - Math.min(knowledge.length, 1),
-      );
-      return { record, parents, related };
-    });
-    const read: SupplementRead = { reads, appliedBySession, appliedKnowledge, before: context.completeness };
+    const reads = sources.map((record): SupplementSourceRead => ({
+      record,
+      parents: readLinks(record.id, "parents"),
+      related: readLinks(record.id, "related"),
+    }));
     const marker = supplementLinksMarker(reads);
-    if (marker) context.completeness = combineCompleteness(read.before, [marker]);
-    return read;
+    if (marker) context.completeness = combineCompleteness(context.completeness, [marker]);
+    return { reads, appliedBySession, appliedKnowledge };
   }
 
-  /** The ids a supplement may not repeat, and those of them a link read can meet: Session ids only. */
-  private supplementExclusions(context: ContextResult): { excludedIds: Set<string>; excludedSessionIds: Set<string> } {
+  /** Every Session id of a Session section, shown or omitted: the ids whose exclusion the fit can still change. */
+  private undecidedSessionIds(context: ContextResult): Set<string> {
+    const ids = new Set([
+      ...(context.relevant?.sessions ?? []).map((session) => session.id),
+      ...context.recentSessions.map((session) => session.id),
+      ...context.recentDecisions.map((decision) => decision.sessionId),
+    ]);
+    for (const [id, section] of omittedIdsByContext.get(context) ?? []) {
+      if (SESSION_SECTIONS.has(section)) ids.add(id);
+    }
+    return ids;
+  }
+
+  /** The ids a supplement may not repeat: everything the fitted context shows or lists as omitted. */
+  private supplementExclusions(context: ContextResult): Set<string> {
     const relevant = context.relevant!;
     const excludedIds = new Set([
       ...relevant.sessions.map((session) => session.id),
       ...relevant.knowledge.map((knowledge) => knowledge.id),
     ]);
-    // A Knowledge id is never a link endpoint.
-    const excludedSessionIds = new Set(relevant.sessions.map((session) => session.id));
-    for (const [id, section] of omittedIdsByContext.get(context) ?? []) {
-      excludedIds.add(id);
-      if (SESSION_SECTIONS.has(section)) excludedSessionIds.add(id);
-    }
-    return { excludedIds, excludedSessionIds };
+    for (const id of (omittedIdsByContext.get(context) ?? new Map<string, string>()).keys()) excludedIds.add(id);
+    return excludedIds;
   }
 
   private appliedKnowledgeOf(
@@ -1703,16 +1711,14 @@ export class ContextRecallService {
   }
 
   /**
-   * The supplements of the fitted context, chosen from the reads done before the fit. A link read counts as cut only
-   * when it was cut short and a source still shown needed more of its kind than it found; the completeness is set
-   * again from those reads alone, so it is the same text as before the fit or shorter.
+   * The supplements of the fitted context, chosen from the reads done before the fit with the final exclusions. The
+   * completeness was set by the reads and does not change here.
    */
   private contextSupplementsFor(context: ContextResult, read: SupplementRead): ContextSupplementIndicator[] {
     const relevant = context.relevant!;
     const shown = new Set(relevant.sessions.slice(0, CONTEXT_SUPPLEMENT_SOURCE_LIMIT).map((hit) => hit.id));
-    const { excludedIds } = this.supplementExclusions(context);
+    const excludedIds = this.supplementExclusions(context);
     const supplements: ContextSupplementIndicator[] = [];
-    const used: SupplementSourceRead[] = [];
     for (const source of read.reads) {
       if (!shown.has(source.record.id)) continue;
       const slots = Math.min(CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE, CONTEXT_SUPPLEMENT_LIMIT - supplements.length);
@@ -1728,12 +1734,6 @@ export class ContextRecallService {
       const related = source.related.items
         .filter((item) => !excludedIds.has(item.id))
         .slice(0, Math.max(relatedWanted, 0));
-      // A cut read counts while its source still wanted more of its kind than it found.
-      used.push({
-        ...source,
-        parents: { ...source.parents, cut: source.parents.cut && parents.length < slots },
-        related: { ...source.related, cut: source.related.cut && related.length < relatedWanted },
-      });
       // Parents first, then one applied Knowledge, then related Sessions in the slots left, then the other Knowledge.
       const orderedCandidates = [
         ...parents,
@@ -1750,9 +1750,6 @@ export class ContextRecallService {
         sourceCount += 1;
       }
     }
-    const marker = supplementLinksMarker(used);
-    context.completeness = marker ? combineCompleteness(read.before, [marker]) : read.before;
-
     // Appended last, so the fitting loop drops them first.
     const budgetOmitted = budgetOmittedRecentByContext.get(context);
     let inferredCount = 0;

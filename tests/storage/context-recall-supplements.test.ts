@@ -139,6 +139,68 @@ function expectDirectListsKeepRecallOrder(
   expect(relevant.knowledge.map((hit) => hit.id)).toEqual(knowledgeRecallIds.slice(0, relevant.knowledge.length));
 }
 
+/** Every Session id of a Session section of the context, shown or listed as omitted: the reads' allowance. */
+function undecidedSessionIds(context: ContextResult): Set<string> {
+  const omitted = (context.omitted ?? []).filter((omission) =>
+    ["relevant.sessions", "recentSessions", "recentDecisions"].includes(omission.section),
+  );
+  if (omitted.some((omission) => omission.moreIds)) throw new Error("Expected every omitted Session id to be listed.");
+  return new Set([
+    ...context.relevant!.sessions.map((session) => session.id),
+    ...context.recentSessions.map((session) => session.id),
+    ...context.recentDecisions.map((decision) => decision.sessionId),
+    ...omitted.flatMap((omission) => omission.ids ?? []),
+  ]);
+}
+
+/**
+ * A source Session linked first to `linked`, then to two older Sessions, in a project whose twelve most recent Sessions
+ * are eleven long fillers and `linked`, the oldest of them. The context is over its budget before the fit, so the fit's
+ * first step moves `linked` from recentSessions to the omitted list: it becomes excluded only after the fit.
+ */
+function sourceWithCrowdedLink(store: WorkIntelligenceStore, root: string, linkedAs: "parent" | "related") {
+  const linked = finalizeSession(store, root, "m1-linked", "Workshop shelf inventory", "Counted fictional shelves.", {
+    completedAt: "2030-02-01T00:00:00.000Z",
+  });
+  const older = [0, 1].map(
+    (index) =>
+      finalizeSession(store, root, `m1-older-${index}`, `Archive drawer note ${index}`, "A fictional drawer.", {
+        completedAt: `2030-01-0${index + 1}T00:00:00.000Z`,
+      }).id,
+  );
+  const source = finalizeSession(
+    store,
+    root,
+    "m1-source",
+    "Quartz relay alignment task",
+    "The quartz relay alignment task passed.",
+    {
+      completedAt: "2030-01-05T00:00:00.000Z",
+      ...(linkedAs === "parent"
+        ? { parentSessionId: linked.id, relatedSessionIds: older }
+        : { relatedSessionIds: [linked.id, ...older] }),
+    },
+  );
+  for (let index = 0; index < 11; index += 1) {
+    finalizeSession(store, root, `m1-filler-${index}`, `Filler ${index} ${LONG_TITLE}`, "A fictional filler.", {
+      decisions: [LONG_DECISION, LONG_DECISION],
+      completedAt: `2030-03-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+    });
+  }
+  return { linked: linked.id, older, source: source.id };
+}
+
+/**
+ * The Session supplements the context chose, in order: those shown, then those the budget left out (listed under
+ * `relevant.supplements`; the fit drops supplements from the end).
+ */
+function chosenSessionSupplements(context: ContextResult): string[] {
+  const shown = (context.relevant!.supplements ?? []).filter((item) => item.type === "session").map((item) => item.id);
+  const left = context.omitted?.find((omission) => omission.section === "relevant.supplements");
+  if (left?.moreIds) throw new Error("Expected every left-out supplement to be listed.");
+  return [...shown, ...(left?.ids ?? [])];
+}
+
 describe("task-aware context supplements", () => {
   it("adds compact one-hop related Session and applied Knowledge pointers with trust flags", () => {
     const { root, store } = createTrackedProject();
@@ -491,6 +553,93 @@ describe("task-aware context supplements", () => {
     expect(JSON.stringify(context)).not.toContain("supplements");
   });
 
+  it("keeps reading related links past a Session the fit then omits from recentSessions (review M1, case 1)", () => {
+    const { root, store } = createTrackedProject();
+    const { linked, older, source } = sourceWithCrowdedLink(store, root, "related");
+    const context = contextFor(store, root, "quartz relay alignment");
+    expect(context.relevant!.sessions.map((hit) => hit.id)).toContain(source);
+    expect(context.recentSessions.map((session) => session.id)).not.toContain(linked);
+    expect(JSON.stringify(context.omitted)).toContain("recentSessions");
+    // A read after the fit passes over `linked` (now omitted) and takes the next two related links.
+    expect(chosenSessionSupplements(context)).toEqual(older);
+    expect(context.completeness).toEqual({ state: "complete" });
+  });
+
+  it("opens a related slot when the fit excludes the source's parent (review M1, case 3)", () => {
+    const { root, store } = createTrackedProject();
+    const { linked, older, source } = sourceWithCrowdedLink(store, root, "parent");
+    const context = contextFor(store, root, "quartz relay alignment");
+    expect(context.relevant!.sessions.map((hit) => hit.id)).toContain(source);
+    expect(context.recentSessions.map((session) => session.id)).not.toContain(linked);
+    // The parent is omitted after the fit, so both slots go to related Sessions, as a read after the fit gives.
+    expect(chosenSessionSupplements(context)).toEqual(older);
+    expect(context.completeness).toEqual({ state: "complete" });
+  });
+
+  it("chooses from applied Knowledge whose pointer the fit forgot, as a read after the fit would (review M1, case 2)", () => {
+    const { root, store } = createTrackedProject();
+    const knowledgeIds = Array.from({ length: 14 }, (_, index) =>
+      recordKnowledge(store, root, `m1-path-${index}`, `Pattern: drawer ${index} ${LONG_TITLE}`, `Body ${index}.`, {
+        appliesTo: ["src/valve.ts"],
+      }),
+    );
+    for (let index = 0; index < 6; index += 1) {
+      finalizeSession(store, root, `m1-path-filler-${index}`, `Filler ${index} ${LONG_TITLE}`, "A fictional filler.", {
+        decisions: [LONG_DECISION, LONG_DECISION],
+        changedFiles: ["src/valve.ts"],
+      });
+    }
+    const related = [0, 1].map(
+      (index) =>
+        finalizeSession(
+          store,
+          root,
+          `m1-path-related-${index}`,
+          `Archive drawer note ${index}`,
+          "A fictional drawer.",
+          {
+            completedAt: `2020-01-0${index + 1}T00:00:00.000Z`,
+          },
+        ).id,
+    );
+    // Seven short Sessions newer than the related ones keep those out of the twelve most recent Sessions.
+    for (let index = 0; index < 7; index += 1) {
+      finalizeSession(store, root, `m1-path-short-${index}`, `Short ${index}`, "Brief.", {
+        completedAt: `2021-01-0${index + 1}T00:00:00.000Z`,
+      });
+    }
+    const source = finalizeSession(
+      store,
+      root,
+      "m1-path-source",
+      "Quartz relay alignment task",
+      "The quartz relay alignment task passed.",
+      { appliedKnowledgeIds: knowledgeIds, relatedSessionIds: related, changedFiles: ["src/valve.ts"] },
+    );
+    const result = store.getContext(root, { task: "quartz relay alignment", paths: ["src/valve.ts"] });
+    if (result.outcome !== "context" || !result.relevant) throw new Error("Expected a focused context.");
+    expect(result.relevant.sessions.map((hit) => hit.id)).toContain(source.id);
+    const pathPointers = result.omitted?.find((omission) => omission.section === "relevant.knowledge");
+    // The pointers ranked beyond the limit were listed before the fit; the fit forgot every one of them.
+    expect(pathPointers?.reasons ?? []).not.toContain("超出相關 Knowledge 上限");
+    // The fitted context excludes what it shows or lists; a read after the fit offers the source one applied Knowledge it
+    // does not exclude, then one related link, in the source's two slots. Knowledge ids are never link endpoints, so
+    // the related read's limit does not depend on which Knowledge the fit excluded.
+    const excluded = new Set([
+      ...result.relevant.sessions.map((hit) => hit.id),
+      ...result.relevant.knowledge.map((hit) => hit.id),
+      ...(result.omitted ?? []).filter((o) => o.section !== "relevant.supplements").flatMap((o) => o.ids ?? []),
+    ]);
+    const shown = result.relevant.supplements ?? [];
+    const left = result.omitted?.find((omission) => omission.section === "relevant.supplements")?.ids ?? [];
+    const chosen = [...shown.map((item) => item.id), ...left];
+    expect(chosen).toHaveLength(2);
+    expect(knowledgeIds).toContain(chosen[0]);
+    expect(excluded.has(chosen[0]!)).toBe(false);
+    expect(chosen[1]).toBe(related[0]);
+    expect(result.completeness).toEqual({ state: "complete" });
+  });
+
   it("reads parents and related Sessions as their own index ranges, each within its own limit", () => {
     const { root, store } = createTrackedProject();
     const db = (store as unknown as { db: DatabaseSync }).db;
@@ -531,10 +680,12 @@ describe("task-aware context supplements", () => {
     });
     expect(probed.value.completeness).toEqual({ state: "complete" });
     const rowsOf = (sql: string) => probed.totals.bySql.get(sql.replace(/\s+/g, " ").trim())?.rows ?? 0;
-    // The parents read is one range: the parent, and nothing to tell past it. The related read decides its one slot.
+    // The parents read is one range: the parent, and nothing to tell past it. The related read has its own limit (2,
+    // whatever the parents read found): two Sessions of this project, the paused one between them, and one row to tell
+    // "more".
     expect(rowsOf(LINK_READS.parents)).toBeLessThanOrEqual(3);
     expect(rowsOf(LINK_READS.parents)).toBeGreaterThan(0);
-    expect(rowsOf(LINK_READS.related)).toBeLessThanOrEqual(2);
+    expect(rowsOf(LINK_READS.related)).toBeLessThanOrEqual(4);
     expect(rowsOf(LINK_READS.all)).toBe(0);
 
     // Voided parents ahead of the live one, more than the read's limit and the ids already shown, fill the parents read:
@@ -565,12 +716,13 @@ describe("task-aware context supplements", () => {
       );
     }
     const withKnowledge = withReadProbe(db, contextOf);
-    const shownSessions = withKnowledge.value.relevant!.sessions.length;
+    const undecided = undecidedSessionIds(withKnowledge.value).size;
     expect(withKnowledge.value.relevant!.knowledge.length).toBeGreaterThan(0);
     // Every id the context left out is Knowledge too (before: each shown or left-out Knowledge id added a row per range).
     expect((withKnowledge.value.omitted ?? []).map((omission) => omission.section)).not.toContain("recentSessions");
     const parentRows = withKnowledge.totals.bySql.get(LINK_READS.parents.replace(/\s+/g, " ").trim())?.rows ?? 0;
-    // One source with voided parents: its limit (2) plus one row per Session shown, plus the row that tells "more".
-    expect(parentRows).toBe(2 + shownSessions + 1);
+    // One source with voided parents: its limit (2) plus one row per Session id of a Session section, plus the row that
+    // tells "more".
+    expect(parentRows).toBe(2 + undecided + 1);
   });
 });

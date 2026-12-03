@@ -52,9 +52,18 @@ function timelineWithLinks(linked: number) {
 
 describe("review F3: timeline page size", () => {
   it("review F3: a one-row page does not grow with the hub's links or the range's Knowledge", () => {
-    // Counts are written as 0: the range's totals legitimately say 12 or 1,200; their entries and the links may not grow.
+    // The numbers under `totals` are written as 0: the range's totals legitimately say 12 or 1,200. Their entries, the
+    // links and every other field (numbers included) may not grow.
+    const zeroNumbers = (value: unknown): unknown => {
+      if (typeof value === "number") return 0;
+      if (Array.isArray(value)) return value.map(zeroNumbers);
+      if (value && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, zeroNumbers(entry)]));
+      }
+      return value;
+    };
     const size = (result: unknown) =>
-      JSON.stringify(result, (_key, value: unknown) => (typeof value === "number" ? 0 : value)).length;
+      JSON.stringify(result, (key, value: unknown) => (key === "totals" ? zeroNumbers(value) : value)).length;
     const small = size(timelineWithLinks(12));
     const large = size(timelineWithLinks(1_200));
     expect(large).toBe(small);

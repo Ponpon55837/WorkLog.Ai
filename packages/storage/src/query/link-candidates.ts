@@ -128,24 +128,34 @@ export const METER_ONLY = Number.POSITIVE_INFINITY;
  * row without deciding on it, only to tell "ended" from "more"; that row is read again by the next call. On a meter
  * already spent it reads nothing ("not_read"). So a call reads at most `meter.remaining + 1` raw rows, and "more" means
  * at least one row was decided. Neither bound has a default: the caller derives both from its own limits (`limit` is
- * METER_ONLY when only the meter bounds the read). The stream is closed before it returns.
+ * METER_ONLY when only the meter bounds the read). An accepted item counts toward `limit` unless `counts` says it does
+ * not: a caller keeps items it can name before reading (and has paid for in its meter) without letting them fill the
+ * limit. The stream is closed before it returns.
  */
 export function readBounded<Row, Item>(
   stream: Iterator<Row>,
-  options: { accept: (row: Row) => Item | undefined; limit: number; meter: ReadMeter },
+  options: {
+    accept: (row: Row) => Item | undefined;
+    limit: number;
+    meter: ReadMeter;
+    counts?: (item: Item) => boolean;
+  },
 ): BoundedRead<Row, Item> {
   if (!(options.limit >= 1)) throw new RangeError("A bounded read accepts at least one row.");
   const items: Item[] = [];
   try {
     if (options.meter.remaining <= 0) return { state: "not_read", items };
     let last: Row | undefined;
-    while (items.length < options.limit && options.meter.remaining > 0) {
+    let counted = 0;
+    while (counted < options.limit && options.meter.remaining > 0) {
       const next = stream.next();
       if (next.done) return { state: "ended", items, last };
       options.meter.remaining -= 1;
       last = next.value;
       const item = options.accept(next.value);
-      if (item !== undefined) items.push(item);
+      if (item === undefined) continue;
+      items.push(item);
+      if (options.counts?.(item) ?? true) counted += 1;
     }
     // The loop decided at least one row: it ran with a limit of at least one and a meter above zero.
     return stream.next().done === true ? { state: "ended", items, last } : { state: "more", items, last: last! };
