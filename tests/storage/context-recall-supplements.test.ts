@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContextResult, FinalizeSessionInput, WorkSessionRecord } from "../../packages/core/src/index.js";
+import type { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { LINK_CANDIDATES_SQL } from "../../packages/storage/src/query/link-candidates.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 interface TestProject {
   root: string;
@@ -437,5 +440,53 @@ describe("task-aware context supplements", () => {
     if (context.outcome !== "context") throw new Error("Expected un-focused synthetic context.");
     expect(context.relevant).toBeUndefined();
     expect(JSON.stringify(context)).not.toContain("supplements");
+  });
+
+  it("reads the parent through the shared link reader and says partial when the link meter cuts the read", () => {
+    const { root, store } = createTrackedProject();
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const pausedRoot = mkdtempSync(join(tmpdir(), "worklog-d1-paused-"));
+    roots.push(pausedRoot);
+    const paused = store.addProject("Synthetic D1 paused", pausedRoot);
+    store.updateProject(paused.id, { status: "tracked" });
+    const source = finalizeSession(store, root, "meter-source", "Quartz relay alignment", "Aligned the quartz relay.");
+    const parent = finalizeSession(store, root, "meter-parent", "Workshop bench layout", "Laid out the bench.");
+    const contextOf = () => contextFor(store, root, "quartz relay alignment");
+    const parentSupplement = (context: ContextResult) =>
+      context.relevant!.supplements?.find((item) => item.id === parent.id);
+
+    // A parent behind a few ineligible links is found; nothing was cut, so the context is complete.
+    const insert = db.prepare(
+      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+       VALUES (?, ?, ?, 'related', 'web', '2030-01-01T00:00:00.000Z')`,
+    );
+    const neighbours = Array.from(
+      { length: 160 },
+      (_, index) => finalizeSession(store, pausedRoot, `meter-n-${index}`, `Neighbour ${index}`, "Elsewhere.").id,
+    );
+    store.updateProject(paused.id, { status: "paused" });
+    neighbours.slice(0, 5).forEach((id, index) => insert.run(`meter-l-${index}`, source.id, id));
+    store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
+    const found = contextOf();
+    expect(parentSupplement(found)?.includedBecause).toEqual({
+      kind: "related_session",
+      sourceSessionId: source.id,
+      relation: "parent",
+    });
+    expect(found.completeness).toEqual({ state: "complete" });
+
+    // 155 more ineligible links before it: the parent is past the meter, and the context says so.
+    neighbours.slice(5).forEach((id, index) => insert.run(`meter-l-${index + 5}`, source.id, id));
+    db.prepare("DELETE FROM session_links WHERE session_id = ? AND related_session_id = ?").run(source.id, parent.id);
+    store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
+    const probed = withReadProbe(db, contextOf);
+    expect(parentSupplement(probed.value)).toBeUndefined();
+    expect(probed.value.completeness).toMatchObject({
+      state: "partial",
+      reason: "work_budget",
+      unresumable: { window: "context.supplementLinks", examined: 150, limit: 150 },
+    });
+    const candidates = [...probed.totals.bySql].find(([sql]) => sql.includes(LINK_CANDIDATES_SQL.slice(0, 60)));
+    expect(candidates?.[1].rows ?? 0).toBeLessThanOrEqual(150 + 1);
   });
 });

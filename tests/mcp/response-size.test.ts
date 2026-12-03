@@ -20,6 +20,8 @@ interface ConnectedFixture {
 
 interface SerializedMcpPayload {
   length: number;
+  /** UTF-8 bytes of the text the Agent receives. */
+  bytes: number;
   value: unknown;
 }
 
@@ -49,9 +51,8 @@ const RESPONSE_BUDGETS = {
   relatedOutstandingItems: 3_000,
   contextRelatedOutstandingItems: 2_200,
   recallDefault: 3_500,
-  // related is an embedded Page (1.8.0): +10 chars per hit with links ({"items":…}); 3 such hits here, measured 2,372 →
-  // 2,402, so the limit moves to the next hundred above the measurement, as every recall limit here is set.
-  recallFive: 2_500,
+  // Recall hits carry no links (1.8.0, review MF1-c), so a hit's size does not follow its degree; back to 2,400.
+  recallFive: 2_400,
   searchDefault: 8_000,
   contextOmitted: 1_300,
   knowledgeSearchEmpty: 450,
@@ -202,7 +203,7 @@ async function serializedMcpPayload(
   const content = result.content as Array<{ type: string; text?: string }>;
   const text = content.find((item) => item.type === "text")?.text;
   expect(text, `${name} must return a text payload`).toBeTypeOf("string");
-  return { length: text!.length, value: JSON.parse(text!) as unknown };
+  return { length: text!.length, bytes: Buffer.byteLength(text!), value: JSON.parse(text!) as unknown };
 }
 
 async function serializedFinalizePayload(client: Client, args: Record<string, unknown>): Promise<SerializedMcpPayload> {
@@ -214,7 +215,7 @@ async function serializedFinalizePayload(client: Client, args: Record<string, un
   const content = result.content as Array<{ type: string; text?: string }>;
   const text = content.find((item) => item.type === "text")?.text;
   expect(text, "work_finalize_session must return a text payload").toBeTypeOf("string");
-  return { length: text!.length, value: JSON.parse(text!) as unknown };
+  return { length: text!.length, bytes: Buffer.byteLength(text!), value: JSON.parse(text!) as unknown };
 }
 
 describe("synthetic MCP response-size baseline", () => {
@@ -335,7 +336,7 @@ describe("synthetic MCP response-size baseline", () => {
         title: string;
         excerpt: string;
         truncated?: boolean;
-        related?: { items: Array<{ id: string; relation: string; title?: string }> };
+        related?: unknown;
       }>;
     };
     const searchResponse = searchDefault.value as {
@@ -352,7 +353,6 @@ describe("synthetic MCP response-size baseline", () => {
       }>;
     };
     const searchPayload = searchResponse.hits;
-    const relatedLinks = recallFivePayload.hits.flatMap((hit) => hit.related?.items ?? []);
     const defaultContext = contextWithoutTask.value as {
       pendingOutstandingItems: Array<{
         id: string;
@@ -433,7 +433,9 @@ describe("synthetic MCP response-size baseline", () => {
         contextWithTaskOmitted: JSON.stringify((contextWithTask.value as { omitted?: unknown }).omitted ?? []).length,
         outstandingItemsPage: outstandingItemsPage.length,
         recallDefault: recallDefault.length,
+        recallDefaultBytes: recallDefault.bytes,
         recallFive: recallFive.length,
+        recallFiveBytes: recallFive.bytes,
         searchDefault: searchDefault.length,
       })}`,
     );
@@ -444,8 +446,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(recallFivePayload.hits).toHaveLength(5);
     expect(recallFivePayload.hits.some((hit) => hit.title.includes("03"))).toBe(true);
     expect(recallFivePayload.hits.some((hit) => hit.title.includes("gotcha"))).toBe(true);
-    expect(recallFivePayload.hits.some((hit) => hit.related?.items.length === 3)).toBe(true);
-    expect(relatedLinks.every((link) => link.id && link.relation && !link.title)).toBe(true);
+    expect(recallFivePayload.hits.every((hit) => !("related" in hit))).toBe(true);
     expect(recallFive.value).toMatchObject({ project: { id: expect.any(String), name: expect.any(String) } });
     expect(Object.keys((recallFive.value as { project: object }).project)).toEqual(["id", "name"]);
     expect(recallFivePayload.hits.every((hit) => !("projectId" in hit) && !("projectName" in hit))).toBe(true);

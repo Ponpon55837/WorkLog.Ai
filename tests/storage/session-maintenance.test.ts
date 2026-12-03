@@ -199,7 +199,7 @@ describe("correcting verification", () => {
 });
 
 describe("linking Sessions", () => {
-  it("links a planning Session to its implementation both ways and surfaces the link in recall and the graph", () => {
+  it("links a planning Session to its implementation both ways and surfaces the link in the Session and the graph", () => {
     const { store, root, finalize } = setup();
     const plan = finalize("plan", { title: "Plan the pollination scheduler" });
     const build = store.finalizeSession({
@@ -225,11 +225,11 @@ describe("linking Sessions", () => {
       expect.objectContaining({ sessionId: build.session.id, relation: "continued_by" }),
     ]);
 
+    // Recall hits carry no links (1.8.0): the Session detail above is where they are read.
     const recall = store.recall({ q: "plan pollination" });
     const planHit = recall.outcome === "recall" ? recall.hits.find((hit) => hit.id === plan) : undefined;
-    expect(planHit?.related?.items).toEqual([
-      { id: build.session.id, title: "Implement the pollination scheduler", relation: "continued_by" },
-    ]);
+    expect(planHit).toBeDefined();
+    expect(planHit).not.toHaveProperty("related");
 
     const graph = store.getGraph({});
     expect(graph.outcome === "graph" && graph.edges.filter((edge) => edge.kind === "session_link")).toEqual([
@@ -237,8 +237,6 @@ describe("linking Sessions", () => {
     ]);
 
     store.setSessionVoid({ sessionId: build.session.id, voided: true, reason: "test" });
-    const afterVoid = store.recall({ q: "plan pollination" });
-    expect(afterVoid.outcome === "recall" && afterVoid.hits.find((hit) => hit.id === plan)?.related).toBeUndefined();
     expect(store.getSessionDetail(plan)?.links.items[0]).toMatchObject({ voided: true });
   });
 

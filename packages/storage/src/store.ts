@@ -42,9 +42,7 @@ import type {
   SubmitKnowledgeCandidatesResult,
   LinkSessionsInput,
   LinkSessionsResult,
-  Page,
   SessionLinkPageResult,
-  SessionLinkRecord,
   SessionLinkRelation,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
@@ -734,7 +732,6 @@ export class WorkIntelligenceStore {
       listSessions: (sessionOptions) => this.listSessions(sessionOptions),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
-      getSessionLinks: (sessionId) => this.getSessionLinks(sessionId),
       appliedKnowledgeIdsBySessions: (sessionIds) => this.knowledgeService.appliedKnowledgeIdsBySessions(sessionIds),
       getKnowledgeWithTrustMany: (knowledgeIds) => {
         if (knowledgeIds.length === 0) return new Map();
@@ -1450,10 +1447,6 @@ export class WorkIntelligenceStore {
     createdAt: string,
   ): void {
     this.sessionRecords.writeSessionLink(sessionId, relatedSessionId, relation, source, createdAt);
-  }
-
-  private getSessionLinks(sessionId: string): Page<SessionLinkRecord> {
-    return this.sessionRecords.getSessionLinks(sessionId);
   }
 
   public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {

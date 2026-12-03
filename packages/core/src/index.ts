@@ -3074,8 +3074,6 @@ export interface RecallHit {
   broadChangesSince?: number;
   needsReview?: boolean;
   evidence?: { confirmed: number; contradicted: number };
-  /** The live links on the first page of the Session's links; work_session_read with linksCursor continues them. */
-  related?: Page<{ id: string; title: string; relation: SessionLinkDirection }>;
 }
 
 export type ContextSupplementReason =

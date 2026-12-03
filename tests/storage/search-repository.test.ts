@@ -732,15 +732,12 @@ describe("context focus and search", () => {
     }
 
     expect(context.relevant?.sessions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: childSessionId,
-          related: expect.objectContaining({
-            items: expect.arrayContaining([expect.objectContaining({ id: parentSessionId, relation: "continues" })]),
-          }),
-        }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ id: childSessionId })]),
     );
+    // Recall hits carry no links (1.8.0). The parent matches the task itself, so it is a relevant Session, and a
+    // supplement never repeats one.
+    expect(context.relevant?.sessions.map((hit) => hit.id)).toContain(parentSessionId);
+    expect(context.relevant?.sessions.every((hit) => !("related" in hit))).toBe(true);
     expect(context.relevant?.knowledge).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

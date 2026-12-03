@@ -177,6 +177,19 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "Recorded relations are walked from SQL within PATH_SEARCH_BUDGET (graph-path-search.ts), where maxEdges counts candidate relations read, valid or not, on one meter for the whole search; the derived-edge mode still reads the bounded graph (200 Sessions per project). An answer the search did not prove (no path, or a path not proven shortest) carries `completeness` partial.",
   },
   {
+    id: "context.supplementLinks",
+    file: "packages/storage/src/context-recall-service.ts",
+    constant: "CONTEXT_SUPPLEMENT_LINK_BUDGET",
+    limit: 150,
+    // Three source Sessions times the first links page (3 × 50); the SQL-LIMIT ratchet does not scan it.
+    expression: "* SESSION_LINKS_BY_WALK.defaultLimit",
+    signal: "completeness",
+    resumable: false,
+    removedIn: 2,
+    reason:
+      "The work_get_context supplements read the parent and related Sessions of at most three source Sessions through the shared link reader (link-candidates.ts) on one meter of 150 candidate links, valid or not; a read the meter cut makes the context `completeness` partial (work_budget). A valid-adjacency projection (Phase 2) removes it.",
+  },
+  {
     id: "candidates.existingTitles",
     file: "packages/storage/src/knowledge-candidates.ts",
     constant: "EXISTING_KNOWLEDGE_CHAR_CAP",

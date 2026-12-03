@@ -39,14 +39,12 @@ import type {
   ReportSynthesisRequestQuery,
   SearchQueryResult,
   SearchResult,
-  Page,
-  SessionLinkRecord,
   SkippedResult,
   WorkSessionRecord,
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness, isComplete } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
 import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
@@ -61,6 +59,9 @@ import type { SessionListOptions } from "./session-repository.js";
 import type { SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
 import { AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
+import { linkCandidates, readBounded, type LinkCandidate, type ReadMeter } from "./query/link-candidates.js";
+import { windowHit } from "./query/scan-window.js";
 import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
@@ -80,6 +81,11 @@ const KNOWLEDGE_HINT_PATHS =
 const CONTEXT_SUPPLEMENT_SOURCE_LIMIT = 3;
 const CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE = 2;
 const CONTEXT_SUPPLEMENT_LIMIT = 4;
+/**
+ * The links the supplements of one context may read, valid or not, on one meter for all source Sessions: the first
+ * links page of each source, the work the old first-page read did. A Phase 2 valid-adjacency projection removes it.
+ */
+const CONTEXT_SUPPLEMENT_LINK_BUDGET = CONTEXT_SUPPLEMENT_SOURCE_LIMIT * SESSION_LINKS_BY_WALK.defaultLimit;
 const RECALL_DEFAULT_LIMIT = 8;
 const RECALL_MAX_LIMIT = 30;
 const SEARCH_LIMIT = 20;
@@ -145,7 +151,6 @@ interface ContextRecallStoreReader {
   listSessions(options: SessionListOptions): WorkSessionRecord[];
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
-  getSessionLinks(sessionId: string): Page<SessionLinkRecord>;
   appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]>;
   getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
@@ -317,6 +322,24 @@ const pathKnowledgeByContext = new WeakMap<ContextResult, Map<string, PathKnowle
 const pathEntryRanks = new WeakMap<ContextOmission, Map<string, number>>();
 
 const beyondLimitIds = new WeakMap<ContextOmission, Set<string>>();
+
+type LinkSupplement = Extract<ContextSupplementIndicator, { type: "session" }>;
+
+/**
+ * A supplement from one of the source Session's links: the Session it continues (its parent) or a related one, live
+ * and in a tracked project. A Session that continues the source, a voided one or one outside tracked projects is not.
+ */
+function supplementLink(row: LinkCandidate, sourceSessionId: string): LinkSupplement | undefined {
+  if (row.other_id === null || row.project_status !== "tracked" || row.voided_at !== null) return undefined;
+  const relation = row.relation === "related" ? "related" : row.direction === 0 ? "parent" : undefined;
+  if (relation === undefined) return undefined;
+  return {
+    type: "session",
+    id: row.other_id,
+    title: row.title!,
+    includedBecause: { kind: "related_session", sourceSessionId, relation },
+  };
+}
 
 function boundedPath(path: string): string {
   return path.length > CONTEXT_PATH_ENTRY_PATH_CHARS ? `…${path.slice(-(CONTEXT_PATH_ENTRY_PATH_CHARS - 1))}` : path;
@@ -595,7 +618,7 @@ export class ContextRecallService {
       ...(project ? { project } : {}),
       ...zoneOf(input),
       ...result,
-      hits: this.withRelatedSessions(result.hits).map((hit) => this.compactRecallHit(hit)),
+      hits: this.withTrust(result.hits).map((hit) => this.compactRecallHit(hit)),
     };
   }
 
@@ -641,15 +664,12 @@ export class ContextRecallService {
     return bounded.truncated ? { ...hit, excerpt: bounded.text, truncated: true } : hit;
   }
 
-  private withRelatedSessions(
+  private withTrust(
     hits: RecallHit[],
     trusted = this.store.getKnowledgeWithTrustMany(hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id)),
   ): RecallHit[] {
-    return hits.map((hit) => this.withRelatedSessionsFor(hit, trusted));
-  }
-
-  private withRelatedSessionsFor(hit: RecallHit, trusted: Map<string, KnowledgeRecord>): RecallHit {
-    if (hit.type === "knowledge") {
+    return hits.map((hit) => {
+      if (hit.type !== "knowledge") return hit;
       const knowledge = trusted.get(hit.id);
       return {
         ...hit,
@@ -659,14 +679,7 @@ export class ContextRecallService {
           ? { evidence: { confirmed: knowledge.evidence.confirmed, contradicted: knowledge.evidence.contradicted } }
           : {}),
       };
-    }
-    const links = this.store.getSessionLinks(hit.id);
-    const items = links.items
-      .filter((link) => !link.voided)
-      .map((link) => ({ id: link.sessionId, title: link.title, relation: link.relation }));
-    return items.length > 0 || !isComplete(links.completeness)
-      ? { ...hit, related: { items, completeness: links.completeness } }
-      : hit;
+    });
   }
 
   public search(query: string, projectRoot?: string, range: DateRange = {}): SearchResult[] | SkippedResult {
@@ -1280,7 +1293,7 @@ export class ContextRecallService {
       ...recalled.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
       ...extraPathKnowledge.map((item) => item.id),
     ]);
-    const hits = this.withRelatedSessions(recalled.hits, trusted).map((hit) => this.contextHit(hit));
+    const hits = this.withTrust(recalled.hits, trusted).map((hit) => this.contextHit(hit));
     const knowledgeHits = hits.filter((hit) => hit.type === "knowledge");
     const knowledge = knowledgeHits.slice(0, RELEVANT_LIMIT);
     const pageEntries = knowledgeHits.flatMap((hit, rank): PathKnowledge[] => {
@@ -1561,6 +1574,8 @@ export class ContextRecallService {
     for (const id of omittedIdsByContext.get(context) ?? []) excludedIds.add(id);
 
     const supplements: ContextSupplementIndicator[] = [];
+    const meter: ReadMeter = { remaining: CONTEXT_SUPPLEMENT_LINK_BUDGET };
+    let cut = false;
     const appliedBySession =
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map(({ record }) => record.id))
@@ -1570,17 +1585,16 @@ export class ContextRecallService {
     for (const source of sources) {
       if (supplements.length >= CONTEXT_SUPPLEMENT_LIMIT) break;
 
-      const linkedSessions = (source.hit.related?.items ?? [])
-        .filter((link) => link.relation === "continues" || link.relation === "related")
-        .sort((left, right) => Number(left.relation !== "continues") - Number(right.relation !== "continues"));
-      const relatedCandidates: ContextSupplementIndicator[] = linkedSessions.map((link) => {
-        const includedBecause: ContextSupplementReason = {
-          kind: "related_session",
-          sourceSessionId: source.record.id,
-          relation: link.relation === "continues" ? "parent" : "related",
-        };
-        return { type: "session", id: link.id, title: link.title, includedBecause };
+      const read = readBounded(linkCandidates(this.db, source.record.id, 0), {
+        accept: (row) => supplementLink(row, source.record.id),
+        limit: Infinity,
+        meter,
       });
+      if (read.state !== "ended") cut = true;
+      const relatedCandidates = read.items.sort(
+        (left, right) =>
+          Number(left.includedBecause.relation !== "parent") - Number(right.includedBecause.relation !== "parent"),
+      );
       const knowledgeCandidates: ContextSupplementIndicator[] = (appliedBySession.get(source.record.id) ?? []).flatMap(
         (id) => {
           const knowledge = appliedKnowledge.get(id);
@@ -1642,6 +1656,12 @@ export class ContextRecallService {
       inferredCount += 1;
     }
 
+    if (cut) {
+      const examined = CONTEXT_SUPPLEMENT_LINK_BUDGET - meter.remaining;
+      context.completeness = combineCompleteness(context.completeness, [
+        windowHit("context.supplementLinks", examined, CONTEXT_SUPPLEMENT_LINK_BUDGET, "work_budget"),
+      ]);
+    }
     return supplements;
   }
 
