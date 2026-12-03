@@ -20,16 +20,20 @@ const SOURCES = {
 /**
  * The distinct Agent clients that have a qualifying row, in order, by a loose index scan: each next client is one seek
  * past the last on `(agent_client, project_id, ...)`, and a client qualifies through one seek per project it has rows in
- * until the first tracked one (plus one seek for a row without a project, where those count). Cost
- * O((clients + client-project pairs) · log n) seeks, never the rows of the table.
+ * until the first tracked one (plus one seek for a row without a project, where those count), and a project is checked
+ * by one primary-key seek the first time it is met. Cost O((clients + client-project pairs) · log n) seeks, never the
+ * rows of the table and never the list of projects.
  */
 export function distinctAgentClients(db: DatabaseSync, source: keyof typeof SOURCES): string[] {
   const { table, live, projectlessCounts } = SOURCES[source] as AgentClientSource;
-  const tracked = new Set(
-    (db.prepare("SELECT id FROM projects WHERE status = 'tracked'").all() as Array<{ id: string }>).map(
-      (row) => row.id,
-    ),
-  );
+  // One primary-key seek per project a client has rows in, remembered: the project count never enters the cost.
+  const trackedSeek = db.prepare("SELECT 1 AS found FROM projects WHERE id = ? AND status = 'tracked'");
+  const trackedById = new Map<string, boolean>();
+  const isTracked = (projectId: string): boolean => {
+    let tracked = trackedById.get(projectId);
+    if (tracked === undefined) trackedById.set(projectId, (tracked = trackedSeek.get(projectId) !== undefined));
+    return tracked;
+  };
   const firstClient = db.prepare(`SELECT MIN(agent_client) AS value FROM ${table} WHERE agent_client IS NOT NULL`);
   const nextClient = db.prepare(`SELECT MIN(agent_client) AS value FROM ${table} WHERE agent_client > ?`);
   const firstProject = db.prepare(
@@ -47,7 +51,7 @@ export function distinctAgentClients(db: DatabaseSync, source: keyof typeof SOUR
   const qualifies = (client: string): boolean => {
     if (projectlessCounts && projectless.get(client)) return true;
     for (let project = firstProject.get(client) as { value: string | null }; project.value !== null;) {
-      if (tracked.has(project.value) && liveIn.get(client, project.value)) return true;
+      if (isTracked(project.value) && liveIn.get(client, project.value)) return true;
       project = nextProject.get(client, project.value) as { value: string | null };
     }
     return false;
