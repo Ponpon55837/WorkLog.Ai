@@ -51,6 +51,7 @@
     "db:restore": "node apps/server/dist/cli.js restore",
     "db:maintain": "node apps/server/dist/cli.js maintain",
     "db:redact": "node apps/server/dist/cli.js redact",
+    "db:repair-instants": "node apps/server/dist/cli.js repair-instants",
     "track": "node apps/server/dist/cli.js track",
     "usage:report": "node apps/server/dist/cli.js usage",
     "test": "pnpm lint && pnpm format:check && pnpm --filter @work-intelligence/core test && pnpm --filter @work-intelligence/project-policy test && pnpm --filter @work-intelligence/shared test && pnpm --filter @work-intelligence/desktop-core test && pnpm --filter @work-intelligence/agent-setup test && pnpm --filter @work-intelligence/schema test && pnpm --filter @work-intelligence/storage test && pnpm --filter @work-intelligence/server test && pnpm --filter @work-intelligence/mcp test && pnpm --filter @work-intelligence/web test",

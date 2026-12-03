@@ -5,7 +5,7 @@ import {
   KNOWLEDGE_CONVENTION_LIMIT,
   PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
-  canonicalInstant,
+  parseInstant,
   readingZone,
   type ProjectDataCounts,
   type ProjectDataExport,
@@ -1913,10 +1913,10 @@ function fillStateChangedAt(
 
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 /**
- * Rewrites the key times of the bundle's rows to canonical instants (the same instant written one way), so stored keys
- * compare as text, newer-wins and "content differs" compare instants, and importing the same old file again changes
- * nothing. Returns how many values it rewrote. The row checker has already refused a value that is not an instant with
- * a zone.
+ * Rewrites the key times of the bundle's rows to their `parseInstant` value (the instant written one way, the value the
+ * write boundary and the upgrade store), so stored keys compare as text, newer-wins and "content differs" compare
+ * instants, and importing the same old file again changes nothing. Returns how many values it rewrote. The row checker
+ * has already refused a value `parseInstant` cannot read.
  */
 function canonicalizeKeyInstants(tables: ProjectDataExport["tables"]): number {
   let rewritten = 0;
@@ -1927,7 +1927,7 @@ function canonicalizeKeyInstants(tables: ProjectDataExport["tables"]): number {
       for (const column of columns) {
         const value = row[column];
         if (typeof value !== "string") continue;
-        const canonical = canonicalInstant(value);
+        const canonical = parseInstant(value);
         if (canonical === undefined || canonical === value) continue;
         row[column] = canonical;
         rewritten += 1;

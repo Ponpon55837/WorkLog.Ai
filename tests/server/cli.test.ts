@@ -92,6 +92,36 @@ describe("database maintenance CLI", () => {
     expect(messages.error.join("\n")).toContain("看不懂的選項：--force");
   });
 
+  it("lists the key times an upgrade stopped on and sets one named row with db:repair-instants", async () => {
+    const calls: unknown[] = [];
+    const messages = { log: [] as string[], error: [] as string[] };
+    const row = { table: "sessions", id: "s-1", column: "completed_at", value: "last tuesday" };
+    const deps: DatabaseCliDependencies = {
+      runKeyInstantRepair: (repair) => {
+        calls.push(repair);
+        return repair
+          ? { stored: "2026-01-01T00:00:00.000Z", backupFileName: "pre-maintenance.sqlite", remaining: [] }
+          : { remaining: [row] };
+      },
+      log: (message) => messages.log.push(message),
+      error: (message) => messages.error.push(message),
+    };
+
+    expect(await runDatabaseCli(["repair-instants"], deps)).toBe(0);
+    expect(messages.log.join("\n")).toContain('sessions s-1 completed_at: "last tuesday"');
+    expect(
+      await runDatabaseCli(["repair-instants", "sessions", "s-1", "completed_at", "2026-01-01T08:00+08:00"], deps),
+    ).toBe(0);
+    expect(calls).toEqual([
+      undefined,
+      { table: "sessions", id: "s-1", column: "completed_at", value: "2026-01-01T08:00+08:00" },
+    ]);
+    expect(messages.log.join("\n")).toContain("已設定 sessions s-1 completed_at = 2026-01-01T00:00:00.000Z");
+    expect(messages.log.at(-1)).toContain("沒有升級無法讀取的時間");
+    expect(await runDatabaseCli(["repair-instants", "sessions", "s-1"], deps)).toBe(1);
+    expect(messages.error.join("\n")).toContain("db:repair-instants");
+  });
+
   it("runs db:redact as a count-only dry-run unless --apply is explicit", async () => {
     const modes: boolean[] = [];
     const messages = { log: [] as string[], error: [] as string[] };

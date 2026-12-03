@@ -182,5 +182,29 @@
     "kind": "test",
     "file": "tests/redesign/fixed/review-c2-mf5-file-history-cursor.test.ts",
     "name": "review C2 MF5: a cursor written for one path is refused for another path"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/fixed/review-r6-instants.test.ts",
+    "name": "review r6 K: Sessions completed in years 0050 and 0000 are imported again by the build that exported them",
+    "regression": true
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/redesign/fixed/review-r6-instants.test.ts",
+    "name": "review r6 K: an upgrade and an import store the same value for .1239 and for the year -1 form"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/redesign/fixed/review-r6-instants.test.ts",
+    "name": "review r6 K: an upgrade meeting a key time no writer produced stops, names the row and changes nothing"
   }
 ]

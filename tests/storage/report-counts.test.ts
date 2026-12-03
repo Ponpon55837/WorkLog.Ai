@@ -104,6 +104,16 @@ describe("report counts beyond the 200-Session detail limit", () => {
     expect(sum(report.trends.map((point) => point.events))).toBe(report.totals.events);
   });
 
+  it("reads a report date by core's calendar rules: years 0000 to 0099 are taken as written", () => {
+    const { store, addProject, finalize } = setup();
+    const { root } = addProject("Antiquity");
+    finalize(root, "0050-02-10T12:00:00.000Z");
+    const report = expectReport(store.getReport({ period: "month", date: "0050-02-10", timeZone: "UTC" }));
+    expect(report.range).toMatchObject({ from: "0050-02-01", to: "0050-02-28" });
+    expect(report.totals.sessions).toBe(1);
+    expect(store.getReport({ period: "month", date: "0050-02-30" }).outcome).not.toBe("report");
+  });
+
   it("scopes the counts to one project and leaves out voided Sessions and paused projects", () => {
     const { store, addProject, finalize } = setup();
     const alpha = addProject("Alpha");

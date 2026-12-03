@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import {
-  CANONICAL_INSTANT_PATTERN,
   CURSOR_DATABASE_HASH_LENGTH,
   CURSOR_FILTER_HASH_LENGTH,
   CURSOR_FORMAT,
   CURSOR_MAX_LENGTH,
   cursorPayload,
+  parseInstant,
   type CursorValueKind,
   type KeysetCursorShape,
 } from "@work-intelligence/core";
@@ -53,10 +53,13 @@ export function hashDatabase(databaseId: string): string {
   return sha256Hex(databaseId).slice(0, CURSOR_DATABASE_HASH_LENGTH);
 }
 
-/** Both kinds are fixed-width: a safe integer, or a canonical instant (ASCII, so code-unit order is byte order). */
+/**
+ * Both kinds are fixed-width: a safe integer, or a canonical instant, which `parseInstant` gives back unchanged (ASCII,
+ * so code-unit order is byte order).
+ */
 function isValueOfKind(value: unknown, kind: CursorValueKind): value is CursorValue {
   if (kind === "integer") return typeof value === "number" && Number.isSafeInteger(value);
-  return typeof value === "string" && CANONICAL_INSTANT_PATTERN.test(value);
+  return typeof value === "string" && parseInstant(value) === value;
 }
 
 /**

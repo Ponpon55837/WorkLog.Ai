@@ -51,7 +51,7 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
  * Milliseconds since the epoch of a UTC wall clock. Every year is taken as written: `Date.UTC` reads years 0 to 99 as
  * 1900 to 1999, `setUTCFullYear` does not.
  */
-function utcMilliseconds(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
+export function utcMilliseconds(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
   return date.setUTCHours(hour, minute, second, 0);

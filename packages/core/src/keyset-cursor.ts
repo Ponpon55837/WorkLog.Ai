@@ -37,7 +37,6 @@ export const CURSOR_FORMAT = 1;
 /** Hex characters of the database hash and of the filter hash a cursor carries. */
 export const CURSOR_DATABASE_HASH_LENGTH = 8;
 export const CURSOR_FILTER_HASH_LENGTH = 16;
-export const CANONICAL_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** The widest value of each kind, as JSON: the longest safe integer and a canonical instant. */
 const WIDEST_VALUE: Record<CursorValueKind, string | number> = {

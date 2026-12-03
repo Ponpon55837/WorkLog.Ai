@@ -95,8 +95,10 @@ export { ProjectLocationError, type ProjectLocationErrorCode } from "./project-l
 export {
   DatabaseMaintenanceError,
   maintainDatabase,
+  repairKeyInstants,
   type DatabaseMaintenanceErrorCode,
   type DatabaseMaintenanceResult,
+  type KeyInstantRepairResult,
 } from "./database-maintenance.js";
 export {
   extractAgentReadRecords,

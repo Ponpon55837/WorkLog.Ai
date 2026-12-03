@@ -226,6 +226,17 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 `pnpm db:restore` 與 `pnpm db:maintain` 需要獨占資料庫。請先停止 `pnpm start` 或 `pnpm dev`，關閉會啟動 `work-intelligence` MCP 的 Agent 對話，等待 Node 程序退出後再重試。CLI 沒有 `--force` 略過這項檢查，也不要手動覆蓋 SQLite 檔案。
 
+### 升級停在「key times are not times any Work Intelligence version writes」
+
+1.8 的資料庫升級會把排序用的時間欄位（Session 的完成與開始時間、Knowledge 的建立與更新時間、候選、審查與回饋的時間）統一成 UTC 毫秒格式。任何版本寫入的時間都轉得過去；只有不是程式寫入的文字（例如手動編輯過、再用 1.7 匯入的檔案）轉不過去。遇到這種文字時升級會停止，資料庫完全不變，訊息逐列寫出表、id、欄位與原本的文字。
+
+1. 停止 `pnpm start`，關閉會啟動 MCP 的 Agent 對話。
+2. 執行 `pnpm db:repair-instants`，列出升級無法讀取的時間。
+3. 對每一列執行 `pnpm db:repair-instants <表> <id> <欄位> <時間>`，時間要帶時區，例如 `2026-01-31T09:30:00+08:00`。每次設定前會先建立備份；只接受清單中的列。
+4. 清單變空後重新啟動，升級會完成。
+
+這個命令在升級前的資料庫上執行，不會先升級它。桌面 App 會顯示「資料庫需要更新但沒有完成」；在命令列完成上面的步驟後再開啟 App。
+
 ### `pnpm db:restore` 顯示 `RESTORE_VERIFY_FAILED`
 
 備份在取代資料庫之前未通過完整性檢查。目前的資料庫沒有被取代，已保存的資料都還在。請改用其他備份檔再執行一次。

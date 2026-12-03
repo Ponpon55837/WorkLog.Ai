@@ -80,6 +80,13 @@ const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
   ],
   ["DATABASE_MIGRATION_BACKUP_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the pre-migration backup failed" }],
   ["DATABASE_MIGRATION_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the schema migration failed" }],
+  [
+    "DATABASE_UNREADABLE_KEY_TIMES",
+    {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      detail: "key times no writer produced block the migration; run db:repair-instants",
+    },
+  ],
   ["DATABASE_FILE_MISSING", { code: "DB_MISSING", detail: "the database file is missing" }],
   ["DATABASE_READ_ONLY", { code: "DB_PERMISSION", detail: "the database is read-only" }],
 ]);

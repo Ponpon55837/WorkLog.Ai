@@ -8,6 +8,7 @@ import {
   getAppliedSchemaVersions,
   getNextPendingSchemaMigrationVersion,
   LATEST_SCHEMA_VERSION,
+  UnreadableKeyInstantsError,
 } from "./schema-migrations.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
@@ -19,6 +20,7 @@ export type DatabaseInitializationErrorCode =
   | "DATABASE_SCHEMA_VERSION_MISMATCH"
   | "DATABASE_MIGRATION_BACKUP_FAILED"
   | "DATABASE_MIGRATION_FAILED"
+  | "DATABASE_UNREADABLE_KEY_TIMES"
   | "DATABASE_BUSY"
   | "DATABASE_READ_ONLY"
   | "DATABASE_DISK_FULL"
@@ -419,6 +421,9 @@ export function initializeWorkIntelligenceDatabase(
   } catch (error) {
     if (error instanceof DatabaseInitializationError) {
       throw error;
+    }
+    if (error instanceof UnreadableKeyInstantsError) {
+      throw new DatabaseInitializationError("DATABASE_UNREADABLE_KEY_TIMES", error.message, { cause: error });
     }
     throw (
       unavailableError(error) ??

@@ -1,4 +1,4 @@
-import { calendarDateIn, hourIn } from "@work-intelligence/core";
+import { calendarDateIn, hourIn, isCalendarDate, utcMilliseconds } from "@work-intelligence/core";
 import type {
   ReportMetricComparison,
   ReportPeriod,
@@ -32,20 +32,19 @@ const VERIFICATION_LABELS: Record<VerificationSummary["status"], string> = {
   not_run: "未執行",
 };
 
+/** A calendar date read by core's date rules (F4), as midnight UTC; years 0000 to 9999 are taken as written. */
 function parseUtcCalendarDate(value: string): Date {
-  const [year = "0", month = "0", day = "0"] = value.split("-");
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  if (!Number.isFinite(date.getTime()) || formatUtcCalendarDate(date) !== value) {
-    throw new Error("Report date must use a valid YYYY-MM-DD value.");
-  }
-  return date;
+  if (!isCalendarDate(value)) throw new Error("Report date must use a valid YYYY-MM-DD value.");
+  return new Date(utcMilliseconds(Number(value.slice(0, 4)), Number(value.slice(5, 7)), Number(value.slice(8, 10))));
+}
+
+/** Midnight UTC of a day given as `Date.UTC` takes it (month from 0, overflow rolls over), without its 1900 rule. */
+function utcDate(year: number, monthIndex: number, day: number): Date {
+  return new Date(utcMilliseconds(year, monthIndex + 1, day));
 }
 
 function formatUtcCalendarDate(value: Date): string {
-  const year = value.getUTCFullYear();
-  const month = String(value.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(value.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return value.toISOString().slice(0, 10);
 }
 
 export function getReportRange(period: ReportPeriod, anchorValue: string): { from: string; to: string } {
@@ -56,21 +55,21 @@ export function getReportRange(period: ReportPeriod, anchorValue: string): { fro
   }
 
   if (period === "year") {
-    const from = new Date(Date.UTC(anchor.getUTCFullYear(), 0, 1));
-    const to = new Date(Date.UTC(anchor.getUTCFullYear(), 11, 31));
+    const from = utcDate(anchor.getUTCFullYear(), 0, 1);
+    const to = utcDate(anchor.getUTCFullYear(), 11, 31);
     return { from: formatUtcCalendarDate(from), to: formatUtcCalendarDate(to) };
   }
 
   if (period === "quarter") {
     const quarterMonth = Math.floor(anchor.getUTCMonth() / 3) * 3;
-    const from = new Date(Date.UTC(anchor.getUTCFullYear(), quarterMonth, 1));
-    const to = new Date(Date.UTC(anchor.getUTCFullYear(), quarterMonth + 3, 0));
+    const from = utcDate(anchor.getUTCFullYear(), quarterMonth, 1);
+    const to = utcDate(anchor.getUTCFullYear(), quarterMonth + 3, 0);
     return { from: formatUtcCalendarDate(from), to: formatUtcCalendarDate(to) };
   }
 
   if (period === "month") {
-    const from = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
-    const to = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0));
+    const from = utcDate(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1);
+    const to = utcDate(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0);
     return { from: formatUtcCalendarDate(from), to: formatUtcCalendarDate(to) };
   }
 
@@ -91,20 +90,20 @@ export function getPreviousReportRange(period: ReportPeriod, range: ReportRange)
   }
 
   if (period === "year") {
-    const previousFrom = new Date(Date.UTC(from.getUTCFullYear() - 1, 0, 1));
-    const previousTo = new Date(Date.UTC(from.getUTCFullYear() - 1, 11, 31));
+    const previousFrom = utcDate(from.getUTCFullYear() - 1, 0, 1);
+    const previousTo = utcDate(from.getUTCFullYear() - 1, 11, 31);
     return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
   }
 
   if (period === "quarter") {
-    const previousFrom = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - 3, 1));
-    const previousTo = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 0));
+    const previousFrom = utcDate(from.getUTCFullYear(), from.getUTCMonth() - 3, 1);
+    const previousTo = utcDate(from.getUTCFullYear(), from.getUTCMonth(), 0);
     return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
   }
 
   if (period === "month") {
-    const previousFrom = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - 1, 1));
-    const previousTo = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 0));
+    const previousFrom = utcDate(from.getUTCFullYear(), from.getUTCMonth() - 1, 1);
+    const previousTo = utcDate(from.getUTCFullYear(), from.getUTCMonth(), 0);
     return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
   }
 

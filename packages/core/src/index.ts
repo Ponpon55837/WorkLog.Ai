@@ -8,6 +8,7 @@ export * from "./calendar-range.js";
 export * from "./day-boundaries.js";
 export * from "./attention.js";
 export * from "./file-history.js";
+export * from "./instant.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";

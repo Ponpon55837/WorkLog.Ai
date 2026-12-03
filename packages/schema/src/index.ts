@@ -61,7 +61,7 @@ import {
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
   PROJECT_DATA_KEY_INSTANT_COLUMNS,
-  canonicalInstant,
+  parseInstant,
   ATTENTION_KINDS,
   isTimeZone,
 } from "@work-intelligence/core";
@@ -258,27 +258,36 @@ const gitSchema = z.object({
 /** How far ahead of the server clock a timestamp may be before it counts as "in the future". */
 export const WORK_TIMESTAMP_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
-// Future values are rejected with the server time in the message: an Agent does not know the current time.
+/**
+ * A work time as stored: `parseInstant`'s canonical value, the same function import and the upgrade use. A future value
+ * is rejected with the server time in the message, a business rule beside that contract: an Agent does not know the
+ * current time.
+ */
 export function workTimestampSchema(field: string) {
-  return z
-    .string()
-    .datetime({ offset: true })
-    .transform((value, context) => {
-      const time = Date.parse(value);
-      const now = Date.now();
-      if (time > now + WORK_TIMESTAMP_FUTURE_TOLERANCE_MS) {
-        const hoursAhead = ((time - now) / 3_600_000).toFixed(1);
-        context.addIssue({
-          code: "custom",
-          message:
-            `${field} ${new Date(time).toISOString()} is ${hoursAhead} h after the server time ` +
-            `${new Date(now).toISOString()}. Omit ${field} for work that just finished; otherwise use a time ` +
-            "taken from evidence (a transcript or Git timestamp) with its UTC offset. Never estimate it.",
-        });
-        return z.NEVER;
-      }
-      return new Date(time).toISOString();
-    });
+  return z.string().transform((value, context) => {
+    const instant = parseInstant(value);
+    if (instant === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: `${field} must be an ISO 8601 time with its UTC offset, such as 2026-01-31T09:30:00+08:00.`,
+      });
+      return z.NEVER;
+    }
+    const time = Date.parse(instant);
+    const now = Date.now();
+    if (time > now + WORK_TIMESTAMP_FUTURE_TOLERANCE_MS) {
+      const hoursAhead = ((time - now) / 3_600_000).toFixed(1);
+      context.addIssue({
+        code: "custom",
+        message:
+          `${field} ${instant} is ${hoursAhead} h after the server time ` +
+          `${new Date(now).toISOString()}. Omit ${field} for work that just finished; otherwise use a time ` +
+          "taken from evidence (a transcript or Git timestamp) with its UTC offset. Never estimate it.",
+      });
+      return z.NEVER;
+    }
+    return instant;
+  });
 }
 
 const eventSchema = z.object({
@@ -2491,7 +2500,7 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
           message: `${table}.${column} 必須是文字或允許的空值。`,
         });
       }
-      if (typeof value === "string" && keyInstants.has(column) && canonicalInstant(value) === undefined)
+      if (typeof value === "string" && keyInstants.has(column) && parseInstant(value) === undefined)
         addIssue({
           path: ["tables", table, index, column],
           message: `${table}.${column} must be an ISO 8601 instant with its UTC offset.`,

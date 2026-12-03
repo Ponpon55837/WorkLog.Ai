@@ -391,9 +391,9 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
 };
 
 /**
- * The time columns a keyset key or a range compares as text. They hold canonical instants (`YYYY-MM-DDTHH:mm:ss.sssZ`):
- * a trigger refuses any other value, the importer rewrites an offset or second-precision time to its canonical form
- * (the same instant), and an import row whose value is not an instant with a zone is refused.
+ * The time columns a keyset key or a range compares as text. They hold canonical instants (`parseInstant`): a trigger
+ * refuses any other value, the importer stores each value as `parseInstant` gives it, and an import row whose value
+ * `parseInstant` cannot read is refused.
  */
 export const PROJECT_DATA_KEY_INSTANT_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["completed_at", "started_at"],
@@ -403,42 +403,3 @@ export const PROJECT_DATA_KEY_INSTANT_COLUMNS: Partial<Record<ProjectDataTable, 
   knowledge_audit: ["occurred_at"],
   knowledge_feedback: ["occurred_at"],
 };
-
-const INSTANT_WITH_ZONE =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
-
-/**
- * The canonical form (`YYYY-MM-DDTHH:mm:ss.sssZ`) of an instant written with its zone, or undefined when the text is not
- * one. Each field is read and checked against the calendar (no 30 February, hour 24 or second 60, which a lenient parser
- * would roll over into another instant); digits past the millisecond are dropped. A text without a zone is refused:
- * JavaScript would read it in the local zone and SQLite in UTC.
- */
-export function canonicalInstant(value: string): string | undefined {
-  const parts = INSTANT_WITH_ZONE.exec(value);
-  if (!parts) return undefined;
-  const [, year, month, day, hour, minute, second = "0", fraction = "", sign, offsetHour = "0", offsetMinute = "0"] =
-    parts;
-  const fields = [year, month, day, hour, minute, second].map(Number) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
-  const local = new Date(Date.UTC(fields[0], fields[1] - 1, fields[2], fields[3], fields[4], fields[5]));
-  const read = [
-    local.getUTCFullYear(),
-    local.getUTCMonth() + 1,
-    local.getUTCDate(),
-    local.getUTCHours(),
-    local.getUTCMinutes(),
-    local.getUTCSeconds(),
-  ];
-  if (read.some((field, index) => field !== fields[index]) || Number(offsetHour) > 23 || Number(offsetMinute) > 59) {
-    return undefined;
-  }
-  const offset = (sign === "-" ? -1 : 1) * (Number(offsetHour) * 60 + Number(offsetMinute));
-  const milliseconds = Number(fraction.slice(0, 3).padEnd(3, "0"));
-  return new Date(local.getTime() + milliseconds - offset * 60_000).toISOString();
-}
