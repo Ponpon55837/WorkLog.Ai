@@ -302,7 +302,7 @@ import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
-import type { FileHistoryQuery, FileHistoryResult, RelatedWorkResult } from "@work-intelligence/core";
+import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
 import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
@@ -1827,7 +1827,7 @@ export class WorkIntelligenceStore {
     };
   }
 
-  public getFileHistory(query: FileHistoryQuery): FileHistoryResult | SkippedResult {
+  public getFileHistory(query: FileHistoryQuery): FileHistoryQueryResult | SkippedResult {
     return this.fileHistory.get(query);
   }
 

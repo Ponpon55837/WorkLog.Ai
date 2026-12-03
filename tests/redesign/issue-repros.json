@@ -175,5 +175,12 @@
     "kind": "test",
     "file": "tests/redesign/fixed/review-c2-mf4-summary-zone.test.ts",
     "name": "review C2 MF4: the same dates in Taipei and UTC stay current independently"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/fixed/review-c2-mf5-file-history-cursor.test.ts",
+    "name": "review C2 MF5: a cursor written for one path is refused for another path"
   }
 ]

@@ -82,12 +82,10 @@ export {
   type UnrecognizedKeys,
 } from "./unrecognized-keys.js";
 export {
-  decodeFileHistoryCursor,
-  encodeFileHistoryCursor,
+  FILE_HISTORY_SESSION_LIMIT,
   fileHistoryQuerySchema,
   fileHistoryQuerySchemaBase,
   isRepositoryRelativePath,
-  type FileHistoryCursor,
 } from "./file-history.js";
 export { relatedWorkQuerySchema } from "./related-work.js";
 export {

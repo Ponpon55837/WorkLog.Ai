@@ -1,5 +1,5 @@
 import type { ReportVerificationStatus } from "./index.js";
-import type { Completeness } from "./query-contract.js";
+import type { Completeness, Page } from "./query-contract.js";
 
 export interface FileHistoryQuery {
   projectRoot: string;
@@ -7,6 +7,7 @@ export interface FileHistoryQuery {
   paths: string[];
   /** How many of the newest Sessions to return per path (default 5, at most 10). */
   limit?: number;
+  /** `recent.completeness.nextCursor` of one path, with that one path: returns that path's next page alone. */
   cursor?: string;
 }
 
@@ -36,13 +37,13 @@ export interface FileHistoryTotals {
 export interface FileHistoryEntry {
   path: string;
   totals: FileHistoryTotals;
-  recent: FileHistorySessionDigest[];
+  /** The newest Sessions, newest first; `completeness.nextCursor` reads the older ones (keyset on completion, `walk_seq`). */
+  recent: Page<FileHistorySessionDigest>;
   attention: FileHistorySessionDigest[];
   omitted: {
     older: number;
     attention: number;
   };
-  nextCursor?: string;
 }
 
 export interface FileHistoryResult {
@@ -59,3 +60,13 @@ export interface FileHistoryResult {
   readWith: "work_get_session";
   readArguments: { view: "handoff" };
 }
+
+/** A cursor call: the next page of one path's Sessions and nothing else. */
+export interface FileHistoryPageResult extends Page<FileHistorySessionDigest> {
+  outcome: "file_history_page";
+  path: string;
+  budgetTrimmed?: true;
+}
+
+export type FileHistoryQueryResult =
+  FileHistoryResult | FileHistoryPageResult | { outcome: "invalid_cursor"; reason: string };

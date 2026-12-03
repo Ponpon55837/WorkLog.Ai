@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import type { FileHistoryResult, FinalizeSessionInput, VerificationStatus } from "../../packages/core/src/index.js";
+import type {
+  Completeness,
+  FileHistoryPageResult,
+  FileHistoryResult,
+  FinalizeSessionInput,
+  VerificationStatus,
+} from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -50,6 +56,16 @@ function track(store: WorkIntelligenceStore, name: string, root: string) {
   return project;
 }
 
+function nextPage(result: ReturnType<WorkIntelligenceStore["getFileHistory"]>): FileHistoryPageResult {
+  if (result.outcome !== "file_history_page") throw new Error(`Expected file_history_page, received ${result.outcome}`);
+  return result;
+}
+
+function cursorOf(completeness: Completeness): string {
+  if (completeness.state !== "partial" || !("nextCursor" in completeness)) throw new Error("Expected a cursor");
+  return completeness.nextCursor;
+}
+
 function history(result: ReturnType<WorkIntelligenceStore["getFileHistory"]>): FileHistoryResult {
   if (result.outcome !== "file_history") throw new Error(`Expected file_history, received ${result.outcome}`);
   return result;
@@ -84,8 +100,8 @@ describe("file history", () => {
       pendingItems: 3,
       broadChanges: 1,
     });
-    expect(entry!.recent.map((session) => session.id)).toEqual([broad, withDecision, expect.any(String)]);
-    const decided = entry!.recent[1]!;
+    expect(entry!.recent.items.map((session) => session.id)).toEqual([broad, withDecision, expect.any(String)]);
+    const decided = entry!.recent.items[1]!;
     expect(decided).toMatchObject({
       verificationStatus: "passed",
       decisions: ["Rotate the beam clockwise.", "Keep the lens oiled."],
@@ -94,29 +110,95 @@ describe("file history", () => {
     });
     expect(decided.pendingItems!.map((item) => item.text)).toEqual(["Replace the bulb.", "Check the fog horn."]);
     expect(entry!.omitted).toEqual({ older: 0, attention: 0 });
-    expect(entry).not.toHaveProperty("nextCursor");
+    expect(entry!.recent.completeness).toEqual({ state: "complete" });
   });
 
-  it("pages older Sessions with nextCursor and surfaces older failed or not-run Sessions", () => {
+  it("pages older Sessions by keyset and surfaces older failed or not-run Sessions on the first read", () => {
     const { store, root, finalize } = setup();
     const failed = finalize("old-failed", ["src/lamp/beam.ts"], "failed");
     const notRun = finalize("old-not-run", ["src/lamp/beam.ts"], "not_run");
-    finalize("old-progress", ["src/lamp/beam.ts"], "in_progress");
+    const progress = finalize("old-progress", ["src/lamp/beam.ts"], "in_progress");
     const ids = Array.from({ length: 6 }, (_, index) => finalize(`new-${index}`, ["src/lamp/beam.ts"]));
 
     const first = history(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"], limit: 4 })).files[0]!;
-    expect(first.recent.map((session) => session.id)).toEqual(ids.slice(2).reverse());
+    expect(first.recent.items.map((session) => session.id)).toEqual(ids.slice(2).reverse());
     expect(first.attention.map((session) => session.id)).toEqual([notRun, failed]);
     expect(first.omitted).toEqual({ older: 5, attention: 0 });
-    expect(first.nextCursor).toEqual(expect.any(String));
+    expect(first.recent.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
 
-    const second = history(
-      store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"], limit: 4, cursor: first.nextCursor }),
-    ).files[0]!;
-    expect(second.recent.map((session) => session.id)).toEqual([ids[1], ids[0], expect.any(String), notRun]);
-    expect(second.attention.map((session) => session.id)).toEqual([failed]);
-    expect(second.omitted).toEqual({ older: 1, attention: 0 });
-    expect(second.totals.sessions).toBe(9);
+    const second = nextPage(
+      store.getFileHistory({
+        projectRoot: root,
+        paths: ["src/lamp/beam.ts"],
+        limit: 4,
+        cursor: cursorOf(first.recent.completeness),
+      }),
+    );
+    expect(second).not.toHaveProperty("totals");
+    expect(second).not.toHaveProperty("attention");
+    expect(second.path).toBe("src/lamp/beam.ts");
+    expect(second.items.map((session) => session.id)).toEqual([ids[1], ids[0], progress, notRun]);
+    const third = nextPage(
+      store.getFileHistory({
+        projectRoot: root,
+        paths: ["src/lamp/beam.ts"],
+        limit: 4,
+        cursor: cursorOf(second.completeness),
+      }),
+    );
+    expect(third.items.map((session) => session.id)).toEqual([failed]);
+    expect(third.completeness).toEqual({ state: "complete" });
+  });
+
+  it("orders Sessions completed at the same time by walk order, each once across pages", () => {
+    const { store, root, finalize } = setup();
+    const completedAt = "2026-02-01T12:00:00.000Z";
+    const ids = Array.from({ length: 5 }, (_, index) =>
+      finalize(`tie-${index}`, ["src/lamp/beam.ts"], "passed", { completedAt }),
+    );
+    const first = history(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"], limit: 2 })).files[0]!;
+    const seen = first.recent.items.map((session) => session.id);
+    let completeness = first.recent.completeness;
+    while (completeness.state === "partial") {
+      const page = nextPage(
+        store.getFileHistory({
+          projectRoot: root,
+          paths: ["src/lamp/beam.ts"],
+          limit: 2,
+          cursor: cursorOf(completeness),
+        }),
+      );
+      expect(page.items.length).toBeGreaterThan(0);
+      seen.push(...page.items.map((session) => session.id));
+      completeness = page.completeness;
+    }
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it("refuses a cursor of another path, another project, or one that was altered", () => {
+    const { store, root, finalize } = setup();
+    for (let index = 0; index < 3; index += 1) finalize(`a-${index}`, ["src/lamp/beam.ts", "src/lamp/lens.ts"]);
+    const cursor = cursorOf(
+      history(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"], limit: 1 })).files[0]!.recent
+        .completeness,
+    );
+    expect(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/lens.ts"], limit: 1, cursor })).toMatchObject({
+      outcome: "invalid_cursor",
+    });
+    const other = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-other-"));
+    tempDirs.push(other);
+    track(store, "Harbour", other);
+    expect(store.getFileHistory({ projectRoot: other, paths: ["src/lamp/beam.ts"], limit: 1, cursor })).toMatchObject({
+      outcome: "invalid_cursor",
+    });
+    expect(
+      store.getFileHistory({
+        projectRoot: root,
+        paths: ["src/lamp/beam.ts"],
+        limit: 1,
+        cursor: `${cursor.slice(0, -2)}AA`,
+      }),
+    ).toMatchObject({ outcome: "invalid_cursor" });
   });
 
   it("bounds attention and counts what it leaves out", () => {
@@ -139,7 +221,7 @@ describe("file history", () => {
     );
     const entry = history(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/beam.ts"] })).files[0]!;
     expect(entry.totals).toMatchObject({ sessions: 1, verification: { passed: 1 }, pendingItems: 0 });
-    expect(entry.recent.map((session) => session.id)).not.toContain(voided);
+    expect(entry.recent.items.map((session) => session.id)).not.toContain(voided);
   });
 
   it("matches paths with the changed-file normalization and only exact recorded files", () => {
@@ -151,7 +233,7 @@ describe("file history", () => {
 
     const entry = history(store.getFileHistory({ projectRoot: root, paths: ["./SRC/lamp/beam.ts"] })).files[0]!;
     expect(entry.path).toBe("./SRC/lamp/beam.ts");
-    expect(entry.recent.map((session) => session.id)).toEqual([backslash, absolute]);
+    expect(entry.recent.items.map((session) => session.id)).toEqual([backslash, absolute]);
   });
 
   it("answers each requested path once and an unknown path with empty totals", () => {
@@ -164,7 +246,11 @@ describe("file history", () => {
       ["src/lamp/beam.ts", 1],
       ["src/none.ts", 0],
     ]);
-    expect(result.files[1]).toMatchObject({ recent: [], attention: [], omitted: { older: 0, attention: 0 } });
+    expect(result.files[1]).toMatchObject({
+      recent: { items: [], completeness: { state: "complete" } },
+      attention: [],
+      omitted: { older: 0, attention: 0 },
+    });
   });
 
   it("lists active Knowledge whose appliesTo covers the path, best match first", () => {
@@ -238,8 +324,9 @@ describe("file history", () => {
     expect(result.budgetTrimmed).toBe(true);
     const entry = result.files[0]!;
     expect(entry.totals).toMatchObject({ sessions: 10, pendingItems: 20, withDecisions: 10 });
-    const shown = entry.recent.length;
+    const shown = entry.recent.items.length;
     expect(entry.omitted.older).toBe(10 - shown);
-    if (entry.omitted.older > 0) expect(entry.nextCursor).toEqual(expect.any(String));
+    if (entry.omitted.older > 0)
+      expect(entry.recent.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
   });
 });

@@ -2256,11 +2256,23 @@ describe("synthetic MCP response-size baseline", () => {
     expect(widest.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.fileHistoryOnePath);
     expect(three.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.fileHistoryThreePaths);
     const value = one.value as {
-      files: Array<{ totals: { sessions: number; pendingItems: number }; recent: unknown[]; attention: unknown[] }>;
+      files: Array<{
+        totals: { sessions: number; pendingItems: number };
+        recent: { items: unknown[]; completeness: { nextCursor?: string } };
+        attention: unknown[];
+      }>;
     };
     expect(value.files[0]!.totals).toMatchObject({ sessions: 30, pendingItems: 90 });
-    expect(value.files[0]!.recent.length).toBeGreaterThan(0);
+    expect(value.files[0]!.recent.items.length).toBeGreaterThan(0);
     expect(value.files[0]!.attention.length).toBeGreaterThan(0);
+    const next = await serializedMcpPayload(client, "work_get_file_history", {
+      projectRoot,
+      paths: [files[0]],
+      limit: 10,
+      cursor: value.files[0]!.recent.completeness.nextCursor,
+    });
+    expect(next.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.fileHistoryOnePath);
+    expect((next.value as { outcome: string; items: unknown[] }).items.length).toBeGreaterThan(0);
   });
 
   it("lists each changed path once in the handoff view Agents are steered to", async () => {

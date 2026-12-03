@@ -249,7 +249,7 @@ describe("MCP passive read audit", () => {
     const cursorWithTwoPaths = await call(client, "work_read", "work_get_file_history", {
       projectRoot: root,
       paths: ["a.ts", "b.ts"],
-      cursor: "WyIyMDI2LTAxLTAxVDAwOjAwOjAwLjAwMFoiLCJhIl0",
+      cursor: "AAAA",
     });
     expect(cursorWithTwoPaths.isError).toBe(true);
     const forgedCursor = await call(client, "work_read", "work_get_file_history", {
@@ -257,13 +257,15 @@ describe("MCP passive read audit", () => {
       paths: ["a.ts"],
       cursor: "not-a-cursor",
     });
-    expect(forgedCursor.isError).toBe(true);
+    // A cursor of the right shape that no list wrote is a refused cursor, not invalid input.
+    expect(forgedCursor.isError).not.toBe(true);
+    expect(JSON.stringify(forgedCursor.content)).toContain("invalid_cursor");
 
     const reads = store.listAgentReads({}).items.filter((read) => read.tool === "work_get_file_history");
     const succeeded = reads.find((read) => read.outcome === "file_history")!;
     expect(succeeded.sessionIds).toEqual([latestSessionId(store)]);
     expect(succeeded.knowledgeIds).toHaveLength(1);
-    expect(reads.filter((read) => read.errorCode === "invalid_input")).toHaveLength(10);
+    expect(reads.filter((read) => read.errorCode === "invalid_input")).toHaveLength(9);
   });
 
   it("does not audit writes that fail", async () => {

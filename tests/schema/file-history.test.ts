@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  decodeFileHistoryCursor,
-  encodeFileHistoryCursor,
-  fileHistoryQuerySchema,
-  isRepositoryRelativePath,
-} from "../../packages/schema/src/index.js";
+import { fileHistoryQuerySchema, isRepositoryRelativePath } from "../../packages/schema/src/index.js";
 
 const root = "/fictional/lighthouse";
 
@@ -32,7 +27,8 @@ describe("file history query", () => {
   });
 
   it("bounds the path count and length, rejects unknown keys, and pages one path only", () => {
-    const cursor = encodeFileHistoryCursor({ completedAt: "2026-01-02T03:04:05.000Z", id: "session-①" });
+    // A keyset cursor's shape only; which list, database and path it belongs to is checked by the store.
+    const cursor = "WzEsImZpbGVIaXN0b3J5LnNlc3Npb25zIl0";
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts"], cursor }).success).toBe(true);
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts", "b.ts"], cursor }).success).toBe(
       false,
@@ -44,11 +40,11 @@ describe("file history query", () => {
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts"], depth: 1 }).success).toBe(false);
   });
 
-  it("round-trips its own cursor and refuses anything else", () => {
-    const position = { completedAt: "2026-01-02T03:04:05.000Z", id: "session-①" };
-    expect(decodeFileHistoryCursor(encodeFileHistoryCursor(position))).toEqual(position);
-    for (const forged of ["not a cursor", "e30", "WyJhIl0", "!!"]) {
-      expect(decodeFileHistoryCursor(forged), forged).toBeUndefined();
+  it("refuses a cursor that is not a keyset cursor's shape", () => {
+    for (const forged of ["not a cursor", "!!", "a".repeat(2_000)]) {
+      expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts"], cursor: forged }).success).toBe(
+        false,
+      );
     }
   });
 });

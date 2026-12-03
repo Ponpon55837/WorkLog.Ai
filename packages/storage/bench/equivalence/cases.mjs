@@ -485,13 +485,18 @@ const hotspotCases = [
   ),
 ];
 
+/**
+ * The Sessions of one path, page by page. The first read is the whole entry (totals, attention, first page); later
+ * pages are a cursor read. The base build returned a full entry per page with `nextCursor` beside `recent`; this
+ * build returns `recent` as a page and a cursor call returns only its list. Attention is compared on the first read.
+ */
 function fileHistoryProjection(store, root, path) {
   const ids = [];
   const facts = {};
   let cursor;
   for (let page = 0; page < FILE_HISTORY_PAGES; page += 1) {
     const result = rows(store.getFileHistory({ projectRoot: root, paths: [path], limit: 10, cursor }));
-    const entry = result.files[0];
+    const entry = result.files?.[0];
     if (page === 0) {
       for (const item of result.knowledge) ids.push(`k:${item.id}`);
       facts.sessions = entry.totals.sessions;
@@ -501,11 +506,13 @@ function fileHistoryProjection(store, root, path) {
       facts.omittedOlder = entry.omitted.older;
       facts.omittedAttention = entry.omitted.attention;
       for (const [status, count] of Object.entries(entry.totals.verification)) facts[`verified_${status}`] = count;
+      for (const item of entry.attention) ids.push(`a:${item.id}`);
     }
-    for (const item of entry.recent) ids.push(`s:${item.id}`);
-    for (const item of entry.attention) ids.push(`a:${item.id}`);
-    if (!entry.nextCursor) break;
-    cursor = entry.nextCursor;
+    const list = entry ? (entry.recent.items ?? entry.recent) : result.items;
+    for (const item of list) ids.push(`s:${item.id}`);
+    const pageCompleteness = entry ? entry.recent.completeness : result.completeness;
+    cursor = entry?.nextCursor ?? pageCompleteness?.nextCursor;
+    if (!cursor) break;
   }
   return { ids, facts };
 }

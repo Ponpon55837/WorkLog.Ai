@@ -66,6 +66,12 @@
   ],
   "fileHistory (cold file)": [
     {
+      "gate": "growth",
+      "phase": 2,
+      "issue": "#658",
+      "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2"
+    },
+    {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",

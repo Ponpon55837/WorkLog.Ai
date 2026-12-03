@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  Completeness,
   FileHistoryEntry,
+  FileHistoryPageResult,
   FileHistoryQuery,
+  FileHistoryQueryResult,
   FileHistoryResult,
   FileHistorySessionDigest,
   FileHistoryTotals,
@@ -10,11 +13,22 @@ import type {
   ScanCompleteness,
   SkippedResult,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
-import { decodeFileHistoryCursor, encodeFileHistoryCursor, type FileHistoryCursor } from "@work-intelligence/schema";
+import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness } from "@work-intelligence/core";
+import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import { appliesToColumnSql, appliesToEntries, appliesToStrength, createAppliesToBudget } from "./applies-to-match.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import type { CursorValue } from "./query/cursor-codec.js";
+import {
+  clampLimit,
+  readDatabaseId,
+  readKeysetCursor,
+  resumeCursor,
+  runKeyset,
+  type KeysetFilter,
+  type KeysetScope,
+  type KeysetSpec,
+} from "./query/keyset.js";
 import { skippedByRoot } from "./policy-helper.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { normalizePath, pathBasename, type PathContext } from "./search-text.js";
@@ -27,6 +41,7 @@ export interface FileHistoryServiceDependencies {
 interface TouchRow {
   id: string;
   completed_at: string;
+  walk_seq: number;
   status: ReportVerificationStatus;
   has_decisions: number;
   broad: number;
@@ -62,6 +77,8 @@ interface TextLevel {
 
 interface PathHistory {
   path: string;
+  /** The keyset filter of this path's Sessions: the cursor binds to the project and the normalized path. */
+  filter: KeysetFilter;
   totals: FileHistoryTotals;
   recent: TouchRow[];
   attention: TouchRow[];
@@ -83,7 +100,21 @@ const TEXT_LEVELS: readonly TextLevel[] = [
   { title: 56, decision: 0, decisions: 0, item: 0, items: 0 },
 ];
 
-const TOUCH_SQL = `SELECT s.id, s.completed_at,
+/** A path's Sessions, newest completion first: display order, completion time then `walk_seq` (see `KeysetClass`). */
+const FILE_HISTORY_SESSIONS: KeysetSpec<TouchRow> = {
+  ...KEYSET_CURSOR_SHAPES.fileHistory,
+  class: "display",
+  columns: [
+    { sql: "s.completed_at", direction: "desc", kind: "timestamp", read: (row) => row.completed_at },
+    { sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+  ],
+  defaultLimit: DEFAULT_SESSION_LIMIT,
+  maxLimit: FILE_HISTORY_SESSION_LIMIT,
+};
+
+/** The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. */
+function touchSql(after: string, tail: string): string {
+  return `SELECT s.id, s.completed_at, s.walk_seq,
     COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
     CASE WHEN json_valid(s.work_summary_json)
       THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END AS has_decisions,
@@ -91,12 +122,26 @@ const TOUCH_SQL = `SELECT s.id, s.completed_at,
   FROM search_paths sp
   CROSS JOIN sessions s ON s.id = sp.doc_id
   WHERE sp.basename = ? AND sp.path = ? AND sp.doc_type = 'session' AND sp.project_id = ?
-    AND s.project_id = sp.project_id AND s.voided_at IS NULL
+    AND s.project_id = sp.project_id AND s.voided_at IS NULL ${after}
   GROUP BY s.id
-  ORDER BY s.completed_at DESC, s.id DESC`;
+  ${tail}`;
+}
 
-function isBefore(row: TouchRow, cursor: FileHistoryCursor): boolean {
-  return row.completed_at < cursor.completedAt || (row.completed_at === cursor.completedAt && row.id < cursor.id);
+/** The page's completeness: a cursor after its last Session when older ones exist (`from`: the position it resumed). */
+function pageCompleteness(
+  items: readonly TouchRow[],
+  more: boolean,
+  from: readonly CursorValue[] | undefined,
+  filter: KeysetFilter,
+  scope: KeysetScope,
+): Completeness {
+  const last = items[items.length - 1];
+  if (!more || last === undefined) return COMPLETE;
+  return {
+    state: "partial",
+    reason: "page_limit",
+    nextCursor: resumeCursor(FILE_HISTORY_SESSIONS, last, from, filter, scope),
+  };
 }
 
 function totalsOf(rows: readonly TouchRow[], pendingItems: number): FileHistoryTotals {
@@ -122,13 +167,34 @@ function budgetFor(pathCount: number): number {
   return FIRST_PATH_BUDGET + EXTRA_PATH_BUDGET * Math.max(pathCount - 1, 0);
 }
 
+/**
+ * The one fit of a file history response (first read and cursor page alike): render at each text level until the
+ * result fits `budget`, then at the shortest level let `shrink` drop one Session at a time until it fits or `shrink`
+ * has nothing left to drop. A result that needed either step carries `budgetTrimmed`.
+ */
+function fitToBudget<Result extends object>(
+  budget: number,
+  render: (level: TextLevel) => Result,
+  shrink: () => boolean,
+): Result & { budgetTrimmed?: true } {
+  const fits = (result: Result): boolean => JSON.stringify(result).length <= budget;
+  for (const [index, level] of TEXT_LEVELS.entries()) {
+    const result = render(level);
+    if (fits(result)) return index === 0 ? result : { ...result, budgetTrimmed: true };
+  }
+  const level = TEXT_LEVELS[TEXT_LEVELS.length - 1]!;
+  let result = render(level);
+  while (!fits(result) && shrink()) result = render(level);
+  return { ...result, budgetTrimmed: true };
+}
+
 export class FileHistoryService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: FileHistoryServiceDependencies,
   ) {}
 
-  public get(query: FileHistoryQuery): FileHistoryResult | SkippedResult {
+  public get(query: FileHistoryQuery): FileHistoryQueryResult | SkippedResult {
     const decision = this.dependencies.checkProjectRoot(query.projectRoot);
     if (!decision.allowed || !decision.project) {
       return skippedByRoot(decision);
@@ -142,21 +208,26 @@ export class FileHistoryService {
       const key = normalizePath(path, contexts);
       if (!requested.has(key)) requested.set(key, path.trim());
     }
-    const cursor = query.cursor ? decodeFileHistoryCursor(query.cursor) : undefined;
-    const limit = query.limit ?? DEFAULT_SESSION_LIMIT;
-    const histories = [...requested].map(([key, path]) => this.pathHistory(project.id, key, path, limit, cursor));
+    const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
+    const limit = clampLimit(FILE_HISTORY_SESSIONS, query.limit);
+    if (query.cursor !== undefined) {
+      const [key, path] = [...requested][0]!;
+      return this.nextPage(project.id, key, path, query.cursor, limit, scope);
+    }
+    const histories = [...requested].map(([key, path]) => this.pathHistory(project.id, key, path, limit));
     const knowledge = this.applicableKnowledge(project.id, contexts, [...requested.keys()].filter(Boolean));
-    const texts = this.sessionTexts(histories.flatMap((history) => [...history.recent, ...history.attention]));
+    const shown = histories.flatMap((history) => [...history.recent, ...history.attention]);
+    const texts = this.sessionTexts(shown);
     const pending = this.pendingItems(
       project.id,
-      histories.flatMap((history) => [...history.recent, ...history.attention].map((row) => row.id)),
+      shown.map((row) => row.id),
     );
 
     const render = (level: TextLevel): FileHistoryResult => ({
       outcome: "file_history",
       project: { id: project.id, name: project.name },
       relation: "changed_files",
-      files: histories.map((history) => this.entry(history, level, texts, pending, cursor)),
+      files: histories.map((history) => this.entry(history, level, texts, pending, scope)),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
       ...(knowledge.scan.state === "partial" ? { appliesToScanTruncated: true as const } : {}),
@@ -164,14 +235,8 @@ export class FileHistoryService {
       readWith: "work_get_session",
       readArguments: { view: "handoff" },
     });
-    const budget = budgetFor(histories.length);
-    const fits = (result: FileHistoryResult): boolean => JSON.stringify(result).length <= budget;
-    for (const [index, level] of TEXT_LEVELS.entries()) {
-      const result = render(level);
-      if (fits(result)) return index === 0 ? result : { ...result, budgetTrimmed: true };
-    }
-    const level = TEXT_LEVELS[TEXT_LEVELS.length - 1]!;
-    for (;;) {
+    // Attention goes before recent Sessions, from the path that shows the most; each path keeps one recent Session.
+    return fitToBudget(budgetFor(histories.length), render, () => {
       const largest = [...histories].sort(
         (left, right) => right.attention.length + right.recent.length - (left.attention.length + left.recent.length),
       )[0]!;
@@ -179,35 +244,75 @@ export class FileHistoryService {
       else if (largest.recent.length > 1) {
         largest.recent.pop();
         largest.olderThanWindow += 1;
-      } else return { ...render(level), budgetTrimmed: true };
-      const result = render(level);
-      if (fits(result)) return { ...result, budgetTrimmed: true };
-    }
+      } else return false;
+      return true;
+    });
   }
 
-  private pathHistory(
+  /**
+   * A cursor call: the next page of one path's Sessions alone, read from the position by keyset (no totals and no
+   * attention, which belong to the first read). It is fitted to the one-path budget by the same text levels, then by
+   * dropping its oldest Sessions; the cursor then follows the last Session left.
+   */
+  private nextPage(
     projectId: string,
     key: string,
     path: string,
+    cursor: string,
     limit: number,
-    cursor: FileHistoryCursor | undefined,
-  ): PathHistory {
+    scope: KeysetScope,
+  ): FileHistoryPageResult | { outcome: "invalid_cursor"; reason: string } {
+    const filter: KeysetFilter = { projectId, path: key };
+    const page = runKeyset(
+      this.db,
+      FILE_HISTORY_SESSIONS,
+      { cursor, limit, filter },
+      (plan) => ({
+        sql: touchSql(plan.whereSql, `${plan.orderBySql} LIMIT ?`),
+        parameters: [pathBasename(key), key, projectId, ...plan.whereParameters],
+      }),
+      scope,
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    // runKeyset accepted the cursor, so it reads as a position here.
+    const from = readKeysetCursor(FILE_HISTORY_SESSIONS, cursor, filter, scope) as readonly CursorValue[];
+    const items = [...page.items];
+    let more = page.completeness.state === "partial";
+    const texts = this.sessionTexts(items);
+    const pending = this.pendingItems(
+      projectId,
+      items.map((row) => row.id),
+    );
+    const render = (level: TextLevel): FileHistoryPageResult => ({
+      outcome: "file_history_page",
+      path,
+      items: items.map((row) => this.digest(row, level, texts, pending)),
+      completeness: pageCompleteness(items, more, from, filter, scope),
+    });
+    return fitToBudget(budgetFor(1), render, () => {
+      if (items.length <= 1) return false;
+      items.pop();
+      more = true;
+      return true;
+    });
+  }
+
+  private pathHistory(projectId: string, key: string, path: string, limit: number): PathHistory {
     const rows = key
-      ? (this.db.prepare(TOUCH_SQL).all(pathBasename(key), key, projectId) as unknown as TouchRow[])
+      ? (this.db
+          .prepare(touchSql("", "ORDER BY s.completed_at DESC, s.walk_seq DESC"))
+          .all(pathBasename(key), key, projectId) as unknown as TouchRow[])
       : [];
     const pendingCount = this.countPending(
       projectId,
       rows.map((row) => row.id),
     );
-    let start = 0;
-    if (cursor) {
-      while (start < rows.length && !isBefore(rows[start]!, cursor)) start += 1;
-    }
-    const recent = rows.slice(start, start + limit);
-    const older = rows.slice(start + recent.length);
+    const recent = rows.slice(0, limit);
+    const older = rows.slice(recent.length);
     const failures = older.filter((row) => ATTENTION_STATUSES.has(row.status));
     return {
       path,
+      filter: { projectId, path: key },
       totals: totalsOf(rows, pendingCount),
       recent,
       attention: failures.slice(0, ATTENTION_LIMIT),
@@ -221,25 +326,21 @@ export class FileHistoryService {
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
     pending: Map<string, PendingRow[]>,
-    from: FileHistoryCursor | undefined,
+    scope: KeysetScope,
   ): FileHistoryEntry {
     const digest = (row: TouchRow): FileHistorySessionDigest => this.digest(row, level, texts, pending);
-    const last = history.recent[history.recent.length - 1];
-    // A page that did not move past the position it resumed from would be asked for again without end.
-    if (last && from && !isBefore(last, from))
-      throw new Error("A file history page did not move past the position it was asked to resume from.");
     return {
       path: history.path,
       totals: history.totals,
-      recent: history.recent.map(digest),
+      recent: {
+        items: history.recent.map(digest),
+        completeness: pageCompleteness(history.recent, history.olderThanWindow > 0, undefined, history.filter, scope),
+      },
       attention: history.attention.map(digest),
       omitted: {
         older: history.olderThanWindow,
         attention: history.attentionCandidates - history.attention.length,
       },
-      ...(last && history.olderThanWindow > 0
-        ? { nextCursor: encodeFileHistoryCursor({ completedAt: last.completed_at, id: last.id }) }
-        : {}),
     };
   }
 
