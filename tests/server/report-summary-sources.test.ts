@@ -35,7 +35,7 @@ describe("report summary save REST boundary", () => {
         idempotencyKey: `rest-source-${key}`,
         title: `Fictional ${key}`,
         summary: "Verified fictional delivery.",
-        completedAt: "2026-09-10T12:00:00Z",
+        completedAt: "2026-09-10T12:00:00.000Z",
         changedFiles: [],
         verification: { status: "passed" },
       });

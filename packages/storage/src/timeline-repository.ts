@@ -9,7 +9,7 @@ import type {
   TimelineTotals,
   DayBoundaries,
 } from "@work-intelligence/core";
-import { calendarDateIn, dayBoundaries } from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES, calendarDateIn, dayBoundaries } from "@work-intelligence/core";
 import { dayBucketsJson } from "./query/calendar-range.js";
 import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 import {
@@ -42,13 +42,23 @@ export interface TimelineRows {
   totals?: TimelineTotals;
 }
 
-/** Which list a stream row comes from; within one instant a Session comes first, then superseded, feedback, created. */
+/** Which list a stream row comes from. */
 type Source = "s" | "r" | "f" | "c";
+
+/**
+ * The rank of a source in the key: within one instant a Session comes first, then superseded, feedback, created. A
+ * replacement Knowledge item gives two events of one row and one time ("superseded" and "created"), so the rank is what
+ * keeps `(at, source_rank, walk_seq)` unique. The SQL constant, the merge and the cursor all read it from here.
+ */
+const SOURCE_RANK: Readonly<Record<Source, number>> = { s: 3, r: 2, f: 1, c: 0 };
 
 type StreamRow = {
   source: Source;
+  source_rank: number;
   at: string;
+  /** The ID of the row (a Session, a Knowledge item or a feedback row). */
   key: string;
+  walk_seq: number;
   project_id: string;
   title: string;
   // Sessions.
@@ -62,7 +72,6 @@ type StreamRow = {
   superseded_by?: string | null;
 };
 
-const TIMELINE_NAME = "timeline.stream";
 const STATUS = "COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied')";
 const GAPS = "COALESCE(json_array_length(s.verification_json, '$.gaps'), 0)";
 const TIMELINE_DEFAULT = 500;
@@ -70,16 +79,17 @@ const TIMELINE_MAX = 2_000;
 
 /**
  * One spec per source with the same name, version and key kinds, so one cursor resumes every source: the key is
- * `(at, source, key)`, newest first. A Session is keyed by its completion, a Knowledge event by when it happened.
+ * `(at, source_rank, walk_seq)`, newest first. A Session is keyed by its completion, a Knowledge event by when it
+ * happened; `walk_seq` is the row's, unique within a source and, as one counter feeds every table, across sources.
  */
-function streamSpec(atSql: string, source: Source, keySql: string): KeysetSpec<StreamRow> {
+function streamSpec(atSql: string, source: Source, walkSql: string): KeysetSpec<StreamRow> {
   return {
-    name: TIMELINE_NAME,
-    version: 1,
+    ...KEYSET_CURSOR_SHAPES.timeline,
+    class: "display",
     columns: [
       { sql: atSql, direction: "desc", kind: "timestamp", read: (row) => row.at },
-      { sql: `'${source}'`, direction: "desc", kind: "id", read: (row) => row.source },
-      { sql: keySql, direction: "desc", kind: "id", read: (row) => row.key },
+      { sql: String(SOURCE_RANK[source]), direction: "desc", kind: "integer", read: (row) => row.source_rank },
+      { sql: walkSql, direction: "desc", kind: "integer", read: (row) => row.walk_seq },
     ],
     defaultLimit: TIMELINE_DEFAULT,
     maxLimit: TIMELINE_MAX,
@@ -87,44 +97,46 @@ function streamSpec(atSql: string, source: Source, keySql: string): KeysetSpec<S
 }
 
 const SPECS = {
-  s: streamSpec("s.completed_at", "s", "s.id"),
-  r: streamSpec("replacement.created_at", "r", "replacement.id"),
-  f: streamSpec("f.occurred_at", "f", "f.id"),
-  c: streamSpec("k.created_at", "c", "k.id"),
+  s: streamSpec("s.completed_at", "s", "s.walk_seq"),
+  r: streamSpec("replacement.created_at", "r", "replacement.walk_seq"),
+  f: streamSpec("f.occurred_at", "f", "f.walk_seq"),
+  c: streamSpec("k.created_at", "c", "k.walk_seq"),
 } as const;
 const SOURCES = ["s", "r", "f", "c"] as const;
 
 /**
  * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_id`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_id`.
+ * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
+ * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`.
  */
 function sourceSql(source: Source, plan: KeysetPlan): string {
-  // The source column is a constant inside one source, so ordering by it would only cost a sort.
-  const [at, , key] = SPECS[source].columns;
-  const orderBySql = `ORDER BY ${at.sql} DESC, ${key!.sql} DESC`;
+  // The rank is a constant inside one source, so ordering by it would only cost a sort.
+  const [at, , walk] = SPECS[source].columns;
+  const orderBySql = `ORDER BY ${at.sql} DESC, ${walk!.sql} DESC`;
+  const rank = SOURCE_RANK[source];
   switch (source) {
     case "s":
-      return `SELECT 's' AS source, s.completed_at AS at, s.id AS key, s.project_id, s.title, s.started_at,
+      return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
                 ${STATUS} AS status,
                 ${GAPS} AS gaps
               FROM sessions s
               WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
                 AND COALESCE(s.started_at, s.completed_at) < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
     case "c":
-      return `SELECT 'c' AS source, k.created_at AS at, k.id AS key, k.project_id, k.title, k.id AS knowledge_id,
+      return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
               FROM knowledge k
               WHERE k.project_id = ? AND k.created_at >= ? AND k.created_at < ? ${plan.whereSql} ${orderBySql} LIMIT ?`;
     case "f":
-      return `SELECT 'f' AS source, f.occurred_at AS at, f.id AS key, f.project_id, k.title, k.id AS knowledge_id,
+      return `SELECT 'f' AS source, ${rank} AS source_rank, f.occurred_at AS at, f.id AS key, f.walk_seq, f.project_id, k.title, k.id AS knowledge_id,
                 CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END AS kind, f.session_id,
                 NULL AS superseded_by
               FROM knowledge_feedback f CROSS JOIN knowledge k ON k.id = f.knowledge_id
               WHERE f.project_id = ? AND f.occurred_at >= ? AND f.occurred_at < ? AND ${LIVE_FEEDBACK_SQL("f")}
                 ${plan.whereSql} ${orderBySql} LIMIT ?`;
     case "r":
-      return `SELECT 'r' AS source, replacement.created_at AS at, replacement.id AS key, old.project_id, old.title,
+      return `SELECT 'r' AS source, ${rank} AS source_rank, replacement.created_at AS at, replacement.id AS key,
+                replacement.walk_seq, old.project_id, old.title,
                 old.id AS knowledge_id, 'superseded' AS kind, NULL AS session_id, replacement.id AS superseded_by
               FROM knowledge replacement CROSS JOIN knowledge old ON old.id = replacement.supersedes_id
               WHERE replacement.project_id = ? AND replacement.supersedes_id IS NOT NULL
@@ -132,11 +144,11 @@ function sourceSql(source: Source, plan: KeysetPlan): string {
   }
 }
 
+/** The stream's order, newest first: every key value is an integer or a canonical (ASCII) instant. */
 function compareStream(a: StreamRow, b: StreamRow): number {
   if (a.at !== b.at) return a.at < b.at ? 1 : -1;
-  if (a.source !== b.source) return a.source < b.source ? 1 : -1;
-  if (a.key !== b.key) return a.key < b.key ? 1 : -1;
-  return 0;
+  if (a.source_rank !== b.source_rank) return b.source_rank - a.source_rank;
+  return b.walk_seq - a.walk_seq;
 }
 
 function toSession(row: StreamRow): TimelineSession {

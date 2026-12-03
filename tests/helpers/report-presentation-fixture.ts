@@ -9,7 +9,7 @@ export function seedReportPresentation(store: WorkIntelligenceStore, root: strin
     idempotencyKey: "presentation-source",
     title: "Fictional source",
     summary: "Verified fictional delivery.",
-    completedAt: "2026-09-10T12:00:00Z",
+    completedAt: "2026-09-10T12:00:00.000Z",
     changedFiles: [],
     verification: { status: "passed" },
   });

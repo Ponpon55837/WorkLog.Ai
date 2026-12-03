@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  Completeness,
-  KnowledgeAuditRecord,
-  KnowledgeFeedbackKind,
-  KnowledgeFeedbackRecord,
+import {
+  KEYSET_CURSOR_SHAPES,
+  type Completeness,
+  type KnowledgeAuditRecord,
+  type KnowledgeFeedbackKind,
+  type KnowledgeFeedbackRecord,
 } from "@work-intelligence/core";
 import { readDatabaseId, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -12,7 +13,7 @@ import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codec
 const HISTORY_PAGE_DEFAULT = 100;
 const HISTORY_PAGE_MAX = 200;
 
-type AuditKeyRow = KnowledgeAuditRow & { sequence: number };
+type AuditKeyRow = KnowledgeAuditRow & { sequence: number; walk_seq: number };
 
 interface FeedbackRow {
   id: string;
@@ -20,19 +21,20 @@ interface FeedbackRow {
   session_id: string | null;
   session_title: string | null;
   occurred_at: string;
+  walk_seq: number;
 }
 
 /**
- * Audit rows of one Knowledge, newest first. The keys are written once: `sequence` orders the steps of one millisecond
- * (0 for a row from a format-1 import, which then falls back to its ID), and the ID breaks what is left.
+ * Audit rows of one Knowledge, newest first: a display list by the exported time and `sequence` (the steps of one
+ * millisecond; 0 for a row from a format-1 import), with `walk_seq` breaking what is left.
  */
 const KNOWLEDGE_AUDIT_BY_OCCURRED: KeysetSpec<AuditKeyRow> = {
-  name: "knowledge.auditHistory",
-  version: 2,
+  ...KEYSET_CURSOR_SHAPES.auditHistory,
+  class: "display",
   columns: [
     { sql: "a.occurred_at", direction: "desc", kind: "timestamp", read: (row) => row.occurred_at },
     { sql: "a.sequence", direction: "desc", kind: "integer", read: (row) => row.sequence },
-    { sql: "a.id", direction: "desc", kind: "id", read: (row) => row.id },
+    { sql: "a.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: HISTORY_PAGE_DEFAULT,
   maxLimit: HISTORY_PAGE_MAX,
@@ -43,11 +45,11 @@ const KNOWLEDGE_AUDIT_BY_OCCURRED: KeysetSpec<AuditKeyRow> = {
  * a page is never short; a withdrawn row keeps its keys and only leaves the list.
  */
 const KNOWLEDGE_FEEDBACK_BY_OCCURRED: KeysetSpec<FeedbackRow> = {
-  name: "knowledge.feedbackHistory",
-  version: 2,
+  ...KEYSET_CURSOR_SHAPES.feedbackHistory,
+  class: "display",
   columns: [
     { sql: "f.occurred_at", direction: "desc", kind: "timestamp", read: (row) => row.occurred_at },
-    { sql: "f.id", direction: "desc", kind: "id", read: (row) => row.id },
+    { sql: "f.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: HISTORY_PAGE_DEFAULT,
   maxLimit: HISTORY_PAGE_MAX,
@@ -74,7 +76,7 @@ export function readAuditPage(
     { ...request, filter: { knowledgeId, projectId } },
     (plan) => ({
       sql: `SELECT a.id, a.knowledge_id, a.project_id, a.action, a.before_json, a.after_json, a.changed_fields_json,
-                   a.occurred_at, a.sequence
+                   a.occurred_at, a.sequence, a.walk_seq
             FROM knowledge_audit a
             WHERE a.knowledge_id = ? AND a.project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, projectId, ...plan.whereParameters],
@@ -96,7 +98,7 @@ export function readFeedbackPage(
     KNOWLEDGE_FEEDBACK_BY_OCCURRED,
     { ...request, filter: { knowledgeId } },
     (plan) => ({
-      sql: `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at
+      sql: `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at, f.walk_seq
             FROM knowledge_feedback f LEFT JOIN sessions s ON s.id = f.session_id
             WHERE f.knowledge_id = ? AND ${LIVE_FEEDBACK_SQL("f")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],

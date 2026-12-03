@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Completeness, KnowledgePageVersionSummary } from "@work-intelligence/core";
-import { COMPLETE } from "@work-intelligence/core";
+import {
+  COMPLETE,
+  KEYSET_CURSOR_SHAPES,
+  type Completeness,
+  type KnowledgePageVersionSummary,
+} from "@work-intelligence/core";
 import { decodeCursor } from "./query/cursor-codec.js";
 import { cursorForRow, readDatabaseId, runKeyset, type KeysetSpec } from "./query/keyset.js";
 
@@ -15,16 +19,17 @@ interface SummaryRow {
   created_at: string;
   section_count: number;
   content_chars: number;
+  walk_seq: number;
 }
 
 /** One page's versions, newest first. */
-const PAGE_VERSIONS_BY_VERSION: KeysetSpec<SummaryRow> = {
-  name: "page.versions",
-  version: 2,
+const PAGE_VERSIONS_BY_VERSION: KeysetSpec<Pick<SummaryRow, "version" | "walk_seq">> = {
+  ...KEYSET_CURSOR_SHAPES.pageVersions,
+  class: "display",
   columns: [
     { sql: "v.version", direction: "desc", kind: "integer", read: (row) => row.version },
-    // The row ID is the identity of a version: an import renumbers `version`, so a cursor also proves which row it stood on.
-    { sql: "v.id", direction: "desc", kind: "id", read: (row) => row.id },
+    // `walk_seq` names the row a cursor stood on: an import renumbers `version`, and the reader checks it did not.
+    { sql: "v.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: VERSION_PAGE_DEFAULT,
   maxLimit: VERSION_PAGE_MAX,
@@ -41,22 +46,18 @@ export function readVersionSummaries(
   request: { cursor?: string; limit?: number },
 ): VersionSummaryPage {
   if (request.cursor !== undefined) {
-    const decoded = decodeCursor(request.cursor, {
-      name: PAGE_VERSIONS_BY_VERSION.name,
-      version: PAGE_VERSIONS_BY_VERSION.version,
-      kinds: ["integer", "id"],
-    });
+    const decoded = decodeCursor(request.cursor, KEYSET_CURSOR_SHAPES.pageVersions);
     if (typeof decoded !== "string") {
-      const [version, id] = decoded.values;
+      const [version, walkSeq] = decoded.values;
       const row = db
-        .prepare("SELECT version FROM knowledge_page_versions WHERE id = ? AND page_id = ?")
-        .get(id!, pageId) as { version: number } | undefined;
+        .prepare("SELECT version FROM knowledge_page_versions WHERE walk_seq = ? AND page_id = ?")
+        .get(walkSeq!, pageId) as { version: number } | undefined;
       // The version the cursor stood on was renumbered or removed: a resumed walk could skip or repeat versions.
       if (row?.version !== version) return { outcome: "invalid_cursor", reason: "version_renumbered" };
     }
   }
-  const page = runKeyset(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
-    sql: `SELECT v.id, v.version, v.title, v.author, v.created_at,
+  const page = runKeyset<SummaryRow>(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
+    sql: `SELECT v.id, v.version, v.walk_seq, v.title, v.author, v.created_at,
                    json_array_length(v.sections_json) AS section_count, length(v.sections_json) AS content_chars
             FROM knowledge_page_versions v WHERE v.page_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
     parameters: [pageId, ...plan.whereParameters],
@@ -80,12 +81,12 @@ export function readVersionSummaries(
 export function completenessAfter(
   db: DatabaseSync,
   pageId: string,
-  oldestReturned: { id: string; version: number } | undefined,
+  oldestReturned: { version: number; walk_seq: number } | undefined,
 ): Completeness {
   if (oldestReturned === undefined || oldestReturned.version <= 1) return COMPLETE;
   const nextCursor = cursorForRow(
     PAGE_VERSIONS_BY_VERSION,
-    { version: oldestReturned.version, id: oldestReturned.id } as SummaryRow,
+    oldestReturned,
     { pageId },
     { databaseId: readDatabaseId(db) },
   );

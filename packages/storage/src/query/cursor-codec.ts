@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
+import {
+  CANONICAL_INSTANT_PATTERN,
+  CURSOR_DATABASE_HASH_LENGTH,
+  CURSOR_FILTER_HASH_LENGTH,
+  CURSOR_FORMAT,
+  CURSOR_MAX_LENGTH,
+  cursorPayload,
+  type CursorValueKind,
+  type KeysetCursorShape,
+} from "@work-intelligence/core";
 
 export type CursorValue = string | number;
-export type CursorValueKind = "timestamp" | "integer" | "id";
+export type { CursorValueKind };
 
 export interface CursorParts {
   readonly name: string;
@@ -15,9 +25,6 @@ export type CursorDecodeFailure = "malformed" | "other_query" | "other_version";
 
 export type CursorFilterValue = string | number | boolean | null | readonly string[];
 
-const CURSOR_FORMAT = 1;
-const MAX_CURSOR_LENGTH = 400;
-const MAX_CURSOR_STRING_LENGTH = 200;
 const CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 function sha256Hex(text: string): string {
@@ -39,40 +46,40 @@ export function hashFilter(
   name: string,
   filter: Readonly<Record<string, CursorFilterValue>>,
 ): string {
-  return sha256Hex(`${databaseId}\n${name}\n${canonicalJson(filter)}`).slice(0, 16);
+  return sha256Hex(`${databaseId}\n${name}\n${canonicalJson(filter)}`).slice(0, CURSOR_FILTER_HASH_LENGTH);
 }
 
 export function hashDatabase(databaseId: string): string {
-  return sha256Hex(databaseId).slice(0, 8);
+  return sha256Hex(databaseId).slice(0, CURSOR_DATABASE_HASH_LENGTH);
 }
 
+/** Both kinds are fixed-width: a safe integer, or a canonical instant (ASCII, so code-unit order is byte order). */
 function isValueOfKind(value: unknown, kind: CursorValueKind): value is CursorValue {
-  if (typeof value === "string")
-    return (kind === "timestamp" || kind === "id") && value.length <= MAX_CURSOR_STRING_LENGTH;
-  if (typeof value === "number") {
-    return kind === "integer" && Number.isSafeInteger(value);
-  }
-  return false;
+  if (kind === "integer") return typeof value === "number" && Number.isSafeInteger(value);
+  return typeof value === "string" && CANONICAL_INSTANT_PATTERN.test(value);
 }
 
+/**
+ * The cursor after a row. Its length is at most `cursorLength` of its list by construction (fixed-width values, fixed-length
+ * hashes), so there is no length check to fail: a value outside its kind is a broken reader and throws.
+ */
 export function encodeCursor(parts: CursorParts, kinds: readonly CursorValueKind[]): string {
   if (parts.values.length !== kinds.length) throw new Error("Cursor values do not match the key columns.");
   parts.values.forEach((value, index) => {
     if (!isValueOfKind(value, kinds[index] as CursorValueKind))
       throw new Error("A cursor value is not allowed for its column.");
   });
-  const payload = [CURSOR_FORMAT, parts.name, parts.version, parts.databaseHash, parts.filterHash, ...parts.values];
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  // A cursor the decoder would refuse must never be handed out.
-  if (encoded.length > MAX_CURSOR_LENGTH) throw new Error("The cursor is longer than the decoder accepts.");
-  return encoded;
+  return Buffer.from(cursorPayload(parts, parts.databaseHash, parts.filterHash, parts.values), "utf8").toString(
+    "base64url",
+  );
 }
 
-export function decodeCursor(
-  cursor: string,
-  expected: { readonly name: string; readonly version: number; readonly kinds: readonly CursorValueKind[] },
-): CursorParts | CursorDecodeFailure {
-  if (cursor.length === 0 || cursor.length > MAX_CURSOR_LENGTH || !CURSOR_PATTERN.test(cursor)) return "malformed";
+/**
+ * The parts of a cursor of `expected`, or why it is not one. Text longer than any list's cursor is refused before it is
+ * parsed; a cursor whose values pass their kinds is within its own list's bound, so no second length check is needed.
+ */
+export function decodeCursor(cursor: string, expected: KeysetCursorShape): CursorParts | CursorDecodeFailure {
+  if (cursor.length === 0 || cursor.length > CURSOR_MAX_LENGTH || !CURSOR_PATTERN.test(cursor)) return "malformed";
   let payload: unknown;
   try {
     payload = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));

@@ -305,8 +305,8 @@ describe("timeline stream (timeline.stream)", () => {
     expect(calls.length).toBe(16);
     const indexes: Record<string, RegExp> = {
       s: /idx_sessions_project_voided_completed\b/,
-      c: /idx_knowledge_project_created_id\b/,
-      f: /idx_knowledge_feedback_project_occurred_id\b/,
+      c: /idx_knowledge_project_created_walk\b/,
+      f: /idx_knowledge_feedback_project_occurred_walk\b/,
       r: /idx_knowledge_project_superseding\b/,
     };
     for (const call of calls) {

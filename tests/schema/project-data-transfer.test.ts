@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { PROJECT_DATA_TABLES, type ProjectDataTable } from "../../packages/core/src/index.js";
+import {
+  PROJECT_DATA_KEY_INSTANT_COLUMNS,
+  PROJECT_DATA_TABLES,
+  type ProjectDataTable,
+} from "../../packages/core/src/index.js";
 import {
   projectDataExportRequestSchema,
   projectDataExportSchema,
@@ -207,6 +211,10 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
   row.id = id;
   for (const column of requiredColumns[table]) {
     row[column] = "value";
+  }
+  // A key time orders a list, so it is an instant.
+  for (const column of PROJECT_DATA_KEY_INSTANT_COLUMNS[table] ?? []) {
+    if (row[column] !== null) row[column] = "2026-01-01T00:00:00.000Z";
   }
   for (const column of projectDataExportTableColumns[table]) {
     if (column.endsWith("_json")) {

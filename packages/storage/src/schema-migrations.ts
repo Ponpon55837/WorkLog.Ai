@@ -5,7 +5,8 @@ import { localTimeZone, nowIso } from "@work-intelligence/shared";
 interface SchemaMigration {
   version: number;
   name: string;
-  sql: string;
+  /** The migration's SQL; a function of the database when it is generated from the tables as they are. */
+  sql: string | ((db: DatabaseSync) => string);
   /** A step that needs a value only Node has (such as the server's IANA zone), run right after `sql` in the same transaction. */
   after?: (db: DatabaseSync) => void;
 }
@@ -81,87 +82,238 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
     .join("\n");
 }
 
-/**
- * `knowledge.change_seq`: the data revision at the row's last write, stamped by the row's own triggers, so every write
- * moves it whoever issues it (a service, a permanent Session deletion's `SET session_id = NULL`, an import). It is the
- * expected-state token of an Agent verdict's reversal: compared with the value a person read, on the database it was
- * read from. Local: never exported or imported.
- *
- * The insert trigger takes one new counter value and writes it to the row, over anything the insert gave; the update
- * trigger does the same for a write that left the stamp alone (`NEW.change_seq IS OLD.change_seq`), so the stamp's own
- * write moves nothing and no write moves the counter twice. The guard lets a stamp change only to the counter's current
- * value, which only these triggers write, right after moving it. They replace the Knowledge insert and update
- * data-revision triggers; nothing depends on `recursive_triggers`.
- *
- * Existing rows start at 0. The counter only grows and is at least 1 after any write, so every later write gives the
- * row a value it never had; uniqueness across rows is not needed for a per-row token, and no row or counter moves.
- */
-const knowledgeChangeSeqSql = `
-  ALTER TABLE knowledge ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0;
-  DROP TRIGGER trg_data_revision_knowledge_insert;
-  DROP TRIGGER trg_data_revision_knowledge_update;
-  CREATE TRIGGER trg_change_seq_knowledge_fixed BEFORE UPDATE OF change_seq ON knowledge
-    WHEN NEW.change_seq IS NOT OLD.change_seq
-      AND NEW.change_seq IS NOT (SELECT data_revision FROM change_revisions WHERE singleton = 1) BEGIN
-    SELECT RAISE(ABORT, 'change_seq is assigned by the database');
-  END;
-  CREATE TRIGGER trg_stamp_knowledge_insert AFTER INSERT ON knowledge BEGIN
-    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
-    UPDATE knowledge SET change_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
-    WHERE rowid = NEW.rowid;
-  END;
-  CREATE TRIGGER trg_stamp_knowledge_update AFTER UPDATE ON knowledge WHEN NEW.change_seq IS OLD.change_seq BEGIN
-    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
-    UPDATE knowledge SET change_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
-    WHERE rowid = NEW.rowid;
-  END;`;
+const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE singleton = 1)";
 
 /**
- * `walk_seq` of a stamped table: the data revision counter's value at the row's insert in this database (its arrival
- * order here), never changed, unique, never exported or imported. Replaces the table's insert and update data-revision
- * triggers (the delete one stays); each write still moves the counter exactly once.
- *
- * The insert trigger takes one new counter value and writes it to the new row; that write is the only transition from
- * NULL, and the update trigger, which moves the counter for real writes, skips it (`OLD.walk_seq IS NOT NULL`). The guards
- * refuse a given value on insert and any later change. Nothing depends on `recursive_triggers`. A rolled-back insert
- * rolls the counter back with it, so its value is reused by one row only.
- *
- * Backfill: existing rows are numbered `base + ROW_NUMBER() OVER (ORDER BY created_at, rowid)` above the current
- * counter, which then moves to the largest value given, so the next allocation is above every value in use
- * (`data_revision >= MAX(walk_seq)`). Rows from before the migration are therefore in recorded creation order; the
- * arrival order on this computer was not kept.
+ * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its
+ * stamp is written (the column's default).
+ * - `walk_seq`: the counter's value at the row's insert in this database (its arrival order here). Never changed,
+ *   unique, never exported or imported; the keyset lists end their keys in it.
+ * - `change_seq`: the counter's value at the row's last write. The expected-state token of an Agent verdict's reversal
+ *   on `knowledge`, compared with the value a person read on the database it was read from.
  */
-function walkSeqSql(table: string, time: string): string {
+const STAMP_COLUMNS = {
+  walk_seq: { definition: "INTEGER", unset: "NULL" },
+  change_seq: { definition: "INTEGER NOT NULL DEFAULT 0", unset: "0" },
+} as const;
+
+type StampColumn = keyof typeof STAMP_COLUMNS;
+
+/**
+ * The condition of every AFTER UPDATE trigger on a stamped table: the write changed no stamp column. An update of a
+ * stamped table is either a stamp event (it writes stamp columns only) or a business event (it writes none), so this one
+ * predicate keeps the counter, `change_seq`, the search and related-work marks and any later trigger off stamp writes.
+ */
+function businessWriteSql(stamps: readonly StampColumn[]): string {
+  return stamps.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ");
+}
+
+const AFTER_UPDATE_TRIGGER =
+  /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s+AFTER\s+UPDATE\s+(OF\s+[\w\s,]+?\s+)?ON\s+(\w+)\s+(?:FOR\s+EACH\s+ROW\s+)?(?:WHEN\s+([\s\S]*?)\s+)?BEGIN\b([\s\S]*)$/i;
+
+/** The business-write condition of any set of stamps, at the start of a trigger's condition, and what follows it. */
+const BUSINESS_WRITE_PREFIX = new RegExp(
+  `^(?:NEW\\.(${Object.keys(STAMP_COLUMNS).join("|")}) IS OLD\\.\\1(?: AND |$))+(?:\\(([\\s\\S]*)\\))?$`,
+);
+
+/**
+ * An AFTER UPDATE trigger of `table` that is not a stamp trigger, recreated with the business-write condition in front of
+ * its own. A business-write condition it already has (from an earlier stamp) is replaced, so the text depends only on the
+ * trigger's own condition and is the same before and after the migration that writes it.
+ */
+function businessTriggerSql(sql: string, stamps: readonly StampColumn[]): string {
+  const parts = AFTER_UPDATE_TRIGGER.exec(sql);
+  if (!parts) throw new Error(`Unrecognized AFTER UPDATE trigger: ${sql.slice(0, 80)}`);
+  const [, name, of = "", table, when, body] = parts;
+  const condition = businessWriteSql(stamps);
+  const earlier = when === undefined ? undefined : BUSINESS_WRITE_PREFIX.exec(when);
+  const own = earlier ? earlier[2] : when;
+  return `DROP TRIGGER ${name};
+  CREATE TRIGGER ${name} AFTER UPDATE ${of}ON ${table} WHEN ${own ? `${condition} AND (${own})` : condition} BEGIN${body};`;
+}
+
+/**
+ * Numbers the existing rows of a table that gains `walk_seq`: `base + ROW_NUMBER() OVER (ORDER BY <order>)` above the
+ * current counter, which then moves to the largest value given, so the next allocation is above every value in use
+ * (`data_revision >= MAX(walk_seq)`). `order` is one that every list of the table already agreed with on ties
+ * (migration 54: the links' `created_at, rowid`; migration 55: the row ID, the last column of every old key), so every
+ * list keeps the order of the rows it already showed. It writes `walk_seq` alone, so it is a stamp event: no update
+ * trigger of the table fires.
+ */
+function walkSeqBackfillSql(table: string, order: string): string {
   return `
-  ALTER TABLE ${table} ADD COLUMN walk_seq INTEGER;
-  DROP TRIGGER trg_data_revision_${table}_insert;
-  DROP TRIGGER trg_data_revision_${table}_update;
   UPDATE ${table} SET walk_seq = numbered.n
   FROM (
-    SELECT rowid AS row_id, (SELECT data_revision FROM change_revisions WHERE singleton = 1)
-      + ROW_NUMBER() OVER (ORDER BY ${time}, rowid) AS n
+    SELECT rowid AS row_id, ${CURRENT_REVISION_SQL} + ROW_NUMBER() OVER (ORDER BY ${order}) AS n
     FROM ${table}
   ) AS numbered
   WHERE numbered.row_id = ${table}.rowid;
   UPDATE change_revisions
   SET data_revision = MAX(data_revision, (SELECT COALESCE(MAX(walk_seq), 0) FROM ${table}))
   WHERE singleton = 1;
-  CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);
-  CREATE TRIGGER trg_walk_seq_${table}_given BEFORE INSERT ON ${table} WHEN NEW.walk_seq IS NOT NULL BEGIN
-    SELECT RAISE(ABORT, 'walk_seq is assigned by the database');
+  CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);`;
+}
+
+interface StampedTable {
+  readonly table: string;
+  /** Every stamp the table carries after this migration. */
+  readonly stamps: readonly StampColumn[];
+  /** The stamps it carried before: their triggers are replaced. With none, its data-revision triggers are. */
+  readonly previous: readonly StampColumn[];
+  /** The order existing rows are numbered in, when the table gains `walk_seq`. */
+  readonly order?: string;
+}
+
+/**
+ * Makes a table stamped, generated from the table as it is (`db`), its stamp columns and its other columns:
+ *
+ * 1. the new stamp columns;
+ * 2. a guard that refuses an insert supplying a stamp, and one that refuses an update writing a stamp together with any
+ *    other column, or changing a `walk_seq` already set (`change_seq` keeps its own guard: only the counter's current
+ *    value). So no business write can see or change a stamp;
+ * 3. the stamp triggers, which replace the insert and update data-revision triggers (the delete one stays): on insert,
+ *    one counter move and one `UPDATE` naming only the stamp columns; on a business update, one counter move (and the
+ *    new `change_seq`);
+ * 4. every other AFTER UPDATE trigger of the table, recreated with the business-write condition;
+ * 5. the existing rows' `walk_seq` when it is new: a stamp event, so nothing above fires and nothing is marked.
+ *
+ * Nothing depends on `recursive_triggers`. A rolled-back insert rolls the counter back with it, so a value is held by one
+ * row only. The text depends only on the table's other columns and triggers, so it is the same before and after it runs.
+ */
+function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order }: StampedTable): string {
+  const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
+    .map(({ name }) => name)
+    .filter((name) => !(name in STAMP_COLUMNS));
+  const ownTriggers = previous.length
+    ? [
+        `trg_stamp_${table}_given`,
+        `trg_stamp_${table}_alone`,
+        ...(previous.includes("change_seq") ? [`trg_change_seq_${table}_fixed`] : []),
+        `trg_stamp_${table}_insert`,
+        `trg_stamp_${table}_update`,
+      ]
+    : [`trg_data_revision_${table}_insert`, `trg_data_revision_${table}_update`];
+  const businessTriggers = (
+    db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
+      .all(table) as Array<{ name: string; sql: string }>
+  ).filter(
+    ({ name, sql }) =>
+      !name.startsWith(`trg_stamp_${table}_`) &&
+      !name.startsWith(`trg_data_revision_${table}_`) &&
+      /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
+  );
+  const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
+  const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
+  return `
+  ${stamps
+    .filter((column) => !previous.includes(column))
+    .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
+    .join("\n  ")}
+  ${ownTriggers.map((name) => `DROP TRIGGER ${name};`).join("\n  ")}
+  CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
+    WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
+    SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
   END;
-  CREATE TRIGGER trg_walk_seq_${table}_fixed BEFORE UPDATE OF walk_seq ON ${table}
-    WHEN OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq BEGIN
-    SELECT RAISE(ABORT, 'walk_seq is assigned once');
-  END;
+  CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
+    WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
+    SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
+  END;${
+    stamps.includes("change_seq")
+      ? `
+  CREATE TRIGGER trg_change_seq_${table}_fixed BEFORE UPDATE OF change_seq ON ${table}
+    WHEN NEW.change_seq IS NOT OLD.change_seq AND NEW.change_seq IS NOT ${CURRENT_REVISION_SQL} BEGIN
+    SELECT RAISE(ABORT, 'change_seq is assigned by the database');
+  END;`
+      : ""
+  }
   CREATE TRIGGER trg_stamp_${table}_insert AFTER INSERT ON ${table} BEGIN
     UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
-    UPDATE ${table} SET walk_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
-    WHERE rowid = NEW.rowid;
+    UPDATE ${table} SET ${written} WHERE rowid = NEW.rowid;
   END;
-  CREATE TRIGGER trg_stamp_${table}_update AFTER UPDATE ON ${table} WHEN OLD.walk_seq IS NOT NULL BEGIN
-    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+  CREATE TRIGGER trg_stamp_${table}_update AFTER UPDATE ON ${table} WHEN ${businessWriteSql(stamps)} BEGIN
+    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;${
+      stamps.includes("change_seq")
+        ? `\n    UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL} WHERE rowid = NEW.rowid;`
+        : ""
+    }
+  END;
+  ${businessTriggers.map(({ sql }) => businessTriggerSql(sql, stamps)).join("\n  ")}
+  ${order && !previous.includes("walk_seq") && stamps.includes("walk_seq") ? walkSeqBackfillSql(table, order) : ""}`;
+}
+
+/** `x` holds a canonical instant (`YYYY-MM-DDTHH:mm:ss.sssZ`), or NULL: SQLite's own rendering of it is the value itself. */
+function canonicalInstantSql(column: string): string {
+  return `${column} IS strftime('%Y-%m-%dT%H:%M:%fZ', ${column})`;
+}
+
+/**
+ * The time columns a keyset key or a range compares as text, by table (plan A2.2). Frozen for migration 55;
+ * `PROJECT_DATA_KEY_INSTANT_COLUMNS` in core is the live list, and a test keeps the triggers equal to it.
+ */
+const MIGRATION_55_KEY_INSTANTS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["sessions", ["completed_at", "started_at"]],
+  ["knowledge", ["created_at", "updated_at"]],
+  ["knowledge_candidates", ["created_at", "decided_at"]],
+  ["agent_review_request_items", ["decided_at"]],
+  ["knowledge_audit", ["occurred_at"]],
+  ["knowledge_feedback", ["occurred_at"]],
+];
+
+/**
+ * Canonical instants in the key columns. Existing values that parse are rewritten to their canonical form (the same
+ * instant; a value SQLite cannot parse is left as it is); then two triggers per table refuse a non-canonical value on
+ * insert and on an update of the column, whoever writes it. The rewrite runs while the tables' old triggers are in place,
+ * so a changed row moves the counter and is marked for the search index like any other write.
+ */
+function keyInstantSql(): string {
+  return MIGRATION_55_KEY_INSTANTS.map(([table, columns]) => {
+    const rewrite = columns
+      .map(
+        (column) => `UPDATE ${table} SET ${column} = strftime('%Y-%m-%dT%H:%M:%fZ', ${column})
+    WHERE NOT ${canonicalInstantSql(column)} AND strftime('%Y-%m-%dT%H:%M:%fZ', ${column}) IS NOT NULL;`,
+      )
+      .join("\n  ");
+    const refused = columns.map((column) => `NOT ${canonicalInstantSql(`NEW.${column}`)}`).join(" OR ");
+    return `
+  ${rewrite}
+  CREATE TRIGGER trg_instant_${table}_insert BEFORE INSERT ON ${table} WHEN ${refused} BEGIN
+    SELECT RAISE(ABORT, 'a key time must be a canonical instant');
+  END;
+  CREATE TRIGGER trg_instant_${table}_update BEFORE UPDATE OF ${columns.join(", ")} ON ${table} WHEN ${refused} BEGIN
+    SELECT RAISE(ABORT, 'a key time must be a canonical instant');
   END;`;
+  }).join("\n");
+}
+
+/**
+ * Migration 55's `walk_seq` tables. Existing rows are numbered in ID order: every list these tables had ended its key in
+ * the row ID (time first, then `id`, or `sequence` and then `id`), so within any group of rows that tie on the rest of a
+ * key, `walk_seq` keeps the order the ID gave, in every list of the table at once (one numbering cannot keep two
+ * different time orders, but every old tie was broken by the same ID). The walk lists, which have no screen, read old
+ * rows in ID order and new rows in arrival order.
+ */
+const MIGRATION_55_WALK_TABLES: readonly string[] = [
+  "sessions",
+  "knowledge",
+  "knowledge_candidates",
+  "agent_review_request_items",
+  "knowledge_audit",
+  "knowledge_feedback",
+  "knowledge_page_versions",
+  "outstanding_items",
+];
+
+/** Migration 55's stamped tables, from migration 55's list: `knowledge` already carries `change_seq` (migration 53). */
+function keysetWalkSeqSql(db: DatabaseSync): string {
+  return MIGRATION_55_WALK_TABLES.map((table) =>
+    stampedTableSql(
+      db,
+      table === "knowledge"
+        ? { table, stamps: ["walk_seq", "change_seq"], previous: ["change_seq"], order: "id" }
+        : { table, stamps: ["walk_seq"], previous: [], order: "id" },
+    ),
+  ).join("\n");
 }
 
 const MIGRATIONS: SchemaMigration[] = [
@@ -1338,18 +1490,15 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_knowledge_feedback_knowledge_occurred_id ON knowledge_feedback(knowledge_id, occurred_at DESC, id DESC);
       -- The order of a Knowledge record's audit rows within one millisecond: each row is one before/after step. Exported
       -- (format 2); existing rows are numbered once per Knowledge in (occurred_at, rowid) order. Not unique: an import
-      -- merges histories, and a row from a format-1 file gets 0 and falls back to its ID.
-      -- The numbering is not a data change, so the data revision (bumped per row by the trigger) is put back.
+      -- merges histories, and a row from a format-1 file gets 0 and falls back to its walk_seq (migration 55).
+      -- The numbering changes an exported value, so the data revision moves with it (once per row, by the trigger).
       ALTER TABLE knowledge_audit ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
-      CREATE TEMP TABLE migration_47_revision AS SELECT data_revision FROM change_revisions WHERE singleton = 1;
       UPDATE knowledge_audit SET sequence = numbered.n
       FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY knowledge_id ORDER BY occurred_at, rowid) AS n FROM knowledge_audit) AS numbered
       WHERE numbered.id = knowledge_audit.id;
       -- A decided candidate always has a decision time, which its list orders by; every write sets one, so this only
       -- covers a row that never had one.
       UPDATE knowledge_candidates SET decided_at = created_at WHERE status <> 'proposed' AND decided_at IS NULL;
-      UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_47_revision) WHERE singleton = 1;
-      DROP TABLE temp.migration_47_revision;
       DROP INDEX IF EXISTS idx_knowledge_audit_knowledge_occurred;
       CREATE INDEX idx_knowledge_audit_knowledge_occurred ON knowledge_audit(knowledge_id, occurred_at DESC, sequence DESC, id DESC);
       -- Candidate lists of one project in keyset order: one status by creation (pending) or by decision (decided), and the
@@ -1425,23 +1574,14 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 50,
     name: "report-request-time-zone",
     // The IANA zone whose calendar days a report synthesis request's range names, set when it is created and exported
-    // with it. A request from before this version was created in the server's zone, so the upgrade stores that zone;
-    // the value only names what was already meant, so the data revision stays. A row a format-1 file brings has no
-    // zone and is read in the server's zone.
+    // with it. A request from before this version was created in the server's zone, so the upgrade stores that zone.
+    // It is an exported value, so the data revision moves with it (once per row, by the trigger). A row a format-1
+    // file brings has no zone and is read in the server's zone.
     sql: `ALTER TABLE report_synthesis_requests ADD COLUMN time_zone TEXT;`,
     after: (db) => {
-      // The revision triggers write change_revisions; a database without that table has no revision to keep.
-      const counted = db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'change_revisions'")
-        .get();
-      const revision = counted
-        ? (db.prepare("SELECT data_revision AS value FROM change_revisions WHERE singleton = 1").get() as
-            { value: number } | undefined)
-        : undefined;
       db.prepare("UPDATE report_synthesis_requests SET time_zone = ? WHERE time_zone IS NULL").run(
         canonicalTimeZone(localTimeZone()),
       );
-      if (revision) db.prepare("UPDATE change_revisions SET data_revision = ? WHERE singleton = 1").run(revision.value);
     },
   },
   {
@@ -1477,7 +1617,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // an exported value, so the data revision moves.
     // The effective decision of an item (its greatest applied, not overturned row) is the first entry of its prefix in
     // the partial index: one seek.
-    sql: `ALTER TABLE agent_review_request_items ADD COLUMN decision_sequence INTEGER NOT NULL DEFAULT 0;
+    // `knowledge.change_seq` is the record's write stamp (a stamp column of `stampedTableSql`), the reversal's
+    // expected-state token. Existing rows start at 0; the counter only grows and is at least 1 after any write, so every
+    // later write gives the row a value it never had. No row or counter moves.
+    sql: (db) => `ALTER TABLE agent_review_request_items ADD COLUMN decision_sequence INTEGER NOT NULL DEFAULT 0;
       UPDATE agent_review_request_items SET decision_sequence = numbered.n
       FROM (
         SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id, item_kind, item_id ORDER BY decided_at, rowid) AS n
@@ -1487,7 +1630,7 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_agent_review_items_effective
         ON agent_review_request_items(project_id, item_kind, item_id, decided_at DESC, decision_sequence DESC, id DESC)
         WHERE outcome = 'applied' AND overturned_at IS NULL;
-      ${knowledgeChangeSeqSql}`,
+      ${stampedTableSql(db, { table: "knowledge", stamps: ["change_seq"], previous: [] })}`,
   },
   {
     version: 54,
@@ -1497,20 +1640,67 @@ const MIGRATIONS: SchemaMigration[] = [
     // (side, created_at, id) ones: an import that rewrites `created_at` no longer moves a link across a cursor. The
     // relation is in the key, so a read of one relation (a Session's parents, its related Sessions) is a range of its
     // own and the links page merges the four (side, relation) ranges.
-    sql: `${walkSeqSql("session_links", "created_at")}
+    sql: (
+      db,
+    ) => `${stampedTableSql(db, { table: "session_links", stamps: ["walk_seq"], previous: [], order: "created_at, rowid" })}
       DROP INDEX idx_session_links_from_created;
       DROP INDEX idx_session_links_to_created;
       CREATE INDEX idx_session_links_from_walk ON session_links(session_id, relation, walk_seq) WHERE removed_at IS NULL;
       CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, relation, walk_seq)
         WHERE removed_at IS NULL;`,
   },
+  {
+    version: 55,
+    name: "keyset-walk-seq",
+    // Every keyset list ends its key in `walk_seq` (plan A2.2): the walk lists order by it alone, the display lists by
+    // their time and then it. Rows from before this migration keep the order they had (each table is numbered in ID
+    // order, and every old key ended in the ID); rows added later are in arrival order on this computer. The key times become canonical instants,
+    // enforced by trigger. Each index that ended in `id` now ends in `walk_seq`; the walk indexes become the unique
+    // `walk_seq` index of their table. Same number of indexes, under the same names where other readers use them.
+    // The numbering moves the data revision once per row; nothing is marked for the search or related-work index.
+    sql: (db) => `${keyInstantSql()}
+      ${keysetWalkSeqSql(db)}
+      DROP INDEX idx_sessions_project_completed_id;
+      CREATE INDEX idx_sessions_project_completed_walk ON sessions(project_id, completed_at DESC, walk_seq DESC);
+      DROP INDEX idx_sessions_project_created_id;
+      CREATE INDEX idx_sessions_project_walk ON sessions(project_id, walk_seq DESC);
+      DROP INDEX idx_sessions_project_voided_completed;
+      CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC);
+      DROP INDEX idx_sessions_created_id;
+      DROP INDEX idx_sessions_completed;
+      CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_feedback_knowledge_occurred_id;
+      CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_audit_knowledge_occurred;
+      CREATE INDEX idx_knowledge_audit_knowledge_occurred ON knowledge_audit(knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_candidates_project_status;
+      CREATE INDEX idx_knowledge_candidates_project_status ON knowledge_candidates(project_id, status, created_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_candidates_project_status_decided;
+      CREATE INDEX idx_knowledge_candidates_project_status_decided ON knowledge_candidates(project_id, status, decided_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_candidates_reviewed_by;
+      CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, walk_seq DESC);
+      DROP INDEX idx_agent_review_items_project_kind_decided;
+      CREATE INDEX idx_agent_review_items_project_kind_decided ON agent_review_request_items(project_id, item_kind, decided_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_project_created_id;
+      CREATE INDEX idx_knowledge_project_created_walk ON knowledge(project_id, created_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_project_superseding;
+      CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC)
+        WHERE supersedes_id IS NOT NULL;
+      DROP INDEX idx_knowledge_feedback_project_occurred_id;
+      CREATE INDEX idx_knowledge_feedback_project_occurred_walk ON knowledge_feedback(project_id, occurred_at DESC, walk_seq DESC);
+      DROP INDEX idx_knowledge_project_status_updated_id;
+      CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC);
+      DROP INDEX idx_outstanding_items_project_status_id;
+      CREATE INDEX idx_outstanding_items_project_status_walk ON outstanding_items(project_id, status, walk_seq);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
 
-/** @internal test-only */
-export function schemaMigrationSql(version: number): string | undefined {
-  return MIGRATIONS.find((migration) => migration.version === version)?.sql;
+/** @internal test-only: a migration's SQL as it would run on `db` (a generated migration reads the database). */
+export function schemaMigrationSql(version: number, db: DatabaseSync): string | undefined {
+  const sql = MIGRATIONS.find((migration) => migration.version === version)?.sql;
+  return typeof sql === "function" ? sql(db) : sql;
 }
 
 export function getAppliedSchemaVersions(db: DatabaseSync): number[] {
@@ -1542,7 +1732,7 @@ export function applySchemaMigrations(db: DatabaseSync): void {
     if (applied.has(migration.version)) {
       continue;
     }
-    db.exec(migration.sql);
+    db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
     migration.after?.(db);
     record.run(migration.version, migration.name, nowIso());
   }

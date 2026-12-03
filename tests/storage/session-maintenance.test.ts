@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -576,6 +577,8 @@ describe("Session start and update times", () => {
     store.close();
 
     const database = new DatabaseSync(databasePath);
+    // Migration 55's triggers name both columns; it is applied again after version 6.
+    undoSchemaMigration(database, 55);
     database.exec(`
       ALTER TABLE sessions DROP COLUMN started_at;
       ALTER TABLE sessions DROP COLUMN updated_at;

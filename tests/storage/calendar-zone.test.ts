@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { fixture } from "../helpers/repro-fixture.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /**
  * The server runs in UTC (the test environment). One Session completes at 2026-01-01 17:00 UTC, which is
@@ -114,18 +114,18 @@ describe("calendar dates are days of the reading zone", () => {
     expect(retried.request.timeZone).toBe("Asia/Taipei");
   });
 
-  it("stores the server's zone on report synthesis requests from before schema 50, without a data change", () => {
+  it("stores the server's zone on report synthesis requests from before schema 50, moving the revision once per row", () => {
     const { f } = seeded();
     const created = f.store.createReportSynthesisRequest({ period: "day", date: "2026-01-01" });
     if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
     undoMigrationsAfter(f.db, 49);
     const revision = () => f.db.prepare("SELECT data_revision AS value FROM change_revisions").get();
     const before = revision();
-    f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
-    f.db.exec("COMMIT");
+    applyMigrationsThrough(f.db, 50);
     expect(f.db.prepare("SELECT time_zone FROM report_synthesis_requests").get()).toEqual({ time_zone: "UTC" });
-    expect(revision()).toEqual(before);
+    // The zone is an exported value: the trigger moves the counter once for the one request.
+    expect(revision()).toEqual({ value: (before as { value: number }).value + 1 });
+    applyMigrationsThrough(f.db, LATEST_SCHEMA_VERSION);
     const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
     expect(context.report.timezone).toBe("UTC");

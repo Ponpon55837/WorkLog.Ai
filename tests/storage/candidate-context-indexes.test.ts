@@ -1,8 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const INDEXES = [
   "idx_knowledge_project_status_updated_id",
@@ -25,9 +24,8 @@ describe("candidate-context-indexes migration", () => {
       expect(names(db)).not.toEqual(expect.arrayContaining([INDEXES[0]]));
       const revision = () => db.prepare("SELECT data_revision AS value FROM change_revisions").get();
       const before = revision();
-      db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
-      db.exec("COMMIT");
+      // Migration 55 later rekeys the first two by walk_seq.
+      applyMigrationsThrough(db, 49);
       expect(names(db)).toEqual(expect.arrayContaining(INDEXES));
       expect(revision()).toEqual(before);
       expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 49").get()).toMatchObject({

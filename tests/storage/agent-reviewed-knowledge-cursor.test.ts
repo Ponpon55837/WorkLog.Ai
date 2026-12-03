@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentReviewedKnowledgeQuery, Completeness } from "../../packages/core/src/index.js";
 import { capture, explain } from "../helpers/query-plan.js";
 import { fixture, seedKnowledge, type Fixture } from "../helpers/repro-fixture.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 type Verdict = { knowledge: number; decided: number; outcome?: "applied" | "skipped_stale"; overturned?: boolean };
 
@@ -21,7 +22,7 @@ function seeded(knowledge: number, verdicts: Verdict[], projects = 1) {
       string,
       unknown
     >;
-    const columns = Object.keys(template);
+    const columns = Object.keys(template).filter((column) => !isStampColumn(column));
     const insert = f.db.prepare(
       `INSERT INTO knowledge (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     );

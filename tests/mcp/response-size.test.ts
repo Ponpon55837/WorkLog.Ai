@@ -2502,7 +2502,7 @@ describe("Agent report response budgets", () => {
       idempotencyKey: "long-report-source",
       title: "Long synthetic source",
       summary: "Long fixture evidence. ".repeat(200),
-      completedAt: "2026-09-01T12:00:00Z",
+      completedAt: "2026-09-01T12:00:00.000Z",
       changedFiles: [],
       verification: { status: "passed" },
     });

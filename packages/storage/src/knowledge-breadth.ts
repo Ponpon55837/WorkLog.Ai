@@ -102,7 +102,7 @@ export function scanAppliesToBreadth(
       `SELECT id, title, completed_at, changed_files_json
        FROM sessions
        WHERE project_id = ? AND voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-       ORDER BY completed_at DESC, id DESC
+       ORDER BY completed_at DESC, walk_seq DESC
        LIMIT ?`,
     )
     .all(projectId, BREADTH_SCAN_LIMIT + 1) as unknown as Array<{

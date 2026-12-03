@@ -1,8 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const INDEXES = [
   "idx_sessions_project_completed_id",
@@ -26,9 +25,8 @@ describe("bounded-query-indexes migration", () => {
       expect(names(db)).not.toContain(INDEXES[0]);
       const revision = () => db.prepare("SELECT data_revision AS value FROM change_revisions").get();
       const before = revision();
-      db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
-      db.exec("COMMIT");
+      // Migration 55 later rekeys these indexes by walk_seq.
+      applyMigrationsThrough(db, 47);
       expect(names(db)).toEqual(expect.arrayContaining(INDEXES));
       expect(revision()).toEqual(before);
       expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 47").get()).toMatchObject({

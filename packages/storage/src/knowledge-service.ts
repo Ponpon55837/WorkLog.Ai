@@ -909,12 +909,12 @@ export class KnowledgeService {
   ): LaterChangeIndex | undefined {
     const floor = this.db
       .prepare(
-        `SELECT completed_at, id FROM sessions
+        `SELECT completed_at, walk_seq FROM sessions
          WHERE project_id = ? AND voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-         ORDER BY completed_at DESC, id DESC
+         ORDER BY completed_at DESC, walk_seq DESC
          LIMIT 1 OFFSET ?`,
       )
-      .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; id: string } | undefined;
+      .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; walk_seq: number } | undefined;
     const rows = this.db
       .prepare(
         `SELECT id, title, completed_at,
@@ -922,10 +922,10 @@ export class KnowledgeService {
                      THEN changed_files_json END AS changed_files_json
          FROM sessions
          WHERE project_id = ? AND voided_at IS NULL
-           AND (completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (completed_at, id) >= (?, ?)))
-         ORDER BY completed_at ASC, id ASC`,
+           AND (completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (completed_at, walk_seq) >= (?, ?)))
+         ORDER BY completed_at ASC, walk_seq ASC`,
       )
-      .iterate(projectId, since, floor?.completed_at ?? "", floor?.id ?? "") as Iterable<{
+      .iterate(projectId, since, floor?.completed_at ?? "", floor?.walk_seq ?? 0) as Iterable<{
       id: string;
       title: string;
       completed_at: string;

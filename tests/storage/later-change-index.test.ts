@@ -18,6 +18,7 @@ import {
 import { normalizePath, pathMatchStrength, type PathContext } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 interface StoredSession {
   id: string;
@@ -66,7 +67,7 @@ function insertSessions(store: WorkIntelligenceStore, db: DatabaseSync, root: st
   });
   if (template.outcome !== "finalized") throw new Error("Could not finalize the template Session.");
   const row = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'template'").get() as Record<string, unknown>;
-  const columns = Object.keys(row);
+  const columns = Object.keys(row).filter((column) => !isStampColumn(column));
   const insert = db.prepare(
     `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );

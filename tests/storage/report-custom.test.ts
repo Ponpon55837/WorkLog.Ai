@@ -206,11 +206,11 @@ describe("work that crosses the report period", () => {
       }
       return result.session.id;
     };
-    finalize("started-earlier", "2030-01-06T12:00:00Z", "2030-01-03T09:00:00Z", "2030-01-06T12:00:00Z");
-    finalize("continued-later", "2030-01-13T12:00:00Z", "2030-01-10T09:00:00Z", "2030-01-13T12:00:00Z");
-    const corrected = finalize("corrected", "2030-01-02T12:00:00Z", undefined, "2030-01-02T12:00:00Z");
-    finalize("imported", "2030-01-08T12:00:00Z", undefined, "2029-12-20T12:00:00Z");
-    vi.setSystemTime(new Date("2030-01-09T12:00:00Z"));
+    finalize("started-earlier", "2030-01-06T12:00:00.000Z", "2030-01-03T09:00:00.000Z", "2030-01-06T12:00:00.000Z");
+    finalize("continued-later", "2030-01-13T12:00:00.000Z", "2030-01-10T09:00:00.000Z", "2030-01-13T12:00:00.000Z");
+    const corrected = finalize("corrected", "2030-01-02T12:00:00.000Z", undefined, "2030-01-02T12:00:00.000Z");
+    finalize("imported", "2030-01-08T12:00:00.000Z", undefined, "2029-12-20T12:00:00.000Z");
+    vi.setSystemTime(new Date("2030-01-09T12:00:00.000Z"));
     store.updateSessionSummary({
       sessionId: corrected,
       idempotencyKey: "correct-summary",

@@ -215,7 +215,7 @@ export class KnowledgeRepository {
          FROM knowledge k
          CROSS JOIN projects p ON p.id = k.project_id
          WHERE ${where}
-         ORDER BY k.updated_at DESC, k.id DESC
+         ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
       )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
@@ -240,7 +240,7 @@ export class KnowledgeRepository {
              FROM knowledge k
              JOIN projects p ON p.id = k.project_id
              WHERE ${where}
-             ORDER BY k.updated_at DESC, k.id DESC`,
+             ORDER BY k.updated_at DESC, k.walk_seq DESC`,
             )
             .all(...parameters) as Array<{ id: string }>
         ).map((row) => row.id),

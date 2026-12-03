@@ -23,6 +23,7 @@ import {
   readMcpBuildIdentity,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const TOOL_CONTRACT_RESOURCE_URI = "work-intelligence://agent/tool-contracts";
@@ -866,8 +867,7 @@ describe("Work Intelligence MCP server", () => {
     initial.close();
     // A pending migration needs the write lock, which another process holds while this MCP server starts.
     const old = new DatabaseSync(databasePath);
-    old.exec("ALTER TABLE sessions DROP COLUMN changed_files_confirmed");
-    old.prepare("DELETE FROM schema_migrations WHERE version = 10").run();
+    undoSchemaMigration(old, 55);
     old.close();
 
     const holder = new DatabaseSync(databasePath);

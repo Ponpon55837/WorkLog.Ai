@@ -238,7 +238,7 @@ export class MetadataBackfillService {
           "WHERE p.status = 'tracked' AND s.voided_at IS NULL" +
           projectClause +
           ` AND ${candidate} ` +
-          "ORDER BY s.completed_at DESC, s.id DESC",
+          "ORDER BY s.completed_at DESC, s.walk_seq DESC",
       )
       .all(...parameters) as MetadataBackfillRow[];
     const allItems = rows.map((row) => this.toMetadataBackfillItem(row)).filter((item) => item.gaps.length > 0);

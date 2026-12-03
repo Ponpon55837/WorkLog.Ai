@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OutstandingItem } from "../../packages/core/src/index.js";
 import type { OutstandingItemFocus } from "../../packages/storage/src/outstanding-item-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 type StoreInternals = {
   db: DatabaseSync;
@@ -41,9 +42,9 @@ function setup(count: number) {
   });
   if (source.outcome !== "finalized") throw new Error("Expected the source Session.");
   const { db } = store as unknown as StoreInternals;
-  const columns = (db.prepare("PRAGMA table_info(outstanding_items)").all() as Array<{ name: string }>).map(
-    (column) => column.name,
-  );
+  const columns = (db.prepare("PRAGMA table_info(outstanding_items)").all() as Array<{ name: string }>)
+    .map((column) => column.name)
+    .filter((name) => !isStampColumn(name));
   const values = columns.map((name) =>
     name === "id"
       ? "id || '-' || n.x"

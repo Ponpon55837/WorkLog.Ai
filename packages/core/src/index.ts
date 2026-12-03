@@ -6,6 +6,7 @@ export * from "./applies-to.js";
 export * from "./day-boundaries.js";
 export * from "./attention.js";
 export * from "./file-history.js";
+export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
 export * from "./project-data-columns.js";
@@ -4333,6 +4334,8 @@ export interface ProjectDataImportPreview {
   conflictGroups: ProjectDataImportConflictGroup[];
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
+  /** Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form. */
+  instantsRewritten?: number;
 }
 
 export interface ProjectDataImportStagedHeader {

@@ -13,6 +13,7 @@ import {
 } from "../../packages/storage/src/knowledge-breadth.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 // Later Sessions listing more than 20 files only count toward broadChangesSince; breadth is the share of the project's
 // newest 200 Sessions with 1-20 files that touch appliesTo.
@@ -83,7 +84,7 @@ function setup() {
         string,
         unknown
       >;
-      const columns = Object.keys(source);
+      const columns = Object.keys(source).filter((column) => !isStampColumn(column));
       const insert = db.prepare(
         `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
       );

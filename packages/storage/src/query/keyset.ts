@@ -20,7 +20,16 @@ export interface KeysetColumn<Row> {
   read(row: Row): KeysetValue;
 }
 
+/**
+ * A walk list is for readers that must reach every row: its key is `walk_seq` alone, assigned at insert and never
+ * changed, so a row that stays eligible is listed exactly once. A display list is ordered by a business time a write can
+ * change, with `walk_seq` as its unique tail: each page is right for the data it reads, but a row whose time changes
+ * during a walk is where its new time puts it. `keyset-callers.test.ts` keeps exhaustive readers on walk lists.
+ */
+type KeysetClass = "walk" | "display";
+
 export interface KeysetSpec<Row> {
+  readonly class: KeysetClass;
   readonly name: string;
   readonly version: number;
   readonly columns: readonly [KeysetColumn<Row>, ...KeysetColumn<Row>[]];
@@ -37,6 +46,8 @@ export interface KeysetRequest {
 }
 
 export interface KeysetPlan {
+  /** The key the request's cursor named; undefined for a first page. The next cursor must lie strictly after it. */
+  readonly from?: readonly CursorValue[];
   readonly whereSql: string;
   readonly whereParameters: readonly SQLInputValue[];
   readonly orderBySql: string;
@@ -130,7 +141,7 @@ export function planKeyset<Row>(
   const values = readKeysetCursor(spec, request.cursor, request.filter, scope);
   if ("outcome" in values) return values;
   const after = afterSql(spec, values);
-  return { whereSql: after.sql, whereParameters: after.parameters, ...base };
+  return { from: values, whereSql: after.sql, whereParameters: after.parameters, ...base };
 }
 
 /**
@@ -153,7 +164,10 @@ export function readKeysetCursor<Row>(
   return decoded.values;
 }
 
-/** Cuts the fetched rows to one page and writes the cursor of its last row when the look-ahead row exists. */
+/**
+ * Cuts the fetched rows to one page and writes the cursor of its last row when the look-ahead row exists, through
+ * `resumeCursor`: a page that did not move past the position it was asked for throws instead of handing out a loop.
+ */
 export function finishKeyset<Row>(
   spec: KeysetSpec<Row>,
   plan: KeysetPlan,
@@ -166,7 +180,11 @@ export function finishKeyset<Row>(
   if (rows.length <= plan.limit || last === undefined) return { items, completeness: COMPLETE };
   return {
     items,
-    completeness: { state: "partial", reason: "page_limit", nextCursor: encodeFor(spec, last, request.filter, scope) },
+    completeness: {
+      state: "partial",
+      reason: "page_limit",
+      nextCursor: resumeCursor(spec, last, plan.from, request.filter, scope),
+    },
   };
 }
 

@@ -489,7 +489,7 @@ export class GraphPathSearch {
           `SELECT k.id, s.voided_at AS session_voided_at, s.id AS session_found FROM knowledge k
              LEFT JOIN sessions s ON s.id = k.session_id
             WHERE k.project_id = ? AND k.status = 'active'
-            ORDER BY k.updated_at DESC, k.id DESC`,
+            ORDER BY k.updated_at DESC, k.walk_seq DESC`,
         )
         .iterate(projectId) as Iterable<{
         id: string;
@@ -501,7 +501,7 @@ export class GraphPathSearch {
       for (const row of this.db
         .prepare(
           `SELECT s.id FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
-            ORDER BY s.completed_at DESC, s.id DESC`,
+            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
         )
         .iterate(projectId) as Iterable<{ id: string }>) {
         yield {
@@ -586,7 +586,7 @@ export class GraphPathSearch {
           `SELECT s.id FROM sessions s
             WHERE s.project_id = ? AND s.voided_at IS NULL
               AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?)
-            ORDER BY s.completed_at DESC, s.id DESC`,
+            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
         )
         .iterate(projectId, path) as Iterable<{ id: string }>) {
         yield {

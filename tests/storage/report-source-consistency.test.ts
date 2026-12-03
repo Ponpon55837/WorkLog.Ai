@@ -25,8 +25,8 @@ function fixture() {
     if (saved.outcome !== "finalized") throw new Error("Missing synthetic source");
     return saved.session.id;
   };
-  const a = finalize("source-a", "2026-09-10T12:00:00Z");
-  const b = finalize("source-b", "2026-09-10T13:00:00Z");
+  const a = finalize("source-a", "2026-09-10T12:00:00.000Z");
+  const b = finalize("source-b", "2026-09-10T13:00:00.000Z");
   const request = (key = "request-1") => {
     const requested = store.createReportSynthesisRequest({
       period: "week",
@@ -139,7 +139,7 @@ describe("report summary block citations", () => {
   it("keeps refusing top-level sources outside the request or voided", () => {
     const { store, a, b, request, finalize } = fixture();
     const requestId = request();
-    const outside = finalize("outside", "2026-10-20T12:00:00Z");
+    const outside = finalize("outside", "2026-10-20T12:00:00.000Z");
     expect(() => store.saveReportSummary(payload(requestId, { sourceSessionIds: [outside] }))).toThrow(
       /must belong to the synthesis request/,
     );
@@ -151,7 +151,7 @@ describe("report summary block citations", () => {
 
   it("reports a block id outside the request without any detail beyond the id the Agent sent", () => {
     const { store, a, request, finalize } = fixture();
-    const outside = finalize("outside", "2026-10-20T12:00:00Z");
+    const outside = finalize("outside", "2026-10-20T12:00:00.000Z");
     const result = store.saveReportSummary(
       payload(request(), { highlights: [block([outside])], sourceSessionIds: [a] }),
     );

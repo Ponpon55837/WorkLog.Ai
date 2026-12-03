@@ -3,7 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
+  PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
+  canonicalInstant,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -449,6 +451,7 @@ interface TransferPlan {
   decisionSets: DecisionSetPlan;
   replacedLocal: ProjectDataCounts;
   conventionsWithdrawn: number;
+  instantsRewritten: number;
   digest: string;
 }
 
@@ -1907,6 +1910,31 @@ function fillStateChangedAt(
 }
 
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
+/**
+ * Rewrites the key times of the bundle's rows to canonical instants (the same instant written one way), so stored keys
+ * compare as text, newer-wins and "content differs" compare instants, and importing the same old file again changes
+ * nothing. Returns how many values it rewrote. The row checker has already refused a value that is not an instant with
+ * a zone.
+ */
+function canonicalizeKeyInstants(tables: ProjectDataExport["tables"]): number {
+  let rewritten = 0;
+  for (const [table, columns] of Object.entries(PROJECT_DATA_KEY_INSTANT_COLUMNS) as Array<
+    [ProjectDataTable, readonly string[]]
+  >) {
+    for (const row of tables[table]) {
+      for (const column of columns) {
+        const value = row[column];
+        if (typeof value !== "string") continue;
+        const canonical = canonicalInstant(value);
+        if (canonical === undefined || canonical === value) continue;
+        row[column] = canonical;
+        rewritten += 1;
+      }
+    }
+  }
+  return rewritten;
+}
+
 function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
     row.decided_at = row.created_at ?? null;
@@ -2193,6 +2221,7 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
+  const instantsRewritten = canonicalizeKeyInstants(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>
@@ -2784,6 +2813,7 @@ function makePlan(
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
         : {},
     conventionsWithdrawn,
+    instantsRewritten,
   };
 }
 
@@ -2838,6 +2868,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     conflictDetailsTruncated: plan.conflictDetailsTruncated,
     conflictGroups: plan.conflictGroups,
     ...(plan.conventionsWithdrawn > 0 ? { conventionsWithdrawn: plan.conventionsWithdrawn } : {}),
+    ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
   };
 }
 

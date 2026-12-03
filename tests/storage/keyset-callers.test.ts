@@ -1,0 +1,135 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+const storageRoot = join(repositoryRoot, "packages/storage/src");
+
+function sources(directory: string, extensions: readonly string[]): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return sources(path, extensions);
+    return extensions.some((extension) => entry.name.endsWith(extension)) ? [path] : [];
+  });
+}
+
+const storageFiles = sources(storageRoot, [".ts"]).map((path) => ({
+  path: relative(storageRoot, path),
+  text: readFileSync(path, "utf8"),
+}));
+
+/** Every keyset spec in the storage package: its constant, the file that defines it and its class. */
+function keysetSpecs(): Array<{ name: string; file: string; class: string }> {
+  return storageFiles.flatMap(({ path, text }) =>
+    [...text.matchAll(/(?:const|function) (\w+)(?:<[^>]*>)?(?:\([^)]*\))?: KeysetSpec<[\s\S]*?class: "(\w+)"/g)].map(
+      ([, name, specClass]) => ({ name: name!, file: path, class: specClass! }),
+    ),
+  );
+}
+
+/** The files that read a spec: its own file when it is not exported, else every file that names it. */
+function readersOf(spec: { name: string; file: string }): string[] {
+  return storageFiles
+    .filter(({ path, text }) => path !== "query/keyset-specs.ts" && new RegExp(`\\b${spec.name}\\b`).test(text))
+    .map(({ path }) => path);
+}
+
+/**
+ * The only readers of walk lists, and what each does with the order: none presents it as "recent" (a walk list is in
+ * arrival order on this computer, so after an import old records sit at its newest end).
+ */
+const WALK_READERS: Readonly<Record<string, string>> = {
+  "session-walk.ts": "Session IDs for a walk that must reach every Session (no screen; tests and sweeps)",
+  "outstanding-item-service.ts": "item IDs for select-all; the Web collects them into a set",
+  "session-links.ts": "a Session's links, shown in the order they were linked",
+};
+
+/** Readers that must reach every row: none may page a display list, whose rows can move across the cursor. */
+const EXHAUSTIVE_READERS = [
+  "session-walk.ts",
+  "project-data-export.ts",
+  "project-data-export-stream.ts",
+  "project-data-transfer.ts",
+  "agent-review-service.ts",
+  "outstanding-cleanup-service.ts",
+  "database-maintenance.ts",
+];
+
+describe("keyset callers", () => {
+  const specs = keysetSpecs();
+
+  it("finds every spec with a class", () => {
+    expect(specs.map((spec) => spec.name).sort()).toEqual(
+      [
+        "CANDIDATES_BY_CREATED",
+        "CANDIDATES_BY_DECIDED",
+        "KNOWLEDGE_AUDIT_BY_OCCURRED",
+        "KNOWLEDGE_BY_UPDATED",
+        "KNOWLEDGE_BY_WALK",
+        "KNOWLEDGE_FEEDBACK_BY_OCCURRED",
+        "OUTSTANDING_BY_WALK",
+        "PAGE_VERSIONS_BY_VERSION",
+        "PRESENTATION_HISTORY_BY_REVISION",
+        "REVIEWED_KNOWLEDGE",
+        "SESSIONS_BY_COMPLETED",
+        "SESSIONS_BY_WALK",
+        "SESSION_LINKS_BY_WALK",
+        "streamSpec",
+      ].sort(),
+    );
+  });
+
+  it("keeps walk lists to the readers that use them as walks", () => {
+    for (const spec of specs.filter((candidate) => candidate.class === "walk")) {
+      for (const reader of readersOf(spec))
+        expect(WALK_READERS, `${spec.name} read by ${reader}`).toHaveProperty([reader]);
+    }
+  });
+
+  it("keeps display lists out of every reader that must reach every row", () => {
+    for (const spec of specs.filter((candidate) => candidate.class === "display")) {
+      const readers = readersOf(spec);
+      expect(
+        readers.filter((reader) => EXHAUSTIVE_READERS.includes(reader)),
+        spec.name,
+      ).toEqual([]);
+    }
+  });
+
+  it("shows no walk list on a screen", () => {
+    const serverFiles = sources(join(repositoryRoot, "apps/server/src"), [".ts"]);
+    const webFiles = sources(join(repositoryRoot, "apps/web/src"), [".ts", ".vue"]);
+    const named = (files: string[], pattern: RegExp) =>
+      files.filter((path) => pattern.test(readFileSync(path, "utf8"))).map((path) => relative(repositoryRoot, path));
+    // The Session and Knowledge walks have no route.
+    expect(named(serverFiles, /walkSessionIds|KNOWLEDGE_BY_WALK/)).toEqual([]);
+    // The outstanding-item walk reaches the Web only as a set of IDs for select-all.
+    expect(named(webFiles, /listOutstandingItemIds\(/)).toEqual([
+      "apps/web/src/api/outstanding-items.ts",
+      "apps/web/src/stores/outstanding-items.ts",
+    ]);
+    const store = readFileSync(join(repositoryRoot, "apps/web/src/stores/outstanding-items.ts"), "utf8");
+    expect(store).toMatch(/for \(const id of result\.itemIds\) ids\.add\(id\);/);
+  });
+
+  it("writes no stamped table with INSERT OR REPLACE, which would give an existing row a new walk_seq", () => {
+    const stamped = [
+      "sessions",
+      "knowledge",
+      "knowledge_candidates",
+      "agent_review_request_items",
+      "knowledge_audit",
+      "knowledge_feedback",
+      "knowledge_page_versions",
+      "outstanding_items",
+      "session_links",
+    ];
+    const offenders = storageFiles.flatMap(({ path, text }) =>
+      stamped
+        .filter((table) => new RegExp(`INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+${table}\\b`, "i").test(text))
+        .map((table) => `${path}: ${table}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+});

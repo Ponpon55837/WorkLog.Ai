@@ -53,7 +53,8 @@ function range([index, relation]: LinkRange): string {
 }
 
 function rangesSql(ranges: readonly LinkRange[]): string {
-  return `${ranges.map(range).join("\nUNION ALL\n")}\nORDER BY walk_seq`;
+  // By position: the joined Session also has a `walk_seq`, so the name would be ambiguous.
+  return `${ranges.map(range).join("\nUNION ALL\n")}\nORDER BY 1`;
 }
 
 /** The ranges of each link read: every link of a Session; the Sessions it continues; its related Sessions, either way. */

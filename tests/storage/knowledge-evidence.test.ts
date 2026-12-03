@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -108,20 +108,8 @@ describe("Knowledge evidence strength", () => {
     store.close();
 
     const database = new DatabaseSync(databasePath);
-    undoSchemaMigration(database, 54);
-    // Rewind to before version 17; version 48 then adds the kept-state columns back and 52 their indexes, as on a real upgrade.
-    database.exec(`
-      DROP TABLE knowledge_feedback;
-      ALTER TABLE session_decisions DROP COLUMN retired_at;
-      DROP INDEX idx_session_links_from_created;
-      DROP INDEX idx_session_links_to_created;
-      DROP INDEX idx_projects_status_updated;
-      DROP INDEX idx_projects_status_id;
-      DROP INDEX idx_snapshots_session_captured;
-      ALTER TABLE session_links DROP COLUMN removed_at;
-      ALTER TABLE session_links DROP COLUMN changed_at;
-      DELETE FROM schema_migrations WHERE version IN (17, 48, 52);
-    `);
+    // Rewind to schema 16, before Knowledge feedback; opening upgrades through every later migration.
+    undoMigrationsAfter(database, 16);
     expect((database.prepare("SELECT COUNT(*) AS count FROM knowledge_audit").get() as { count: number }).count).toBe(
       5,
     );

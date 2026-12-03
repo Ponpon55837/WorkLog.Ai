@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseInitializationError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { stampedTables } from "../helpers/stamp-invariant.js";
 
 type Fingerprint = Record<string, { rows: number; hash: string }>;
 
@@ -196,7 +197,7 @@ describe("schema 31 to 33 upgrade", () => {
       "knowledge_page_deletion_audit",
     ]);
     expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0]);
-    // Every row and value is kept; the counter alone moves, to the largest walk_seq the migration 54 backfill gave.
+    // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
       Object.entries(afterTables).filter(([name]) => name in before.tables),
     );
@@ -206,7 +207,13 @@ describe("schema 31 to 33 upgrade", () => {
     const reading = new DatabaseSync(location.databasePath, { readOnly: true });
     try {
       expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(
-        reading.prepare("SELECT MAX(walk_seq) AS data_revision FROM session_links").get(),
+        reading
+          .prepare(
+            `SELECT MAX(walk_seq) AS data_revision FROM (${stampedTables(reading)
+              .map((table) => `SELECT walk_seq FROM ${table}`)
+              .join(" UNION ALL ")})`,
+          )
+          .get(),
       );
     } finally {
       reading.close();

@@ -1,7 +1,7 @@
+import { CURSOR_MAX_LENGTH } from "@work-intelligence/core";
 import { z } from "zod";
 
-const CURSOR_MAX_LENGTH = 400;
-
+/** A keyset cursor: base64url, at most as long as the longest cursor any list can write (computed from the lists). */
 export const cursorSchema = z
   .string()
   .min(1)

@@ -163,6 +163,8 @@ CREATE TABLE IF NOT EXISTS session_work_summary_updates (
 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 CREATE INDEX IF NOT EXISTS idx_sessions_project_completed ON sessions(project_id, completed_at DESC);
+-- Migration 55 rebuilds idx_sessions_completed on (completed_at DESC, walk_seq DESC) and idx_knowledge_audit_knowledge_occurred
+-- on (knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC); these are the forms a fresh database starts from.
 CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_events_session_occurred ON work_events(session_id, occurred_at ASC);
 -- Context decisions now come from workSummary.decisions; drop the old note/closing event index.

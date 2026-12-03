@@ -31,14 +31,14 @@ const hold: Hold = (inTransaction) => {
 };
 
 function wrappedForMigration(db: DatabaseSync): DatabaseSync {
-  const migrationSql = schemaMigrationSql(LATEST_SCHEMA_VERSION);
   return new Proxy(db, {
     get(target, property) {
       const value = Reflect.get(target, property, target) as unknown;
       if (property === "exec") {
         return (sql: string) => {
           const result = target.exec(sql);
-          if (sql === migrationSql && target.isTransaction) hold(true);
+          // The migration's text is generated from the tables and is the same after it ran.
+          if (target.isTransaction && sql === schemaMigrationSql(LATEST_SCHEMA_VERSION, target)) hold(true);
           return result;
         };
       }

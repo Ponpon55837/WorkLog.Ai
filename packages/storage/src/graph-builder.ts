@@ -123,6 +123,35 @@ function encodeGraphCursor(cursor: Omit<DecodedGraphCursor, "version" | "scope">
   return Buffer.from(JSON.stringify({ version: GRAPH_CURSOR_VERSION, ...cursor, scope }), "utf8").toString("base64url");
 }
 
+const GRAPH_PHASE_ORDER: Readonly<Record<GraphCursorPhase, number>> = {
+  projects: 0,
+  sessions: 1,
+  project_knowledge: 2,
+};
+
+/** A graph page's position: its phase, then the three offsets, compared in that order. */
+function graphPosition(cursor: Omit<DecodedGraphCursor, "version" | "scope">): number[] {
+  return [GRAPH_PHASE_ORDER[cursor.phase], cursor.projectOffset, cursor.sessionOffset, cursor.relationOffset];
+}
+
+/**
+ * The cursor of the next graph page, which must lie strictly after the position the request resumed from (none for a
+ * first page): a page that did not move would make a client ask for it again without end, so that throws instead.
+ */
+function resumeGraphCursor(
+  next: Omit<DecodedGraphCursor, "version" | "scope">,
+  from: DecodedGraphCursor | undefined,
+  scope: string,
+): string {
+  if (from !== undefined) {
+    const [after, before] = [graphPosition(next), graphPosition(from)];
+    const index = after.findIndex((value, position) => value !== before[position]);
+    if (index < 0 || after[index]! < before[index]!)
+      throw new Error("A graph page did not move past the position it was asked to resume from.");
+  }
+  return encodeGraphCursor(next, scope);
+}
+
 function decodeGraphCursor(value: string | undefined, scope: string): DecodedGraphCursor | undefined {
   if (!value) {
     return undefined;
@@ -356,7 +385,7 @@ export class GraphBuilder {
              WHERE p.status = 'tracked'
                AND k.status = 'active'
                ${projectScopeClause}
-             ORDER BY k.updated_at DESC, k.id DESC`,
+             ORDER BY k.updated_at DESC, k.walk_seq DESC`,
             )
             .all(...projectScopeParameters) as GraphKnowledgeRow[]
         ).map(this.dependencies.toKnowledge)
@@ -386,14 +415,14 @@ export class GraphBuilder {
               cursorRequested
                 ? `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json
                    ${sessionScopeSql}
-                   ORDER BY s.completed_at DESC, s.id DESC
+                   ORDER BY s.completed_at DESC, s.walk_seq DESC
                    LIMIT ? OFFSET ?`
                 : `SELECT id, project_id, title, completed_at, changed_files_json, verification_json FROM (
-                     SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json,
-                            ROW_NUMBER() OVER (PARTITION BY s.project_id ORDER BY s.completed_at DESC, s.id DESC) AS rank
+                     SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json, s.walk_seq,
+                            ROW_NUMBER() OVER (PARTITION BY s.project_id ORDER BY s.completed_at DESC, s.walk_seq DESC) AS rank
                      ${sessionScopeSql}
                    ) WHERE rank <= ?
-                   ORDER BY completed_at DESC, id DESC`,
+                   ORDER BY completed_at DESC, walk_seq DESC`,
             )
             .all(
               ...projectScopeParameters,
@@ -729,7 +758,7 @@ export class GraphBuilder {
             ? sessionOffset < totalSessions || relationOffset > 0 || projectKnowledge.length > 0
             : relationOffset < projectKnowledge.length;
       const nextCursor = hasNext
-        ? encodeGraphCursor({ phase, projectOffset, sessionOffset, relationOffset }, cursorScope)
+        ? resumeGraphCursor({ phase, projectOffset, sessionOffset, relationOffset }, decodedCursor, cursorScope)
         : undefined;
       nodesTruncated = nodesTruncated || hasNext || nodes.length < totalNodes;
       edgesTruncated = edgesTruncated || hasNext || edges.length < totalEdges;

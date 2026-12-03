@@ -30,6 +30,7 @@ import {
   type ListSearchScanProbe,
 } from "../../packages/storage/src/list-search-scan.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 const ENTRY = "a".repeat(1_000);
 /** 30 entries of 1,000 characters; the last ends with every near-miss word's tail, so each word matches only there. */
@@ -428,7 +429,7 @@ describe("staleness check", () => {
     finalize(store, root, "seed", files, "2026-02-01T00:00:00.000Z");
     // Copies of the largest allowed list: 40 x 200 x 1,000 characters (8 MB of paths), read to the end.
     const row = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'seed'").get() as Record<string, unknown>;
-    const columns = Object.keys(row);
+    const columns = Object.keys(row).filter((column) => !isStampColumn(column));
     const insert = db.prepare(
       `INSERT INTO sessions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     );

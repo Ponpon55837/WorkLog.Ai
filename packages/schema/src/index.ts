@@ -55,6 +55,8 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
+  PROJECT_DATA_KEY_INSTANT_COLUMNS,
+  canonicalInstant,
   ATTENTION_KINDS,
   isTimeZone,
 } from "@work-intelligence/core";
@@ -2423,6 +2425,7 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
   // Built once per table: the row check runs up to 200,000 times.
   const required = new Set(projectDataRequiredColumns[table]);
   const numeric = new Set(projectDataNumericColumns[table] ?? []);
+  const keyInstants = new Set(PROJECT_DATA_KEY_INSTANT_COLUMNS[table] ?? []);
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -2541,6 +2544,11 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
           message: `${table}.${column} 必須是文字或允許的空值。`,
         });
       }
+      if (typeof value === "string" && keyInstants.has(column) && canonicalInstant(value) === undefined)
+        addIssue({
+          path: ["tables", table, index, column],
+          message: `${table}.${column} must be an ISO 8601 instant with its UTC offset.`,
+        });
       if (typeof value === "string" && column.endsWith("_json")) {
         try {
           JSON.parse(value);

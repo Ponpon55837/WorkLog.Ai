@@ -1098,14 +1098,13 @@ export class KnowledgePageService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    const versions = (
-      this.db
-        .prepare(
-          `SELECT id, page_id, version, title, question, sections_json, author, created_at
-           FROM knowledge_page_versions WHERE page_id = ? ORDER BY version DESC LIMIT ?`,
-        )
-        .all(pageId, VERSION_HISTORY_LIMIT) as VersionRow[]
-    ).map(toVersion);
+    const versionRows = this.db
+      .prepare(
+        `SELECT id, page_id, version, title, question, sections_json, author, created_at, walk_seq
+         FROM knowledge_page_versions WHERE page_id = ? ORDER BY version DESC, walk_seq DESC LIMIT ?`,
+      )
+      .all(pageId, VERSION_HISTORY_LIMIT) as Array<VersionRow & { walk_seq: number }>;
+    const versions = versionRows.map(toVersion);
     const versionCount = (
       this.db.prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?").get(pageId) as {
         count: number;
@@ -1122,7 +1121,7 @@ export class KnowledgePageService {
                WHERE id IN (SELECT value FROM json_each(?)) AND voided_at IS NULL ORDER BY completed_at DESC`,
             )
             .all(JSON.stringify(cited)) as Array<{ id: string; title: string }>);
-    const completeness = completenessAfter(this.db, pageId, versions[versions.length - 1]);
+    const completeness = completenessAfter(this.db, pageId, versionRows[versionRows.length - 1]);
     return {
       outcome: "knowledge_page_versions",
       page,

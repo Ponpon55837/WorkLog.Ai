@@ -8,9 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 type Strategy = "merge" | "newer-wins";
 type Read = (
@@ -485,7 +484,8 @@ describe("schema 44 backfill", () => {
       const dirtyBefore = db.prepare("SELECT COUNT(*) AS total FROM search_dirty").get();
       const relatedBefore = db.prepare("SELECT COUNT(*) AS total FROM related_work_dirty").get();
       const updatedBefore = db.prepare("SELECT id, updated_at FROM sessions ORDER BY id").all();
-      applySchemaMigrations(db);
+      // Through 44 only: migration 55 numbers every stamped row and moves the counter by design.
+      applyMigrationsThrough(db, 44);
 
       expect(before).toEqual(revisionBefore);
       expect(db.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(revisionBefore);

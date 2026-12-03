@@ -2026,7 +2026,7 @@ export class ContextRecallService {
            AND json_valid(s.work_summary_json)
            AND json_type(s.work_summary_json, '$.decisions') = 'array'
            AND json_array_length(s.work_summary_json, '$.decisions') > 0
-         ORDER BY s.completed_at DESC, s.id DESC
+         ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT ${RECENT_DECISION_LIMIT}`,
       )
       .all(...(projectId ? [projectId] : [])) as Array<{

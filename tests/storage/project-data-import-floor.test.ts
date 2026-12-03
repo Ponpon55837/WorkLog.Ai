@@ -126,6 +126,45 @@ describe("portable import of older exports", () => {
     },
   );
 
+  it("stores key times of a format-1 file as canonical instants, re-imports it as no change and refuses a time without a zone", () => {
+    const { file, root } = FIXTURES[0];
+    const bundle = loadFixture(file);
+    const [first, , , tied] = bundle.tables.sessions;
+    expect(first!.completed_at).toBe(tied!.completed_at);
+    // The same instants, written with an offset and without milliseconds (as an older or another writer may).
+    first!.completed_at = "2026-10-06T17:00:00+08:00";
+    first!.started_at = "2026-10-06T16:00+08:00";
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-instants-"));
+    tempDirs.push(directory);
+    const store = new WorkIntelligenceStore(join(directory, "target.sqlite"));
+    stores.push(store);
+    const input = { bundle, remap: [{ from: root, to: join(directory, "projects") }] };
+    const preview = store.previewProjectDataImport(input);
+    expect(preview.instantsRewritten).toBe(2);
+    expect(total(store.importProjectData(input).conflicts)).toBe(0);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    expect(db.prepare("SELECT completed_at, started_at FROM sessions WHERE id = ?").get(String(first!.id))).toEqual({
+      completed_at: "2026-10-06T09:00:00.000Z",
+      started_at: "2026-10-06T08:00:00.000Z",
+    });
+    const again = store.importProjectData(input);
+    expect(again.changed).toBe(false);
+    expect(total(again.updates)).toBe(0);
+    // Two Sessions of one instant are listed by arrival here, newest first: no ordering value is made up for them.
+    const listed = store.listSessionsPage({ pageSize: 100 }).items.map((item) => item.id);
+    const byArrival = (
+      db
+        .prepare("SELECT id FROM sessions WHERE id IN (?, ?) ORDER BY walk_seq DESC")
+        .all(String(first!.id), String(tied!.id)) as Array<{ id: string }>
+    ).map((row) => row.id);
+    expect(listed.filter((id) => byArrival.includes(id))).toEqual(byArrival);
+
+    const zoneless = loadFixture(file);
+    zoneless.tables.sessions[0]!.completed_at = "2026-10-06T09:00:00";
+    expect(projectDataExportSchema.safeParse(zoneless).success).toBe(false);
+    expect(() => store.previewProjectDataImport({ ...input, bundle: zoneless })).toThrow();
+  });
+
   it("refuses an export from a newer schema with an update message, and one older than the floor", () => {
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);

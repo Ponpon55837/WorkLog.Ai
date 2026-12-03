@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { isStampColumn } from "./stamp-invariant.js";
 
 /** About 8.3 KiB per Session (a long summary and 13 work events), so 2,120 Sessions make about 17.5 MiB. */
 export function writeSyntheticProjectExport(target: string, sessionCount: number): { bytes: number } {
@@ -47,7 +48,9 @@ function insertSyntheticSessions(databasePath: string, sessionCount: number): vo
       Record<string, string | number | null>
     >;
     const statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
-    const insert = (table: string, row: Record<string, string | number | null>): void => {
+    const insert = (table: string, copied: Record<string, string | number | null>): void => {
+      // The database assigns the stamps to each copy.
+      const row = Object.fromEntries(Object.entries(copied).filter(([column]) => !isStampColumn(column)));
       const columns = Object.keys(row);
       const key = `${table}:${columns.join(",")}`;
       let statement = statements.get(key);

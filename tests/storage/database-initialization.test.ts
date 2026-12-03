@@ -20,7 +20,9 @@ import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.j
 const tempDirs: string[] = [];
 const sandboxes: BarrierSandbox[] = [];
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
-const CHANGED_FILES_CONFIRMED_MIGRATION_VERSION = 10;
+// A migration that only adds indexes no later migration touches: removing it leaves a database one migration behind.
+const PENDING_MIGRATION_VERSION = 51;
+const PENDING_MIGRATION_INDEXES = ["idx_sessions_agent_client_project", "idx_agent_read_audit_client_project"];
 
 afterEach(async () => {
   for (const sandbox of sandboxes.splice(0)) {
@@ -50,19 +52,17 @@ function hasSchemaVersion(db: DatabaseSync, version: number): boolean {
   return Boolean(db.prepare("SELECT 1 AS found FROM schema_migrations WHERE version = ?").get(version));
 }
 
-function hasSessionColumn(db: DatabaseSync, name: string): boolean {
-  return (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some(
-    (column) => column.name === name,
+function hasPendingIndexes(db: DatabaseSync): boolean {
+  return PENDING_MIGRATION_INDEXES.every((name) =>
+    Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name)),
   );
 }
 
-function removeChangedFilesConfirmedMigration(databasePath: string): void {
+function removePendingMigration(databasePath: string): void {
   const oldDatabase = new DatabaseSync(databasePath);
   try {
-    oldDatabase.exec("ALTER TABLE sessions DROP COLUMN changed_files_confirmed");
-    oldDatabase
-      .prepare("DELETE FROM schema_migrations WHERE version = ?")
-      .run(CHANGED_FILES_CONFIRMED_MIGRATION_VERSION);
+    for (const name of PENDING_MIGRATION_INDEXES) oldDatabase.exec(`DROP INDEX ${name}`);
+    oldDatabase.prepare("DELETE FROM schema_migrations WHERE version = ?").run(PENDING_MIGRATION_VERSION);
   } finally {
     oldDatabase.close();
   }
@@ -143,11 +143,9 @@ describe("database initialization", () => {
     initialStore.close();
 
     const oldDatabase = new DatabaseSync(paths.databasePath);
-    oldDatabase.exec(`ALTER TABLE sessions DROP COLUMN changed_files_confirmed`);
-    oldDatabase
-      .prepare("DELETE FROM schema_migrations WHERE version = ?")
-      .run(CHANGED_FILES_CONFIRMED_MIGRATION_VERSION);
-    expect(hasSchemaVersion(oldDatabase, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(false);
+    for (const name of PENDING_MIGRATION_INDEXES) oldDatabase.exec(`DROP INDEX ${name}`);
+    oldDatabase.prepare("DELETE FROM schema_migrations WHERE version = ?").run(PENDING_MIGRATION_VERSION);
+    expect(hasSchemaVersion(oldDatabase, PENDING_MIGRATION_VERSION)).toBe(false);
     expect(maxSchemaVersion(oldDatabase)).toBe(LATEST_SCHEMA_VERSION);
     oldDatabase.close();
 
@@ -162,14 +160,14 @@ describe("database initialization", () => {
       }
       expect(backups.backups).toHaveLength(1);
       expect(backups.backups[0]).toMatchObject({ kind: "migration" });
-      expect(backups.backups[0]?.fileName).toContain(`pre-migration-v${CHANGED_FILES_CONFIRMED_MIGRATION_VERSION}-`);
+      expect(backups.backups[0]?.fileName).toContain(`pre-migration-v${PENDING_MIGRATION_VERSION}-`);
 
       const snapshotPath = join(paths.backupDirectory, backups.backups[0]?.fileName ?? "");
       const snapshot = new DatabaseSync(snapshotPath, { readOnly: true });
       try {
-        expect(hasSchemaVersion(snapshot, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(false);
+        expect(hasSchemaVersion(snapshot, PENDING_MIGRATION_VERSION)).toBe(false);
         expect(maxSchemaVersion(snapshot)).toBe(LATEST_SCHEMA_VERSION);
-        expect(hasSessionColumn(snapshot, "changed_files_confirmed")).toBe(false);
+        expect(hasPendingIndexes(snapshot)).toBe(false);
       } finally {
         snapshot.close();
       }
@@ -177,8 +175,8 @@ describe("database initialization", () => {
       const upgraded = new DatabaseSync(paths.databasePath, { readOnly: true });
       try {
         expect(maxSchemaVersion(upgraded)).toBe(LATEST_SCHEMA_VERSION);
-        expect(hasSchemaVersion(upgraded, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
-        expect(hasSessionColumn(upgraded, "changed_files_confirmed")).toBe(true);
+        expect(hasSchemaVersion(upgraded, PENDING_MIGRATION_VERSION)).toBe(true);
+        expect(hasPendingIndexes(upgraded)).toBe(true);
       } finally {
         upgraded.close();
       }
@@ -242,10 +240,8 @@ describe("database initialization", () => {
     initialStore.close();
 
     const oldDatabase = new DatabaseSync(paths.databasePath);
-    oldDatabase.exec("ALTER TABLE sessions DROP COLUMN changed_files_confirmed");
-    oldDatabase
-      .prepare("DELETE FROM schema_migrations WHERE version = ?")
-      .run(CHANGED_FILES_CONFIRMED_MIGRATION_VERSION);
+    for (const name of PENDING_MIGRATION_INDEXES) oldDatabase.exec(`DROP INDEX ${name}`);
+    oldDatabase.prepare("DELETE FROM schema_migrations WHERE version = ?").run(PENDING_MIGRATION_VERSION);
     oldDatabase.close();
     writeFileSync(paths.backupDirectory, "the backup directory is unavailable", "utf8");
 
@@ -263,8 +259,8 @@ describe("database initialization", () => {
     const unchanged = new DatabaseSync(paths.databasePath, { readOnly: true });
     try {
       expect(maxSchemaVersion(unchanged)).toBe(LATEST_SCHEMA_VERSION);
-      expect(hasSchemaVersion(unchanged, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(false);
-      expect(hasSessionColumn(unchanged, "changed_files_confirmed")).toBe(false);
+      expect(hasSchemaVersion(unchanged, PENDING_MIGRATION_VERSION)).toBe(false);
+      expect(hasPendingIndexes(unchanged)).toBe(false);
     } finally {
       unchanged.close();
     }
@@ -282,7 +278,7 @@ describe("database initialization", () => {
   it("writes no second backup when another process migrates between the unlocked check and the lock", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
     const db = new DatabaseSync(paths.databasePath);
     const racing = new Proxy(db, {
       get(target, property) {
@@ -306,8 +302,8 @@ describe("database initialization", () => {
       expect(() =>
         initializeWorkIntelligenceDatabase(racing, paths.databasePath, { directory: paths.backupDirectory }),
       ).not.toThrow();
-      expect(hasSchemaVersion(db, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
-      expect(hasSessionColumn(db, "changed_files_confirmed")).toBe(true);
+      expect(hasSchemaVersion(db, PENDING_MIGRATION_VERSION)).toBe(true);
+      expect(hasPendingIndexes(db)).toBe(true);
       expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     } finally {
       db.close();
@@ -319,7 +315,7 @@ describe("database initialization", () => {
   it("keeps a backup for each upgrade of a pending-migration database, and a current database is a no-op", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
 
     const open = (): void => {
       const db = new DatabaseSync(paths.databasePath);
@@ -334,12 +330,12 @@ describe("database initialization", () => {
     open();
     expect(backupFiles(paths.backupDirectory)).toHaveLength(1);
 
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
     open();
     expect(backupFiles(paths.backupDirectory)).toHaveLength(2);
     const upgraded = new DatabaseSync(paths.databasePath, { readOnly: true });
     try {
-      expect(hasSchemaVersion(upgraded, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
+      expect(hasSchemaVersion(upgraded, PENDING_MIGRATION_VERSION)).toBe(true);
     } finally {
       upgraded.close();
     }
@@ -370,7 +366,7 @@ describe("database initialization", () => {
   it("answers DATABASE_BUSY without a backup while a pending migration waits for the lock, then migrates once released", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
 
     const lock = holdWriteLock(paths.databasePath);
     let busy: unknown;
@@ -393,8 +389,8 @@ describe("database initialization", () => {
     expect(backupFiles(paths.backupDirectory)).toHaveLength(1);
     const upgraded = new DatabaseSync(paths.databasePath, { readOnly: true });
     try {
-      expect(hasSchemaVersion(upgraded, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(true);
-      expect(hasSessionColumn(upgraded, "changed_files_confirmed")).toBe(true);
+      expect(hasSchemaVersion(upgraded, PENDING_MIGRATION_VERSION)).toBe(true);
+      expect(hasPendingIndexes(upgraded)).toBe(true);
     } finally {
       upgraded.close();
     }
@@ -420,7 +416,7 @@ describe("database initialization", () => {
   it("backs up a rollback-journal database under the migration lock", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
     const legacy = new DatabaseSync(paths.databasePath);
     try {
       legacy.exec("PRAGMA journal_mode = DELETE");
@@ -433,7 +429,7 @@ describe("database initialization", () => {
     try {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory });
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
-      expect(hasSessionColumn(db, "changed_files_confirmed")).toBe(true);
+      expect(hasPendingIndexes(db)).toBe(true);
     } finally {
       db.close();
     }
@@ -441,7 +437,7 @@ describe("database initialization", () => {
     expect(backups).toHaveLength(1);
     const snapshot = new DatabaseSync(join(paths.backupDirectory, backups[0]!), { readOnly: true });
     try {
-      expect(hasSessionColumn(snapshot, "changed_files_confirmed")).toBe(false);
+      expect(hasPendingIndexes(snapshot)).toBe(false);
       expect(snapshot.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
     } finally {
       snapshot.close();
@@ -528,14 +524,14 @@ describe("database initialization", () => {
   it("reports a pending migration on a read-only database as DATABASE_READ_ONLY before writing a backup", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
-    removeChangedFilesConfirmedMigration(paths.databasePath);
+    removePendingMigration(paths.databasePath);
     const db = new DatabaseSync(paths.databasePath, { readOnly: true });
     let caught: unknown;
     try {
       caught = openFailure(() =>
         initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
       );
-      expect(hasSchemaVersion(db, CHANGED_FILES_CONFIRMED_MIGRATION_VERSION)).toBe(false);
+      expect(hasSchemaVersion(db, PENDING_MIGRATION_VERSION)).toBe(false);
     } finally {
       db.close();
     }

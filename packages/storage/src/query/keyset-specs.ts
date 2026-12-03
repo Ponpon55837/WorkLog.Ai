@@ -1,117 +1,85 @@
+import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import type { KeysetSpec } from "./keyset.js";
 
 /**
- * Sort orders of the keyset lists, in two groups.
- *
- * Display specs order by a column a write can change: `knowledge-service.ts` sets `knowledge.updated_at` on edit, archive,
- * supersede and a reversed confirmation, and `session-record-service.ts` rewrites `sessions.completed_at` when an open
- * record completes in place. A row whose key changes during a walk jumps across the cursor, so a walk in a display order can
- * lose a row (moved above the cursor) or repeat one (moved below it). That is fine for a page a person looks at.
- *
- * Walk specs order by columns no write ever changes (a row's creation time and its ID). Every exhaustive walk (Agent review,
- * select-all, cleanup, an export of IDs) uses one of these. `tests/storage/keyset-walk-keys.test.ts` fails when any
- * statement under `packages/storage/src` updates a column listed in WALK_KEY_COLUMNS.
+ * Sort orders of the Session, Knowledge, outstanding-item and link lists (the other lists define theirs next to their
+ * reader). Every key ends in `walk_seq`, the database's revision counter at the row's insert here: assigned by trigger,
+ * refused when given or changed, never exported, unique per table. See `KeysetClass` for what each class promises.
  */
-/** @internal test-only: the walk-key ratchet reads it. */
-export const WALK_KEY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  sessions: ["created_at", "id"],
-  knowledge: ["created_at", "id"],
-  outstanding_items: ["id"],
-  knowledge_audit: ["occurred_at", "sequence", "id"],
-  knowledge_feedback: ["occurred_at", "id"],
-  session_links: ["walk_seq"],
-};
 
 export interface SessionKeyRow {
   readonly completed_at: string;
-  readonly created_at: string;
-  readonly id: string;
+  readonly walk_seq: number;
 }
 
 /** @internal test-only until the Knowledge cursor variant (P1-7). */
 export interface KnowledgeKeyRow {
   readonly updated_at: string;
-  readonly created_at: string;
-  readonly id: string;
+  readonly walk_seq: number;
 }
 
-/** The ID of an outstanding item. */
-export interface OutstandingKeyRow {
-  readonly id: string;
+export interface WalkKeyRow {
+  readonly walk_seq: number;
 }
 
-/**
- * Display order, newest completion first. Not for exhaustive walks:
- * `completed_at` is rewritten on completion.
- */
+/** Display order, newest completion first: `completed_at` is rewritten when an open record completes in place. */
 export const SESSIONS_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {
-  name: "sessions.list",
-  version: 1,
+  ...KEYSET_CURSOR_SHAPES.sessionsList,
+  class: "display",
   columns: [
     { sql: "s.completed_at", direction: "desc", kind: "timestamp", read: (row) => row.completed_at },
-    { sql: "s.id", direction: "desc", kind: "id", read: (row) => row.id },
+    { sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 50,
   maxLimit: 100,
 };
 
-/** Walk order of Sessions: creation time never changes, so a row cannot move across the cursor. */
-export const SESSIONS_BY_CREATED: KeysetSpec<SessionKeyRow> = {
-  name: "sessions.walk",
-  version: 1,
-  columns: [
-    { sql: "s.created_at", direction: "desc", kind: "timestamp", read: (row) => row.created_at },
-    { sql: "s.id", direction: "desc", kind: "id", read: (row) => row.id },
-  ],
+/** Walk order of Sessions, newest arrival first. */
+export const SESSIONS_BY_WALK: KeysetSpec<WalkKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.sessionsWalk,
+  class: "walk",
+  columns: [{ sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq }],
   defaultLimit: 100,
   maxLimit: 500,
 };
 
 /** @internal test-only until the Knowledge cursor variant (P1-7). Display order; `updated_at` moves on every edit. */
 export const KNOWLEDGE_BY_UPDATED: KeysetSpec<KnowledgeKeyRow> = {
-  name: "knowledge.list",
-  version: 1,
+  ...KEYSET_CURSOR_SHAPES.knowledgeList,
+  class: "display",
   columns: [
     { sql: "k.updated_at", direction: "desc", kind: "timestamp", read: (row) => row.updated_at },
-    { sql: "k.id", direction: "desc", kind: "id", read: (row) => row.id },
+    { sql: "k.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 50,
   maxLimit: 100,
 };
 
-/** @internal test-only until the Knowledge cursor variant (P1-7). Walk order. */
-export const KNOWLEDGE_BY_CREATED: KeysetSpec<KnowledgeKeyRow> = {
-  name: "knowledge.walk",
-  version: 1,
-  columns: [
-    { sql: "k.created_at", direction: "desc", kind: "timestamp", read: (row) => row.created_at },
-    { sql: "k.id", direction: "desc", kind: "id", read: (row) => row.id },
-  ],
+/** @internal test-only until the Knowledge cursor variant (P1-7). Walk order, newest arrival first. */
+export const KNOWLEDGE_BY_WALK: KeysetSpec<WalkKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.knowledgeWalk,
+  class: "walk",
+  columns: [{ sql: "k.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq }],
   defaultLimit: 50,
   maxLimit: 100,
 };
 
-/** Walk order of outstanding items: the primary key. */
-export const OUTSTANDING_BY_ID: KeysetSpec<OutstandingKeyRow> = {
-  name: "outstanding.ids",
-  version: 1,
-  columns: [{ sql: "i.id", direction: "asc", kind: "id", read: (row) => row.id }],
+/** Walk order of outstanding items, oldest arrival first. */
+export const OUTSTANDING_BY_WALK: KeysetSpec<WalkKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.outstandingIds,
+  class: "walk",
+  columns: [{ sql: "i.walk_seq", direction: "asc", kind: "integer", read: (row) => row.walk_seq }],
   defaultLimit: 5_000,
   maxLimit: 5_000,
 };
 
-export interface SessionLinkKeyRow {
-  readonly walk_seq: number;
-}
-
 /**
- * Walk order of one Session's links: `walk_seq`, assigned by the database at insert and never changed (migration 54;
- * linking again revives the same row and keeps its position), unique across the table, so a link that stays live is
- * listed once however its other columns change during the walk.
+ * Walk order of one Session's links (linking again revives the same row and keeps its position). Rows from before 1.8
+ * are in recorded creation order; rows added from 1.8 on are in arrival order on this computer.
  */
-export const SESSION_LINKS_BY_WALK: KeysetSpec<SessionLinkKeyRow> = {
-  name: "session.links",
-  version: 2,
+export const SESSION_LINKS_BY_WALK: KeysetSpec<WalkKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.sessionLinks,
+  class: "walk",
   columns: [{ sql: "l.walk_seq", direction: "asc", kind: "integer", read: (row) => row.walk_seq }],
   defaultLimit: 50,
   maxLimit: 100,

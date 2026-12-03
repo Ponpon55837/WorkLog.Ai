@@ -118,7 +118,7 @@ describe("data revision cache", () => {
     finalizeWithoutVerification(first, roots[0]!, "one");
     expect(needsBackfill(first)).toBe(1);
     const raw = openRaw(databasePath);
-    raw.exec("DROP TRIGGER trg_data_revision_sessions_update");
+    raw.exec("DROP TRIGGER trg_stamp_sessions_update");
     raw.exec(`UPDATE sessions SET verification_json = '{"status":"passed"}'`);
     expect(needsBackfill(first)).toBe(0);
   });

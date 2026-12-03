@@ -1,0 +1,305 @@
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { expectStampInvariant } from "../helpers/stamp-invariant.js";
+
+// An update of a stamped table is either a stamp event (it writes stamp columns only) or a business event (it writes
+// none). The stamp triggers and every other AFTER UPDATE trigger run on business events only; the guards refuse a write
+// that mixes the two, a change of a walk_seq already set and an insert that supplies a stamp.
+
+/** Every stamped table and its stamps. */
+const STAMPED: Readonly<Record<string, readonly string[]>> = {
+  sessions: ["walk_seq"],
+  knowledge: ["walk_seq", "change_seq"],
+  knowledge_candidates: ["walk_seq"],
+  agent_review_request_items: ["walk_seq"],
+  knowledge_audit: ["walk_seq"],
+  knowledge_feedback: ["walk_seq"],
+  knowledge_page_versions: ["walk_seq"],
+  outstanding_items: ["walk_seq"],
+  session_links: ["walk_seq"],
+};
+/** The search and related-work marks an update of a row leaves, by table, and how many (one per marking trigger). */
+const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
+  sessions: {
+    sql: "(SELECT COUNT(*) FROM search_dirty WHERE doc_type = 'session') + (SELECT COUNT(*) FROM related_work_dirty)",
+    count: 2,
+  },
+  knowledge: { sql: "(SELECT COUNT(*) FROM search_dirty WHERE doc_type = 'knowledge')", count: 1 },
+};
+const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
+const TIME = "2026-02-01T00:00:00.000Z";
+
+const stores: WorkIntelligenceStore[] = [];
+const databases: DatabaseSync[] = [];
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const db of databases.splice(0)) db.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function sampleCopy(): string {
+  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stamp-events-"));
+  directories.push(directory);
+  mkdirSync(join(directory, "data"));
+  const path = join(directory, "data", "work-intelligence.sqlite");
+  copyFileSync(SAMPLE, path);
+  return path;
+}
+
+/** The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item or feedback). */
+function upgradedSample(): DatabaseSync {
+  const store = new WorkIntelligenceStore(sampleCopy());
+  stores.push(store);
+  const db = (store as unknown as { db: DatabaseSync }).db;
+  const { id: knowledgeId, project_id: projectId } = db
+    .prepare("SELECT id, project_id FROM knowledge LIMIT 1")
+    .get() as {
+    id: string;
+    project_id: string;
+  };
+  db.prepare(
+    `INSERT INTO agent_review_requests (id, project_id, idempotency_key, status, requested_at, item_count)
+     VALUES ('review-1', ?, 'review-key-1', 'completed', ?, 1)`,
+  ).run(projectId, TIME);
+  db.prepare(
+    `INSERT INTO agent_review_request_items (id, request_id, project_id, item_kind, item_id, position, fingerprint, decided_at)
+     VALUES ('review-item-1', 'review-1', ?, 'knowledge', ?, 0, 'fingerprint', ?)`,
+  ).run(projectId, knowledgeId, TIME);
+  db.prepare(
+    `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, kind, occurred_at)
+     VALUES ('feedback-1', ?, ?, 'manual_confirm', ?)`,
+  ).run(knowledgeId, projectId, TIME);
+  // Rows are deleted and written again below; what is under test is the triggers, not the references.
+  db.exec("PRAGMA foreign_keys = OFF");
+  return db;
+}
+
+const counter = (db: DatabaseSync) =>
+  (db.prepare("SELECT data_revision FROM change_revisions").get() as { data_revision: number }).data_revision;
+
+function columnsOf(db: DatabaseSync, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name);
+}
+
+function businessColumns(db: DatabaseSync, table: string): string[] {
+  return columnsOf(db, table).filter((column) => !STAMPED[table]!.includes(column));
+}
+
+/** One row's business values, to write it again. */
+function rowOf(db: DatabaseSync, table: string, id: string): Record<string, unknown> {
+  return db.prepare(`SELECT ${businessColumns(db, table).join(", ")} FROM ${table} WHERE id = ?`).get(id) as Record<
+    string,
+    unknown
+  >;
+}
+
+function insertSql(db: DatabaseSync, table: string): string {
+  const columns = businessColumns(db, table);
+  return `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+}
+
+function stampsOf(db: DatabaseSync, table: string, id: string): Record<string, number | null> {
+  return db.prepare(`SELECT ${STAMPED[table]!.join(", ")} FROM ${table} WHERE id = ?`).get(id) as Record<
+    string,
+    number | null
+  >;
+}
+
+function marks(db: DatabaseSync, table: string): number {
+  const sql = MARKS[table]?.sql;
+  return sql ? (db.prepare(`SELECT ${sql} AS marks`).get() as { marks: number }).marks : 0;
+}
+
+function clearMarks(db: DatabaseSync): void {
+  db.exec("DELETE FROM search_dirty; DELETE FROM related_work_dirty;");
+}
+
+/** What one statement did: the counter's move, the marks it left (from none) and the row's stamps after it. */
+function effect(db: DatabaseSync, table: string, id: string, statement: () => void) {
+  clearMarks(db);
+  const before = counter(db);
+  statement();
+  return { counter: counter(db) - before, marks: marks(db, table), stamps: stampsOf(db, table, id) };
+}
+
+/** A business write: it touches the row without naming a stamp. */
+const touch = (table: string) => `UPDATE ${table} SET id = id WHERE id = ?`;
+
+describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
+  const firesMarks = MARKS[table]?.count ?? 0;
+  const hasChange = STAMPED[table]!.includes("change_seq");
+
+  function pick(db: DatabaseSync): string {
+    return (db.prepare(`SELECT id FROM ${table} ORDER BY rowid LIMIT 1`).get() as { id: string }).id;
+  }
+
+  it("stamps a first insert with one counter value", () => {
+    const db = upgradedSample();
+    const id = pick(db);
+    const row = rowOf(db, table, id);
+    db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+    const result = effect(db, table, id, () =>
+      db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[])),
+    );
+    const value = counter(db);
+    expect(result.counter).toBe(1);
+    expect(result.stamps).toEqual(Object.fromEntries(STAMPED[table]!.map((column) => [column, value])));
+    expectStampInvariant(db, `insert into ${table}`);
+  });
+
+  it("moves the counter and fires every update trigger once on a business update, keeping walk_seq", () => {
+    const db = upgradedSample();
+    const id = pick(db);
+    const before = stampsOf(db, table, id);
+    const result = effect(db, table, id, () => db.prepare(touch(table)).run(id));
+    expect(result.counter).toBe(1);
+    expect(result.marks).toBe(firesMarks);
+    expect(result.stamps.walk_seq).toBe(before.walk_seq);
+    if (hasChange) expect(result.stamps.change_seq).toBe(counter(db));
+  });
+
+  it("treats an upsert that updates an existing row as one business update", () => {
+    const db = upgradedSample();
+    const id = pick(db);
+    const before = stampsOf(db, table, id);
+    const row = rowOf(db, table, id);
+    const result = effect(db, table, id, () =>
+      db
+        .prepare(`${insertSql(db, table)} ON CONFLICT(id) DO UPDATE SET id = excluded.id`)
+        .run(...(Object.values(row) as never[])),
+    );
+    expect(result.counter).toBe(1);
+    expect(result.marks).toBe(firesMarks);
+    expect(result.stamps.walk_seq).toBe(before.walk_seq);
+    if (hasChange) expect(result.stamps.change_seq).toBe(counter(db));
+  });
+
+  it("fires a business update on a row whose walk_seq is still NULL, and numbers it as a pure stamp", () => {
+    const db = upgradedSample();
+    const id = pick(db);
+    const row = rowOf(db, table, id);
+    // A row as ADD COLUMN leaves it before the backfill: written without its stamp trigger.
+    const stampTrigger = (
+      db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(`trg_stamp_${table}_insert`) as { sql: string }
+    ).sql;
+    db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+    db.exec(`DROP TRIGGER trg_stamp_${table}_insert`);
+    db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
+    db.exec(stampTrigger);
+    expect(stampsOf(db, table, id).walk_seq).toBeNull();
+
+    const business = effect(db, table, id, () => db.prepare(touch(table)).run(id));
+    expect(business.counter).toBe(1);
+    expect(business.marks).toBe(firesMarks);
+    expect(business.stamps.walk_seq).toBeNull();
+    if (hasChange) expect(business.stamps.change_seq).toBe(counter(db));
+
+    const changeBefore = business.stamps.change_seq;
+    const backfill = effect(db, table, id, () =>
+      db.prepare(`UPDATE ${table} SET walk_seq = ? WHERE id = ?`).run(counter(db) + 1, id),
+    );
+    expect(backfill.counter).toBe(0);
+    expect(backfill.marks).toBe(0);
+    if (hasChange) expect(backfill.stamps.change_seq).toBe(changeBefore);
+  });
+
+  it("refuses a write that mixes a stamp with a business column, changes a set walk_seq or supplies a stamp", () => {
+    const db = upgradedSample();
+    const id = pick(db);
+    const before = stampsOf(db, table, id);
+    const revision = counter(db);
+    // The guard compares values: a business column that keeps its value is not a business write.
+    const refused = [
+      `UPDATE ${table} SET id = id || '-x', walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
+      `UPDATE ${table} SET walk_seq = walk_seq + 1000 WHERE id = '${id}'`,
+      `UPDATE ${table} SET walk_seq = NULL WHERE id = '${id}'`,
+      ...(hasChange ? [`UPDATE ${table} SET id = id || '-x', change_seq = ${revision} WHERE id = '${id}'`] : []),
+    ];
+    for (const sql of refused) expect(() => db.exec(sql), sql).toThrow(/stamp is written alone|assigned/);
+    const row = rowOf(db, table, id);
+    db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+    for (const stamp of STAMPED[table]!) {
+      const columns = [...businessColumns(db, table), stamp];
+      expect(() =>
+        db
+          .prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+          .run(...(Object.values(row) as never[]), 7),
+      ).toThrow(/assigned by the database/);
+    }
+    db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
+    expect(stampsOf(db, table, id).walk_seq).not.toBe(before.walk_seq);
+  });
+});
+
+describe("stamped table triggers", () => {
+  function triggers(db: DatabaseSync, table: string) {
+    return db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
+      .all(table) as Array<{
+      name: string;
+      sql: string;
+    }>;
+  }
+
+  it("guard every AFTER UPDATE trigger with the business-write condition, and compare every other column", () => {
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    for (const [table, stamps] of Object.entries(STAMPED)) {
+      const condition = stamps.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ");
+      const afterUpdate = triggers(db, table).filter(({ sql }) => /\bAFTER\s+UPDATE\b/i.test(sql));
+      expect(afterUpdate.length, table).toBeGreaterThan(0);
+      for (const { name, sql } of afterUpdate) {
+        expect(sql.replace(/\s+/g, " "), `${table}.${name}`).toMatch(
+          new RegExp(`\\bWHEN ${condition.replace(/\./g, "\\.")}(?: AND \\(| BEGIN)`),
+        );
+      }
+      const guard = triggers(db, table).find(({ name }) => name === `trg_stamp_${table}_alone`)!.sql;
+      const compared = [...guard.matchAll(/NEW\.(\w+) IS OLD\.\1/g)]
+        .map(([, column]) => column!)
+        .filter((column) => !stamps.includes(column));
+      expect(compared, table).toEqual(columnsOf(db, table).filter((column) => !stamps.includes(column)));
+    }
+  });
+});
+
+describe("the walk_seq backfill (migration 55)", () => {
+  /** The sample at schema 54 with search and related-work marks pending, then migration 55. */
+  function upgradeWithPendingMarks() {
+    const db = new DatabaseSync(sampleCopy());
+    databases.push(db);
+    db.exec("BEGIN IMMEDIATE");
+    db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+      INSERT INTO schema_migrations VALUES (${LATEST_SCHEMA_VERSION}, 'held back', '')`);
+    applySchemaMigrations(db);
+    db.exec(`DELETE FROM schema_migrations WHERE version = ${LATEST_SCHEMA_VERSION}`);
+    db.exec("COMMIT");
+    db.exec(`INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions LIMIT 2;
+      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge LIMIT 1;`);
+    const read = () => ({
+      search: db.prepare("SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type, doc_id").all(),
+      related: db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all(),
+      changeSeq: db.prepare("SELECT id, change_seq FROM knowledge ORDER BY id").all(),
+    });
+    const before = read();
+    db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(db);
+    db.exec("COMMIT");
+    return { db, before, after: read() };
+  }
+
+  it("keeps every pending mark, adds none and leaves change_seq as it was", () => {
+    const { db, before, after } = upgradeWithPendingMarks();
+    expect(before.search.length).toBeGreaterThan(0);
+    expect(before.related.length).toBeGreaterThan(0);
+    expect(after).toEqual(before);
+    expectStampInvariant(db, "after migration 55");
+  });
+});

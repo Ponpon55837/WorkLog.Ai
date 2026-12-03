@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
+import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import {
+  applySchemaMigrations,
+  LATEST_SCHEMA_VERSION,
+  schemaMigrationSql,
+} from "../../packages/storage/src/schema-migrations.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
@@ -50,7 +55,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 43) {
-    const original = schemaMigrationSql(23)?.match(
+    const original = schemaMigrationSql(23, db)?.match(
       /CREATE TRIGGER trg_outstanding_cleanup_event_scope[\s\S]*END;/,
     )?.[0];
     if (!original) throw new RangeError("Missing the schema 23 cleanup audit trigger.");
@@ -60,10 +65,10 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
-  const sql = schemaMigrationSql(version);
+  const sql = schemaMigrationSql(version, db);
   if (!sql) throw new RangeError(`Unknown schema migration: ${version}`);
 
-  for (const [, name] of sql.matchAll(/CREATE\s+TRIGGER\s+(\w+)/gi)) {
+  for (const [, name] of sql.matchAll(/CREATE\s+TRIGGER\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) {
     db.exec(`DROP TRIGGER IF EXISTS "${name}"`);
   }
   for (const [, name] of sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) {
@@ -75,28 +80,27 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   for (const [, name] of [...sql.matchAll(/CREATE\s+TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)].reverse()) {
     db.exec(`DROP TABLE IF EXISTS "${name}"`);
   }
-  // A trigger or index the migration dropped and did not define again is restored from its earlier definition.
-  const defined = new Set(
-    [...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?(?:TRIGGER|INDEX)\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)].map(
-      ([, name]) => name,
-    ),
-  );
+  // A trigger or index the migration dropped is restored from its earlier definition, also one it defined again (its
+  // new form was dropped above).
   for (const [, kind, name] of sql.matchAll(/DROP\s+(TRIGGER|INDEX)\s+(?:IF EXISTS\s+)?(\w+)/gi)) {
-    if (!defined.has(name)) db.exec(earlierDefinitionSql(version, kind!.toUpperCase() as "TRIGGER" | "INDEX", name!));
+    db.exec(earlierDefinitionSql(db, version, kind!.toUpperCase() as "TRIGGER" | "INDEX", name!));
   }
   db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
 }
 
 /** The newest definition of a trigger or index in the migrations before `version`, to restore one `version` dropped. */
-function earlierDefinitionSql(version: number, kind: "TRIGGER" | "INDEX", name: string): string {
+function earlierDefinitionSql(db: DatabaseSync, version: number, kind: "TRIGGER" | "INDEX", name: string): string {
   const pattern =
     kind === "TRIGGER"
-      ? new RegExp(`CREATE\\s+TRIGGER\\s+${name}\\b[\\s\\S]*?\\bEND;`)
+      ? new RegExp(`CREATE\\s+TRIGGER\\s+(?:IF NOT EXISTS\\s+)?${name}\\b[\\s\\S]*?\\bEND;`)
       : new RegExp(`CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?:IF NOT EXISTS\\s+)?${name}\\b[^;]*;`);
   for (let earlier = version - 1; earlier > 0; earlier--) {
-    const found = schemaMigrationSql(earlier)?.match(pattern)?.[0];
+    const found = schemaMigrationSql(earlier, db)?.match(pattern)?.[0];
     if (found) return found;
   }
+  // Objects of the base schema every database starts from.
+  const base = DATABASE_SCHEMA.match(pattern)?.[0];
+  if (base) return base;
   throw new RangeError(`No earlier definition of ${kind.toLowerCase()} ${name}.`);
 }
 
@@ -114,4 +118,15 @@ export function undoMigrationsAfter(db: DatabaseSync, version: number): void {
     if (ownsTransaction && db.isTransaction) db.exec("ROLLBACK");
     throw error;
   }
+}
+
+/** Applies the pending migrations up to `version` only, in one transaction: later ones are held back while it runs. */
+export function applyMigrationsThrough(db: DatabaseSync, version: number): void {
+  db.exec("BEGIN IMMEDIATE");
+  const later = Array.from({ length: LATEST_SCHEMA_VERSION - version }, (_, index) => version + 1 + index);
+  const hold = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
+  for (const pending of later) hold.run(pending);
+  applySchemaMigrations(db);
+  db.prepare(`DELETE FROM schema_migrations WHERE name = 'held back'`).run();
+  db.exec("COMMIT");
 }

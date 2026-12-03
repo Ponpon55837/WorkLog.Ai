@@ -42,7 +42,18 @@ const BACKFILLED_COLUMNS = [
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
   "knowledge_audit.sequence",
-  "session_links.walk_seq",
+  // Every existing row of a stamped table is numbered (migrations 54 and 55).
+  ...[
+    "session_links",
+    "sessions",
+    "knowledge",
+    "knowledge_candidates",
+    "agent_review_request_items",
+    "knowledge_audit",
+    "knowledge_feedback",
+    "knowledge_page_versions",
+    "outstanding_items",
+  ].map((table) => `${table}.walk_seq`),
 ];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
@@ -266,7 +277,7 @@ describe("upgrading committed samples", () => {
     },
   );
 
-  it("adds the bounded-query indexes (migration 47) to the schema-46 sample without changing a row", () => {
+  it("adds the bounded-query indexes (migration 47, keyed by walk_seq since 55) to the schema-46 sample without changing a row", () => {
     const fixture = fixtures.find((candidate) => candidate.schemaVersion === 46);
     expect(fixture, "schema-46.sqlite (1.7.20) is the source of the 46 -> 47 upgrade").toBeDefined();
     const location = copyFixture(fixture!);
@@ -293,10 +304,10 @@ describe("upgrading committed samples", () => {
     expect(numbering).toBe(0);
     expect(indexes).toEqual(
       expect.arrayContaining([
-        "idx_sessions_project_completed_id",
-        "idx_sessions_project_created_id",
+        "idx_sessions_project_completed_walk",
+        "idx_sessions_project_walk",
         "idx_sessions_project_voided_completed",
-        "idx_sessions_created_id",
+        "ux_sessions_walk_seq",
       ]),
     );
     const oldColumns = new Map(Object.entries(fixture!.fingerprint).map(([table, value]) => [table, value.columns]));

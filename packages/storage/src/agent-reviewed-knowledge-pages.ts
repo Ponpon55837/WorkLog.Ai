@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentReviewedKnowledge, Completeness } from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES, type AgentReviewedKnowledge, type Completeness } from "@work-intelligence/core";
 import { effectiveDecisionIdSql } from "./agent-decision-order.js";
 import { readDatabaseId, runKeysetMerged, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 
@@ -11,6 +11,7 @@ type ReviewedKnowledgeRow = {
   decided_at: string;
   request_id: string;
   knowledge_id: string | null;
+  walk_seq: number;
 };
 
 /**
@@ -22,15 +23,15 @@ const STANDING_SQL = `i.project_id = ? AND i.item_kind = 'knowledge' AND i.outco
   AND i.id = ${effectiveDecisionIdSql("i.project_id", "i.item_kind", "i.item_id")}`;
 
 /**
- * Standing verdicts, latest first. A display key, not a walk key: an overturn removes a row and a later verdict on the
- * same Knowledge replaces it, but `decided_at` and `id` of a row never change.
+ * Standing verdicts, latest first. A display list: an overturn removes a row and a later verdict on the same Knowledge
+ * replaces it.
  */
 const REVIEWED_KNOWLEDGE: KeysetSpec<ReviewedKnowledgeRow> = {
-  name: "agentReview.reviewedKnowledge",
-  version: 1,
+  ...KEYSET_CURSOR_SHAPES.reviewedKnowledge,
+  class: "display",
   columns: [
     { sql: "i.decided_at", direction: "desc", kind: "timestamp", read: (row) => row.decided_at },
-    { sql: "i.id", direction: "desc", kind: "id", read: (row) => row.id },
+    { sql: "i.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 50,
   maxLimit: 200,
@@ -48,7 +49,7 @@ export type ReviewedKnowledgePage =
 
 /**
  * One page of standing verdicts, and on the first page (no cursor) their exact count. Each project is read through
- * `idx_agent_review_items_project_kind_decided (project_id, item_kind, decided_at DESC, id DESC)` in key order and the
+ * `idx_agent_review_items_project_kind_decided (project_id, item_kind, decided_at DESC, walk_seq DESC)` in key order and the
  * pages are merged, so a page costs the page size per project.
  */
 export function readReviewedKnowledgePage(
@@ -68,7 +69,7 @@ export function readReviewedKnowledgePage(
     { ...request, filter: { projectId: projectId ?? "" } },
     projects,
     (plan: KeysetPlan, project) => ({
-      sql: `SELECT i.id, i.item_id, i.verdict, i.reason, i.decided_at, i.request_id, i.knowledge_id
+      sql: `SELECT i.id, i.item_id, i.verdict, i.reason, i.decided_at, i.request_id, i.knowledge_id, i.walk_seq
             FROM agent_review_request_items i
             WHERE ${STANDING_SQL} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [project, ...plan.whereParameters],

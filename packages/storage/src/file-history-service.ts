@@ -156,7 +156,7 @@ export class FileHistoryService {
       outcome: "file_history",
       project: { id: project.id, name: project.name },
       relation: "changed_files",
-      files: histories.map((history) => this.entry(history, level, texts, pending)),
+      files: histories.map((history) => this.entry(history, level, texts, pending, cursor)),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
       ...(knowledge.scan.state === "partial" ? { appliesToScanTruncated: true as const } : {}),
@@ -221,9 +221,13 @@ export class FileHistoryService {
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
     pending: Map<string, PendingRow[]>,
+    from: FileHistoryCursor | undefined,
   ): FileHistoryEntry {
     const digest = (row: TouchRow): FileHistorySessionDigest => this.digest(row, level, texts, pending);
     const last = history.recent[history.recent.length - 1];
+    // A page that did not move past the position it resumed from would be asked for again without end.
+    if (last && from && !isBefore(last, from))
+      throw new Error("A file history page did not move past the position it was asked to resume from.");
     return {
       path: history.path,
       totals: history.totals,

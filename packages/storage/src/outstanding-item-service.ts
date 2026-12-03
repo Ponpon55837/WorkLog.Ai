@@ -38,7 +38,7 @@ import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeyset } from "./query/keyset.js";
-import { OUTSTANDING_BY_ID } from "./query/keyset-specs.js";
+import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export interface OutstandingItemFocus {
@@ -295,7 +295,7 @@ export class OutstandingItemService {
     const walk = scope.projectId ? "sessions" : "planner";
     const rows = this.db
       .prepare(
-        `${baseSelect(where, ITEM_COLUMNS, walk)} ORDER BY s.completed_at DESC, s.id DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
+        `${baseSelect(where, ITEM_COLUMNS, walk)} ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
       )
       .all(...params, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
     return {
@@ -307,8 +307,8 @@ export class OutstandingItemService {
   }
 
   /**
-   * Item IDs for a select-all that must reach every item that matched throughout the walk. The order is the item ID, which no write
-   * changes, so completing or reopening other items between two pages cannot move a matching item across the cursor.
+   * Item IDs for a select-all that must reach every item that matched throughout the walk. The order is `walk_seq`, which no
+   * write changes, so completing, reopening or importing items between two pages cannot move a matching item across the cursor.
    */
   public listIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {
     const scope = this.resolveScope(input);
@@ -322,13 +322,13 @@ export class OutstandingItemService {
       to: input.to ?? null,
       timeZone: scope.timeZone ?? null,
     };
-    const page = runKeyset(
+    const page = runKeyset<WalkKeyRow & { id: string }>(
       this.db,
-      OUTSTANDING_BY_ID,
+      OUTSTANDING_BY_WALK,
       { cursor: input.cursor, limit: input.limit, filter },
       (plan) => ({
-        // One project's IDs walk its items in ID order on (project, status, id).
-        sql: `${baseSelect(scope.where, "i.id AS id", scope.projectId ? "items" : "planner")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        // One project's IDs walk its items in walk order on (project, status, walk_seq).
+        sql: `${baseSelect(scope.where, "i.id AS id, i.walk_seq AS walk_seq", scope.projectId ? "items" : "planner")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [...scope.params, ...plan.whereParameters],
       }),
     );

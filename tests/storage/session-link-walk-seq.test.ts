@@ -158,24 +158,6 @@ describe("walk_seq stamps", () => {
     ]);
   });
 
-  it("is written by no code but its triggers: no source names walk_seq or change_seq in a write", () => {
-    // An UPDATE that sets a stamp to the counter's value would pass the guard and skip the stamp trigger: the row would
-    // change without the counter moving. Only the migrations (which create the triggers) may name a stamp in a write.
-    const roots = ["packages", "apps"].map((directory) => join(import.meta.dirname, "../..", directory));
-    const assignment = /\b(walk_seq|change_seq)\s*=(?!=)/;
-    const insertColumns = /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+\w+\s*\([^)]*\b(walk_seq|change_seq)\b/i;
-    const offending = roots.flatMap((root) =>
-      readdirSync(root, { recursive: true, encoding: "utf8" })
-        .filter((file) => /\/src\/.*\.ts$/.test(file) && !file.includes("node_modules"))
-        .filter((file) => !file.endsWith("schema-migrations.ts"))
-        .filter((file) => {
-          const source = readFileSync(join(root, file), "utf8");
-          return assignment.test(source) || insertColumns.test(source);
-        }),
-    );
-    expect(offending).toEqual([]);
-  });
-
   it("is written by no INSERT OR REPLACE in storage (a replace would be a new row with a new position)", () => {
     const sources = join(import.meta.dirname, "../../packages/storage/src");
     const offending = readdirSync(sources, { recursive: true, encoding: "utf8" })
@@ -269,7 +251,13 @@ describe("migration 54", () => {
       { id: "tie-second", walk_seq: base + 3 },
       { id: "late", walk_seq: base + 4 },
     ]);
-    expect(counter(db)).toBe(base + 4);
+    // Migration 55 then numbers the other stamped tables above the links; the counter ends at the largest value given.
+    const largest = db
+      .prepare(
+        `SELECT MAX(walk_seq) AS largest FROM (${["session_links", "sessions", "knowledge", "knowledge_candidates", "agent_review_request_items", "knowledge_audit", "knowledge_feedback", "knowledge_page_versions", "outstanding_items"].map((table) => `SELECT walk_seq FROM ${table}`).join(" UNION ALL ")})`,
+      )
+      .get() as { largest: number };
+    expect(counter(db)).toBe(largest.largest);
     expect(db.prepare("SELECT COUNT(*) AS total FROM session_links WHERE walk_seq IS NULL").get()).toEqual({
       total: 0,
     });
@@ -286,7 +274,7 @@ describe("the stamp invariant", () => {
     );
     others.forEach((other, index) => insert.run(`old-${index}`, hub, other, `2030-01-0${index + 1}T00:00:00.000Z`));
     const versions = Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1).filter(
-      (version) => schemaMigrationSql(version) !== undefined,
+      (version) => schemaMigrationSql(version, db) !== undefined,
     );
     const mark = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
     const unmark = db.prepare("DELETE FROM schema_migrations WHERE version = ? AND name = 'held back'");

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -114,7 +115,7 @@ describe("related work candidate boundaries", () => {
     const db = new DatabaseSync(databasePath);
     try {
       const source = db.prepare("SELECT * FROM sessions WHERE id=?").get(focus.id)!;
-      const columns = Object.keys(source);
+      const columns = Object.keys(source).filter((column) => !isStampColumn(column));
       const insert = db.prepare(
         `INSERT INTO sessions (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`,
       );

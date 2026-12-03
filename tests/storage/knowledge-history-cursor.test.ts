@@ -108,11 +108,12 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     expect(ids).toEqual(["au-00005", "zau-00004", "au-00003", "zau-00002", "au-00001", "zau-00000"]);
   });
 
-  it("orders audit rows of one millisecond by the ID when they carry sequence 0 from a format-1 import", () => {
+  it("orders audit rows of one millisecond by arrival here (walk_seq) when they carry sequence 0 from a format-1 import", () => {
     const { f, root } = seeded(6, 0);
     f.db.exec("UPDATE knowledge_audit SET id = 'z' || id WHERE id IN ('au-00000', 'au-00002', 'au-00004')");
     const ids = walkList(f, root, "history", 2).ids.filter((id) => id.includes("au-"));
-    expect(ids).toEqual(["zau-00004", "au-00005", "zau-00002", "au-00003", "zau-00000", "au-00001"]);
+    // The IDs no longer decide: the rows keep the order they were written in.
+    expect(ids).toEqual(["au-00005", "zau-00004", "au-00003", "zau-00002", "au-00001", "zau-00000"]);
   });
 
   it("reads live feedback only, inside the keyset query, so no page comes back short", () => {
@@ -150,7 +151,7 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     expect(calls).toHaveLength(5);
     for (const call of calls) {
       const detail = explain(f.db, call);
-      expect(detail, call.sql).toMatch(/idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_id)/);
+      expect(detail, call.sql).toMatch(/idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)/);
       expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
     }
   });

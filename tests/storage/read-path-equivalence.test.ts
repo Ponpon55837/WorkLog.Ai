@@ -364,7 +364,7 @@ describe("Session list text query in one scan", () => {
       const rows = db
         .prepare(
           `SELECT s.*, p.name AS project_name FROM sessions s JOIN projects p ON p.id = s.project_id ${where}
-           ORDER BY s.completed_at DESC, s.id DESC LIMIT ? OFFSET ?`,
+           ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?`,
         )
         .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize);
       return { outcome: "sessions", items: rows.map(this.mapSession), pageInfo };

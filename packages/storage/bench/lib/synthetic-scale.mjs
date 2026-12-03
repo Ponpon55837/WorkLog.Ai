@@ -103,10 +103,16 @@ export function copier(database, table, template, overrides = {}) {
   };
 }
 
+/** A row without its stamps (`walk_seq`, `change_seq`): the database assigns them to each copy and refuses them given. */
+function withoutStamps(row) {
+  return Object.fromEntries(Object.entries(row).filter(([column]) => column !== "walk_seq" && column !== "change_seq"));
+}
+
+/** A row to copy, without its stamps. */
 export function templateRow(database, sql, ...parameters) {
   const row = database.prepare(sql).get(...parameters);
   if (!row) throw new Error(`Missing template row for: ${sql}`);
-  return { ...row };
+  return withoutStamps(row);
 }
 
 export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
@@ -282,7 +288,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
     });
     const auditTemplate = database.prepare("SELECT * FROM knowledge_audit LIMIT 1").get();
     if (auditTemplate) {
-      const addAudit = copier(database, "knowledge_audit", { ...auditTemplate });
+      const addAudit = copier(database, "knowledge_audit", withoutStamps(auditTemplate));
       for (let index = 0; index < 150; index += 1) {
         addAudit({ id: `audit-0-${index}`, knowledge_id: "k-0-0", project_id: projects[0].id });
       }

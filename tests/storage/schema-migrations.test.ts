@@ -158,6 +158,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (54, 'session-link-walk-seq', 'fixture')",
   ).run();
+  // Migration 55 likewise stamps the keyset tables and rebuilds triggers and indexes these partial fixtures lack.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (55, 'keyset-walk-seq', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 
@@ -307,7 +311,7 @@ describe("custom report synthesis migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -569,7 +573,7 @@ describe("custom report synthesis migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -679,7 +683,7 @@ describe("outstanding item migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -786,7 +790,7 @@ describe("outstanding cleanup review migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -824,7 +828,7 @@ describe("outstanding cleanup review migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -852,7 +856,7 @@ describe("outstanding cleanup review migration", () => {
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -872,18 +876,13 @@ describe("outstanding cleanup review migration", () => {
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       undoMigrationsAfter(db, 25);
-      // Rewinding drops the replaced trigger too; restore the schema-25 definition it upgrades from.
-      db.exec(`CREATE TRIGGER trg_outstanding_item_events_no_delete
-        BEFORE DELETE ON outstanding_item_events
-        WHEN EXISTS (SELECT 1 FROM projects WHERE id = OLD.project_id) BEGIN
-          SELECT RAISE(ABORT, 'outstanding item events are append-only');
-        END`);
+      // Rewinding restores the schema-25 definition of the trigger the upgrade replaces.
 
       if (
         db.prepare("SELECT 1 FROM schema_migrations WHERE version = 19").get() &&
         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_diagrams'").get()
       )
-        db.exec(schemaMigrationSql(19)!);
+        db.exec(schemaMigrationSql(19, db)!);
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db);
       db.exec("COMMIT");
@@ -988,7 +987,8 @@ describe("database change revision migration", () => {
       });
       expect(
         db
-          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_data_revision_sessions_insert'")
+          // Migration 55 replaces the Session insert trigger with the stamp trigger, which moves the counter too.
+          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_stamp_sessions_insert'")
           .get(),
       ).toBeDefined();
       expect(
@@ -1009,9 +1009,10 @@ describe("database change revision migration", () => {
         .all() as Array<{ name: string; sql: string }>;
       // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update).
       const replacedLater = new Set(
-        Array.from({ length: LATEST_SCHEMA_VERSION - 31 }, (_, index) => schemaMigrationSql(32 + index) ?? "").flatMap(
-          (sql) => [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name),
-        ),
+        Array.from(
+          { length: LATEST_SCHEMA_VERSION - 31 },
+          (_, index) => schemaMigrationSql(32 + index, db) ?? "",
+        ).flatMap((sql) => [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name)),
       );
       const expectedRevisionTriggers = expectedMigration31RevisionTriggers().filter(
         ({ name }) => !replacedLater.has(name),
@@ -1028,7 +1029,7 @@ describe("database change revision migration", () => {
           )
           .all(),
       ).toEqual([]);
-      expect(schemaMigrationSql(31) ?? "").not.toContain(futureTable);
+      expect(schemaMigrationSql(31, db) ?? "").not.toContain(futureTable);
       expect(
         db
           .prepare(
@@ -1253,7 +1254,8 @@ describe("agent review requests migration", () => {
           "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_data_revision_agent_review_%'",
         )
         .get();
-      expect(revisionTriggers).toEqual({ count: 9 });
+      // Migration 55 replaces the request items' insert and update triggers with their stamp triggers.
+      expect(revisionTriggers).toEqual({ count: 7 });
     } finally {
       db.close();
     }
@@ -1421,11 +1423,14 @@ describe("agent review knowledge items migration", () => {
             data_revision: number;
           }
         ).data_revision;
-      for (const operation of ["insert", "update", "delete"]) {
+      // The insert and update triggers are the stamp triggers since migration 55; the delete one stays.
+      for (const name of [
+        "trg_stamp_agent_review_request_items_insert",
+        "trg_stamp_agent_review_request_items_update",
+        "trg_data_revision_agent_review_request_items_delete",
+      ]) {
         expect(
-          db
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?")
-            .get(`trg_data_revision_agent_review_request_items_${operation}`),
+          db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name),
         ).toBeDefined();
       }
       const start = revision();

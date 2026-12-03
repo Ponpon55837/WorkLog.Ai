@@ -291,7 +291,7 @@ export class OutstandingCleanupService {
       clampPage: false,
     });
     const sessionRows = this.db
-      .prepare(`SELECT * FROM sessions WHERE ${sourceWhere} ORDER BY completed_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT * FROM sessions WHERE ${sourceWhere} ORDER BY completed_at DESC, walk_seq DESC LIMIT ? OFFSET ?`)
       .all(
         ...sourceParameters,
         sessionPageInfo.pageSize,
@@ -721,7 +721,7 @@ export class OutstandingCleanupService {
     };
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at FROM sessions WHERE ${where} ORDER BY completed_at DESC, id DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
+        `SELECT id, title, completed_at FROM sessions WHERE ${where} ORDER BY completed_at DESC, walk_seq DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
       )
       .all(...parameters) as Array<{ id: string; title: string; completed_at: string }>;
     return {

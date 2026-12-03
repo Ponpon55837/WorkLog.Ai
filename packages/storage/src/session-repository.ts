@@ -77,6 +77,8 @@ const SESSION_LIST_COLUMNS = [
   "s.redaction_count",
   "s.agent_client",
   "s.agent_model",
+  // The unique tail of the list key.
+  "s.walk_seq",
 ].join(", ");
 
 export type SessionListOptions = {
@@ -166,7 +168,7 @@ export class SessionRepository {
              FROM ${displaySource(options)}
              CROSS JOIN projects p ON p.id = s.project_id
              ${where}
-             ORDER BY s.completed_at DESC, s.id DESC
+             ORDER BY s.completed_at DESC, s.walk_seq DESC
              LIMIT ?`,
           )
           .all(...parameters, limit) as SessionRow[],
@@ -261,7 +263,7 @@ export class SessionRepository {
          FROM ${displaySource(options)}
          CROSS JOIN projects p ON p.id = s.project_id
          ${where}
-         ORDER BY s.completed_at DESC, s.id DESC
+         ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT ? OFFSET ?`,
       )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as SessionRow[];
@@ -277,7 +279,7 @@ export class SessionRepository {
     const rows = this.db
       .prepare(
         `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
-       WHERE ${clauses.join(" AND ")} ORDER BY s.completed_at DESC, s.id DESC`,
+       WHERE ${clauses.join(" AND ")} ORDER BY s.completed_at DESC, s.walk_seq DESC`,
       )
       .all(...parameters) as Array<{ id: string }>;
     return rows.map((row) => row.id);
@@ -388,7 +390,7 @@ export class SessionRepository {
            FROM sessions s
            JOIN projects p ON p.id = s.project_id
            ${where}
-           ORDER BY s.completed_at DESC, s.id DESC`,
+           ORDER BY s.completed_at DESC, s.walk_seq DESC`,
         )
         .all(...parameters) as Array<{ id: string }>
     ).map((row) => row.id);
