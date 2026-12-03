@@ -504,6 +504,7 @@ Unit／integration 測試涵蓋：
 - project root 之外的 source path 會被拒絕
 - 日期邊界依讀取的 IANA 時區：storage 測試固定以 `TZ=UTC` 執行（`packages/storage/vitest.config.ts`），也就是 server 在 UTC；`tests/storage/calendar-zone.test.ts` 以 `Asia/Taipei` 的檢視者驗證 Sessions、熱度、熱點、未結項、日報（分桶與四小時時段）與 recall 都換成檢視者的日界，報告提煉請求存下建立者的時區、Agent 的 Context 取到與 Web 報告相同的 Session（含取消、重試與 migration 50 之前的請求），`tests/storage/timeline-cursor.test.ts` 驗證時間軸的列表與每日計數用同一組日界、不帶時區時在 `TZ=Asia/Taipei` 下走同一個函式，以及跨越紐約日光節約那天（23 小時）的分桶；`tests/core/day-boundaries.test.ts` 涵蓋 23／25 小時的日子與聖地牙哥跳過午夜的那天
 - 時間軸的 live 契約與 Web 的游標列表：`tests/storage/timeline-live.test.ts`（B8、B9：`limit` 1 走到一半時新增、恢復作廢或更正完成時間的 Session N 連到 A，走訪照常結束，關聯列在 A 之後、N 不在手上，重新走訪兩端都有），`tests/web/stores/timeline-pages.test.ts`（B10：每次「載入更多」剛好一個請求，連續 40 個空頁要 40 次動作、40 個請求且 cursor 每次都前進，只有關聯列的頁算進度，中止的請求不移動 cursor，沒有列的第一頁不自動送請求；B8 的 Web 部分：變更事件後從第一頁重讀）
+- 檔案歷史列出的 Session 的未結項：`tests/redesign/fixed/review-r7-outstanding-items.test.ts`（B16：經正式匯入有 1,000 筆待處理未結項的 Session，`limit` 1 的續頁最多讀兩列未結項與一列計數，`pendingItemsOmitted` 為 998，計數只走 covering index）
 - Session 列表把 `%`、`_` 當字面字元（Knowledge 搜尋共用同一個跳脫函式）
 - 檢索（`search-repository.test.ts`，全部使用虛構合成資料）：多關鍵字、兩字與較長中文詞、自然語句、raw handoff 切段與段落標題、路徑正規化與 changed files 異常降權、Knowledge references 的 commit SHA 分離、編輯／封存／專案狀態變更後索引同步、`termHits`、既有資料庫的索引回填，以及 context 的 `task`／`paths`
 - REST 拒絕非 loopback 的 `Host`（421）與不在白名單的 `Origin`（403）

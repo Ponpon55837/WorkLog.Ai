@@ -147,7 +147,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 候選、Agent 審核過的候選與 Knowledge）一個動作只送一個請求：server 已限定一個請求的工作量（最多列出 `limit` 列、檢查 `limit` 個候選，並回傳原因與 cursor），client 不再迴圈。cursor 只在回應到達時前進，所以進行中被中止的請求不改變 cursor，下一次動作重送同一個 cursor；沒有取消鈕、次數上限或 `examined` 欄位。一頁沒有列但有 cursor 時（第一頁也一樣），列表顯示「這次檢查的資料列沒有可列出的項目」並提供同一個「載入更多」，不會自動再送請求。時間軸一頁的列是 Session、Knowledge 事件與關聯列，store 把它們攤成一列一個項目，所以只有關聯列的一頁也算有進度。代價：階段 2 之前，一個有 20,000 個不合格鄰居的 hub 要按 40 次才能經過；階段 2 的鄰接範圍會移除這些空頁。
 
-檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。
+檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。列出的每個 Session 的待處理未結項只讀它顯示得到的列：每個 Session 一次 `ORDER BY position, id LIMIT n` 的索引查找（n 是文字層級表裡最多顯示的項目數，目前 2），加上同一批 Session 一次 `GROUP BY source_session_id` 的 `COUNT(*)`，只用 `idx_outstanding_items_project_status` 回答（不讀資料表）；`pendingItemsOmitted` 是計數減去顯示數，路徑的 `totals.pendingItems` 也讀同一個計數。回傳的列數最多是「Session 數 × n」加上每個 Session 一列計數；計數的工作量是這些 Session 的索引項目數（和時間軸的 totals 一樣），若 C4 顯示它超過門檻，改存計數是階段 2 的事，不在這裡設上限。
 
 ## 設計原則與驗收基準
 

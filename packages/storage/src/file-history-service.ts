@@ -48,9 +48,14 @@ interface TouchRow {
 }
 
 interface PendingRow {
-  source_session_id: string;
   id: string;
   text: string;
+}
+
+/** A Session's first pending items as shown, and how many it has. */
+interface PendingItems {
+  items: PendingRow[];
+  count: number;
 }
 
 interface SessionTextRow {
@@ -99,6 +104,8 @@ const TEXT_LEVELS: readonly TextLevel[] = [
   { title: 80, decision: 72, decisions: 1, item: 56, items: 1 },
   { title: 56, decision: 0, decisions: 0, item: 0, items: 0 },
 ];
+/** The most pending items any text level shows: a listed Session never needs more item rows than this. */
+const PENDING_ITEMS_SHOWN = Math.max(...TEXT_LEVELS.map((level) => level.items));
 
 /** A path's Sessions, newest completion first: display order, completion time then `walk_seq` (see `KeysetClass`). */
 const FILE_HISTORY_SESSIONS: KeysetSpec<TouchRow> = {
@@ -303,10 +310,12 @@ export class FileHistoryService {
           .prepare(touchSql("", "ORDER BY s.completed_at DESC, s.walk_seq DESC"))
           .all(pathBasename(key), key, projectId) as unknown as TouchRow[])
       : [];
-    const pendingCount = this.countPending(
+    let pendingCount = 0;
+    for (const count of this.pendingCounts(
       projectId,
       rows.map((row) => row.id),
-    );
+    ).values())
+      pendingCount += count;
     const recent = rows.slice(0, limit);
     const older = rows.slice(recent.length);
     const failures = older.filter((row) => ATTENTION_STATUSES.has(row.status));
@@ -325,7 +334,7 @@ export class FileHistoryService {
     history: PathHistory,
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
-    pending: Map<string, PendingRow[]>,
+    pending: Map<string, PendingItems>,
     scope: KeysetScope,
   ): FileHistoryEntry {
     const digest = (row: TouchRow): FileHistorySessionDigest => this.digest(row, level, texts, pending);
@@ -348,14 +357,14 @@ export class FileHistoryService {
     row: TouchRow,
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
-    pending: Map<string, PendingRow[]>,
+    pending: Map<string, PendingItems>,
   ): FileHistorySessionDigest {
     const text = texts.get(row.id);
     const title = text?.title ?? "";
     const decisions = (parseWorkSummarySections(text?.work_summary_json ?? null)?.decisions ?? [])
       .map((value) => value.trim())
       .filter(Boolean);
-    const items = pending.get(row.id) ?? [];
+    const { items, count } = pending.get(row.id) ?? { items: [], count: 0 };
     const shownDecisions = decisions.slice(0, level.decisions);
     const shownItems = items.slice(0, level.items);
     const truncated =
@@ -376,38 +385,44 @@ export class FileHistoryService {
       ...(shownItems.length > 0
         ? { pendingItems: shownItems.map((item) => ({ id: item.id, text: truncateText(item.text, level.item) })) }
         : {}),
-      ...(items.length > shownItems.length ? { pendingItemsOmitted: items.length - shownItems.length } : {}),
+      ...(count > shownItems.length ? { pendingItemsOmitted: count - shownItems.length } : {}),
       ...(truncated ? { truncated: true as const } : {}),
     };
   }
 
-  private countPending(projectId: string, sessionIds: string[]): number {
-    if (sessionIds.length === 0) return 0;
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM outstanding_items
-         WHERE project_id = ? AND status = 'pending' AND source_session_id IN (SELECT value FROM json_each(?))`,
-      )
-      .get(projectId, JSON.stringify(sessionIds)) as { count: number };
-    return row.count;
-  }
-
-  private pendingItems(projectId: string, sessionIds: string[]): Map<string, PendingRow[]> {
-    const bySession = new Map<string, PendingRow[]>();
-    if (sessionIds.length === 0) return bySession;
-    const rows = this.db
-      .prepare(
-        `SELECT source_session_id, id, substr(text, 1, ?) AS text FROM outstanding_items
-         WHERE project_id = ? AND status = 'pending' AND source_session_id IN (SELECT value FROM json_each(?))
-         ORDER BY source_session_id, position, id`,
-      )
-      .all(PENDING_TEXT_READ_CHARS, projectId, JSON.stringify([...new Set(sessionIds)])) as unknown as PendingRow[];
-    for (const row of rows) {
-      const list = bySession.get(row.source_session_id);
-      if (list) list.push(row);
-      else bySession.set(row.source_session_id, [row]);
+  /**
+   * Pending outstanding items of the listed Sessions as the digests show them: per Session with any, the first
+   * `PENDING_ITEMS_SHOWN` by `(position, id)` (one bounded seek each), with its count from `pendingCounts`.
+   */
+  private pendingItems(projectId: string, sessionIds: readonly string[]): Map<string, PendingItems> {
+    const first = this.db.prepare(
+      `SELECT id, substr(text, 1, ?) AS text FROM outstanding_items
+       WHERE project_id = ? AND status = 'pending' AND source_session_id = ?
+       ORDER BY position, id LIMIT ?`,
+    );
+    const bySession = new Map<string, PendingItems>();
+    for (const [id, count] of this.pendingCounts(projectId, sessionIds)) {
+      const items = first.all(PENDING_TEXT_READ_CHARS, projectId, id, PENDING_ITEMS_SHOWN) as unknown as PendingRow[];
+      bySession.set(id, { items, count });
     }
     return bySession;
+  }
+
+  /**
+   * Pending outstanding items per Session, for the Sessions that have any: one grouped count answered from
+   * `idx_outstanding_items_project_status` alone (one row returned per Session; its work is the Sessions' index
+   * entries). The digests' `pendingItemsOmitted` and a path's totals read it.
+   */
+  private pendingCounts(projectId: string, sessionIds: readonly string[]): Map<string, number> {
+    if (sessionIds.length === 0) return new Map();
+    const rows = this.db
+      .prepare(
+        `SELECT source_session_id, COUNT(*) AS count FROM outstanding_items
+         WHERE project_id = ? AND status = 'pending' AND source_session_id IN (SELECT value FROM json_each(?))
+         GROUP BY source_session_id`,
+      )
+      .all(projectId, JSON.stringify([...new Set(sessionIds)])) as Array<{ source_session_id: string; count: number }>;
+    return new Map(rows.map((row) => [row.source_session_id, row.count]));
   }
 
   private sessionTexts(rows: readonly TouchRow[]): Map<string, SessionTextRow> {

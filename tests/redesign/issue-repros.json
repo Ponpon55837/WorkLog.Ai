@@ -222,5 +222,13 @@
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-r6-supplements.test.ts",
     "name": "review r6 F5a: A → B continues, B → A and A → C related through the import: parent B and related C"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/redesign/fixed/review-r7-outstanding-items.test.ts",
+    "name": "review r7 B16: a file-history continuation at limit 1 over a Session with 1,000 pending items reads at most two item rows"
   }
 ]
