@@ -34,6 +34,7 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
     format = new Intl.DateTimeFormat("en-US", {
       timeZone,
       hourCycle: "h23",
+      era: "short",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -46,25 +47,55 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
   return format;
 }
 
+/**
+ * Milliseconds since the epoch of a UTC wall clock. Every year is taken as written: `Date.UTC` reads years 0 to 99 as
+ * 1900 to 1999, `setUTCFullYear` does not.
+ */
+function utcMilliseconds(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.setUTCHours(hour, minute, second, 0);
+}
+
 function wallClock(timeZone: string, instant: number): { date: string; hour: number; utcMs: number } {
   const parts: Record<string, string> = {};
   for (const part of formatter(timeZone).formatToParts(instant)) parts[part.type] = part.value;
-  const year = Number(parts.year);
-  const month = Number(parts.month);
-  const day = Number(parts.day);
-  const utcMs = Date.UTC(year, month - 1, day, Number(parts.hour), Number(parts.minute), Number(parts.second));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), utcMs };
+  const hour = Number(parts.hour);
+  // The Gregorian era counts 1 BC, 2 BC... before AD 1; the astronomical year (0, -1...) keeps the count running.
+  const year = parts.era === "BC" ? 1 - Number(parts.year) : Number(parts.year);
+  const utcMs = utcMilliseconds(
+    year,
+    Number(parts.month),
+    Number(parts.day),
+    hour,
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  // Intl writes the year without padding ("50"); a calendar date has four digits. A day before AD 1 is no calendar date
+  // and is written with its sign, so it still sorts before every one.
+  const yearText = year < 0 ? `-${String(-year).padStart(4, "0")}` : String(year).padStart(4, "0");
+  return { date: `${yearText}-${parts.month}-${parts.day}`, hour, utcMs };
 }
 
 function parseDate(date: string): number | undefined {
   const match = CALENDAR_DATE.exec(date);
   if (!match) return undefined;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const utc = Date.UTC(year, month - 1, day);
+  const utc = utcMilliseconds(year, month, day);
   const check = new Date(utc);
   return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day
     ? utc
     : undefined;
+}
+
+/** True for a YYYY-MM-DD string naming a day that exists (not 2026-02-30). */
+export function isCalendarDate(value: string): boolean {
+  return parseDate(value) !== undefined;
+}
+
+/** Days from `from` to `to`, both counted: 1 for one day, 0 or less when `to` is before `from`. Both must be dates. */
+export function calendarDaySpan(from: string, to: string): number {
+  return (parseDate(to)! - parseDate(from)!) / DAY_MS + 1;
 }
 
 /** True for an IANA zone name this runtime knows, such as `Asia/Taipei` or `UTC`; fixed offsets are not zone names. */

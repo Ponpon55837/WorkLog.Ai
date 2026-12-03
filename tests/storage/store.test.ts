@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoopInsightProvider } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { inRange } from "../helpers/calendar-range.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -561,9 +562,11 @@ describe("WorkIntelligenceStore", () => {
       completedAt: "2026-10-01T12:00:00.000Z",
     });
 
-    expect(store.listSessions({ from: "2026-09-01", to: "2026-09-30" }).map((session) => session.title)).toEqual([
-      "Included session",
-    ]);
+    expect(
+      inRange(store.listSessionsPage({ from: "2026-09-01", to: "2026-09-30", pageSize: 100 })).items.map(
+        (session) => session.title,
+      ),
+    ).toEqual(["Included session"]);
     expect(store.listSessions({ projectId: secondProject.id }).map((session) => session.title)).toEqual([
       "Excluded session",
     ]);
@@ -589,13 +592,18 @@ describe("WorkIntelligenceStore", () => {
       });
     }
 
-    expect(store.listSessions({ from: "2026-09-01", to: "2026-09-30" }).map((session) => session.title)).toEqual([
-      "to-end",
-      "from-start",
-    ]);
-    expect(store.listSessions({ to: "2026-08-31" }).map((session) => session.title)).toEqual(["before-from"]);
-    expect(store.listSessions({ from: "2026-10-01" }).map((session) => session.title)).toEqual(["after-to"]);
-    expect(store.listSessionsPage({ from: "2026-09-30", to: "2026-09-30" }).pageInfo.total).toBe(1);
+    expect(
+      inRange(store.listSessionsPage({ from: "2026-09-01", to: "2026-09-30", pageSize: 100 })).items.map(
+        (session) => session.title,
+      ),
+    ).toEqual(["to-end", "from-start"]);
+    expect(
+      inRange(store.listSessionsPage({ to: "2026-08-31", pageSize: 100 })).items.map((session) => session.title),
+    ).toEqual(["before-from"]);
+    expect(
+      inRange(store.listSessionsPage({ from: "2026-10-01", pageSize: 100 })).items.map((session) => session.title),
+    ).toEqual(["after-to"]);
+    expect(inRange(store.listSessionsPage({ from: "2026-09-30", to: "2026-09-30" })).pageInfo.total).toBe(1);
   });
 
   it("buckets calendar dates in the host time zone for filters, reports, and trends", () => {
@@ -618,10 +626,12 @@ describe("WorkIntelligenceStore", () => {
         });
       }
 
-      expect(store.listSessions({ from: "2026-09-22", to: "2026-09-22" }).map((session) => session.title)).toEqual([
-        "early-morning",
-      ]);
-      expect(store.listSessions({ to: "2026-09-21" })).toEqual([]);
+      expect(
+        inRange(store.listSessionsPage({ from: "2026-09-22", to: "2026-09-22", pageSize: 100 })).items.map(
+          (session) => session.title,
+        ),
+      ).toEqual(["early-morning"]);
+      expect(inRange(store.listSessionsPage({ to: "2026-09-21", pageSize: 100 })).items).toEqual([]);
 
       const dayReport = store.getReport({ period: "day", date: "2026-09-22" });
       expect(dayReport).toMatchObject({ outcome: "report", timezone: "Asia/Taipei" });

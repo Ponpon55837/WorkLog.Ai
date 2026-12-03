@@ -44,9 +44,17 @@ import type {
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
+import {
+  CALENDAR_RANGE_RULES,
+  COMPLETE,
+  combineCompleteness,
+  isCalendarRangeIssue,
+  readingZone,
+  resolveCalendarRange,
+  type CalendarRange,
+  type CalendarRangeIssue,
+} from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
-import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
 import {
   DIGEST_ITEM_LENGTH,
@@ -508,19 +516,10 @@ function servedLength(context: ContextResult): number {
   return JSON.stringify(context).length;
 }
 
-/** Instants bounding a date range in its reading zone, for the search index. */
-function dateBounds(range: DateRange): { start?: string; end?: string } {
-  if (!range.from && !range.to) return {};
-  const zone = readingZone(range.timeZone);
-  return {
-    ...(range.from ? { start: dayStartBound(zone, range.from) } : {}),
-    ...(range.to ? { end: dayEndBound(zone, range.to) } : {}),
-  };
-}
-
-/** The zone a date range was read in, echoed only when the read had one. */
-function zoneOf(range: DateRange): { timeZone?: string } {
-  return range.from || range.to ? { timeZone: readingZone(range.timeZone) } : {};
+/** The open calendar range of a recall or search, resolved in its reading zone; none when the read has no dates. */
+function recallRange(range: DateRange): CalendarRange | CalendarRangeIssue | undefined {
+  if (!range.from && !range.to) return undefined;
+  return resolveCalendarRange(range, readingZone(range.timeZone), CALENDAR_RANGE_RULES.open);
 }
 
 export class ContextRecallService {
@@ -593,6 +592,8 @@ export class ContextRecallService {
   }
 
   public recall(input: RecallInput): RecallQueryResult {
+    const range = recallRange(input);
+    if (range && isCalendarRangeIssue(range)) return range;
     let project: ProjectRecord | undefined;
     if (input.projectRoot) {
       const decision = this.store.checkProjectRoot(input.projectRoot);
@@ -610,13 +611,13 @@ export class ContextRecallService {
       q: input.q,
       paths: input.paths,
       projectId: project?.id,
-      ...dateBounds(input),
+      range,
       limit: Math.min(Math.max(input.limit ?? RECALL_DEFAULT_LIMIT, 1), RECALL_MAX_LIMIT),
     });
     return {
       outcome: "recall",
       ...(project ? { project } : {}),
-      ...zoneOf(input),
+      ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
       hits: this.withTrust(result.hits).map((hit) => this.compactRecallHit(hit)),
     };
@@ -682,12 +683,22 @@ export class ContextRecallService {
     });
   }
 
-  public search(query: string, projectRoot?: string, range: DateRange = {}): SearchResult[] | SkippedResult {
-    const result = this.searchForAgent(query, projectRoot, range);
-    return result.outcome === "skipped" ? result : result.hits;
+  public search(
+    query: string,
+    projectRoot?: string,
+    dates: DateRange = {},
+  ): SearchResult[] | SkippedResult | CalendarRangeIssue {
+    const result = this.searchForAgent(query, projectRoot, dates);
+    return result.outcome === "search" ? result.hits : result;
   }
 
-  public searchForAgent(query: string, projectRoot?: string, range: DateRange = {}): SearchQueryResult | SkippedResult {
+  public searchForAgent(
+    query: string,
+    projectRoot?: string,
+    dates: DateRange = {},
+  ): SearchQueryResult | SkippedResult | CalendarRangeIssue {
+    const range = recallRange(dates);
+    if (range && isCalendarRangeIssue(range)) return range;
     let projectId: string | undefined;
     if (projectRoot) {
       const decision = this.store.checkProjectRoot(projectRoot);
@@ -706,7 +717,7 @@ export class ContextRecallService {
       q: query,
       projectId,
       types: ["session"],
-      ...dateBounds(range),
+      range,
       limit: SEARCH_LIMIT,
     });
     const sessions = result.hits.flatMap((hit) => {
@@ -729,7 +740,7 @@ export class ContextRecallService {
     }));
     return {
       outcome: "search",
-      ...zoneOf(range),
+      ...(range ? { timeZone: range.timeZone } : {}),
       confidence: result.confidence,
       hits,
       ...(result.termHits ? { termHits: result.termHits } : {}),

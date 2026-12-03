@@ -2,7 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { addCalendarDays, calendarDateIn, NoopInsightProvider } from "@work-intelligence/core";
+import {
+  CALENDAR_RANGE_RULES,
+  isCalendarRangeIssue,
+  NoopInsightProvider,
+  readingZone,
+  resolveCalendarRange,
+  type CalendarRangeIssue,
+} from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
   MatchingProject,
@@ -145,6 +152,7 @@ import type {
   ReportSynthesisRequestLookupResult,
   SearchQueryResult,
   SearchResult,
+  SessionCursorListResult,
   SessionListResult,
   SessionDetail,
   ListSessionDecisionsInput,
@@ -211,7 +219,6 @@ import type {
   SessionNotFoundResult,
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
-import { dayEndBound, dayStartBound, rangeBoundaries, readingZone } from "./query/calendar-range.js";
 import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@work-intelligence/project-policy";
 import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
@@ -253,7 +260,12 @@ import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { ReportReadService } from "./report-service.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
-import { SessionRepository, type SessionListOptions, type SessionRow } from "./session-repository.js";
+import {
+  SessionRepository,
+  type SessionListOptions,
+  type SessionListQuery,
+  type SessionRow,
+} from "./session-repository.js";
 import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
@@ -488,7 +500,19 @@ export interface WorkIntelligenceStoreOptions {
 
 const REPORT_HOTSPOT_LIMIT = 5;
 const REPORT_HOTSPOT_MIN_SESSIONS = 2;
-const TIMELINE_DEFAULT_DAYS = 30;
+
+type UndatedSessionListQuery = Omit<SessionListQuery, "from" | "to"> & { from?: undefined; to?: undefined };
+type InvalidCursorResult = { outcome: "invalid_cursor"; reason: string };
+
+/** A Sessions list's calendar dates resolved into the range its reader takes: an open range, either end optional. */
+function sessionListOptions<Q extends SessionListQuery>(
+  query: Q,
+): (Omit<Q, "from" | "to" | "timeZone"> & SessionListOptions) | CalendarRangeIssue {
+  const { from, to, timeZone, ...options } = query;
+  if (from === undefined && to === undefined) return options;
+  const range = resolveCalendarRange({ from, to }, readingZone(timeZone), CALENDAR_RANGE_RULES.open);
+  return isCalendarRangeIssue(range) ? range : { ...options, completedIn: range };
+}
 
 export class WorkIntelligenceStore {
   private readonly db: DatabaseSync;
@@ -1226,7 +1250,7 @@ export class WorkIntelligenceStore {
     evidenceQuery?: string;
     includeAllEvidence?: boolean;
   }): ReportQueryResult {
-    const report = this.reportReader.getReport(options);
+    const { report, range } = this.reportReader.readReport(options);
     if (report.outcome !== "report") {
       return report;
     }
@@ -1234,8 +1258,7 @@ export class WorkIntelligenceStore {
     const hotspotRisks = this.hotspots
       .hotspots({
         projectId: report.project?.id,
-        start: dayStartBound(report.timezone, report.range.from),
-        end: dayEndBound(report.timezone, report.range.to),
+        range,
         limit: REPORT_HOTSPOT_LIMIT,
         groupBy: "file",
       })
@@ -1314,16 +1337,29 @@ export class WorkIntelligenceStore {
     return this.sessions.list(options);
   }
 
-  public listSessionsPage(options: SessionListOptions = {}): SessionListResult {
-    return this.sessions.listPage(options);
+  /** A list without dates has no range to refuse. */
+  public listSessionsPage(query?: UndatedSessionListQuery): SessionListResult;
+  public listSessionsPage(query: SessionListQuery): SessionListResult | CalendarRangeIssue;
+  public listSessionsPage(query: SessionListQuery = {}): SessionListResult | CalendarRangeIssue {
+    const options = sessionListOptions(query);
+    return isCalendarRangeIssue(options) ? options : this.sessions.listPage(options);
   }
 
   /** The same rows and order as `listSessionsPage` by cursor: `completeness.nextCursor` continues it, and there is no total. */
   public listSessionsByCursor(
-    options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
+    query?: Omit<UndatedSessionListQuery, "page" | "pageSize" | "limit">,
+    request?: { cursor?: string; limit?: number },
+  ): SessionCursorListResult | InvalidCursorResult;
+  public listSessionsByCursor(
+    query: Omit<SessionListQuery, "page" | "pageSize" | "limit">,
+    request?: { cursor?: string; limit?: number },
+  ): SessionCursorListResult | InvalidCursorResult | CalendarRangeIssue;
+  public listSessionsByCursor(
+    query: Omit<SessionListQuery, "page" | "pageSize" | "limit"> = {},
     request: { cursor?: string; limit?: number } = {},
-  ) {
-    return this.sessions.listByCursor(options, request);
+  ): SessionCursorListResult | InvalidCursorResult | CalendarRangeIssue {
+    const options = sessionListOptions(query);
+    return isCalendarRangeIssue(options) ? options : this.sessions.listByCursor(options, request);
   }
 
   /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */
@@ -1688,23 +1724,27 @@ export class WorkIntelligenceStore {
     } else {
       projects = this.projects.listTracked();
     }
-    const zone = readingZone(query.timeZone);
-    const to = query.to ?? calendarDateIn(zone, Date.now());
-    const from = query.from ?? addCalendarDays(to, -(TIMELINE_DEFAULT_DAYS - 1))!;
-    const boundaries = rangeBoundaries(zone, from, to);
+    // A continued page has no clock: it reads the range its first page resolved, which the caller sends back.
+    const range = resolveCalendarRange(
+      query,
+      readingZone(query.timeZone),
+      CALENDAR_RANGE_RULES.timeline,
+      query.cursor ? undefined : Date.now(),
+    );
+    if (isCalendarRangeIssue(range)) return range;
     const rows = this.timelines.timeline({
       projectIds: projects.map((project) => project.id),
       scope: query.projectRoot || query.projectId ? (projects[0]?.id ?? "") : "",
-      boundaries,
+      range,
       cursor: query.cursor,
       limit: query.limit,
     });
     if ("outcome" in rows) return { outcome: "invalid_cursor", reason: rows.reason };
     return {
       outcome: "timeline",
-      from,
-      to,
-      timeZone: zone,
+      from: range.from,
+      to: range.to,
+      timeZone: range.timeZone,
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
       ...rows,
       truncated: rows.completeness.state === "partial",
@@ -1730,9 +1770,10 @@ export class WorkIntelligenceStore {
     } else {
       projects = this.projects.listTracked();
     }
-    const boundaries = rangeBoundaries(readingZone(query.timeZone), query.from, query.to);
-    const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), boundaries });
-    return { outcome: "activity", from: query.from, to: query.to, timeZone: boundaries.timeZone, days };
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.activity);
+    if (isCalendarRangeIssue(range)) return range;
+    const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), range });
+    return { outcome: "activity", from: range.from, to: range.to, timeZone: range.timeZone, days };
   }
 
   public getHotspots(query: HotspotQuery = {}): HotspotResult {
@@ -1751,19 +1792,19 @@ export class WorkIntelligenceStore {
       }
       projectId = decision.project.id;
     }
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
+    if (isCalendarRangeIssue(range)) return range;
     this.searchIndex.syncIndexForRead();
     const groupBy = query.groupBy ?? "file";
-    const zone = readingZone(query.timeZone);
     return {
       outcome: "hotspots",
       groupBy,
-      ...(query.from ? { from: query.from } : {}),
-      ...(query.to ? { to: query.to } : {}),
-      timeZone: zone,
+      ...(range.from ? { from: range.from } : {}),
+      ...(range.to ? { to: range.to } : {}),
+      timeZone: range.timeZone,
       items: this.hotspots.hotspots({
         projectId,
-        ...(query.from ? { start: dayStartBound(zone, query.from) } : {}),
-        ...(query.to ? { end: dayEndBound(zone, query.to) } : {}),
+        range,
         limit: Math.min(Math.max(query.limit ?? 20, 1), 100),
         groupBy,
       }),
@@ -2463,11 +2504,19 @@ export class WorkIntelligenceStore {
     return this.contextRecallService.recall(input);
   }
 
-  public search(query: string, projectRoot?: string, range: DateRange = {}): SearchResult[] | SkippedResult {
+  public search(
+    query: string,
+    projectRoot?: string,
+    range: DateRange = {},
+  ): SearchResult[] | SkippedResult | CalendarRangeIssue {
     return this.contextRecallService.search(query, projectRoot, range);
   }
 
-  public searchForAgent(query: string, projectRoot?: string, range: DateRange = {}): SearchQueryResult | SkippedResult {
+  public searchForAgent(
+    query: string,
+    projectRoot?: string,
+    range: DateRange = {},
+  ): SearchQueryResult | SkippedResult | CalendarRangeIssue {
     return this.contextRecallService.searchForAgent(query, projectRoot, range);
   }
 
@@ -2520,12 +2569,12 @@ export class WorkIntelligenceStore {
 
   private prepareAgentSessionList(
     input: Omit<AgentSessionListInput, "page" | "pageSize">,
-  ): SessionListOptions | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult {
+  ): SessionListOptions | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult | CalendarRangeIssue {
     const scope = this.resolveTrackedScope(input);
     if ("outcome" in scope) {
       return scope;
     }
-    const options: SessionListOptions = {
+    const options = sessionListOptions({
       query: input.q || undefined,
       from: input.from,
       to: input.to,
@@ -2533,7 +2582,8 @@ export class WorkIntelligenceStore {
       commitSha: input.commitSha?.toLowerCase(),
       projectId: scope.projectId,
       trackedOnly: true,
-    };
+    });
+    if (isCalendarRangeIssue(options)) return options;
     // Ambiguous only among the Sessions this scope and these filters can return.
     if (options.commitSha && this.sessions.distinctCommitShas(options, 2).length > 1) {
       return {

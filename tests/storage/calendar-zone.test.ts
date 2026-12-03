@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { inRange } from "../helpers/calendar-range.js";
 
 /**
  * The server runs in UTC (the test environment). One Session completes at 2026-01-01 17:00 UTC, which is
@@ -24,10 +25,10 @@ const UTC_DAY = { from: "2026-01-02", to: "2026-01-02" };
 describe("calendar dates are days of the reading zone", () => {
   it("lists Sessions by the viewer's days and says which zone it read", () => {
     const { f, sessionId } = seeded();
-    const taipei = f.store.listSessionsPage({ ...TAIPEI, trackedOnly: true });
+    const taipei = inRange(f.store.listSessionsPage({ ...TAIPEI, trackedOnly: true }));
     expect(taipei.items.map((item) => item.id)).toEqual([sessionId]);
     expect(taipei.timeZone).toBe("Asia/Taipei");
-    const utc = f.store.listSessionsPage({ ...UTC_DAY, trackedOnly: true });
+    const utc = inRange(f.store.listSessionsPage({ ...UTC_DAY, trackedOnly: true }));
     expect(utc.items).toEqual([]);
     expect(utc.timeZone).toBe("UTC");
     expect(f.store.listSessionsPage({ trackedOnly: true }).timeZone).toBeUndefined();

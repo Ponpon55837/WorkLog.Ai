@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import { isCalendarRangeIssue } from "@work-intelligence/core";
 import { z } from "zod";
 import {
   attachDiagramInputSchema,
@@ -666,6 +667,27 @@ export function createWorkIntelligenceMcpServer(
           const stored = readOnly
             ? await definition.run(parsed.data, context)
             : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context));
+          // A range the store refuses is invalid input, reported like a schema refusal (the same rule, its own clock).
+          if (typeof stored === "object" && stored !== null && isCalendarRangeIssue(stored)) {
+            const invalidResponse = {
+              isError: true,
+              ...textResult({
+                error: definition.invalidMessage,
+                details: { formErrors: [], fieldErrors: { [stored.field]: [stored.reason] } },
+              }),
+            };
+            if (readOnly) {
+              auditRead(store, {
+                tool: name,
+                agentClient,
+                connectionId,
+                errorCode: "invalid_input",
+                responseChars: countResponseChars(invalidResponse),
+              });
+              audited = true;
+            }
+            return invalidResponse;
+          }
           const finalized = stored as { outcome?: unknown; duplicate?: unknown } | null;
           if (observedRoot && finalized?.outcome === "finalized") {
             // A backfill (completedAt) saves earlier work, so the segment stays open for the work in progress.

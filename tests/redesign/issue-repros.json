@@ -127,8 +127,7 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/review-f4-calendar-range.test.ts",
+    "file": "tests/redesign/fixed/review-f4-calendar-range.test.ts",
     "name": "review F4: an impossible date, a future start and a 36-year start are refused without a throw"
   },
   {

@@ -12,6 +12,7 @@ import type {
   SystemDesktopStatus,
   UserServiceStatus,
 } from "@work-intelligence/core";
+import { isCalendarRangeIssue } from "@work-intelligence/core";
 import type { z } from "zod";
 import {
   safeParseStrict,
@@ -123,7 +124,13 @@ export function validatedRoute<S extends z.ZodType>(
       sendError(context.response, 400, invalidMessage, flattenInputError(parsed.error));
       return;
     }
-    sendJson(context.response, status, run(context, parsed.data));
+    const result = run(context, parsed.data);
+    // A range the store refuses (the same rule as the schema, with its own clock) is a bad request, here for every route.
+    if (typeof result === "object" && result !== null && isCalendarRangeIssue(result)) {
+      sendError(context.response, 400, result.reason, { field: result.field, issue: result.issue });
+      return;
+    }
+    sendJson(context.response, status, result);
   };
 }
 

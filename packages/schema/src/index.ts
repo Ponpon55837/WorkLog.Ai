@@ -20,7 +20,12 @@ import {
   PROJECT_STATUSES,
   REPORT_EXPORT_FORMATS,
   REPORT_EVIDENCE_KINDS,
-  MAX_CUSTOM_REPORT_DAYS,
+  CALENDAR_RANGE_RULES,
+  isCalendarDate,
+  isCalendarRangeIssue,
+  readingZone,
+  resolveCalendarRange,
+  type CalendarRangeRule,
   REPORT_PERIODS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
@@ -499,18 +504,25 @@ export const updateOutstandingItemStatusInputSchema = z.object({
 /** The viewer's IANA zone for the calendar dates of a read (REST only; Agents read in the server's zone). */
 const timeZoneSchema = z.string().trim().max(64).refine(isTimeZone, "Use an IANA time zone name such as Asia/Taipei.");
 
-const outstandingCalendarDateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const year = Number(value.slice(0, 4));
-    const month = Number(value.slice(5, 7));
-    const day = Number(value.slice(8, 10));
-    if (!year || month < 1 || month > 12 || day < 1) return false;
-    const date = new Date(0);
-    date.setUTCFullYear(year, month - 1, day);
-    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-  }, "Provide a valid calendar date.");
+/** A real calendar date (YYYY-MM-DD that exists: not 2026-02-30), checked by core. */
+const calendarDateSchema = z.string().refine(isCalendarDate, "Use a calendar date (YYYY-MM-DD) that exists.");
+
+/**
+ * The range rule of a read, checked by the core resolver the store applies too: in order, within the rule's length,
+ * the defaults filled in the zone the read uses (none when a page continues: `cursor`). The ends themselves are checked by
+ * `calendarDateSchema`.
+ */
+function checkCalendarRange(rule: CalendarRangeRule) {
+  return (
+    value: { from?: string; to?: string; timeZone?: string; cursor?: string },
+    context: z.RefinementCtx,
+  ): void => {
+    if ([value.from, value.to].some((date) => date !== undefined && !isCalendarDate(date))) return;
+    if (value.timeZone !== undefined && !isTimeZone(value.timeZone)) return;
+    const range = resolveCalendarRange(value, readingZone(value.timeZone), rule, value.cursor ? undefined : Date.now());
+    if (isCalendarRangeIssue(range)) context.addIssue({ code: "custom", path: [range.field], message: range.reason });
+  };
+}
 
 const outstandingClosedByFilterSchema = z.preprocess(
   (value) => (typeof value === "string" ? value.split(",") : value),
@@ -518,25 +530,22 @@ const outstandingClosedByFilterSchema = z.preprocess(
 );
 
 const webOutstandingItemFilterShape = {
-  from: outstandingCalendarDateSchema.optional(),
-  to: outstandingCalendarDateSchema.optional(),
+  from: calendarDateSchema.optional(),
+  to: calendarDateSchema.optional(),
   timeZone: timeZoneSchema.optional(),
   closedBy: outstandingClosedByFilterSchema.optional(),
 };
 
-/** The rules both list reads share: a closer filter needs a closed status and the date range runs forwards. */
+/** The rules both list reads share: a closer filter needs a closed status, and the date range is an open range. */
 function refineOutstandingFilters<
-  T extends z.ZodType<{ status: string; closedBy?: unknown; from?: string; to?: string }>,
+  T extends z.ZodType<{ status: string; closedBy?: unknown; from?: string; to?: string; timeZone?: string }>,
 >(schema: T): T {
   return schema
     .refine((value) => !value.closedBy || value.status !== "pending", {
       message: "closedBy applies only to completed or not_needed items.",
       path: ["closedBy"],
     })
-    .refine((value) => !value.from || !value.to || value.from <= value.to, {
-      message: "The end date must be on or after the start date.",
-      path: ["to"],
-    }) as T;
+    .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open)) as T;
 }
 
 export const webOutstandingItemListQuerySchema = refineOutstandingFilters(
@@ -588,8 +597,6 @@ export const resolveOutstandingItemsInputSchema = resolveOutstandingItemsInputSc
   { message: "Provide at least one item id to resolve or supersede." },
 );
 
-const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD format.");
-
 const recallDateRangeFields = {
   from: calendarDateSchema
     .optional()
@@ -598,12 +605,6 @@ const recallDateRangeFields = {
     .optional()
     .describe("Only records dated on or before this calendar day (YYYY-MM-DD, server time zone)."),
 };
-
-function dateRangeInOrder(value: { from?: string; to?: string }): boolean {
-  return !value.from || !value.to || value.from <= value.to;
-}
-
-const dateRangeOrderIssue = { message: "The end date must be on or after the start date.", path: ["to"] };
 
 export const recallQuerySchemaBase = z.object({
   q: z.string().trim().min(1).max(500).optional(),
@@ -615,7 +616,7 @@ export const recallQuerySchemaBase = z.object({
 
 export const recallQuerySchema = recallQuerySchemaBase
   .refine((value) => Boolean(value.q) || (value.paths?.length ?? 0) > 0, { message: "Provide q, paths, or both." })
-  .refine(dateRangeInOrder, dateRangeOrderIssue);
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 
 export const searchQuerySchemaBase = z.object({
   q: z.string().trim().min(1).max(500),
@@ -623,10 +624,7 @@ export const searchQuerySchemaBase = z.object({
   ...recallDateRangeFields,
 });
 
-export const searchQuerySchema = searchQuerySchemaBase.refine(dateRangeInOrder, dateRangeOrderIssue);
-
-/** A timeline covers at most one year so a single response stays drawable. */
-const TIMELINE_MAX_DAYS = 366;
+export const searchQuerySchema = searchQuerySchemaBase.superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 
 export const timelineQuerySchema = z
   .object({
@@ -638,17 +636,7 @@ export const timelineQuerySchema = z
     timeZone: timeZoneSchema.optional(),
   })
   .strict()
-  .refine(dateRangeInOrder, dateRangeOrderIssue)
-  .refine(
-    (value) =>
-      !value.from ||
-      !value.to ||
-      (Date.parse(`${value.to}T00:00:00Z`) - Date.parse(`${value.from}T00:00:00Z`)) / 86_400_000 + 1 <=
-        TIMELINE_MAX_DAYS,
-    { message: `A timeline covers at most ${TIMELINE_MAX_DAYS} days.`, path: ["from"] },
-  );
-
-const ACTIVITY_MAX_DAYS = 400;
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.timeline));
 
 export const activityQuerySchema = z
   .object({
@@ -659,13 +647,7 @@ export const activityQuerySchema = z
     timeZone: timeZoneSchema.optional(),
   })
   .strict()
-  .refine(dateRangeInOrder, dateRangeOrderIssue)
-  .refine(
-    (value) =>
-      (Date.parse(`${value.to}T00:00:00Z`) - Date.parse(`${value.from}T00:00:00Z`)) / 86_400_000 + 1 <=
-      ACTIVITY_MAX_DAYS,
-    { message: `An activity range covers at most ${ACTIVITY_MAX_DAYS} days.`, path: ["from"] },
-  );
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.activity));
 
 export const hotspotQuerySchema = z
   .object({
@@ -677,7 +659,7 @@ export const hotspotQuerySchema = z
     timeZone: timeZoneSchema.optional(),
   })
   .strict()
-  .refine(dateRangeInOrder, dateRangeOrderIssue);
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 const listPageSizeSchema = z.union([z.literal(0), z.number().int().min(1).max(100)]);
 
 const voidedFilterSchema = z.enum(["exclude", "include", "only"]);
@@ -694,15 +676,7 @@ export const sessionsQuerySchema = z
     page: z.number().int().min(1).max(10_000).default(1),
     pageSize: listPageSizeSchema.default(10),
   })
-  .superRefine((value, context) => {
-    if (value.from && value.to && value.from > value.to) {
-      context.addIssue({
-        code: "custom",
-        path: ["to"],
-        message: "The end date must be on or after the start date.",
-      });
-    }
-  });
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 
 /** The Sessions list by cursor: the same filters, no page numbers, `limit` rows per page (default 50). */
 export const sessionsCursorQuerySchema = z
@@ -721,15 +695,7 @@ export const sessionsCursorQuerySchema = z
       error: "page and pageSize belong to page-number mode; leave them out with cursor or limit.",
     }),
   })
-  .superRefine((value, context) => {
-    if (value.from && value.to && value.from > value.to) {
-      context.addIssue({
-        code: "custom",
-        path: ["to"],
-        message: "The end date must be on or after the start date.",
-      });
-    }
-  });
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 
 const projectRootSchema = z.string().trim().min(1).max(1_000);
 const projectIdSchema = z.string().trim().min(1).max(200);
@@ -822,34 +788,17 @@ export const mcpListSessionsInputSchemaBase = z.object({
   limit: z.number().int().min(1).max(100).optional(),
 });
 
-export const mcpListSessionsInputSchema = mcpListSessionsInputSchemaBase.superRefine((value, context) => {
-  if (value.from && value.to && value.from > value.to) {
-    context.addIssue({
-      code: "custom",
-      path: ["to"],
-      message: "The end date must be on or after the start date.",
-    });
-  }
-});
+export const mcpListSessionsInputSchema = mcpListSessionsInputSchemaBase.superRefine(
+  checkCalendarRange(CALENDAR_RANGE_RULES.open),
+);
 
-/** from/to come together, in order, and span at most MAX_CUSTOM_REPORT_DAYS. */
+/** from/to come together, and then follow the report range rule. */
 function checkCustomReportRange(value: { from?: string; to?: string }, context: z.RefinementCtx): void {
   if ((value.from === undefined) !== (value.to === undefined)) {
     context.addIssue({ code: "custom", path: ["to"], message: "from and to must be given together." });
     return;
   }
-  if (value.from && value.to) {
-    const days = (Date.parse(`${value.to}T00:00:00Z`) - Date.parse(`${value.from}T00:00:00Z`)) / 86_400_000 + 1;
-    if (!(days >= 1)) {
-      context.addIssue({ code: "custom", path: ["to"], message: "to must not be before from." });
-    } else if (days > MAX_CUSTOM_REPORT_DAYS) {
-      context.addIssue({
-        code: "custom",
-        path: ["to"],
-        message: `A custom report covers at most ${MAX_CUSTOM_REPORT_DAYS} days.`,
-      });
-    }
-  }
+  if (value.from && value.to) checkCalendarRange(CALENDAR_RANGE_RULES.report)(value, context);
 }
 
 export const reportQueryObjectSchema = z.object({

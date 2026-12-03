@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ActivityDay, DayBoundaries } from "@work-intelligence/core";
+import { calendarRangeDays, type ActivityDay, type ClosedCalendarRange } from "@work-intelligence/core";
 import { dayBucketsJson } from "./query/calendar-range.js";
 
 export interface ActivityOptions {
   projectIds: readonly string[];
-  /** The range's days in the reading zone. */
-  boundaries: DayBoundaries;
+  /** The range in the reading zone. */
+  range: ClosedCalendarRange;
 }
 
 export class ActivityRepository {
@@ -24,6 +24,9 @@ export class ActivityRepository {
          WHERE sessions > 0
          ORDER BY date`,
       )
-      .all(JSON.stringify(options.projectIds), dayBucketsJson(options.boundaries)) as unknown as ActivityDay[];
+      .all(
+        JSON.stringify(options.projectIds),
+        dayBucketsJson(calendarRangeDays(options.range)),
+      ) as unknown as ActivityDay[];
   }
 }

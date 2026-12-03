@@ -45,7 +45,12 @@ export const useTimelineStore = defineStore("timeline", () => {
     firstPage: () =>
       firstPage.value ? { items: [firstPage.value], completeness: firstPage.value.completeness } : undefined,
     loadPage: async (cursor, signal) => {
-      const page = await useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE, cursor }, signal);
+      // A later page continues the range the first page resolved, not today's: past midnight scope() moves.
+      const first = firstPage.value!;
+      const page = await useApi().client.getTimeline(
+        { projectId: projectId.value || undefined, from: first.from, to: first.to, limit: TIMELINE_PAGE, cursor },
+        signal,
+      );
       if (page.outcome === "timeline") return { items: [page], completeness: page.completeness };
       return {
         message: page.outcome === "invalid_cursor" ? t("graph.timelineChangedReload") : (page.reason ?? ""),

@@ -20,7 +20,16 @@ import type {
   PolicyDecision,
   UpdateOutstandingItemStatusResult,
 } from "@work-intelligence/core";
-import { MAX_OUTSTANDING_ITEM_BATCH_SIZE, OUTSTANDING_ITEM_STATUSES } from "@work-intelligence/core";
+import {
+  CALENDAR_RANGE_RULES,
+  isCalendarRangeIssue,
+  MAX_OUTSTANDING_ITEM_BATCH_SIZE,
+  OUTSTANDING_ITEM_STATUSES,
+  readingZone,
+  resolveCalendarRange,
+  type CalendarRange,
+  type OutstandingItemListResult,
+} from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
   identifiersIn,
@@ -34,7 +43,7 @@ import {
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
-import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
+import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeyset } from "./query/keyset.js";
@@ -233,8 +242,13 @@ export class OutstandingItemService {
   private resolveScope(
     input: Omit<ListOutstandingItemsInput, "page" | "pageSize">,
   ):
-    | { where: string; params: Array<string | number>; projectId?: string; timeZone?: string }
-    | Extract<OutstandingItemListQueryResult, { outcome: "skipped" }> {
+    | { where: string; params: Array<string | number>; projectId?: string; range?: CalendarRange }
+    | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult> {
+    const range =
+      input.from || input.to
+        ? resolveCalendarRange(input, readingZone(input.timeZone), CALENDAR_RANGE_RULES.open)
+        : undefined;
+    if (range && isCalendarRangeIssue(range)) return range;
     let projectId = input.projectId;
     if (input.projectRoot) {
       const policy = this.dependencies.checkProjectRoot(input.projectRoot);
@@ -269,18 +283,17 @@ export class OutstandingItemService {
     }
     const status = input.status ?? "pending";
     const closedBy = [...new Set(input.closedBy ?? [])];
+    const completed = rangeClauses("s.completed_at", range);
     const where = `${projectId ? "AND i.project_id = ?" : ""} AND i.status = ?
       ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}
-      ${input.from ? "AND s.completed_at >= ?" : ""} ${input.to ? "AND s.completed_at < ?" : ""}`;
-    const timeZone = input.from || input.to ? readingZone(input.timeZone) : undefined;
+      ${completed.clauses.map((clause) => `AND ${clause}`).join(" ")}`;
     const params = [
       ...(projectId ? [projectId] : []),
       status,
       ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
-      ...(input.from ? [dayStartBound(timeZone!, input.from)] : []),
-      ...(input.to ? [dayEndBound(timeZone!, input.to)] : []),
+      ...completed.parameters,
     ];
-    return { where, params, ...(projectId ? { projectId } : {}), ...(timeZone ? { timeZone } : {}) };
+    return { where, params, ...(projectId ? { projectId } : {}), ...(range ? { range } : {}) };
   }
 
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
@@ -302,7 +315,7 @@ export class OutstandingItemService {
       outcome: "outstanding_items",
       items: rows.map(toOutstandingItem),
       pageInfo,
-      ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
+      ...(scope.range ? { timeZone: scope.range.timeZone } : {}),
     };
   }
 
@@ -318,9 +331,7 @@ export class OutstandingItemService {
       projectId: scope.projectId ?? null,
       status: input.status ?? "pending",
       closedBy: [...new Set(input.closedBy ?? [])],
-      from: input.from ?? null,
-      to: input.to ?? null,
-      timeZone: scope.timeZone ?? null,
+      range: rangeFilterValue(scope.range) ?? null,
     };
     const page = runKeyset<WalkKeyRow & { id: string }>(
       this.db,
@@ -337,7 +348,7 @@ export class OutstandingItemService {
       outcome: "outstanding_item_ids",
       itemIds: page.items.map((row) => row.id),
       completeness: page.completeness,
-      ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
+      ...(scope.range ? { timeZone: scope.range.timeZone } : {}),
     };
   }
 

@@ -8,6 +8,7 @@
   "types": "dist/index.d.ts",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@work-intelligence/core": "workspace:*",
     "@work-intelligence/schema": "workspace:*",
     "@work-intelligence/shared": "workspace:*",
     "@work-intelligence/storage": "workspace:*",

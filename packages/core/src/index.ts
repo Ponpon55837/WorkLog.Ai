@@ -1,8 +1,10 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
+import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, Page } from "./query-contract.js";
 
 export * from "./applies-to.js";
+export * from "./calendar-range.js";
 export * from "./day-boundaries.js";
 export * from "./attention.js";
 export * from "./file-history.js";
@@ -363,7 +365,8 @@ export interface ContextOutstandingItem extends OutstandingItem {
 
 export type OutstandingItemListQueryResult =
   | OutstandingItemListResult
-  | { outcome: "skipped"; projectId?: string; projectRoot?: string; projectStatus: PolicyStatus; reason?: string };
+  | { outcome: "skipped"; projectId?: string; projectRoot?: string; projectStatus: PolicyStatus; reason?: string }
+  | CalendarRangeIssue;
 
 /** The list's filters without paging; `cursor` continues a walk and `limit` caps one page (default and maximum 5,000). */
 export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page" | "pageSize"> & {
@@ -1258,7 +1261,6 @@ export const REPORT_PERIODS = ["day", "week", "month", "quarter", "year"] as con
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 export const WORK_REPORT_PERIODS = [...REPORT_PERIODS, "custom"] as const;
 export type WorkReportPeriod = (typeof WORK_REPORT_PERIODS)[number];
-export const MAX_CUSTOM_REPORT_DAYS = 366;
 export type ReportTrendGranularity = "day" | "month";
 export const REPORT_EXPORT_FORMATS = ["json", "markdown"] as const;
 export type ReportExportFormat = (typeof REPORT_EXPORT_FORMATS)[number];
@@ -1420,7 +1422,7 @@ export interface SkippedReportResult {
   reason: string;
 }
 
-export type ReportQueryResult = WorkReport | SkippedReportResult;
+export type ReportQueryResult = WorkReport | SkippedReportResult | CalendarRangeIssue;
 
 export interface ReportExport {
   outcome: "report_export";
@@ -1431,7 +1433,7 @@ export interface ReportExport {
   report: WorkReport;
 }
 
-export type ReportExportResult = ReportExport | SkippedReportResult;
+export type ReportExportResult = ReportExport | SkippedReportResult | CalendarRangeIssue;
 
 export interface ReportSynthesisRequest {
   id: string;
@@ -1530,7 +1532,7 @@ export interface RequestIdempotencyConflictResult {
 }
 
 export type CreateReportSynthesisRequestResult =
-  ReportSynthesisRequestCreatedResult | RequestIdempotencyConflictResult | SkippedReportResult;
+  ReportSynthesisRequestCreatedResult | RequestIdempotencyConflictResult | SkippedReportResult | CalendarRangeIssue;
 
 export interface ReportSynthesisRequestDetailResult {
   outcome: "report_synthesis_request_detail";
@@ -1631,7 +1633,8 @@ export type ReportSynthesisContextQueryResult =
   | ReportSynthesisContextResult
   | ReportSynthesisRequestNotFoundResult
   | ReportSynthesisRequestNotReadyResult
-  | SkippedReportResult;
+  | SkippedReportResult
+  | CalendarRangeIssue;
 
 export interface SaveReportSummaryInput {
   requestId: string;
@@ -3127,7 +3130,7 @@ export interface RecallResult {
   completeness: Completeness;
 }
 
-export type RecallQueryResult = RecallResult | SkippedContextResult;
+export type RecallQueryResult = RecallResult | SkippedContextResult | CalendarRangeIssue;
 
 /** Inclusive calendar dates (YYYY-MM-DD) of `timeZone`. */
 export interface DateRange {
@@ -3785,7 +3788,8 @@ export type TimelineResult =
       truncated: boolean;
     }
   | { outcome: "invalid_cursor"; reason: string }
-  | SkippedContextResult;
+  | SkippedContextResult
+  | CalendarRangeIssue;
 
 export interface ActivityQuery {
   projectRoot?: string;
@@ -3803,7 +3807,9 @@ export interface ActivityDay {
 }
 
 export type ActivityResult =
-  { outcome: "activity"; from: string; to: string; timeZone: string; days: ActivityDay[] } | SkippedContextResult;
+  | { outcome: "activity"; from: string; to: string; timeZone: string; days: ActivityDay[] }
+  | SkippedContextResult
+  | CalendarRangeIssue;
 
 export const HOTSPOT_GROUPS = ["file", "directory"] as const;
 export type HotspotGroup = (typeof HOTSPOT_GROUPS)[number];
@@ -3837,7 +3843,8 @@ export interface Hotspot {
 
 export type HotspotResult =
   | { outcome: "hotspots"; groupBy: HotspotGroup; from?: string; to?: string; timeZone: string; items: Hotspot[] }
-  | SkippedContextResult;
+  | SkippedContextResult
+  | CalendarRangeIssue;
 
 export interface HotspotHint {
   path: string;
@@ -4002,14 +4009,15 @@ export interface AmbiguousCommitShaResult {
 }
 
 export type SessionListQueryResult =
-  SessionListResult | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult;
+  SessionListResult | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult | CalendarRangeIssue;
 
 export type SessionCursorListQueryResult =
   | SessionCursorListResult
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedResult
   | ProjectIdSkippedResult
-  | AmbiguousCommitShaResult;
+  | AmbiguousCommitShaResult
+  | CalendarRangeIssue;
 
 export type DatabaseBackupKind =
   "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";

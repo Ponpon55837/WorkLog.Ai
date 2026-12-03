@@ -28,6 +28,10 @@ describe("day boundaries of a time zone", () => {
     expect(calendarDateIn("Asia/Taipei", "2026-01-01T16:00:00.000Z")).toBe("2026-01-02");
     expect(calendarDateIn("UTC", Date.parse("2026-01-01T16:00:00.000Z"))).toBe("2026-01-01");
     expect(calendarDateIn("UTC", new Date("2026-01-01T23:59:59.999Z"))).toBe("2026-01-01");
+    // Years as written: 0050 is not 1950, 1 BC is year 0000 and earlier years carry their sign, so dates still sort.
+    expect(calendarDateIn("UTC", "0050-06-15T12:00:00.000Z")).toBe("0050-06-15");
+    expect(calendarDateIn("UTC", "0000-12-31T12:00:00.000Z")).toBe("0000-12-31");
+    expect(calendarDateIn("UTC", "-000100-06-15T12:00:00.000Z")).toBe("-0100-06-15");
     expect(hourIn("Asia/Taipei", "2026-01-01T16:30:00.000Z")).toBe(0);
     expect(hourIn("UTC", "2026-01-01T16:30:00.000Z")).toBe(16);
   });

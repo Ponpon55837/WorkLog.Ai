@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { COMPLETE, combineCompleteness, KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import type {
+  CalendarRange,
   KnowledgeKind,
   KnowledgeStatus,
   RecallConfidence,
@@ -35,6 +36,7 @@ import {
 } from "./search-text.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit } from "./query/scan-window.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
@@ -220,10 +222,8 @@ export interface RecallOptions {
   knowledgeStatuses?: KnowledgeStatus[];
   kind?: KnowledgeKind;
   matchAppliesTo?: boolean;
-  /** Dated at or after this instant: the first day's start in the reading zone. */
-  start?: string;
-  /** Dated before this instant: the start of the day after the range. */
-  end?: string;
+  /** Dated within these days; without it, any time. */
+  range?: CalendarRange;
   limit: number;
   extraPathKnowledge?: number;
   knowledgeConfidenceLimit?: number;
@@ -1225,12 +1225,10 @@ export class SearchRepository {
     const { clause, parameters } = this.scopeClause("k", {
       ...options,
       types: undefined,
-      start: undefined,
-      end: undefined,
+      range: undefined,
     });
     // The knowledge table has no doc_date: a Knowledge is dated by updated_at, as in the text and path matches.
-    const dateClauses = [...(options.start ? ["k.updated_at >= ?"] : []), ...(options.end ? ["k.updated_at < ?"] : [])];
-    const dateParameters = [...(options.start ? [options.start] : []), ...(options.end ? [options.end] : [])];
+    const { clauses: dateClauses, parameters: dateParameters } = rangeClauses("k.updated_at", options.range);
     const rows = this.db
       .prepare(
         `SELECT k.id, k.project_id, k.updated_at, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json,
@@ -1293,14 +1291,9 @@ export class SearchRepository {
       clauses.push(`${alias}.doc_type IN (${options.types.map(() => "?").join(", ")})`);
       parameters.push(...options.types);
     }
-    if (options.start) {
-      clauses.push(`${alias}.doc_date >= ?`);
-      parameters.push(options.start);
-    }
-    if (options.end) {
-      clauses.push(`${alias}.doc_date < ?`);
-      parameters.push(options.end);
-    }
+    const dated = rangeClauses(`${alias}.doc_date`, options.range);
+    clauses.push(...dated.clauses);
+    parameters.push(...dated.parameters);
     return { clause: clauses.join(" AND "), parameters };
   }
 

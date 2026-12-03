@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Completeness } from "@work-intelligence/core";
-import { keysetFilterOf, runKeyset } from "./query/keyset.js";
+import { runKeyset } from "./query/keyset.js";
 import { SESSIONS_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
-import type { SessionListOptions } from "./session-repository.js";
+import { sessionListFilter, type SessionListOptions } from "./session-repository.js";
 
 /** The filters a Session walk accepts: what narrows the set, never how it is paged or searched. */
 export type SessionWalkOptions = Omit<SessionListOptions, "query" | "limit" | "page" | "pageSize">;
@@ -25,7 +25,7 @@ export function walkSessionIds(
   const page = runKeyset<WalkKeyRow & { id: string }>(
     db,
     SESSIONS_BY_WALK,
-    { ...request, filter: keysetFilterOf(options) },
+    { ...request, filter: sessionListFilter(options) },
     (plan) => ({
       sql: `SELECT s.id, s.walk_seq
           FROM sessions s CROSS JOIN projects p ON p.id = s.project_id

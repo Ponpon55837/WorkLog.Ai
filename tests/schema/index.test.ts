@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activityQuerySchema,
   databaseBackupFileNameSchema,
@@ -929,12 +929,26 @@ describe("project and backup inputs", () => {
 });
 
 describe("timeline ranges", () => {
-  it("accepts open or ordered ranges up to 366 days and rejects longer ones", () => {
-    expect(timelineQuerySchema.safeParse({}).success).toBe(true);
-    expect(timelineQuerySchema.safeParse({ from: "2031-01-01" }).success).toBe(true);
-    expect(timelineQuerySchema.safeParse({ to: "2031-01-01" }).success).toBe(true);
-    expect(timelineQuerySchema.safeParse({ from: "2031-01-01", to: "2032-01-01" }).success).toBe(true);
-    expect(timelineQuerySchema.safeParse({ from: "2031-01-01", to: "2032-01-02" }).success).toBe(false);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fills a missing end from 30 days ending today and checks the filled range: in order, at most 366 days", () => {
+    vi.useFakeTimers({ now: Date.parse("2031-06-15T12:00:00Z"), toFake: ["Date"] });
+    const parse = (query: object) => timelineQuerySchema.safeParse({ timeZone: "UTC", ...query }).success;
+    expect(parse({})).toBe(true);
+    expect(parse({ from: "2031-01-01" })).toBe(true);
+    expect(parse({ from: "2030-06-15" })).toBe(true);
+    expect(parse({ from: "2030-06-14" })).toBe(false);
+    expect(parse({ from: "2031-06-16" })).toBe(false);
+    expect(parse({ to: "2031-01-01" })).toBe(true);
+    expect(parse({ from: "2031-01-01", to: "2032-01-01" })).toBe(true);
+    expect(parse({ from: "2031-01-01", to: "2032-01-02" })).toBe(false);
+  });
+
+  it("refuses a continued page without the range its first page resolved", () => {
+    expect(timelineQuerySchema.safeParse({ cursor: "abc" }).success).toBe(false);
+    expect(timelineQuerySchema.safeParse({ cursor: "abc", from: "2031-01-01", to: "2031-01-30" }).success).toBe(true);
   });
 
   it("takes the viewer's zone as an IANA name, never a fixed offset", () => {

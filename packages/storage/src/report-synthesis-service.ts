@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { MAX_CUSTOM_REPORT_DAYS, REPORT_SECTION_KEYS, calendarDateIn } from "@work-intelligence/core";
+import {
+  REPORT_SECTION_KEYS,
+  calendarRangeIssue,
+  isCalendarRangeIssue,
+  readingZone,
+  type CalendarRangeIssue,
+  type ClosedCalendarRange,
+} from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
   CreateReportSynthesisRequestInput,
@@ -15,7 +22,6 @@ import type {
   ReportSummaryListResult,
   ReportSummaryQuery,
   ReportSummaryQueryResult,
-  ReportRange,
   ReportSynthesisContextQuery,
   ReportSynthesisContextQueryResult,
   ReportSynthesisContextResult,
@@ -34,7 +40,7 @@ import type {
   SessionListResult,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { readingZone } from "./query/calendar-range.js";
+import { reportPeriods } from "./report-service.js";
 import { getSourceReportEvidence } from "./report-source-evidence.js";
 import { createPageInfo } from "./pagination.js";
 import { getReportRange } from "./report-utils.js";
@@ -59,7 +65,7 @@ interface ReportSynthesisStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectById(projectId: string): PolicyDecision;
   getReport(options: ReportReaderOptions): ReportQueryResult;
-  listReportIds(options: { from: string; to: string; projectId?: string; timeZone?: string }): string[];
+  listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[];
   listReportSources(
     ids: readonly string[],
     options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
@@ -130,34 +136,24 @@ function parseJson<T>(value: string | null, fallback: T): T {
   }
 }
 
+/**
+ * The period a synthesis request covers: a custom one needs both ends; otherwise the named period around `date`. The days
+ * come from the same resolver as the report (`reportPeriods`), so a request and its report read the same range.
+ */
 function resolveSynthesisRange(
   input: { period: WorkReportPeriod; date?: string; from?: string; to?: string },
   timeZone: string,
-): {
-  period: WorkReportPeriod;
-  range: ReportRange;
-} {
-  if ((input.from === undefined) !== (input.to === undefined)) {
-    throw new Error("Custom report synthesis needs both from and to dates.");
+): { period: WorkReportPeriod; range: ClosedCalendarRange } | CalendarRangeIssue {
+  if ((input.from === undefined) !== (input.to === undefined) || (input.period === "custom" && !input.from)) {
+    return calendarRangeIssue(
+      "missing",
+      input.from === undefined ? "from" : "to",
+      "A custom report synthesis request needs both from and to dates.",
+    );
   }
-  if (input.from && input.to) {
-    const range = { from: getReportRange("day", input.from).from, to: getReportRange("day", input.to).to };
-    const days = (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000 + 1;
-    if (days < 1) {
-      throw new Error("The end date must be on or after the start date.");
-    }
-    if (days > MAX_CUSTOM_REPORT_DAYS) {
-      throw new Error(`A custom report covers at most ${MAX_CUSTOM_REPORT_DAYS} days.`);
-    }
-    return { period: "custom", range };
-  }
-  if (input.period === "custom") {
-    throw new Error("A custom report synthesis request needs both from and to dates.");
-  }
-  return {
-    period: input.period,
-    range: getReportRange(input.period, input.date ?? calendarDateIn(timeZone, Date.now())),
-  };
+  const periods = reportPeriods({ ...input, period: input.period === "custom" ? "day" : input.period, timeZone });
+  if (isCalendarRangeIssue(periods)) return periods;
+  return { period: periods.period, range: periods.range };
 }
 
 function addSynthesisRangeFilter(
@@ -268,7 +264,9 @@ export class ReportSynthesisService {
 
     // The zone is fixed here and stored, so the Agent's context and the saved summary read the same days later.
     const timeZone = readingZone(input.timeZone);
-    const { period, range } = resolveSynthesisRange(input, timeZone);
+    const resolved = resolveSynthesisRange(input, timeZone);
+    if (isCalendarRangeIssue(resolved)) return resolved;
+    const { period, range } = resolved;
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
     const requestedAt = nowIso();
@@ -316,7 +314,7 @@ export class ReportSynthesisService {
           rangeTo: range.to,
           timeZone,
           requestedAt,
-          sourceSessionIds: JSON.stringify(this.store.listReportIds({ ...range, projectId: project?.id, timeZone })),
+          sourceSessionIds: JSON.stringify(this.store.listReportIds({ completedIn: range, projectId: project?.id })),
         });
 
       const row = this.db

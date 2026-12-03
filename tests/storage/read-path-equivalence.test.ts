@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { inRange } from "../helpers/calendar-range.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -342,7 +343,7 @@ describe("Session list text query in one scan", () => {
       { query: "zzqx", page: 1, pageSize: 20 },
       { query: "routing", voided: "include" as const, from: "2026-03-05", to: "2026-03-25", page: 1, pageSize: 4 },
     ];
-    const results = cases.map((options) => store.listSessionsPage(options));
+    const results = cases.map((options) => inRange(store.listSessionsPage(options)));
     sessions.listTextQueryPage = function (
       this: {
         buildPageInfo: (

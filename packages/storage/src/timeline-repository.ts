@@ -7,9 +7,9 @@ import type {
   TimelineLink,
   TimelineSession,
   TimelineTotals,
-  DayBoundaries,
+  ClosedCalendarRange,
 } from "@work-intelligence/core";
-import { KEYSET_CURSOR_SHAPES, calendarDateIn, dayBoundaries } from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES, calendarDateIn, calendarRangeDays, dayBoundaries } from "@work-intelligence/core";
 import { dayBucketsJson } from "./query/calendar-range.js";
 import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
 import {
@@ -27,8 +27,8 @@ export interface TimelineOptions {
   projectIds: readonly string[];
   /** The project asked for, or "" for every tracked project: part of the cursor's filter. */
   scope: string;
-  /** The range's days in the reading zone: the stream's bounds and the day buckets of the totals. */
-  boundaries: DayBoundaries;
+  /** The range in the reading zone: the stream's bounds and the day buckets of the totals. */
+  range: ClosedCalendarRange;
   cursor?: string;
   limit?: number;
 }
@@ -184,18 +184,16 @@ export class TimelineRepository {
    * head row per source and project, not the range.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
-    const { boundaries } = options;
-    const start = boundaries.days[0]!.start;
-    const end = boundaries.end;
+    const { start, end } = options.range;
     const scope = { databaseId: readDatabaseId(this.db) };
     const request: KeysetRequest = {
       cursor: options.cursor,
       limit: options.limit,
       filter: {
         projectId: options.scope,
-        from: boundaries.days[0]!.date,
-        to: boundaries.days.at(-1)!.date,
-        timeZone: boundaries.timeZone,
+        from: options.range.from,
+        to: options.range.to,
+        timeZone: options.range.timeZone,
       },
     };
     const plans: KeysetPlan[] = [];
@@ -267,13 +265,12 @@ export class TimelineRepository {
   /**
    * Counts over the whole range in SQL, never from listed rows. A Session counts on the day it completed in the reading
    * zone; one that started in the range and completed after it extends the day buckets to its completion day, as the
-   * stream lists it. Each day bucket is a range read between two day starts. The schema caps the range at 366 days;
+   * stream lists it. Each day bucket is a range read between two day starts. The range rule caps the range at 366 days;
    * the extension past it is bounded by how long a Session of the range ran, and a day costs one `Intl` call.
    */
   private totals(options: TimelineOptions): TimelineTotals {
-    const { boundaries } = options;
-    const start = boundaries.days[0]!.start;
-    const end = boundaries.end;
+    const { range } = options;
+    const { start, end } = range;
     const projects = JSON.stringify(options.projectIds);
     const inRange = `s.project_id IN (SELECT value FROM json_each(?1)) AND s.voided_at IS NULL
       AND s.completed_at >= ?2 AND COALESCE(s.started_at, s.completed_at) < ?3`;
@@ -284,10 +281,9 @@ export class TimelineRepository {
         at: string | null;
       }
     ).at;
-    const lastDate = boundaries.days.at(-1)!.date;
-    const latestDate = latest && latest >= end ? calendarDateIn(boundaries.timeZone, latest) : lastDate;
+    const latestDate = latest && latest >= end ? calendarDateIn(range.timeZone, latest) : range.to;
     const buckets =
-      latestDate > lastDate ? dayBoundaries(boundaries.timeZone, boundaries.days[0]!.date, latestDate)! : boundaries;
+      latestDate > range.to ? dayBoundaries(range.timeZone, range.from, latestDate)! : calendarRangeDays(range);
     const days = this.db
       .prepare(
         `SELECT day.value ->> 0 AS date, COUNT(*) AS sessions, SUM(${STATUS} = 'passed') AS passed,

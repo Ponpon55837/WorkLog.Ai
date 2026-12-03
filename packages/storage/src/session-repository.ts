@@ -6,7 +6,12 @@ import type {
   SessionVoidedFilter,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
+import {
+  combineCompleteness,
+  parseListSearchTerms,
+  type CalendarRange,
+  type ClosedCalendarRange,
+} from "@work-intelligence/core";
 import {
   listSearchMoreGuard,
   listSearchOverBoundWarning,
@@ -15,8 +20,8 @@ import {
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
 } from "./list-search-scan.js";
-import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
-import { keysetFilterOf, runKeyset } from "./query/keyset.js";
+import { instantClauses, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
+import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
@@ -85,22 +90,33 @@ export type SessionListOptions = {
   projectId?: string;
   agentClient?: string;
   query?: string;
-  from?: string;
-  to?: string;
+  /** Completed within these days. */
+  completedIn?: CalendarRange;
   limit?: number;
   page?: number;
   pageSize?: number;
   trackedOnly?: boolean;
   voided?: SessionVoidedFilter;
   commitSha?: string;
-  startedFrom?: string;
-  startedTo?: string;
-  completedAfter?: string;
-  completedBefore?: string;
-  updatedFrom?: string;
-  updatedTo?: string;
+  /** Started within these days. */
+  startedIn?: CalendarRange;
+  /** Completed after the last day of this range. */
+  completedAfter?: ClosedCalendarRange;
+  /** Completed before the first day of this range. */
+  completedBefore?: ClosedCalendarRange;
+  /** Changed within these days, more than a minute after finalize. */
+  updatedIn?: CalendarRange;
   inProgress?: "exclude" | "only";
-  /** IANA zone of every calendar date above; without it, the server's zone. */
+};
+
+/** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
+export type SessionListQuery = Omit<
+  SessionListOptions,
+  "completedIn" | "startedIn" | "completedAfter" | "completedBefore" | "updatedIn"
+> & {
+  from?: string;
+  to?: string;
+  /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
 };
 
@@ -129,20 +145,21 @@ const SEARCHED_COLUMN_BYTES = `COALESCE(octet_length(s.title), 0) + COALESCE(oct
 const SEARCHED_EVENT_BYTES = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM work_events charged_events
      WHERE charged_events.session_id = s.id)`;
 
-const DATE_FILTERS = [
-  "from",
-  "to",
-  "startedFrom",
-  "startedTo",
-  "completedAfter",
-  "completedBefore",
-  "updatedFrom",
-  "updatedTo",
-] as const;
+const RANGE_FILTERS = ["completedIn", "startedIn", "completedAfter", "completedBefore", "updatedIn"] as const;
 
-/** The zone the calendar-date filters were read in, echoed only when the list had one. */
+/** The zone the date filters were read in, echoed only when the list had one. */
 function zoneEcho(options: SessionListOptions): { timeZone?: string } {
-  return DATE_FILTERS.some((key) => options[key]) ? { timeZone: readingZone(options.timeZone) } : {};
+  const range = RANGE_FILTERS.map((key) => options[key]).find((value) => value !== undefined);
+  return range ? { timeZone: range.timeZone } : {};
+}
+
+/** The cursor filter of a list: its options, each range as the instants it reads. */
+export function sessionListFilter(options: object): KeysetFilter {
+  const ranges = options as Partial<Record<(typeof RANGE_FILTERS)[number], CalendarRange>>;
+  return keysetFilterOf({
+    ...options,
+    ...Object.fromEntries(RANGE_FILTERS.map((key) => [key, rangeFilterValue(ranges[key])])),
+  });
 }
 
 export class SessionRepository {
@@ -193,7 +210,7 @@ export class SessionRepository {
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     const { clauses, parameters, terms, warnings } = this.buildFilter(options);
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
-    const filter = keysetFilterOf({ ...options, timeZone: readingZone(options.timeZone) });
+    const filter = sessionListFilter(options);
     const read = () =>
       runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter }, (plan) => ({
         // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
@@ -274,7 +291,7 @@ export class SessionRepository {
     };
   }
 
-  public listReportIds(options: Pick<SessionListOptions, "from" | "to" | "projectId" | "timeZone">): string[] {
+  public listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[] {
     const { clauses, parameters } = this.buildFilter({ ...options, trackedOnly: true, inProgress: "exclude" });
     const rows = this.db
       .prepare(
@@ -417,7 +434,6 @@ export class SessionRepository {
     terms: string[];
     warnings: string[];
   } {
-    const zone = readingZone(options.timeZone);
     const clauses: string[] = [];
     const parameters: Array<string | number | null> = [];
 
@@ -488,43 +504,21 @@ export class SessionRepository {
       for (const term of terms) parameters.push(term, term, term, term, term);
     }
 
-    if (options.from) {
-      clauses.push("s.completed_at >= ?");
-      parameters.push(dayStartBound(zone, options.from));
-    }
-
-    if (options.to) {
-      clauses.push("s.completed_at < ?");
-      parameters.push(dayEndBound(zone, options.to));
-    }
-
-    if (options.startedFrom) {
-      clauses.push("s.started_at >= ?");
-      parameters.push(dayStartBound(zone, options.startedFrom));
-    }
-    if (options.startedTo) {
-      clauses.push("s.started_at < ?");
-      parameters.push(dayEndBound(zone, options.startedTo));
-    }
-    if (options.completedAfter) {
-      clauses.push("s.completed_at >= ?");
-      parameters.push(dayEndBound(zone, options.completedAfter));
-    }
-    if (options.completedBefore) {
-      clauses.push("s.completed_at < ?");
-      parameters.push(dayStartBound(zone, options.completedBefore));
-    }
-    if (options.updatedFrom || options.updatedTo) {
+    const bounds = [
+      rangeClauses("s.completed_at", options.completedIn),
+      rangeClauses("s.started_at", options.startedIn),
+      // After the last day: from the range's end. Before the first day: up to its start.
+      instantClauses("s.completed_at", { from: options.completedAfter?.end }),
+      instantClauses("s.completed_at", { before: options.completedBefore?.start }),
+      rangeClauses("s.updated_at", options.updatedIn),
+    ];
+    if (options.updatedIn) {
       // Matches the Web's "更新於" rule: a change more than a minute after finalize.
       clauses.push("(julianday(s.updated_at) - julianday(s.created_at)) * 86400 > 60");
     }
-    if (options.updatedFrom) {
-      clauses.push("s.updated_at >= ?");
-      parameters.push(dayStartBound(zone, options.updatedFrom));
-    }
-    if (options.updatedTo) {
-      clauses.push("s.updated_at < ?");
-      parameters.push(dayEndBound(zone, options.updatedTo));
+    for (const bound of bounds) {
+      clauses.push(...bound.clauses);
+      parameters.push(...bound.parameters);
     }
 
     return { clauses, parameters, terms, warnings };
