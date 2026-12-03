@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,9 +8,18 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 const filler = "The fictional heron gate keeps its verified calibration window and its source notes. ";
 
-function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
-  tempDirs.push(root);
+/** A project root of at least `length` characters, so the budget is checked where the path is long (Windows, macOS). */
+function longRoot(length: number): string {
+  const base = mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
+  tempDirs.push(base);
+  const root = join(base, "r".repeat(Math.max(1, length - base.length - 1)));
+  mkdirSync(root);
+  return root;
+}
+
+function setup(rootLength = 0) {
+  const root = rootLength > 0 ? longRoot(rootLength) : mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
+  if (rootLength === 0) tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const project = store.addProject("Heron Gate", root);
@@ -86,6 +95,37 @@ describe("context budget", () => {
     expect(JSON.stringify(context).length).toBeLessThanOrEqual(9_800);
     expect(context.relevant?.sessions.length).toBeGreaterThan(0);
     expect(context.recentSessions).toEqual([]);
+  });
+
+  it.each([200, 240])("holds both budgets with a %i-character project root and a conventions block", (rootLength) => {
+    const { store, root } = setup(rootLength);
+    expect(root.length).toBeGreaterThanOrEqual(rootLength);
+    const convention = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "heron-convention",
+      kind: "decision",
+      title: "Heron gate calibration windows are kept per gate",
+      body: filler,
+    });
+    if (convention.outcome !== "knowledge_recorded") throw new Error("Expected recorded Knowledge.");
+    const set = store.setKnowledgeConvention({
+      projectRoot: root,
+      knowledgeId: convention.knowledge.id,
+      confirmed: true,
+    });
+    expect(set.outcome).toBe("knowledge_updated");
+
+    const plain = store.getContext(root);
+    const focused = store.getContext(root, { task: "heron gate calibration window" });
+    if (plain.outcome !== "context" || focused.outcome !== "context") throw new Error("Expected context.");
+    expect(plain.conventions?.items).toHaveLength(1);
+    expect(focused.conventions?.items).toHaveLength(1);
+    // The served JSON, every field counted (the root, a complete completeness); the conventions block is the one part
+    // allowed past the budget, by its own serialized length.
+    const block = (context: typeof plain) => `,"conventions":${JSON.stringify(context.conventions)}`.length;
+    expect(JSON.stringify(plain).length).toBeLessThanOrEqual(15_800 + block(plain));
+    expect(JSON.stringify(focused).length).toBeLessThanOrEqual(9_800 + block(focused));
+    expect(focused.relevant?.sessions.length).toBeGreaterThan(0);
   });
 
   it("names a Session once among its relevant decisions and keeps outstanding items to pointers", () => {

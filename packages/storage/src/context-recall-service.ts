@@ -45,7 +45,7 @@ import type {
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness, omitWhenComplete } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
 import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
@@ -475,9 +475,13 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
   };
 }
 
-/** The length of the MCP text block the Agent receives: compact JSON of the Agent form (a complete completeness omitted). */
-function agentLength(context: ContextResult): number {
-  return JSON.stringify(omitWhenComplete(context)).length;
+/**
+ * The length of the longest form any caller receives: REST sends this object as compact JSON, and the Agent form MCP sends
+ * only leaves out complete completeness fields, so it is never longer. Every field is counted, including ones whose length
+ * depends on the machine (the project root, the zone name).
+ */
+function servedLength(context: ContextResult): number {
+  return JSON.stringify(context).length;
 }
 
 /** Instants bounding a date range in its reading zone, for the search index. */
@@ -868,8 +872,7 @@ export class ContextRecallService {
             CONTEXT_DEFAULT_BUDGET_FLOOR_CHARS,
             CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
           );
-    // Measured as the MCP text block the Agent receives (compact JSON).
-    const responseLength = () => agentLength(context);
+    const responseLength = () => servedLength(context);
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
     const sourceIdOrder = [
@@ -1447,7 +1450,7 @@ export class ContextRecallService {
     };
     const fits = (selectedCount: number, shortenCount: number, popCount: number): boolean => {
       apply(selectedCount, shortenCount, popCount);
-      return agentLength(context) <= limit;
+      return servedLength(context) <= limit;
     };
 
     for (let selectedCount = supplements.length; selectedCount >= 0; selectedCount -= 1) {
@@ -1463,7 +1466,7 @@ export class ContextRecallService {
       return;
     }
     apply(0, 0, 0, false);
-    if (agentLength(context) <= limit) return;
+    if (servedLength(context) <= limit) return;
     // Keeps the baseline response byte-for-byte intact.
     delete relevant.supplements;
     context.recentKnowledge = baseRecent;

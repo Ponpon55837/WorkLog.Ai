@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { omitWhenComplete, type ContextResult } from "../../packages/core/src/index.js";
+import type { ContextResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 interface ServiceInternals {
@@ -64,9 +64,9 @@ function setup() {
   return { store, root, record, finalize, service };
 }
 
-/** The budget measures what the Agent receives: MCP leaves a complete completeness out (D3). */
-function agentLength(context: ContextResult): number {
-  return JSON.stringify(omitWhenComplete(context)).length;
+/** The budget holds for the longest served form: the REST JSON (MCP's Agent form only drops complete completeness). */
+function servedLength(context: ContextResult): number {
+  return JSON.stringify(context).length;
 }
 
 function contextOf(
@@ -188,7 +188,7 @@ describe("work_get_context inferred-path Knowledge supplements", () => {
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
 
     expect(JSON.stringify(withoutSupplements(on))).toBe(JSON.stringify(withoutSupplements(off)));
-    expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+    expect(servedLength(on)).toBeLessThanOrEqual(9_800);
     expect(on.omitted?.some((omission) => omission.section === "relevant.supplements")).toBe(true);
     expect((off.relevant?.supplements ?? []).some((item) => item.includedBecause.kind === "inferred_path")).toBe(false);
   });
@@ -222,7 +222,7 @@ describe("work_get_context inferred-path budget yield", () => {
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
 
     expect(on.relevant?.supplements?.map((item) => item.id)).toEqual([scoped.id]);
-    expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+    expect(servedLength(on)).toBeLessThanOrEqual(9_800);
     expect(JSON.stringify(withoutRecentAndSupplements(on))).toBe(JSON.stringify(withoutRecentAndSupplements(off)));
     expect(on.recentKnowledge.map((item) => item.id)).toEqual(off.recentKnowledge.map((item) => item.id));
     expect(on.omitted?.find((omission) => omission.section === "recentKnowledge")).toEqual(
@@ -245,7 +245,7 @@ describe("work_get_context inferred-path budget yield", () => {
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
 
     expect(on.relevant?.supplements?.map((item) => item.id)).toContain(scoped.id);
-    expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+    expect(servedLength(on)).toBeLessThanOrEqual(9_800);
     expect(on.recentKnowledge.length).toBeLessThan(off.recentKnowledge.length);
     expect(on.recentKnowledge.every((item) => item.excerpt === "" && item.excerptTruncated === true)).toBe(true);
     const before = off.omitted?.find((omission) => omission.section === "recentKnowledge");
@@ -259,7 +259,7 @@ describe("work_get_context inferred-path budget yield", () => {
       const { store, root, service } = lanternFixture(true, heavyCount, { matchedRecentTitle: "Valve seat rule" });
       const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
       const on = contextOf(store, root, { task: TASK });
-      expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+      expect(servedLength(on)).toBeLessThanOrEqual(9_800);
       expect(JSON.stringify(on.relevant?.knowledge)).toBe(JSON.stringify(off.relevant?.knowledge));
       expect(JSON.stringify(on.relevant?.sessions)).toBe(JSON.stringify(off.relevant?.sessions));
     }
@@ -279,7 +279,7 @@ describe("work_get_context inferred-path budget yield", () => {
       expect(pointers).toContain(scoped.id);
       expect(on.recentKnowledge.map((item) => item.id)).not.toContain(matchedRecent!.id);
       expect(JSON.stringify(on.omitted)).not.toContain(matchedRecent!.id);
-      expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+      expect(servedLength(on)).toBeLessThanOrEqual(9_800);
     }
   });
 
@@ -298,6 +298,6 @@ describe("work_get_context inferred-path budget yield", () => {
     expect(kept?.count).toBe((omission(off)?.count ?? 0) - 1);
     expect(kept?.ids ?? []).not.toContain(matchedRecent!.id);
     expect((kept?.ids?.length ?? 0) + (kept?.moreIds ?? 0)).toBe(kept?.count);
-    expect(agentLength(on)).toBeLessThanOrEqual(9_800);
+    expect(servedLength(on)).toBeLessThanOrEqual(9_800);
   });
 });
