@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
+import { hashDatabase } from "./query/cursor-codec.js";
+import { readDatabaseId } from "./query/keyset.js";
 
 /**
  * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
@@ -70,18 +72,21 @@ export function nextDecisionSequence(
 }
 
 /**
- * The revision a person saw of a Knowledge record, as the API carries it: its `change_seq`, which the row's own trigger
- * moves on every write (migration 53). Phase 4 replaces it with the record version.
+ * The revision a person saw of a Knowledge record, as the API carries it: the database identity (its hash, as cursors
+ * carry it) and the row's `change_seq`, which the row's own trigger moves on every write (migration 53). The counter
+ * never goes back within one database history, but a restore can bring back a row with a value already handed out
+ * (rows from before 1.8 all start at 0, and another computer's backup has its own counter); a restore writes a new
+ * identity, so a revision listed before it never matches after it. Phase 4 replaces it with the record version.
  */
-export function knowledgeRevision(changeSeq: number): string {
-  return String(changeSeq);
+export function knowledgeRevision(databaseId: string, changeSeq: number): string {
+  return `${hashDatabase(databaseId)}.${changeSeq}`;
 }
 
 /** The current revision of one Knowledge record (a primary-key seek), or undefined when the record is gone. */
 export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
   const row = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as
     { change_seq: number } | undefined;
-  return row ? knowledgeRevision(row.change_seq) : undefined;
+  return row ? knowledgeRevision(readDatabaseId(db), row.change_seq) : undefined;
 }
 
 function compareBytes(left: string, right: string): number {

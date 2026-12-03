@@ -665,3 +665,59 @@ describe("importing project data with cross-project references", () => {
     expect(total(preview.conflicts)).toBeGreaterThan(0);
   });
 });
+
+describe("the data revision counter", () => {
+  it("moves exactly one step for one insert, one update and one delete of a row of every project data table", () => {
+    const { store } = seedWorld();
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const counter = () =>
+      (db.prepare("SELECT data_revision FROM change_revisions").get() as { data_revision: number }).data_revision;
+    /** A write a table refuses must leave the counter where it was; the steps of a write that runs are reported. */
+    const measure = (write: () => void): number | "refused" => {
+      const before = counter();
+      try {
+        write();
+      } catch {
+        expect(counter()).toBe(before);
+        return "refused";
+      }
+      return counter() - before;
+    };
+    // Rows are written one at a time with nothing cascading: what is measured is each table's own triggers.
+    db.exec("PRAGMA foreign_keys = OFF");
+    const steps: Record<
+      string,
+      { update: number | "refused"; delete: number | "refused"; insert: number | "refused" }
+    > = {};
+    for (const table of PROJECT_DATA_TABLES) {
+      const row = db.prepare(`SELECT rowid AS row_key, * FROM "${table}" LIMIT 1`).get() as Record<string, unknown>;
+      const key = row.row_key as number;
+      const column = projectDataExportTableColumns[table][0]!;
+      // Stamps are the database's to assign; every other stored column goes back as it was.
+      const columns = Object.keys(row).filter((name) => !["row_key", "walk_seq", "change_seq"].includes(name));
+      const insert = (values: Record<string, unknown>) =>
+        db
+          .prepare(
+            `INSERT INTO "${table}" (${columns.map((name) => `"${name}"`).join(", ")})
+             VALUES (${columns.map(() => "?").join(", ")})`,
+          )
+          .run(...(columns.map((name) => values[name]) as never[]));
+      const update = measure(() =>
+        db.prepare(`UPDATE "${table}" SET "${column}" = "${column}" WHERE rowid = ?`).run(key),
+      );
+      const deleted = measure(() => db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`).run(key));
+      // A row the table keeps is copied under a new ID instead of written back.
+      const inserted = measure(() => insert(deleted === "refused" ? { ...row, id: `${String(row.id)}-copy` } : row));
+      steps[table] = { update, delete: deleted, insert: inserted };
+    }
+    db.exec("PRAGMA foreign_keys = ON");
+    expect(Object.keys(steps).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
+    const refusals = { outstanding_item_events: { update: "refused", delete: "refused", insert: 1 } };
+    expect(
+      Object.entries(steps).filter(([table, moved]) => {
+        const expected = refusals[table as keyof typeof refusals] ?? { update: 1, delete: 1, insert: 1 };
+        return JSON.stringify(moved) !== JSON.stringify(expected);
+      }),
+    ).toEqual([]);
+  });
+});

@@ -14,6 +14,8 @@ import {
   effectiveDecisionIdSql,
   type DecisionOrderKey,
 } from "../../packages/storage/src/agent-decision-order.js";
+import { restoreDatabase } from "../../packages/storage/src/backup.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -36,7 +38,8 @@ function setup() {
   const root = join(directory, "workspace");
   mkdirSync(root);
   // On disk: permanent Session deletion takes a backup first.
-  const store = new WorkIntelligenceStore(join(directory, "data", "work-intelligence.sqlite"));
+  const path = join(directory, "data", "work-intelligence.sqlite");
+  const store = new WorkIntelligenceStore(path);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = store.addProject("Orchard", root);
@@ -146,6 +149,8 @@ function setup() {
     items: db.prepare("SELECT * FROM agent_review_request_items ORDER BY id").all(),
   });
   return {
+    directory,
+    path,
     store,
     db,
     root,
@@ -347,6 +352,45 @@ describe("one effective Agent decision", () => {
       const before = f.writes();
       expect(f.overturn(seen)).toMatchObject({ outcome: "rejected", reason: "knowledge_changed" });
       expect(f.writes()).toEqual(before);
+    });
+
+    it("a restore, even of a backup that holds the same change stamp", () => {
+      const f = setup();
+      const { knowledgeId } = f.doubtful("restored");
+      f.decide(knowledgeId, "confirm");
+      const seen = f.reviewed()[0]!;
+      const backup = join(f.directory, "backup.sqlite");
+      f.store.exportTo(backup);
+      stores.splice(stores.indexOf(f.store), 1);
+      f.store.close();
+      restoreDatabase({
+        source: backup,
+        databasePath: f.path,
+        initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
+      });
+      const restored = new WorkIntelligenceStore(f.path);
+      stores.push(restored);
+      const db = (restored as unknown as { db: DatabaseSync }).db;
+      // The row and its stamp are as listed; only the database identity tells the revisions apart.
+      const { change_seq: stamp } = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as {
+        change_seq: number;
+      };
+      expect(seen.knowledgeRevision.endsWith(`.${stamp}`)).toBe(true);
+      const items = () => db.prepare("SELECT * FROM agent_review_request_items ORDER BY id").all();
+      const before = { revision: db.prepare("SELECT data_revision FROM change_revisions").get(), items: items() };
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(
+        restored.overturnAgentReview({
+          projectRoot: f.root,
+          itemKind: "knowledge",
+          itemId: knowledgeId,
+          expectedRequestId: seen.requestId,
+          expectedKnowledgeRevision: seen.knowledgeRevision,
+        }),
+      ).toMatchObject({ outcome: "rejected", reason: "knowledge_changed" });
+      expect({ revision: db.prepare("SELECT data_revision FROM change_revisions").get(), items: items() }).toEqual(
+        before,
+      );
     });
 
     it("an import of a newer copy", () => {

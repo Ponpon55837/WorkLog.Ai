@@ -37,7 +37,13 @@ const REVIEWED_KNOWLEDGE: KeysetSpec<ReviewedKnowledgeRow> = {
 };
 
 export type ReviewedKnowledgePage =
-  | { rows: ReviewedKnowledgeRow[]; completeness: Completeness; total?: number }
+  | {
+      rows: ReviewedKnowledgeRow[];
+      completeness: Completeness;
+      total?: number;
+      /** The database identity the page was read from (Knowledge revisions carry it). */
+      databaseId: string;
+    }
   | { outcome: "invalid_cursor"; reason: string };
 
 /**
@@ -55,6 +61,7 @@ export function readReviewedKnowledgePage(
     : (db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY id").all() as Array<{ id: string }>).map(
         (row) => row.id,
       );
+  const scope = { databaseId: readDatabaseId(db) };
   const page = runKeysetMerged(
     db,
     REVIEWED_KNOWLEDGE,
@@ -66,13 +73,13 @@ export function readReviewedKnowledgePage(
             WHERE ${STANDING_SQL} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [project, ...plan.whereParameters],
     }),
-    { databaseId: readDatabaseId(db) },
+    scope,
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the count belongs to the first page.
-  if (request.cursor) return { rows: page.items, completeness: page.completeness };
+  if (request.cursor) return { rows: page.items, completeness: page.completeness, databaseId: scope.databaseId };
   const count = db.prepare(`SELECT COUNT(*) AS total FROM agent_review_request_items i WHERE ${STANDING_SQL}`);
   let total = 0;
   for (const project of projects) total += (count.get(project) as { total: number }).total;
-  return { rows: page.items, completeness: page.completeness, total };
+  return { rows: page.items, completeness: page.completeness, total, databaseId: scope.databaseId };
 }

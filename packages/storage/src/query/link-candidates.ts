@@ -25,13 +25,14 @@ export interface ReadMeter {
   remaining: number;
 }
 
-export interface BoundedRead<Item> {
-  items: Item[];
-  /** The `walk_seq` of the last row decided on; the next read starts after it. Undefined when none was decided. */
-  lastDecided: number | undefined;
-  /** True when the stream has no row after `lastDecided`. */
-  ended: boolean;
-}
+/**
+ * What a bounded read did: the stream ended; or rows remain after `last`, the last row decided; or nothing was read
+ * because the meter was already spent. "more" always names a decided row, so a reader that resumes after `last` has moved.
+ */
+export type BoundedRead<Row, Item> =
+  | { readonly state: "ended"; readonly items: Item[]; readonly last: Row | undefined }
+  | { readonly state: "more"; readonly items: Item[]; readonly last: Row }
+  | { readonly state: "not_read"; readonly items: Item[] };
 
 function direction(index: 0 | 1, side: string, other: string): string {
   return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.title, s.completed_at, s.voided_at,
@@ -54,36 +55,41 @@ ${direction(1, "related_session_id", "session_id")}
 ORDER BY walk_seq`;
 
 /**
- * The live links of `endpoint` after `afterSeq`, pulled one row at a time. `walk_seq` is at least 1 (the counter
- * starts at 0 and an insert adds one before it stamps), so 0 is the start.
+ * The live links of `endpoint` after position `after`, pulled one row at a time. The start of the walk is 0: `walk_seq`
+ * is at least 1 (the counter starts at 0 and an insert adds one before it stamps; a test holds it after every migration
+ * and restore).
  */
-export function linkCandidates(db: DatabaseSync, endpoint: string, afterSeq = 0): Iterator<LinkCandidate> {
-  return db.prepare(LINK_CANDIDATES_SQL).iterate(endpoint, afterSeq, endpoint, afterSeq) as Iterator<LinkCandidate>;
+export function linkCandidates(db: DatabaseSync, endpoint: string, after: number): Iterator<LinkCandidate> {
+  return db.prepare(LINK_CANDIDATES_SQL).iterate(endpoint, after, endpoint, after) as Iterator<LinkCandidate>;
 }
 
 /**
  * Reads `stream` until `limit` rows are accepted or `meter` is spent, deciding each raw row with `accept` (an item, or
  * undefined to pass it over). Every raw row decided costs one from the meter, accepted or not. Then it pulls one more
- * row without deciding on it, only to tell "ended" from "more"; that row is read again by the next call. So a call
- * reads at most `meter.remaining + 1` raw rows, and with a meter of at least one it always moves the position. There
- * is no default for either bound: the caller derives both from its own limits. The stream is closed before it returns.
+ * row without deciding on it, only to tell "ended" from "more"; that row is read again by the next call. On a meter
+ * already spent it reads nothing ("not_read"). So a call reads at most `meter.remaining + 1` raw rows, and "more" means
+ * at least one row was decided. Neither bound has a default: the caller derives both from its own limits (`limit` may
+ * be Infinity when only the meter bounds the read). The stream is closed before it returns.
  */
-export function readBounded<Row extends { walk_seq: number }, Item>(
+export function readBounded<Row, Item>(
   stream: Iterator<Row>,
   options: { accept: (row: Row) => Item | undefined; limit: number; meter: ReadMeter },
-): BoundedRead<Item> {
+): BoundedRead<Row, Item> {
+  if (!(options.limit >= 1)) throw new RangeError("A bounded read accepts at least one row.");
   const items: Item[] = [];
-  let lastDecided: number | undefined;
   try {
+    if (options.meter.remaining <= 0) return { state: "not_read", items };
+    let last: Row | undefined;
     while (items.length < options.limit && options.meter.remaining > 0) {
       const next = stream.next();
-      if (next.done) return { items, lastDecided, ended: true };
+      if (next.done) return { state: "ended", items, last };
       options.meter.remaining -= 1;
-      lastDecided = next.value.walk_seq;
+      last = next.value;
       const item = options.accept(next.value);
       if (item !== undefined) items.push(item);
     }
-    return { items, lastDecided, ended: stream.next().done === true };
+    // The loop decided at least one row: it ran with a limit of at least one and a meter above zero.
+    return stream.next().done === true ? { state: "ended", items, last } : { state: "more", items, last: last! };
   } finally {
     stream.return?.();
   }

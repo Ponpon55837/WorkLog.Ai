@@ -5,9 +5,15 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import {
+  applySchemaMigrations,
+  getAppliedSchemaVersions,
+  LATEST_SCHEMA_VERSION,
+  schemaMigrationSql,
+} from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 // walk_seq on session_links (migration 54): assigned by the database at insert, never changed, unique; the links walk
 // is on it, so every link that stays live during a walk is listed once.
@@ -31,7 +37,7 @@ function handle(store: WorkIntelligenceStore): DatabaseSync {
 }
 
 /** A disk database with one tracked project, a hub Session and `count` other Sessions. */
-function seeded(count: number) {
+function seeded(count: number, keyPrefix = "") {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-walk-seq-"));
   directories.push(directory);
   const root = join(directory, "workspace");
@@ -52,8 +58,8 @@ function seeded(count: number) {
     if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
     return result.session.id;
   };
-  const hub = finalize("hub");
-  const others = Array.from({ length: count }, (_, index) => finalize(`other-${index}`));
+  const hub = finalize(`${keyPrefix}hub`);
+  const others = Array.from({ length: count }, (_, index) => finalize(`${keyPrefix}other-${index}`));
   return { directory, path, store, db: handle(store), hub, others };
 }
 
@@ -152,6 +158,24 @@ describe("walk_seq stamps", () => {
     ]);
   });
 
+  it("is written by no code but its triggers: no source names walk_seq or change_seq in a write", () => {
+    // An UPDATE that sets a stamp to the counter's value would pass the guard and skip the stamp trigger: the row would
+    // change without the counter moving. Only the migrations (which create the triggers) may name a stamp in a write.
+    const roots = ["packages", "apps"].map((directory) => join(import.meta.dirname, "../..", directory));
+    const assignment = /\b(walk_seq|change_seq)\s*=(?!=)/;
+    const insertColumns = /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+\w+\s*\([^)]*\b(walk_seq|change_seq)\b/i;
+    const offending = roots.flatMap((root) =>
+      readdirSync(root, { recursive: true, encoding: "utf8" })
+        .filter((file) => /\/src\/.*\.ts$/.test(file) && !file.includes("node_modules"))
+        .filter((file) => !file.endsWith("schema-migrations.ts"))
+        .filter((file) => {
+          const source = readFileSync(join(root, file), "utf8");
+          return assignment.test(source) || insertColumns.test(source);
+        }),
+    );
+    expect(offending).toEqual([]);
+  });
+
   it("is written by no INSERT OR REPLACE in storage (a replace would be a new row with a new position)", () => {
     const sources = join(import.meta.dirname, "../../packages/storage/src");
     const offending = readdirSync(sources, { recursive: true, encoding: "utf8" })
@@ -213,6 +237,7 @@ describe("walking a Session's links on walk_seq", () => {
       reason: "other_database",
     });
     const db = handle(restored);
+    expectStampInvariant(db, "after a restore");
     const highest = Math.max(...stamps(db).map((row) => row.walk_seq));
     expect(counter(db)).toBeGreaterThanOrEqual(highest);
     link(restored, others[0]!, others[1]!);
@@ -248,5 +273,55 @@ describe("migration 54", () => {
     expect(db.prepare("SELECT COUNT(*) AS total FROM session_links WHERE walk_seq IS NULL").get()).toEqual({
       total: 0,
     });
+  });
+});
+
+describe("the stamp invariant", () => {
+  it("holds after every migration from schema 51, with links already recorded", () => {
+    const { db, hub, others } = seeded(3);
+    undoMigrationsAfter(db, 51);
+    const insert = db.prepare(
+      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+       VALUES (?, ?, ?, 'related', 'web', ?)`,
+    );
+    others.forEach((other, index) => insert.run(`old-${index}`, hub, other, `2030-01-0${index + 1}T00:00:00.000Z`));
+    const versions = Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1).filter(
+      (version) => schemaMigrationSql(version) !== undefined,
+    );
+    const mark = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
+    const unmark = db.prepare("DELETE FROM schema_migrations WHERE version = ? AND name = 'held back'");
+    let stepped = 0;
+    for (;;) {
+      const applied = new Set(getAppliedSchemaVersions(db));
+      const pending = versions.filter((version) => !applied.has(version));
+      if (pending.length === 0) break;
+      // Apply exactly the next migration: the later ones are marked applied for this one call.
+      const later = pending.slice(1);
+      for (const version of later) mark.run(version);
+      db.exec("BEGIN IMMEDIATE");
+      applySchemaMigrations(db);
+      db.exec("COMMIT");
+      for (const version of later) unmark.run(version);
+      stepped += 1;
+      expectStampInvariant(db, `after migration ${pending[0]}`);
+    }
+    expect(stepped).toBeGreaterThanOrEqual(LATEST_SCHEMA_VERSION - 51);
+  });
+
+  it("gives a link an import adds a value above every existing one, and leaves no row without one", () => {
+    const here = seeded(2);
+    link(here.store, here.hub, here.others[0]!);
+    link(here.store, here.hub, here.others[1]!);
+    const there = seeded(2, "there-");
+    link(there.store, there.hub, there.others[0]!);
+    link(there.store, there.others[1]!, there.hub);
+    const highest = Math.max(...stamps(here.db).map((row) => row.walk_seq));
+    const before = new Set(stamps(here.db).map((row) => row.id));
+    const result = here.store.importProjectData({ bundle: there.store.exportProjectData({ type: "all" }) });
+    expect(result.additions.session_links).toBe(2);
+    const added = stamps(here.db).filter((row) => !before.has(row.id));
+    expect(added).toHaveLength(2);
+    for (const row of added) expect(row.walk_seq).toBeGreaterThan(highest);
+    expectStampInvariant(here.db, "after an import");
   });
 });

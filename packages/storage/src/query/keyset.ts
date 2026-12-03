@@ -187,17 +187,28 @@ export function runKeyset<Row>(
   return finishKeyset(spec, plan, rows, request, scope);
 }
 
+/** Orders two key tuples of `spec` as its ORDER BY does: negative when `left` comes first. */
+function compareValues<Row>(
+  spec: KeysetSpec<Row>,
+  left: readonly CursorValue[],
+  right: readonly CursorValue[],
+): number {
+  for (const [index, column] of spec.columns.entries()) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (a === b) continue;
+    const order = a < b ? -1 : 1;
+    return column.direction === "desc" ? -order : order;
+  }
+  return 0;
+}
+
+function keyOf<Row>(spec: KeysetSpec<Row>, row: Row): CursorValue[] {
+  return spec.columns.map((column) => column.read(row));
+}
+
 function compareKeys<Row>(spec: KeysetSpec<Row>): (a: Row, b: Row) => number {
-  return (a, b) => {
-    for (const column of spec.columns) {
-      const left = column.read(a);
-      const right = column.read(b);
-      if (left === right) continue;
-      const order = left < right ? -1 : 1;
-      return column.direction === "desc" ? -order : order;
-    }
-    return 0;
-  };
+  return (a, b) => compareValues(spec, keyOf(spec, a), keyOf(spec, b));
 }
 
 /**
@@ -295,7 +306,24 @@ export function keysetFilterOf(options: object, omit: readonly string[] = []): K
   return filter;
 }
 
-/** The cursor of the position just after `row`. */
+/**
+ * The cursor that resumes a list after `row`, for a request that started after `from` (the decoded cursor it was sent;
+ * undefined for a first page). A resumed page must move: a position not strictly after `from` in the list's order is a
+ * broken reader, and handing it out would make a client ask for the same page without end, so it throws instead.
+ */
+export function resumeCursor<Row>(
+  spec: KeysetSpec<Row>,
+  row: Row,
+  from: readonly CursorValue[] | undefined,
+  filter: KeysetFilter,
+  scope: KeysetScope,
+): string {
+  if (from !== undefined && compareValues(spec, keyOf(spec, row), from) <= 0)
+    throw new Error(`A page of ${spec.name} did not move past the position it was asked to resume from.`);
+  return encodeFor(spec, row, filter, scope);
+}
+
+/** @internal test-only: the cursor of the position just after `row`, unchecked */
 export function cursorForRow<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, scope: KeysetScope): string {
   return encodeFor(spec, row, filter, scope);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cursorForRow, readDatabaseId } from "../../packages/storage/src/query/keyset.js";
+import { cursorForRow, readDatabaseId, resumeCursor } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import {
   LINK_CANDIDATES_SQL,
@@ -248,20 +248,62 @@ describe("the candidate statement", () => {
 });
 
 describe("readBounded", () => {
-  const rows = (values: number[]) => values.map((walk_seq) => ({ walk_seq }))[Symbol.iterator]();
+  /** A stream of positions that counts the rows pulled from it and whether it was closed. */
+  const rows = (values: number[]) => {
+    const source = values.map((walk_seq) => ({ walk_seq }))[Symbol.iterator]();
+    const stream: Iterator<{ walk_seq: number }> & { pulled: number; closed: boolean } = {
+      pulled: 0,
+      closed: false,
+      next() {
+        stream.pulled += 1;
+        return source.next();
+      },
+      return() {
+        stream.closed = true;
+        return { done: true as const, value: undefined };
+      },
+    };
+    return stream;
+  };
+  const passOver = () => undefined;
 
-  it("draws every stream of a request from one meter", () => {
+  it("draws every stream of a request from one meter, and reads nothing once it is spent", () => {
     const meter = { remaining: 5 };
-    const accept = () => undefined;
-    const first = readBounded(rows([1, 2, 3]), { accept, limit: 10, meter });
-    const second = readBounded(rows([4, 5, 6, 7]), { accept, limit: 10, meter });
-    expect(first).toEqual({ items: [], lastDecided: 3, ended: true });
-    expect(second).toEqual({ items: [], lastDecided: 5, ended: false });
+    const first = readBounded(rows([1, 2, 3]), { accept: passOver, limit: 10, meter });
+    const second = readBounded(rows([4, 5, 6, 7]), { accept: passOver, limit: 10, meter });
+    expect(first).toEqual({ state: "ended", items: [], last: { walk_seq: 3 } });
+    // Two rows decided, one more looked at to tell there is more.
+    expect(second).toEqual({ state: "more", items: [], last: { walk_seq: 5 } });
     expect(meter.remaining).toBe(0);
-    expect(readBounded(rows([8]), { accept, limit: 10, meter })).toEqual({
-      items: [],
-      lastDecided: undefined,
-      ended: false,
+    const spent = rows([8]);
+    expect(readBounded(spent, { accept: passOver, limit: 10, meter })).toEqual({ state: "not_read", items: [] });
+    expect(spent.pulled).toBe(0);
+    expect(spent.closed).toBe(true);
+  });
+
+  it("stops at the limit, looks at one more row without deciding it, and always names the last row decided", () => {
+    const stream = rows([1, 2, 3, 4]);
+    const meter = { remaining: 10 };
+    expect(readBounded(stream, { accept: (row) => row.walk_seq, limit: 2, meter })).toEqual({
+      state: "more",
+      items: [1, 2],
+      last: { walk_seq: 2 },
     });
+    expect(stream.pulled).toBe(3);
+    expect(meter.remaining).toBe(8);
+    expect(() => readBounded(rows([1]), { accept: passOver, limit: 0, meter })).toThrow(RangeError);
+  });
+});
+
+describe("a resumed page", () => {
+  it("must move past the position it was asked to resume from", () => {
+    const f = seeded(["live"]);
+    const scope = { databaseId: readDatabaseId(f.db) };
+    const filter = { sessionId: f.hub, mode: "detail" };
+    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 7 }, [7], filter, scope)).toThrow(/did not move/);
+    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 6 }, [7], filter, scope)).toThrow(/did not move/);
+    expect(resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, [7], filter, scope)).toEqual(
+      cursorForRow(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, filter, scope),
+    );
   });
 });

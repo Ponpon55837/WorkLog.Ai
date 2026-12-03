@@ -899,7 +899,11 @@ function exportBeforeChange(store, projectId, change) {
  * The reversal tokens the Agent-reviewed list shows for a Knowledge with one standing verdict: its request and, where the
  * schema has the stamp, the record's `change_seq`. The base takes no tokens and ignores them.
  */
-function listedVerdictTokens(db, knowledgeId) {
+/**
+ * The reversal tokens a person would send: the standing verdict's request and, where the build lists one, the Knowledge
+ * revision exactly as the Agent-reviewed list gives it (read from the product, not rebuilt here).
+ */
+function listedVerdictTokens(store, db, root, knowledgeId) {
   const verdict = db
     .prepare(
       `SELECT request_id FROM agent_review_request_items
@@ -907,10 +911,18 @@ function listedVerdictTokens(db, knowledgeId) {
     )
     .all(knowledgeId);
   if (verdict.length !== 1) throw new Error(`Expected one standing verdict, found ${verdict.length}.`);
-  const stamped = db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'change_seq'").get();
-  const revision = stamped
-    ? String(db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId).change_seq)
-    : undefined;
+  let revision;
+  let cursor;
+  for (;;) {
+    const page = store.listAgentReviewedKnowledge({ projectRoot: root, ...(cursor ? { cursor } : {}) });
+    const listed = page.items?.find((item) => item.knowledge.id === knowledgeId);
+    if (listed) {
+      revision = listed.knowledgeRevision;
+      break;
+    }
+    cursor = page.completeness?.nextCursor;
+    if (!cursor) break;
+  }
   return {
     expectedRequestId: verdict[0].request_id,
     ...(revision !== undefined ? { expectedKnowledgeRevision: revision } : {}),
@@ -934,7 +946,7 @@ const feedbackWithdrawCase = {
             projectRoot: input.root,
             itemKind: "knowledge",
             itemId: input.knowledgeId,
-            ...listedVerdictTokens(db, input.knowledgeId),
+            ...listedVerdictTokens(store, db, input.root, input.knowledgeId),
           });
           if (result.reviewedKnowledge?.action !== "confirmation_withdrawn")
             throw new Error("The confirmation was not withdrawn.");

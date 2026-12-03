@@ -538,7 +538,7 @@ export class AgentReviewService {
           reason: row.reason,
           reviewedAt: row.decided_at,
           requestId: row.request_id,
-          knowledgeRevision: knowledgeRevision(knowledge.get(row.item_id)!.change_seq!),
+          knowledgeRevision: knowledgeRevision(page.databaseId, knowledge.get(row.item_id)!.change_seq!),
           ...(successor ? { successor: { id: successor.id, title: successor.title, status: successor.status } } : {}),
         };
       }),

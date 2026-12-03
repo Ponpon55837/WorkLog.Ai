@@ -352,3 +352,44 @@ describe("a Session's links pages", () => {
     expect(harness.count("/api/sessions/hub/links")).toBe(4);
   });
 });
+
+describe("a Session's links pages that do not move", () => {
+  const detail = (items: unknown[], nextCursor: string) => ({
+    session: { id: "hub", title: "Hub" },
+    links: { items, completeness: { state: "partial", reason: "work_budget", nextCursor } },
+  });
+  const link = { sessionId: "only", title: "only", completedAt: "2031-03-01T00:00:00.000Z", relation: "related" };
+
+  it("stops with an error after one request when the server sends back the cursor it was given", async () => {
+    harness.setResponder((input) => {
+      if (input.url.pathname === "/api/sessions/hub") return detail([link], "same");
+      if (input.url.pathname !== "/api/sessions/hub/links") return workResponder(input);
+      return {
+        outcome: "session_links_page",
+        sessionId: "hub",
+        items: [],
+        completeness: { state: "partial", reason: "work_budget", nextCursor: "same" },
+      };
+    });
+    const store = useSessionsStore();
+    await store.openSessionDetail("hub");
+    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+    await store.loadMoreLinks();
+    expect(harness.count("/api/sessions/hub/links")).toBe(1);
+    expect(store.linksError).toBe(t("session.couldNotLoadLinks"));
+    expect(store.linksHaveMore).toBe(false);
+  });
+
+  it("follows an empty first page with a cursor by itself", async () => {
+    harness.setResponder((input) => {
+      if (input.url.pathname === "/api/sessions/hub") return detail([], "c1");
+      if (input.url.pathname !== "/api/sessions/hub/links") return workResponder(input);
+      return { outcome: "session_links_page", sessionId: "hub", items: [link], completeness: { state: "complete" } };
+    });
+    const store = useSessionsStore();
+    await store.openSessionDetail("hub");
+    await vi.waitFor(() => expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["only"]));
+    expect(harness.count("/api/sessions/hub/links")).toBe(1);
+    expect(store.linksHaveMore).toBe(false);
+  });
+});

@@ -55,8 +55,9 @@ export function useCursorPages<Item>(options: {
 
   /**
    * Reads the next page; a page that came back empty with a cursor (the server spent its work budget on rows it does
-   * not list) is followed at once, so one request of the person shows rows or reaches the end. Each page moves the
-   * position, so this ends.
+   * not list) is followed at once, so one request of the person shows rows or reaches the end. The server writes a
+   * cursor only past the position it was sent; a cursor sent back unchanged is a broken reader, and the loop stops with
+   * the list's failure message instead of asking again.
    */
   async function loadMore(): Promise<void> {
     if (!cursor.value || loadingMore.value) return;
@@ -76,7 +77,13 @@ export function useCursorPages<Item>(options: {
           return;
         }
         more.value = [...more.value, ...page.items];
-        cursor.value = nextCursorOf(page.completeness);
+        const next = nextCursorOf(page.completeness);
+        if (next !== undefined && next === requested.value) {
+          cursor.value = undefined;
+          pageError.value = options.failureMessage();
+          return;
+        }
+        cursor.value = next;
         listed = page.items.length;
       }
     } catch (failure) {
@@ -95,6 +102,8 @@ export function useCursorPages<Item>(options: {
       loadingMore.value = false;
       pageError.value = "";
       cursor.value = nextCursorOf(first?.completeness);
+      // A first page that lists nothing but has a cursor is followed like any other empty page.
+      if (first && first.items.length === 0 && cursor.value) void loadMore();
     },
     { immediate: true },
   );

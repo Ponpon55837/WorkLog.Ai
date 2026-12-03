@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, type Page, type SessionLinkDirection, type SessionLinkRecord } from "@work-intelligence/core";
+import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
-  cursorForRow,
   readDatabaseId,
   readKeysetCursor,
+  resumeCursor,
   type KeysetFilter,
   type KeysetRefusal,
 } from "./query/keyset.js";
@@ -51,26 +52,26 @@ export function readSessionLinks(
   return runReadTransaction(db, () => {
     const scope = { databaseId: readDatabaseId(db) };
     const filter: KeysetFilter = { sessionId, mode: DETAIL_MODE };
-    let after = 0;
+    let from: readonly CursorValue[] | undefined;
     if (request.cursor !== undefined) {
       const values = readKeysetCursor(SESSION_LINKS_BY_WALK, request.cursor, filter, scope);
       if ("outcome" in values) return values;
-      after = values[0] as number;
+      from = values;
     }
     const limit = clampLimit(SESSION_LINKS_BY_WALK, request.limit);
-    const read = readBounded(linkCandidates(db, sessionId, after), {
+    const read = readBounded(linkCandidates(db, sessionId, from === undefined ? 0 : (from[0] as number)), {
       accept: detailItem,
       limit,
       meter: { remaining: limit },
     });
-    if (read.ended) return { items: read.items, completeness: COMPLETE };
-    const position = { walk_seq: read.lastDecided ?? after };
+    if (read.state === "ended") return { items: read.items, completeness: COMPLETE };
+    if (read.state === "not_read") throw new Error("A links page was read with no work budget.");
     return {
       items: read.items,
       completeness: {
         state: "partial",
         reason: read.items.length === limit ? "page_limit" : "work_budget",
-        nextCursor: cursorForRow(SESSION_LINKS_BY_WALK, position, filter, scope),
+        nextCursor: resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: read.last.walk_seq }, from, filter, scope),
       },
     };
   });

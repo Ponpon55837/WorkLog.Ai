@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
 
 type TableFingerprint = { columns: string[]; rows: number; hash: string };
 type Fingerprint = Record<string, TableFingerprint>;
@@ -97,19 +98,12 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
   const counter = (path: string) =>
     withDatabase(path, (db) => db.prepare("SELECT * FROM change_revisions").get() as Record<string, number | string>);
   const before = counter(beforePath);
-  const stamps = withDatabase(afterPath, (db) =>
-    (
-      db
-        .prepare(
-          `SELECT m.name AS name FROM sqlite_master m WHERE m.type = 'table'
-           AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'walk_seq')`,
-        )
-        .all() as Array<{ name: string }>
-    ).map(
-      ({ name }) =>
-        (db.prepare(`SELECT COALESCE(MAX(walk_seq), 0) AS top FROM "${name}"`).get() as { top: number }).top,
-    ),
-  );
+  const stamps = withDatabase(afterPath, (db) => {
+    expectStampInvariant(db, "after an upgrade");
+    return stampedTables(db).map(
+      (name) => (db.prepare(`SELECT COALESCE(MAX(walk_seq), 0) AS top FROM "${name}"`).get() as { top: number }).top,
+    );
+  });
   expect(counter(afterPath)).toEqual({ ...before, data_revision: Math.max(Number(before.data_revision), ...stamps) });
 }
 
