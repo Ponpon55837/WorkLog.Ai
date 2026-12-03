@@ -765,7 +765,9 @@ export const sessionDetailQuerySchemaBase = z.object({
     ),
   linksCursor: cursorSchema
     .optional()
-    .describe("links.completeness.nextCursor of an earlier read: returns the next page of this Session's links alone."),
+    .describe(
+      "links.completeness.nextCursor of an earlier read: returns the next page of this Session's links alone. A page can hold fewer links than asked, or none, and still have a cursor: read on until there is none.",
+    ),
 });
 export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine((input, context) => {
   if (input.view && input.select)

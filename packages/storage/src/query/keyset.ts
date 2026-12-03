@@ -62,7 +62,8 @@ function kindsOf<Row>(spec: KeysetSpec<Row>): CursorValueKind[] {
   return spec.columns.map((column) => column.kind);
 }
 
-function clampLimit<Row>(spec: KeysetSpec<Row>, requested: number | undefined): number {
+/** A requested page size within the list's bounds, its default when absent. */
+export function clampLimit<Row>(spec: KeysetSpec<Row>, requested: number | undefined): number {
   const value = requested === undefined || !Number.isFinite(requested) ? spec.defaultLimit : Math.trunc(requested);
   return Math.min(Math.max(value, 1), spec.maxLimit);
 }
@@ -126,15 +127,30 @@ export function planKeyset<Row>(
   const limit = clampLimit(spec, request.limit);
   const base = { orderBySql: orderBy(spec), limit, fetchLimit: limit + 1 };
   if (request.cursor === undefined) return { whereSql: "", whereParameters: [], ...base };
-  const decoded = decodeCursor(request.cursor, { name: spec.name, version: spec.version, kinds: kindsOf(spec) });
+  const values = readKeysetCursor(spec, request.cursor, request.filter, scope);
+  if ("outcome" in values) return values;
+  const after = afterSql(spec, values);
+  return { whereSql: after.sql, whereParameters: after.parameters, ...base };
+}
+
+/**
+ * The key values a cursor holds, once it is shown to belong to this list (name and version), this database and this
+ * filter; otherwise the refusal. For a reader that builds its own statement from the position.
+ */
+export function readKeysetCursor<Row>(
+  spec: KeysetSpec<Row>,
+  cursor: string,
+  filter: KeysetFilter,
+  scope: KeysetScope,
+): readonly CursorValue[] | KeysetRefusal {
+  const decoded = decodeCursor(cursor, { name: spec.name, version: spec.version, kinds: kindsOf(spec) });
   if (typeof decoded === "string") return { outcome: "invalid_cursor", reason: decoded };
   if (decoded.databaseHash !== hashDatabase(scope.databaseId))
     return { outcome: "invalid_cursor", reason: "other_database" };
-  if (decoded.filterHash !== hashFilter(scope.databaseId, spec.name, request.filter)) {
+  if (decoded.filterHash !== hashFilter(scope.databaseId, spec.name, filter)) {
     return { outcome: "invalid_cursor", reason: "other_query" };
   }
-  const after = afterSql(spec, decoded.values);
-  return { whereSql: after.sql, whereParameters: after.parameters, ...base };
+  return decoded.values;
 }
 
 /** Cuts the fetched rows to one page and writes the cursor of its last row when the look-ahead row exists. */
@@ -279,7 +295,7 @@ export function keysetFilterOf(options: object, omit: readonly string[] = []): K
   return filter;
 }
 
-/** @internal test-only until the first Phase 1 call site */
+/** The cursor of the position just after `row`. */
 export function cursorForRow<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, scope: KeysetScope): string {
   return encodeFor(spec, row, filter, scope);
 }

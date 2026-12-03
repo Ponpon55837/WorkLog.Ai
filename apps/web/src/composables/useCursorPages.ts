@@ -53,23 +53,32 @@ export function useCursorPages<Item>(options: {
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
 
+  /**
+   * Reads the next page; a page that came back empty with a cursor (the server spent its work budget on rows it does
+   * not list) is followed at once, so one request of the person shows rows or reaches the end. Each page moves the
+   * position, so this ends.
+   */
   async function loadMore(): Promise<void> {
     if (!cursor.value || loadingMore.value) return;
     const started = generation;
     pageError.value = "";
-    requested.value = cursor.value;
     loadingMore.value = true;
-    await nextTick();
     try {
-      const response = await pageQuery.refetch(true);
-      if (started !== generation || response.status !== "success") return;
-      const page = response.data;
-      if ("message" in page) {
-        pageError.value = page.message;
-        return;
+      let listed = 0;
+      while (listed === 0 && cursor.value) {
+        requested.value = cursor.value;
+        await nextTick();
+        const response = await pageQuery.refetch(true);
+        if (started !== generation || response.status !== "success") return;
+        const page = response.data;
+        if ("message" in page) {
+          pageError.value = page.message;
+          return;
+        }
+        more.value = [...more.value, ...page.items];
+        cursor.value = nextCursorOf(page.completeness);
+        listed = page.items.length;
       }
-      more.value = [...more.value, ...page.items];
-      cursor.value = nextCursorOf(page.completeness);
     } catch (failure) {
       if (started === generation && !useApi().isAbortError(failure)) pageError.value = options.failureMessage();
     } finally {

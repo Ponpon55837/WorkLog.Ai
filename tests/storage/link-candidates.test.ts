@@ -1,0 +1,267 @@
+import { describe, expect, it } from "vitest";
+import { cursorForRow, readDatabaseId } from "../../packages/storage/src/query/keyset.js";
+import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
+import {
+  LINK_CANDIDATES_SQL,
+  readBounded,
+  type LinkCandidate,
+} from "../../packages/storage/src/query/link-candidates.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+// The one bounded candidate reader of a Session's links (review MF1-b; plan R2 and A2.3): one statement per endpoint,
+// eligibility decided in Node, a meter on raw rows, the cursor at the last row decided.
+
+type Kind = "live" | "voided" | "paused" | "removed";
+
+/**
+ * A hub Session and one link per entry of `kinds`, inserted in that order (so in `walk_seq` order), alternating the
+ * direction: a link the hub made, then a link made to it. "voided" links to a voided Session, "paused" to a Session of
+ * a paused project, "removed" is a removed link.
+ */
+function seeded(kinds: readonly Kind[]): Fixture & { hub: string; others: string[] } {
+  const f = fixture();
+  const owner = f.project("links");
+  const paused = f.project("paused");
+  const hub = f.finalize(owner, "hub", { completedAt: at(0), files: [] });
+  const template = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(hub) as Record<string, unknown>;
+  const addSession = copyRows(f.db, "sessions", template);
+  const addLink = copyRows(f.db, "session_links", {
+    id: "",
+    session_id: "",
+    related_session_id: "",
+    relation: "related",
+    source: "web",
+    created_at: at(1),
+  });
+  const others: string[] = [];
+  f.db.exec("BEGIN");
+  kinds.forEach((kind, index) => {
+    const other = `o-${String(index).padStart(5, "0")}`;
+    addSession({
+      id: other,
+      idempotency_key: other,
+      project_id: kind === "paused" ? paused.id : owner.id,
+      voided_at: kind === "voided" ? at(2) : null,
+    });
+    const made = index % 2 === 0;
+    addLink({
+      id: `l-${index}`,
+      session_id: made ? hub : other,
+      related_session_id: made ? other : hub,
+      relation: made ? "related" : "continues",
+      removed_at: kind === "removed" ? at(2) : null,
+    });
+    others.push(other);
+  });
+  f.db.exec("COMMIT");
+  f.store.updateProject(paused.id, { status: "paused" });
+  return { ...f, hub, others };
+}
+
+function page(f: Fixture, sessionId: string, limit: number, cursor?: string) {
+  const result = f.store.listSessionLinks({ sessionId, limit, ...(cursor ? { cursor } : {}) });
+  if (result.outcome !== "session_links_page") throw new Error(`Got ${result.outcome}.`);
+  return result;
+}
+
+function nextCursorOf(result: { completeness: object }): string | undefined {
+  return (result.completeness as { nextCursor?: string }).nextCursor;
+}
+
+function walk(f: Fixture, sessionId: string, limit: number) {
+  const pages: Array<ReturnType<typeof page>> = [];
+  let cursor: string | undefined;
+  do {
+    pages.push(page(f, sessionId, limit, cursor));
+    cursor = nextCursorOf(pages.at(-1)!);
+  } while (cursor !== undefined && pages.length < 10_000);
+  return { pages, links: pages.flatMap((result) => result.items.map((item) => item.sessionId)) };
+}
+
+/** The complete query: the detail rule applied to every live link, in `walk_seq` order. */
+function everyListed(f: Fixture, sessionId: string): string[] {
+  return (
+    f.db
+      .prepare(
+        `SELECT s.id FROM session_links l
+           JOIN sessions s ON s.id = CASE WHEN l.session_id = ? THEN l.related_session_id ELSE l.session_id END
+           JOIN projects p ON p.id = s.project_id
+          WHERE (l.session_id = ? OR l.related_session_id = ?) AND l.removed_at IS NULL AND p.status = 'tracked'
+          ORDER BY l.walk_seq`,
+      )
+      .all(sessionId, sessionId, sessionId) as Array<{ id: string }>
+  ).map((row) => row.id);
+}
+
+function linkReadTotals(f: Fixture, run: () => void) {
+  const { totals } = withReadProbe(f.db, run);
+  const reads = [...totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
+  return {
+    statements: totals.statements,
+    linkStatements: reads.length,
+    rows: reads.reduce((sum, [, entry]) => sum + entry.rows, 0),
+  };
+}
+
+describe("one page's candidate work", () => {
+  for (const limit of [1, 5]) {
+    it(`reads at most limit + 1 links at limit ${limit}, with 10 and with 3,000 paused links ahead of the live one`, () => {
+      const measured = [10, 3_000].map((paused) => {
+        const f = seeded([...Array<Kind>(paused).fill("paused"), "live"]);
+        let result: ReturnType<typeof page> | undefined;
+        const totals = linkReadTotals(f, () => {
+          result = page(f, f.hub, limit);
+        });
+        expect(result!.items).toEqual([]);
+        expect(result!.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+        return totals;
+      });
+      for (const totals of measured) {
+        expect(totals.linkStatements).toBe(1);
+        expect(totals.rows).toBeLessThanOrEqual(limit + 1);
+      }
+      expect(measured[1]!.statements).toBe(measured[0]!.statements);
+      expect(measured[1]!.rows).toBe(measured[0]!.rows);
+    });
+  }
+
+  it("walks 3,000 ineligible links in empty pages with cursors, then lists the live one and ends", () => {
+    const f = seeded([...Array<Kind>(3_000).fill("paused"), "live"]);
+    const budget = 100;
+    const { pages, links } = walk(f, f.hub, budget);
+    expect(pages).toHaveLength(Math.ceil(3_000 / budget) + 1);
+    expect(pages.slice(0, -1).every((result) => result.items.length === 0 && nextCursorOf(result))).toBe(true);
+    expect(links).toEqual([f.others.at(-1)]);
+    expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
+  });
+
+  it("gives two pages of one and then the end at limit 1 with two live links, never a stall", () => {
+    const f = seeded(["live", "paused", "live"]);
+    const first = page(f, f.hub, 1);
+    expect(first.items.map((item) => item.sessionId)).toEqual([f.others[0]]);
+    // The second live link was looked at only after the page filled: the next page starts with the paused one.
+    const second = page(f, f.hub, 1, nextCursorOf(first));
+    expect(second.items).toEqual([]);
+    expect(second.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    const third = page(f, f.hub, 1, nextCursorOf(second));
+    expect(third.items.map((item) => item.sessionId)).toEqual([f.others[2]]);
+    expect(third.completeness).toEqual({ state: "complete" });
+  });
+
+  it("lists the live link looked at after a full page as the first row of the next page", () => {
+    const f = seeded(["live", "live", "live"]);
+    const first = page(f, f.hub, 2);
+    expect(first.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
+    expect(page(f, f.hub, 2, nextCursorOf(first)).items.map((item) => item.sessionId)).toEqual([f.others[2]]);
+  });
+});
+
+describe("what a walk returns", () => {
+  const kinds: Kind[] = Array.from(
+    { length: 90 },
+    (_, index) => (["live", "voided", "paused", "removed"] as const)[(index * 7) % 4]!,
+  );
+
+  for (const limit of [1, 7, 50]) {
+    it(`equals the complete query at limit ${limit}, flagging voided Sessions, in both directions`, () => {
+      const f = seeded(kinds);
+      const { links, pages } = walk(f, f.hub, limit);
+      expect(links).toEqual(everyListed(f, f.hub));
+      const items = pages.flatMap((result) => result.items);
+      expect(items.filter((item) => item.voided).length).toBe(kinds.filter((kind) => kind === "voided").length);
+      expect(new Set(items.map((item) => item.relation))).toEqual(new Set(["related", "continued_by"]));
+    });
+  }
+
+  it("writes no Session id or time into a cursor, only the position", () => {
+    const f = seeded(["paused", "paused", "live"]);
+    const first = page(f, f.hub, 2);
+    const decoded = Buffer.from(nextCursorOf(first)!, "base64url").toString("utf8");
+    for (const other of f.others) expect(decoded).not.toContain(other);
+    expect(decoded).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    const walkSeq = (f.db.prepare("SELECT walk_seq FROM session_links WHERE id = 'l-1'").get() as { walk_seq: number })
+      .walk_seq;
+    expect(JSON.parse(decoded).at(-1)).toBe(walkSeq);
+  });
+
+  it("refuses a cursor of another read mode as other_query", () => {
+    const f = seeded(["live", "live"]);
+    const scope = { databaseId: readDatabaseId(f.db) };
+    const cursor = cursorForRow(SESSION_LINKS_BY_WALK, { walk_seq: 1 }, { sessionId: f.hub, mode: "live" }, scope);
+    expect(f.store.listSessionLinks({ sessionId: f.hub, cursor })).toEqual({
+      outcome: "invalid_cursor",
+      reason: "other_query",
+    });
+  });
+});
+
+describe("the candidate statement", () => {
+  it("returns every entry of its two index ranges, so SQLite rejects nothing it reads", () => {
+    const f = seeded(
+      Array.from({ length: 60 }, (_, index) => (["live", "voided", "paused", "removed"] as const)[index % 4]!),
+    );
+    // Links of other Sessions in the same indexes, outside the hub's ranges.
+    f.store.linkSessions({
+      sessionId: f.others[0]!,
+      relatedSessionId: f.others[4]!,
+      relation: "related",
+      linked: true,
+    });
+    const count = (index: string, side: string, after: number) =>
+      (
+        f.db
+          .prepare(
+            `SELECT COUNT(*) AS total FROM session_links INDEXED BY ${index}
+              WHERE ${side} = ? AND removed_at IS NULL AND walk_seq > ?`,
+          )
+          .get(f.hub, after) as { total: number }
+      ).total;
+    for (const after of [0, 20]) {
+      const rows = f.db.prepare(LINK_CANDIDATES_SQL).all(f.hub, after, f.hub, after) as unknown as LinkCandidate[];
+      expect(rows.length).toBe(
+        count("idx_session_links_from_walk", "session_id", after) +
+          count("idx_session_links_to_walk", "related_session_id", after),
+      );
+      expect(rows.map((row) => row.walk_seq)).toEqual(rows.map((row) => row.walk_seq).sort((a, b) => a - b));
+    }
+  });
+
+  it("searches the two live-link indexes and sorts nothing, before and after ANALYZE", () => {
+    const f = seeded(Array<Kind>(200).fill("live"));
+    for (const analyzed of [false, true]) {
+      if (analyzed) f.db.exec("ANALYZE");
+      const plan = (
+        f.db.prepare(`EXPLAIN QUERY PLAN ${LINK_CANDIDATES_SQL}`).all(f.hub, 0, f.hub, 0) as Array<{ detail: string }>
+      ).map((step) => step.detail);
+      expect(
+        plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_from_walk/.test(step)),
+        plan.join("; "),
+      ).toHaveLength(1);
+      expect(
+        plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_to_walk/.test(step)),
+        plan.join("; "),
+      ).toHaveLength(1);
+      expect(plan.join("; ")).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});
+
+describe("readBounded", () => {
+  const rows = (values: number[]) => values.map((walk_seq) => ({ walk_seq }))[Symbol.iterator]();
+
+  it("draws every stream of a request from one meter", () => {
+    const meter = { remaining: 5 };
+    const accept = () => undefined;
+    const first = readBounded(rows([1, 2, 3]), { accept, limit: 10, meter });
+    const second = readBounded(rows([4, 5, 6, 7]), { accept, limit: 10, meter });
+    expect(first).toEqual({ items: [], lastDecided: 3, ended: true });
+    expect(second).toEqual({ items: [], lastDecided: 5, ended: false });
+    expect(meter.remaining).toBe(0);
+    expect(readBounded(rows([8]), { accept, limit: 10, meter })).toEqual({
+      items: [],
+      lastDecided: undefined,
+      ended: false,
+    });
+  });
+});

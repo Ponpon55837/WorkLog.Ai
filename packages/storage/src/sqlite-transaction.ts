@@ -44,8 +44,12 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   return result;
 }
 
+/**
+ * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
+ * transaction already open on this connection it runs in that one.
+ */
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
-  if (immediateTransactions.has(db)) return operation();
+  if (db.isTransaction) return operation();
   db.exec("BEGIN");
   try {
     const result = operation();

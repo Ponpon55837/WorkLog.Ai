@@ -67,7 +67,9 @@ describe("a Session's links as an embedded page", () => {
   it("pages every live link of a tracked project once, in walk_seq order", () => {
     const f = seeded();
     const { links, pages } = walk(f, f.hub, 40);
-    expect(pages).toBe(1 + Math.ceil((f.live.length - 50) / 40));
+    // Each page decides `limit` live links; the paused project's link is decided and not listed.
+    expect(pages).toBe(1 + Math.ceil((f.live.length + 1 - 50) / 40));
+    expect(new Set(links.map((link) => link.sessionId)).size).toBe(links.length);
     expect(links.map((link) => link.sessionId).sort()).toEqual([...f.live].sort());
     const made = new Map(
       (
@@ -85,24 +87,23 @@ describe("a Session's links as an embedded page", () => {
     expect(links.filter((link) => link.relation === "continued_by")).toHaveLength(f.live.length - 3);
   });
 
-  it("reads a page of links, not every link, through the two live-link indexes in order", () => {
+  it("reads a page of links, not every link, through the two live-link indexes in one statement", () => {
     const f = seeded();
     const read = withReadProbe(f.db, () => f.store.getSessionDetail(f.hub));
-    expect(read.value!.links.items).toHaveLength(50);
+    // The first 50 links decided hold the paused project's link, which is not listed: the budget ends the page.
+    expect(read.value!.links.items).toHaveLength(49);
+    expect(read.value!.links.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
     const linkReads = [...read.totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
-    expect(linkReads).toHaveLength(2);
-    // The lazy merge: the page, its look-ahead row and one head row per direction.
-    const linkRows = linkReads.reduce((sum, [, totals]) => sum + totals.rows, 0);
-    expect(linkRows).toBeLessThanOrEqual(50 + 1 + 2);
-    for (const [sql, totals] of linkReads) {
-      expect(totals.unboundedSteps, sql).toEqual([]);
-      const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x", 51) as Array<{ detail: string }>)
-        .map((step) => step.detail)
-        .join("; ");
-      expect(plan).toMatch(/SEARCH l USING INDEX idx_session_links_(from|to)_walk/);
-      expect(plan).not.toMatch(/TEMP B-TREE/);
-    }
+    expect(linkReads).toHaveLength(1);
+    const [sql, totals] = linkReads[0]!;
+    // The 50 links decided and the one read to tell the end.
+    expect(totals).toMatchObject({ executions: 1, rows: 51 });
     expect(read.totals.unbounded).toEqual([]);
+    const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x", 0, "x", 0) as Array<{ detail: string }>).map(
+      (step) => step.detail,
+    );
+    expect(plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk/.test(step))).toHaveLength(2);
+    expect(plan.join("; ")).not.toMatch(/TEMP B-TREE/);
   });
 
   it("continues through the Agent read and refuses a cursor of another Session", () => {

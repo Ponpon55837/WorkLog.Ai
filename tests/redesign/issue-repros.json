@@ -160,9 +160,8 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
     "branchOnly": true,
-    "file": "tests/redesign/open/review-mf1-link-candidates.test.ts",
+    "file": "tests/redesign/fixed/review-mf1-link-candidates.test.ts",
     "name": "review MF1: a one-link page checks a bounded number of candidates"
   },
   {

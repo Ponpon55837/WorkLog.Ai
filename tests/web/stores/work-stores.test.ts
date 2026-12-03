@@ -303,3 +303,52 @@ describe("work data stores", () => {
     expect(toastMocks.showToast).toHaveBeenLastCalledWith(t("format.theRequestedDataWasNot"), "danger");
   });
 });
+
+describe("a Session's links pages", () => {
+  it("follows pages that come back empty with a cursor, so one load shows links or reaches the end", async () => {
+    const link = (sessionId: string) => ({
+      sessionId,
+      title: sessionId,
+      completedAt: "2031-03-01T00:00:00.000Z",
+      relation: "related",
+    });
+    harness.setResponder((input) => {
+      if (input.url.pathname === "/api/sessions/hub")
+        return {
+          session: { id: "hub", title: "Hub" },
+          links: {
+            items: [link("first")],
+            completeness: { state: "partial", reason: "page_limit", nextCursor: "c1" },
+          },
+        };
+      if (input.url.pathname !== "/api/sessions/hub/links") return workResponder(input);
+      const cursor = input.url.searchParams.get("cursor");
+      const page = (items: unknown[], next?: string) => ({
+        outcome: "session_links_page",
+        sessionId: "hub",
+        items,
+        completeness: next ? { state: "partial", reason: "work_budget", nextCursor: next } : { state: "complete" },
+      });
+      if (cursor === "c1") return page([], "c2");
+      if (cursor === "c2") return page([], "c3");
+      if (cursor === "c3")
+        return {
+          ...page([link("second")], "c4"),
+          completeness: { state: "partial", reason: "page_limit", nextCursor: "c4" },
+        };
+      return page([]);
+    });
+    const store = useSessionsStore();
+    await store.openSessionDetail("hub");
+    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+
+    await store.loadMoreLinks();
+    expect(store.selectedLinks.map((item) => item.sessionId)).toEqual(["first", "second"]);
+    expect(harness.count("/api/sessions/hub/links")).toBe(3);
+    expect(store.linksHaveMore).toBe(true);
+
+    await store.loadMoreLinks();
+    expect(store.linksHaveMore).toBe(false);
+    expect(harness.count("/api/sessions/hub/links")).toBe(4);
+  });
+});

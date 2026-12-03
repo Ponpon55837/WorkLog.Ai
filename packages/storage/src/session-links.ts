@@ -1,72 +1,77 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Page, SessionLinkRecord, SessionLinkRelation } from "@work-intelligence/core";
-import { runKeysetMerged, type KeysetRefusal } from "./query/keyset.js";
+import { COMPLETE, type Page, type SessionLinkDirection, type SessionLinkRecord } from "@work-intelligence/core";
+import {
+  clampLimit,
+  cursorForRow,
+  readDatabaseId,
+  readKeysetCursor,
+  type KeysetFilter,
+  type KeysetRefusal,
+} from "./query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
-import { inReadSnapshot } from "./query/read-snapshot.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
-interface LinkRow {
-  walk_seq: number;
-  relation: SessionLinkRelation;
-  other_id: string;
-  title: string;
-  completed_at: string;
-  voided_at: string | null;
-  project_name: string | null;
+/**
+ * The read mode of a Session's links page, named in the cursor's filter so a cursor of one eligibility rule cannot
+ * continue another (`other_query`): a link to a Session of a tracked project is listed, a voided one flagged.
+ */
+const DETAIL_MODE = "detail";
+
+function relationSeenFrom(row: LinkCandidate): SessionLinkDirection {
+  if (row.direction === 0) return row.relation;
+  return row.relation === "related" ? "related" : "continued_by";
+}
+
+function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
+  if (row.project_status !== "tracked" || row.other_id === null) return undefined;
+  return {
+    sessionId: row.other_id,
+    title: row.title!,
+    ...(row.project_name ? { projectName: row.project_name } : {}),
+    completedAt: row.completed_at!,
+    relation: relationSeenFrom(row),
+    ...(row.voided_at ? { voided: true } : {}),
+  };
 }
 
 /**
- * The two directions of a Session's links, each read through its own partial index on (side, walk_seq) of the live
- * links: links this Session made (it is `session_id`) and links made to it (it is `related_session_id`).
- */
-const DIRECTIONS = [
-  { side: "session_id", other: "related_session_id", direction: (relation: SessionLinkRelation) => relation },
-  {
-    side: "related_session_id",
-    other: "session_id",
-    direction: (relation: SessionLinkRelation) => (relation === "related" ? "related" : "continued_by"),
-  },
-] as const;
-
-/**
  * One page of a Session's live links to Sessions of tracked projects, in `walk_seq` order (arrival order on this
- * computer; recorded creation order for links from before 1.8). Each direction is an index-ordered stream and the two are
- * merged lazily (`runKeysetMerged`) on that one integer, so a page reads O(page + 2) links however many Sessions link to
- * this one; the other Session and its project are primary-key seeks per link read. The page is one read snapshot.
+ * computer; recorded creation order for links from before 1.8), read by `readBounded` from the one candidate statement.
+ * The page decides at most `limit` links (its work budget is its limit) and reads one more to tell the end, so it reads
+ * at most `limit + 1` links however many link to this Session, eligible or not. With many links to untracked projects
+ * it can hold fewer than `limit` links, or none, and carries a `work_budget` cursor: the walk continues from the last
+ * link it decided. The page is one read transaction.
  */
 export function readSessionLinks(
   db: DatabaseSync,
   sessionId: string,
   request: { cursor?: string; limit?: number } = {},
 ): Page<SessionLinkRecord> | KeysetRefusal {
-  const page = inReadSnapshot(db, () =>
-    runKeysetMerged(
-      db,
-      SESSION_LINKS_BY_WALK,
-      { ...request, filter: { sessionId } },
-      DIRECTIONS.map((direction, index) => ({ ...direction, index })),
-      (plan, { side, other, index }) => ({
-        sql: `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.title, s.completed_at,
-                   s.voided_at, p.name AS project_name
-            FROM session_links l
-            JOIN sessions s ON s.id = l.${other}
-            JOIN projects p ON p.id = s.project_id
-            WHERE l.${side} = ? AND ${LIVE_LINK_SQL("l")} AND p.status = 'tracked' ${plan.whereSql}
-            ${plan.orderBySql} LIMIT ?`,
-        parameters: [sessionId, ...plan.whereParameters],
-      }),
-    ),
-  );
-  if ("outcome" in page) return page;
-  return {
-    items: (page.items as Array<LinkRow & { direction: 0 | 1 }>).map((row) => ({
-      sessionId: row.other_id,
-      title: row.title,
-      ...(row.project_name ? { projectName: row.project_name } : {}),
-      completedAt: row.completed_at,
-      relation: DIRECTIONS[row.direction].direction(row.relation),
-      ...(row.voided_at ? { voided: true } : {}),
-    })),
-    completeness: page.completeness,
-  };
+  return runReadTransaction(db, () => {
+    const scope = { databaseId: readDatabaseId(db) };
+    const filter: KeysetFilter = { sessionId, mode: DETAIL_MODE };
+    let after = 0;
+    if (request.cursor !== undefined) {
+      const values = readKeysetCursor(SESSION_LINKS_BY_WALK, request.cursor, filter, scope);
+      if ("outcome" in values) return values;
+      after = values[0] as number;
+    }
+    const limit = clampLimit(SESSION_LINKS_BY_WALK, request.limit);
+    const read = readBounded(linkCandidates(db, sessionId, after), {
+      accept: detailItem,
+      limit,
+      meter: { remaining: limit },
+    });
+    if (read.ended) return { items: read.items, completeness: COMPLETE };
+    const position = { walk_seq: read.lastDecided ?? after };
+    return {
+      items: read.items,
+      completeness: {
+        state: "partial",
+        reason: read.items.length === limit ? "page_limit" : "work_budget",
+        nextCursor: cursorForRow(SESSION_LINKS_BY_WALK, position, filter, scope),
+      },
+    };
+  });
 }
