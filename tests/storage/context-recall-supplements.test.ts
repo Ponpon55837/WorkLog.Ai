@@ -317,6 +317,54 @@ describe("task-aware context supplements", () => {
     expect(expectedSessionIds).toContain(omittedDirect.id);
   });
 
+  it("counts a cut supplement read's partial completeness in the fit, so a context at its limit still fits", () => {
+    const { root, store } = createTrackedProject();
+    const source = finalizeSession(
+      store,
+      root,
+      "f5a-source",
+      "Quartz relay alignment calibration task",
+      `The quartz relay alignment calibration task passed. ${LONG_DECISION}`,
+      { decisions: [LONG_DECISION, LONG_DECISION], completedAt: "2030-01-07T00:00:00.000Z" },
+    );
+    // Voided parents ahead of every live link: the parents read is cut, and the context says so.
+    for (let index = 0; index < 40; index += 1) {
+      const voided = finalizeSession(store, root, `f5a-voided-${index}`, `Withdrawn ${index}`, "Withdrawn.");
+      store.linkSessions({ sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true });
+      store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "test" });
+    }
+    // Enough long hits that the context is trimmed to its limit.
+    for (let index = 0; index < 6; index += 1) {
+      finalizeSession(
+        store,
+        root,
+        `f5a-filler-${index}`,
+        `Quartz relay alignment calibration check ${index} ${LONG_TITLE}`,
+        `The quartz relay alignment calibration check ${index} passed. ${LONG_DECISION}`,
+        { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `2030-01-0${index + 1}T00:00:00.000Z` },
+      );
+      recordKnowledge(
+        store,
+        root,
+        `f5a-knowledge-${index}`,
+        `Pattern: quartz relay alignment calibration ${index} ${LONG_TITLE.repeat(2)}`,
+        `The quartz relay alignment calibration pattern ${index}. ${LONG_DECISION.repeat(2)}`,
+      );
+    }
+    const context = contextFor(store, root, "quartz relay alignment calibration");
+    expect(context.relevant!.sessions.map((hit) => hit.id)).toContain(source.id);
+    expect(context.omitted?.length ?? 0).toBeGreaterThan(0);
+    expect(context.completeness).toMatchObject({
+      state: "partial",
+      reason: "work_budget",
+      unresumable: { window: "context.supplementLinks" },
+    });
+    const length = JSON.stringify(context).length;
+    expect(length).toBeLessThanOrEqual(9_800);
+    // At the limit: what was trimmed would not have fitted beside the marker.
+    expect(length).toBeGreaterThan(9_800 - 1_000);
+  });
+
   it("does not duplicate a Session already present in the direct relevant list", () => {
     const { root, store } = createTrackedProject();
     const related = finalizeSession(
