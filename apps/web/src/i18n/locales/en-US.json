@@ -643,6 +643,8 @@
     "overturnedKnowledgeUnchanged": "Overturned. The item is back in your pending list. The Knowledge the Agent created is no longer active and was left as it is.",
     "overturnedKnowledgeMissing": "Overturned. The item is back in your pending list. The Knowledge the Agent created no longer exists.",
     "overturnNotFound": "This item was not found.",
+    "overturnedEarlierVerdictStands": "Overturned. The Agent's earlier verdict on this Knowledge stands again and is listed in its place; you can overturn it too.",
+    "overturnRecordChanged": "This item changed after the list was loaded, so nothing was overturned. The list now shows its current state.",
     "overturnNotAgentReviewed": "The Agent did not process this item, so it cannot be overturned.",
     "couldNotOverturn": "Could not overturn this decision.",
     "pageLimitNearTitle": "This page is close to its limit",

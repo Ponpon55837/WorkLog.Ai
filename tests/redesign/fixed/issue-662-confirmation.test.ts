@@ -61,11 +61,17 @@ describe("#662 confirmation", () => {
     b.store.updateProject(shared.id, { status: "tracked" });
 
     tick();
+    // The verdict as the person saw it listed; its tokens are the reversal's expected state where it takes one.
+    const seen = a.store.listAgentReviewedKnowledge({ projectRoot: shared.root }) as unknown as {
+      items: Array<{ requestId: string; knowledgeRevision?: string }>;
+    };
     const overturned = a.store.overturnAgentReview({
       projectRoot: shared.root,
       itemKind: "knowledge",
       itemId: knowledgeId,
-    });
+      expectedRequestId: seen.items[0]?.requestId,
+      expectedKnowledgeRevision: seen.items[0]?.knowledgeRevision,
+    } as never);
     expect(overturned).toMatchObject({ reviewedKnowledge: { action: "confirmation_withdrawn" } });
 
     tick();

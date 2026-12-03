@@ -17,7 +17,14 @@ interface ReviewResult {
   requestId?: string;
 }
 
-const CONFLICT_REASONS = new Set(["idempotency_conflict", "request_not_open", "request_closed", "not_agent_reviewed"]);
+const CONFLICT_REASONS = new Set([
+  "idempotency_conflict",
+  "request_not_open",
+  "request_closed",
+  "not_agent_reviewed",
+  "decision_changed",
+  "knowledge_changed",
+]);
 const QUIET_OUTCOMES = new Set(["skipped", "agent_review_not_needed", "not_found"]);
 
 function sendResult(response: ServerResponse, result: ReviewResult, successStatus: number): void {

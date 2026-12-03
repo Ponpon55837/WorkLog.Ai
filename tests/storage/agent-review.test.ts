@@ -10,6 +10,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -839,7 +840,7 @@ describe("Overturning Agent verdicts", () => {
     const request = openReview(fixture);
     submitted(fixture, request.id, [decisionVerdict(decisionIds[0]!, "reject")], "submit-1", true);
 
-    const overturned = fixture.store.overturnAgentReview({
+    const overturned = overturnAsListed(fixture.store, fixture.db, {
       projectRoot: fixture.root,
       itemKind: "decision",
       itemId: decisionIds[0]!,
@@ -880,7 +881,11 @@ describe("Overturning Agent verdicts", () => {
     const knowledgeId = result.results[0]!.knowledgeId!;
 
     expect(
-      fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "candidate", itemId: candidateId }),
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "candidate",
+        itemId: candidateId,
+      }),
     ).toMatchObject({
       outcome: "agent_review_overturned",
       candidate: { id: candidateId, status: "proposed" },
@@ -901,7 +906,11 @@ describe("Overturning Agent verdicts", () => {
     fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, title: "Alpha, edited by a person" });
 
     expect(
-      fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "decision", itemId: decisionIds[0]! }),
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "decision",
+        itemId: decisionIds[0]!,
+      }),
     ).toMatchObject({ knowledge: { id: knowledgeId, action: "archived", status: "archived" } });
     expect(fixture.db.prepare("SELECT title, status FROM knowledge WHERE id = ?").get(knowledgeId)).toEqual({
       title: "Alpha, edited by a person",
@@ -919,7 +928,11 @@ describe("Overturning Agent verdicts", () => {
     fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, status: "archived" });
 
     expect(
-      fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "decision", itemId: decisionIds[0]! }),
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "decision",
+        itemId: decisionIds[0]!,
+      }),
     ).toMatchObject({
       outcome: "agent_review_overturned",
       decision: { reviewStatus: "pending" },
@@ -938,7 +951,7 @@ describe("Overturning Agent verdicts", () => {
     fixture.db.prepare("DELETE FROM knowledge WHERE id = ?").run(knowledgeId);
     fixture.db.exec("PRAGMA foreign_keys = ON");
 
-    const result = fixture.store.overturnAgentReview({
+    const result = overturnAsListed(fixture.store, fixture.db, {
       projectRoot: fixture.root,
       itemKind: "decision",
       itemId: decisionIds[0]!,
@@ -961,7 +974,11 @@ describe("Overturning Agent verdicts", () => {
       fixture.store.setKnowledgeConvention({ projectRoot: fixture.root, knowledgeId, confirmed: true }),
     ).toMatchObject({ outcome: "knowledge_updated" });
 
-    fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "decision", itemId: decisionIds[0]! });
+    overturnAsListed(fixture.store, fixture.db, {
+      projectRoot: fixture.root,
+      itemKind: "decision",
+      itemId: decisionIds[0]!,
+    });
     const row = fixture.db
       .prepare(
         "SELECT status, convention_confirmed_at AS flag, convention_withdrawal_json AS withdrawal FROM knowledge WHERE id = ?",
@@ -976,7 +993,7 @@ describe("Overturning Agent verdicts", () => {
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
     submitted(fixture, request.id, [decisionVerdict(decisionIds[0]!, "confirm")]);
-    const result = fixture.store.overturnAgentReview({
+    const result = overturnAsListed(fixture.store, fixture.db, {
       projectRoot: fixture.root,
       itemKind: "decision",
       itemId: decisionIds[0]!,
@@ -994,10 +1011,18 @@ describe("Overturning Agent verdicts", () => {
       reviewStatus: "confirmed",
     });
     expect(
-      fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "decision", itemId: decisionIds[0]! }),
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "decision",
+        itemId: decisionIds[0]!,
+      }),
     ).toEqual({ outcome: "rejected", reason: "not_agent_reviewed" });
     expect(
-      fixture.store.overturnAgentReview({ projectRoot: fixture.root, itemKind: "candidate", itemId: "missing" }),
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "candidate",
+        itemId: "missing",
+      }),
     ).toMatchObject({ outcome: "not_found" });
   });
 });

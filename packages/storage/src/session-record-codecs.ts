@@ -88,6 +88,8 @@ export type KnowledgeRow = {
   review_json?: string | null;
   convention_confirmed_at?: string | null;
   convention_withdrawal_json?: string | null;
+  /** The local write stamp (migration 53); present where the row was read with `k.*`. */
+  change_seq?: number;
 };
 
 export type KnowledgeAuditRow = {

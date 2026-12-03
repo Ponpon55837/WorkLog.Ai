@@ -199,7 +199,12 @@ describe("agent review store", () => {
     const decisions = useSessionDecisionsStore();
     decisions.setListActive(true, "/work/orchard");
     await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBe(1));
-    const result = await store.overturn({ projectRoot: "/work/orchard", itemKind: "decision", itemId: "d1" });
+    const result = await store.overturn({
+      projectRoot: "/work/orchard",
+      itemKind: "decision",
+      itemId: "d1",
+      expectedRequestId: "r1",
+    });
     expect(result.outcome).toBe("agent_review_overturned");
     expect(harness.count("/api/session-decisions/d1/overturn", "POST")).toBe(1);
     await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBeGreaterThan(1));
@@ -280,7 +285,13 @@ describe("agent review store", () => {
     harness.setResponder((input) =>
       input.method === "POST" ? { outcome: "agent_review_overturned", itemKind: "knowledge" } : responder(input),
     );
-    await store.overturn({ projectRoot: "/work/orchard", itemKind: "knowledge", itemId: "k1" });
+    await store.overturn({
+      projectRoot: "/work/orchard",
+      itemKind: "knowledge",
+      itemId: "k1",
+      expectedRequestId: "r1",
+      expectedKnowledgeRevision: "5",
+    });
     expect(harness.count("/api/knowledge/k1/overturn", "POST")).toBe(1);
     await vi.waitFor(() => expect(harness.count("/api/agent-review-knowledge")).toBeGreaterThan(1));
   });

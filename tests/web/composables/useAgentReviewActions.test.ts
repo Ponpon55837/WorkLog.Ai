@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAgentReviewActions } from "../../../apps/web/src/composables/useAgentReviewActions.js";
+import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+
+const showToast = vi.hoisted(() => vi.fn());
+
+vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast }) }));
+
+let harness: ReturnType<typeof createStoreHarness>;
+
+function overturnCalls() {
+  return harness.calls.filter((call) => call.url.pathname.endsWith("/overturn"));
+}
+
+async function overturnConfirmed(run: Promise<void>): Promise<void> {
+  await vi.waitFor(() => expect(useConfirmStore().pending).not.toBeNull());
+  useConfirmStore().settle(true);
+  await run;
+}
+
+beforeEach(async () => {
+  showToast.mockClear();
+  await loadCatalog("en-US");
+  locale.value = "en-US";
+});
+afterEach(async () => harness.cleanup());
+
+describe("useAgentReviewActions overturn", () => {
+  it("sends the listed verdict's tokens and says when an earlier verdict stands again", async () => {
+    harness = createStoreHarness(({ url }) =>
+      url.pathname.endsWith("/overturn")
+        ? {
+            outcome: "agent_review_overturned",
+            itemKind: "knowledge",
+            standing: { requestId: "r1", verdict: "confirm", decidedAt: "2030-01-01T00:00:00.000Z" },
+          }
+        : {},
+    );
+    const { overturn } = useAgentReviewActions();
+    await overturnConfirmed(
+      overturn("knowledge", "k1", "/work/orchard", { requestId: "r2", knowledgeRevision: "17" }, "archive"),
+    );
+    expect(overturnCalls().map((call) => call.body)).toEqual([
+      { projectRoot: "/work/orchard", expectedRequestId: "r2", expectedKnowledgeRevision: "17" },
+    ]);
+    expect(showToast).toHaveBeenCalledWith(t("knowledge.overturnedEarlierVerdictStands"));
+  });
+
+  it.each(["decision_changed", "knowledge_changed"])(
+    "reloads the lists and says the record changed on a %s conflict",
+    async (reason) => {
+      harness = createStoreHarness(({ url }) =>
+        url.pathname.endsWith("/overturn")
+          ? jsonResponse(
+              { error: "Agent review request could not be applied.", code: "conflict", details: { reason } },
+              409,
+            )
+          : {},
+      );
+      const { overturn } = useAgentReviewActions();
+      await overturnConfirmed(overturn("decision", "d1", "/work/orchard", { requestId: "r1" }));
+      expect(showToast).toHaveBeenCalledWith(t("knowledge.overturnRecordChanged"), "danger");
+    },
+  );
+
+  it("keeps the not-Agent-reviewed message for other conflicts", async () => {
+    harness = createStoreHarness(({ url }) =>
+      url.pathname.endsWith("/overturn")
+        ? jsonResponse(
+            {
+              error: "Agent review request could not be applied.",
+              code: "conflict",
+              details: { reason: "not_agent_reviewed" },
+            },
+            409,
+          )
+        : {},
+    );
+    const { overturn } = useAgentReviewActions();
+    await overturnConfirmed(overturn("candidate", "c1", "/work/orchard", { requestId: "r1" }));
+    expect(showToast).toHaveBeenCalledWith(t("knowledge.overturnNotAgentReviewed"), "danger");
+  });
+
+  it("sends nothing for a verdict listed without its request", async () => {
+    harness = createStoreHarness(() => ({}));
+    const { overturn } = useAgentReviewActions();
+    await overturn("decision", "d1", "/work/orchard", { requestId: undefined });
+    expect(overturnCalls()).toEqual([]);
+    expect(showToast).toHaveBeenCalledWith(t("knowledge.couldNotFindTheTracked"), "danger");
+  });
+});

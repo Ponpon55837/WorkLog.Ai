@@ -643,6 +643,8 @@
     "overturnedKnowledgeUnchanged": "已推翻，項目回到待確認清單。Agent 建立的 Knowledge 已不是使用中，維持原狀。",
     "overturnedKnowledgeMissing": "已推翻，項目回到待確認清單。Agent 建立的 Knowledge 已不存在。",
     "overturnNotFound": "找不到這個項目。",
+    "overturnedEarlierVerdictStands": "已推翻。Agent 先前對這筆 Knowledge 的判斷恢復生效，並列在原處；也可以再推翻它。",
+    "overturnRecordChanged": "清單載入後這個項目已經變更，所以沒有推翻任何判斷。清單已更新為目前狀態。",
     "overturnNotAgentReviewed": "這個項目不是由 Agent 處理的，無法推翻。",
     "couldNotOverturn": "無法推翻這項處理。",
     "pageLimitNearTitle": "這一頁快到上限了",

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentReviewedKnowledge, Completeness } from "@work-intelligence/core";
+import { effectiveDecisionIdSql } from "./agent-decision-order.js";
 import { readDatabaseId, runKeysetMerged, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 
 type ReviewedKnowledgeRow = {
@@ -13,16 +14,12 @@ type ReviewedKnowledgeRow = {
 };
 
 /**
- * A standing verdict: the newest applied, not overturned Agent verdict on a Knowledge item that still exists in its
- * project. "Newest" compares `(decided_at, id)`, the list's own key, so the row that stands is the row the list shows.
+ * A standing verdict: the effective Agent decision (`agent-decision-order.ts`) on a Knowledge item that still exists in
+ * its project. The list, its count and the reversal all name the same row.
  */
 const STANDING_SQL = `i.project_id = ? AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL
   AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = i.item_id AND k.project_id = i.project_id)
-  AND NOT EXISTS (
-    SELECT 1 FROM agent_review_request_items later
-    WHERE later.project_id = i.project_id AND later.item_kind = 'knowledge' AND later.item_id = i.item_id
-      AND later.outcome = 'applied' AND later.overturned_at IS NULL
-      AND (later.decided_at > i.decided_at OR (later.decided_at = i.decided_at AND later.id > i.id)))`;
+  AND i.id = ${effectiveDecisionIdSql("i.project_id", "i.item_kind", "i.item_id")}`;
 
 /**
  * Standing verdicts, latest first. A display key, not a walk key: an overturn removes a row and a later verdict on the

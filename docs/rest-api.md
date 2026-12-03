@@ -239,19 +239,20 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET | `/api/agent-review-requests` | `projectId?`、`status?`（pending／processing／completed／failed／cancelled）、`page?`、`pageSize?`（1–20，預設 5）；已完成的請求附 `knowledgePages`：`{slug,title,reasons,state}`，清單在請求完成時存下，`state` 讀取時計算（`pending` 仍在更新佇列、`updated` 完成後存過新版本、`checked` 曾排入佇列後離開佇列且沒有新版本、`unchanged` 其餘） |
 | GET | `/api/agent-review-pending` | 無參數；每個 tracked 專案目前待處理的項目數：`projects: [{projectId,projectName,decisionCount,candidateCount,knowledgeCount}]`，沒有待處理項目的專案不列出；數量與新請求的快照一致（最多 500 筆） |
 | POST | `/api/agent-review-requests/:requestId/cancel` | JSON `{}`；已處理的結果保留，未處理的項目回到使用者的待確認清單 |
-| POST | `/api/session-decisions/:decisionId/overturn` | JSON `{projectRoot}`；只接受 Agent 處理過的決策 |
-| POST | `/api/knowledge/candidates/:candidateId/overturn` | JSON `{projectRoot}`；只接受 Agent 處理過的候選 |
+| POST | `/api/session-decisions/:decisionId/overturn` | JSON `{projectRoot,expectedRequestId}`；只接受 Agent 處理過的決策；`expectedRequestId` 是清單上該決策的 `reviewRequestId` |
+| POST | `/api/knowledge/candidates/:candidateId/overturn` | JSON `{projectRoot,expectedRequestId}`；只接受 Agent 處理過的候選；`expectedRequestId` 是清單上該候選的 `reviewRequestId` |
 | GET | `/api/agent-review-knowledge` | `projectRoot?`、`limit?`（1–200，預設 50）、`cursor?`；Agent 處理過、結果仍有效的 Knowledge，依處理時間新到舊、同時間時 id 大者在前（1.8.0 起以游標分頁，之前最多 200 筆） |
-| POST | `/api/knowledge/:knowledgeId/overturn` | JSON `{projectRoot}`；只接受 Agent 處理過的 Knowledge |
+| POST | `/api/knowledge/:knowledgeId/overturn` | JSON `{projectRoot,expectedRequestId,expectedKnowledgeRevision}`；只接受 Agent 處理過的 Knowledge；兩個值取自 `GET /api/agent-review-knowledge` 該筆的 `requestId` 與 `knowledgeRevision` |
 
 - 每個專案同時只有一個開放（pending、processing 或 failed）的請求。建立成功為 201；專案已有開放請求或相同 key 重試時回傳原請求並帶 `duplicate: true`。專案沒有待處理項目回 200 `agent_review_not_needed`，專案不是 tracked 回 200 `skipped`。
 - 回應的請求含 `itemCount`、`omittedCount`（超過 500 筆上限、未納入快照者）、`decisionCount`、`candidateCount`、`knowledgeCount`、`appliedCount`、`skippedCount`、`openCount`，以及 failed 時的 `failureReason`。
 - `GET /api/session-decisions` 的 `status` 另接受 `agent_reviewed`；`GET /api/knowledge/candidates` 另接受 `reviewedBy=agent`（搭配 `status=accepted` 或 `rejected`）。處理過的項目帶 `reviewedBy`、`reviewReason`、`reviewRequestId`，理由是 Agent 提供的未信任文字。
-- `GET /api/agent-review-knowledge` 回 `outcome: "agent_reviewed_knowledge"`、`items`、`completeness`（還有下一頁時 `nextCursor`），第一頁另帶 `total`（範圍內結果仍有效的筆數，不受分頁影響；帶 cursor 的呼叫只回傳清單）；cursor 綁定專案範圍，換範圍或亂寫的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`。每筆含目前的 `knowledge`、Agent 的 `verdict`（`confirm`、`archive` 或 `supersede`）、`reason`（未信任文字）、`reviewedAt`、`requestId`，supersede 另帶 `successor`。專案不是 tracked 回 200 `skipped`；`projectRoot` 為空字串時視同未提供，列出全部專案；超過長度上限回 400 `invalid_input`。
+- `GET /api/agent-review-knowledge` 回 `outcome: "agent_reviewed_knowledge"`、`items`、`completeness`（還有下一頁時 `nextCursor`），第一頁另帶 `total`（範圍內結果仍有效的筆數，不受分頁影響；帶 cursor 的呼叫只回傳清單）；cursor 綁定專案範圍，換範圍或亂寫的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`。每筆含目前的 `knowledge`、Agent 的 `verdict`（`confirm`、`archive` 或 `supersede`）、`reason`（未信任文字）、`reviewedAt`、`requestId`、`knowledgeRevision`（這筆 Knowledge 最後一次寫入的不透明標記，任何寫入都會改變它，只在同一個資料庫內有意義），supersede 另帶 `successor`。同一筆 Knowledge 有多個 Agent 結果時只列目前有效的一個：依處理時間、同一毫秒內依本機處理順序、最後依 id 取最新且未推翻的一筆。專案不是 tracked 回 200 `skipped`；`projectRoot` 為空字串時視同未提供，列出全部專案；超過長度上限回 400 `invalid_input`。
 - Knowledge 推翻回 `outcome: "agent_review_overturned"` 與 `reviewedKnowledge`，其 `action` 為 `confirmation_withdrawn`（撤回確認，還原確認前的 lastConfirmedAt 與疑慮標記）、`restored`（封存的 Knowledge 回到 active）或 `unchanged`（Knowledge 在 Agent 處理後又被改過）。supersede 的推翻會封存 Agent 建立的新 Knowledge、還原舊的，新 Knowledge 的結果在 `knowledge.action`。推翻後該 Knowledge 不再進入之後的審查請求。
 - `POST /api/knowledge/:knowledgeId/overturn` 與 `/api/knowledge/candidates/:candidateId/overturn` 路徑段數不同，不會互相比對。
 - 候選與決策的推翻把項目送回待確認，並在 Agent 建立的 Knowledge 仍為 active 時封存它。回應 `outcome: "agent_review_overturned"`，`knowledge.action` 為 `archived`、`unchanged` 或 `missing`。項目不是 Agent 處理的回 409 `conflict`（details.reason 為 `not_agent_reviewed`）。
-- 狀態碼：request_not_open、request_closed、idempotency_conflict、not_agent_reviewed 為 409 `conflict`；格式不合格為 400 `invalid_input`；policy skipped、not_needed、not_found 為 200。未知例外固定 500 `internal_error`。
+- 推翻只撤銷清單上看到的那一個 Agent 結果，並在寫入交易內核對：該結果已推翻時回同樣的成功並帶 `duplicate: true`，不寫入；目前有效的是另一個結果時回 409 `conflict`（details.reason 為 `decision_changed`，`requestId` 是目前有效結果的請求）；Knowledge 在清單讀取後被寫入過（人工編輯、匯入、永久刪除來源 Session 等）回 409 `conflict`（details.reason 為 `knowledge_changed`）。兩種衝突都不寫入，請重新讀取清單。推翻成功時，同一項目若還有較早的 Agent 結果，它恢復有效並出現在清單上，回應的 `standing` 列出它（`requestId`、`verdict`、`decidedAt`），可再推翻。Knowledge 推翻缺 `expectedKnowledgeRevision` 回 400 `invalid_input`。
+- 狀態碼：request_not_open、request_closed、idempotency_conflict、not_agent_reviewed、decision_changed、knowledge_changed 為 409 `conflict`；格式不合格為 400 `invalid_input`；policy skipped、not_needed、not_found 為 200。未知例外固定 500 `internal_error`。
 
 pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：finalize 完成／取代與來源 nextSteps 編輯不能直接結案。Web 逐筆／批次人工操作仍可使用；若改動來源或項目，原建議會由版本核對判為過期。取消或完成整理請求後恢復正常 Agent 收尾結案。
 

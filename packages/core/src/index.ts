@@ -3500,7 +3500,15 @@ export interface AgentReviewContext {
 }
 
 export type AgentReviewRejectedReason =
-  "idempotency_conflict" | "request_not_open" | "request_closed" | "not_agent_reviewed" | "context_too_large";
+  | "idempotency_conflict"
+  | "request_not_open"
+  | "request_closed"
+  | "not_agent_reviewed"
+  | "context_too_large"
+  /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
+  | "decision_changed"
+  /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
+  | "knowledge_changed";
 
 export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
 
@@ -3576,10 +3584,19 @@ export type SubmitAgentReviewVerdictsResult =
 export type CancelAgentReviewRequestResult =
   { outcome: "agent_review_request_cancelled"; request: AgentReviewRequest; duplicate: boolean } | AgentReviewFailure;
 
+/**
+ * Reverses the one Agent decision a person saw: the item's effective decision, named by the request it was made in
+ * (`requestId` of an Agent-reviewed Knowledge row, `reviewRequestId` of a decision or candidate; an item is in a request
+ * once). A Knowledge overturn also names the revision it saw (`knowledgeRevision` of the row). Reversing a decision
+ * that was already reversed answers the same success with `duplicate: true` and writes nothing.
+ */
 export interface OverturnAgentReviewInput {
   projectRoot: string;
   itemKind: AgentReviewItemKind;
   itemId: string;
+  expectedRequestId: string;
+  /** Required for Knowledge: the `knowledgeRevision` the person saw. */
+  expectedKnowledgeRevision?: string;
 }
 
 export type OverturnAgentReviewResult =
@@ -3597,6 +3614,10 @@ export type OverturnAgentReviewResult =
         action: "archived" | "unchanged" | "missing";
         status?: KnowledgeStatus;
       };
+      /** The Agent decision that stands on the item after this one was reversed (an earlier verdict), if any. */
+      standing?: { requestId: string; verdict: string; decidedAt: string };
+      /** The named decision had already been reversed; nothing was written. */
+      duplicate?: true;
     }
   | AgentReviewFailure;
 
@@ -3613,7 +3634,13 @@ export interface AgentReviewedKnowledge {
   verdict: "confirm" | "archive" | "supersede";
   reason: string;
   reviewedAt: string;
+  /** The request this verdict was made in: the overturn's `expectedRequestId`. */
   requestId: string;
+  /**
+   * An opaque stamp of the Knowledge record's last write, moved by every write to the row: the overturn's
+   * `expectedKnowledgeRevision`. Local to this database.
+   */
+  knowledgeRevision: string;
   successor?: { id: string; title: string; status: KnowledgeStatus };
 }
 

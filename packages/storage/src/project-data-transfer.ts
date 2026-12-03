@@ -228,12 +228,13 @@ const IMPORT_PLAN_CHANGED_MESSAGE =
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
 const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
 /**
- * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number was
- * backfilled per machine from its local row order (or is 0 from a format-1 file).
+ * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number and an
+ * Agent decision's sequence were backfilled per machine from its local row order (or are 0 from a format-1 file).
  */
 const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   knowledge_page_versions: ["version"],
   knowledge_audit: ["sequence"],
+  agent_review_request_items: ["decision_sequence"],
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = [

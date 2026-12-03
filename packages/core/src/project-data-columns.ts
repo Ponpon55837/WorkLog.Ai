@@ -372,11 +372,13 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "knowledge_id",
     "decided_at",
     "overturned_at",
+    "decision_sequence",
   ],
 } as const satisfies Record<ProjectDataTable, readonly string[]>;
 
 /** Columns of a project data table that belong to this machine: never exported, and an import never overwrites them. */
 export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["receipt_revision"],
+  knowledge: ["change_seq"],
   knowledge_pages: ["reviewed_through_revision"],
 };

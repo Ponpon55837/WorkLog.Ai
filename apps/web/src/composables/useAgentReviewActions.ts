@@ -22,6 +22,8 @@ function overturnConfirmMessage(itemKind: AgentReviewItemKind, verdict: Knowledg
 }
 
 function overturnedMessage(result: OverturnedResult): string {
+  // The Agent's earlier verdict on this Knowledge stands again and is listed in its place.
+  if (result.standing) return t("knowledge.overturnedEarlierVerdictStands");
   const reviewed = result.reviewedKnowledge;
   if (reviewed) {
     if (reviewed.action === "confirmation_withdrawn") return t("knowledge.overturnedKnowledgeConfirmationWithdrawn");
@@ -35,6 +37,14 @@ function overturnedMessage(result: OverturnedResult): string {
   if (action === "unchanged") return t("knowledge.overturnedKnowledgeUnchanged");
   if (action === "missing") return t("knowledge.overturnedKnowledgeMissing");
   return t("knowledge.overturned");
+}
+
+/** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
+const CHANGED_REASONS = new Set(["decision_changed", "knowledge_changed"]);
+
+function conflictReason(error: ApiError): string {
+  const details = error.details as { reason?: unknown } | undefined;
+  return typeof details?.reason === "string" ? details.reason : "";
 }
 
 export function useAgentReviewActions() {
@@ -73,13 +83,18 @@ export function useAgentReviewActions() {
     }
   }
 
+  /**
+   * Reverses the verdict the person sees: `expected` names it (its request) and, for Knowledge, the record revision
+   * listed with it. If either changed since the list was read, nothing is written and the list reloads.
+   */
   async function overturn(
     itemKind: AgentReviewItemKind,
     itemId: string,
     projectRoot: string | undefined,
+    expected: { requestId: string | undefined; knowledgeRevision?: string },
     knowledgeVerdict?: KnowledgeVerdict,
   ): Promise<void> {
-    if (!projectRoot) {
+    if (!projectRoot || !expected.requestId) {
       showToast(t("knowledge.couldNotFindTheTracked"), "danger");
       return;
     }
@@ -91,13 +106,24 @@ export function useAgentReviewActions() {
     });
     if (!confirmed) return;
     try {
-      const result = await store.overturn({ projectRoot, itemKind, itemId });
+      const result = await store.overturn({
+        projectRoot,
+        itemKind,
+        itemId,
+        expectedRequestId: expected.requestId,
+        ...(expected.knowledgeRevision !== undefined ? { expectedKnowledgeRevision: expected.knowledgeRevision } : {}),
+      });
       if (result.outcome === "agent_review_overturned") {
         showToast(overturnedMessage(result));
       } else {
         showToast(result.outcome === "skipped" ? result.reason : t("knowledge.overturnNotFound"), "danger");
       }
     } catch (error) {
+      if (error instanceof ApiError && error.code === "conflict" && CHANGED_REASONS.has(conflictReason(error))) {
+        await store.refreshAfterOverturn();
+        showToast(t("knowledge.overturnRecordChanged"), "danger");
+        return;
+      }
       showToast(
         error instanceof ApiError && error.code === "conflict"
           ? t("knowledge.overturnNotAgentReviewed")

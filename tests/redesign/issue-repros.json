@@ -96,8 +96,7 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/review-f1-effective-decision.test.ts",
+    "file": "tests/redesign/fixed/review-f1-effective-decision.test.ts",
     "name": "review F1: in one millisecond the list shows the verdict the reversal undoes",
     "regression": true
   },
@@ -105,8 +104,7 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/review-f1-effective-decision.test.ts",
+    "file": "tests/redesign/fixed/review-f1-effective-decision.test.ts",
     "name": "review F1: reversing the newest verdict leaves the earlier one standing"
   },
   {

@@ -75,7 +75,23 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   for (const [, name] of [...sql.matchAll(/CREATE\s+TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)].reverse()) {
     db.exec(`DROP TABLE IF EXISTS "${name}"`);
   }
+  // A trigger the migration dropped and did not define again is restored from its earlier definition.
+  const defined = new Set([...sql.matchAll(/CREATE\s+TRIGGER\s+(\w+)/gi)].map(([, name]) => name));
+  for (const [, name] of sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)) {
+    if (!defined.has(name)) db.exec(earlierTriggerSql(version, name!));
+  }
   db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+}
+
+/** The newest definition of a trigger in the migrations before `version`, to restore one that `version` dropped. */
+function earlierTriggerSql(version: number, name: string): string {
+  for (let earlier = version - 1; earlier > 0; earlier--) {
+    const found = schemaMigrationSql(earlier)?.match(
+      new RegExp(`CREATE\\s+TRIGGER\\s+${name}\\b[\\s\\S]*?\\bEND;`),
+    )?.[0];
+    if (found) return found;
+  }
+  throw new RangeError(`No earlier definition of trigger ${name}.`);
 }
 
 export function undoMigrationsAfter(db: DatabaseSync, version: number): void {

@@ -76,7 +76,15 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
             :verdict="item.verdict"
             :reason="item.reason"
             :reviewed-at="item.reviewedAt"
-            @overturn="overturn('knowledge', item.knowledge.id, projectRootFor(item), item.verdict)"
+            @overturn="
+              overturn(
+                'knowledge',
+                item.knowledge.id,
+                projectRootFor(item),
+                { requestId: item.requestId, knowledgeRevision: item.knowledgeRevision },
+                item.verdict,
+              )
+            "
           />
           <p v-if="item.successor" class="agent-knowledge__successor" data-testid="agent-knowledge-successor">
             {{ t("knowledge.replacedBy", { title: item.successor.title }) }}

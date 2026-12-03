@@ -29,6 +29,7 @@ import type {
   CreateAgentReviewRequestResult,
   KnowledgeRecord,
   KnowledgeStatus,
+  AgentReviewFailure,
   OverturnAgentReviewInput,
   OverturnAgentReviewResult,
   PolicyDecision,
@@ -66,6 +67,12 @@ import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
+import {
+  knowledgeRevision,
+  nextDecisionSequence,
+  readEffectiveDecision,
+  readKnowledgeRevision,
+} from "./agent-decision-order.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
@@ -154,6 +161,12 @@ type PendingRows = {
 
 type TrustedKnowledge = { row: KnowledgeRow; record: KnowledgeRecord };
 type KnowledgeInDoubt = { row: KnowledgeRow; sessionCount: number };
+
+/** What an overturn adds to its answer besides the item itself. */
+type OverturnDetail = Pick<
+  Extract<OverturnAgentReviewResult, { outcome: "agent_review_overturned" }>,
+  "decision" | "candidate" | "reviewedKnowledge" | "knowledge" | "duplicate"
+>;
 
 type CurrentRows = Omit<PendingRows, "items">;
 
@@ -525,6 +538,7 @@ export class AgentReviewService {
           reason: row.reason,
           reviewedAt: row.decided_at,
           requestId: row.request_id,
+          knowledgeRevision: knowledgeRevision(knowledge.get(row.item_id)!.change_seq!),
           ...(successor ? { successor: { id: successor.id, title: successor.title, status: successor.status } } : {}),
         };
       }),
@@ -653,53 +667,131 @@ export class AgentReviewService {
     });
   }
 
+  /**
+   * Reverses exactly the decision the person saw, and only while it still stands (compare and set inside the write
+   * transaction): the named decision already reversed answers the same success with `duplicate`; another decision now
+   * standing answers `decision_changed`; a Knowledge record changed since it was read answers `knowledge_changed`.
+   * Only that one decision is marked overturned, so the decision before it stands again and can be reversed in turn.
+   * Three seeks and one row write besides the undo itself.
+   */
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
     const projectId = policy.project.id;
     const projectRoot = policy.project.rootPath;
-    if (input.itemKind === "knowledge") return this.overturnKnowledge(projectId, projectRoot, input.itemId);
     return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
-      const reviewed = this.reviewedByAgent(projectId, input.itemKind, input.itemId);
-      if ("outcome" in reviewed) return reviewed;
-      const createdKnowledge = reviewed.knowledgeId !== undefined || reviewed.createdKnowledge;
-      const knowledge = createdKnowledge
-        ? this.archiveCreated(projectId, projectRoot, reviewed.knowledgeId)
-        : undefined;
-      if (input.itemKind === "decision") {
-        this.db
-          .prepare(
-            `UPDATE session_decisions
-             SET review_status = 'pending', reviewed_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
-                 review_reason = NULL, review_request_id = NULL
-             WHERE id = ?`,
-          )
-          .run(input.itemId);
-      } else {
-        this.db
-          .prepare(
-            `UPDATE knowledge_candidates
-             SET status = 'proposed', decided_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
-                 review_reason = NULL, review_request_id = NULL
-             WHERE id = ?`,
-          )
-          .run(input.itemId);
+      if (!this.itemExists(projectId, input.itemKind, input.itemId))
+        return { outcome: "not_found", itemId: input.itemId };
+      const named = this.db
+        .prepare(
+          `SELECT * FROM agent_review_request_items
+           WHERE request_id = ? AND item_kind = ? AND item_id = ? AND project_id = ?`,
+        )
+        .get(input.expectedRequestId, input.itemKind, input.itemId, projectId) as ItemRow | undefined;
+      if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
+      if (named.overturned_at) return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
+      const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
+      if (effective?.id !== named.id)
+        return {
+          outcome: "rejected",
+          reason: "decision_changed",
+          ...(effective ? { requestId: effective.request_id } : {}),
+        };
+      if (input.itemKind === "knowledge") {
+        if (readKnowledgeRevision(this.db, input.itemId) !== input.expectedKnowledgeRevision)
+          return { outcome: "rejected", reason: "knowledge_changed", requestId: named.request_id };
       }
+      const undone =
+        input.itemKind === "knowledge"
+          ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
+          : this.undoItemVerdict(projectId, projectRoot, named);
+      if ("outcome" in undone) return undone;
+      this.db.prepare("UPDATE agent_review_request_items SET overturned_at = ? WHERE id = ?").run(nowIso(), named.id);
+      return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
+    });
+  }
+
+  /** The answer of an overturn: the item as it is now and the Agent decision that stands on it. */
+  private overturnAnswer(
+    projectId: string,
+    itemKind: AgentReviewItemKind,
+    itemId: string,
+    extra: OverturnDetail,
+  ): OverturnAgentReviewResult {
+    const standing = readEffectiveDecision<ItemRow>(this.db, projectId, itemKind, itemId);
+    const item: OverturnDetail =
+      itemKind === "decision"
+        ? { decision: toDecision(this.decisionRow(projectId, itemId)!) }
+        : itemKind === "candidate"
+          ? { candidate: toCandidate(this.candidateRow(projectId, itemId)!) }
+          : {
+              reviewedKnowledge: {
+                knowledge: this.dependencies.withKnowledgeTrustMany([
+                  toKnowledge(this.knowledgeRows(projectId, [itemId])[0]!),
+                ])[0]!,
+                action: "unchanged",
+              },
+            };
+    return {
+      outcome: "agent_review_overturned",
+      itemKind,
+      ...item,
+      ...extra,
+      ...(extra.reviewedKnowledge && item.reviewedKnowledge
+        ? { reviewedKnowledge: { ...item.reviewedKnowledge, action: extra.reviewedKnowledge.action } }
+        : {}),
+      ...(standing
+        ? {
+            standing: {
+              requestId: standing.request_id,
+              verdict: standing.verdict ?? "",
+              decidedAt: standing.decided_at ?? "",
+            },
+          }
+        : {}),
+    };
+  }
+
+  private itemExists(projectId: string, itemKind: AgentReviewItemKind, itemId: string): boolean {
+    if (itemKind === "knowledge") return this.knowledgeRows(projectId, [itemId]).length > 0;
+    return itemKind === "decision"
+      ? this.decisionRow(projectId, itemId) !== undefined
+      : this.candidateRow(projectId, itemId) !== undefined;
+  }
+
+  /** Puts a decision or candidate back to pending, and archives the Knowledge its verdict created while still active. */
+  private undoItemVerdict(
+    projectId: string,
+    projectRoot: string,
+    decision: ItemRow,
+  ): OverturnDetail | AgentReviewFailure {
+    const reviewed = this.reviewedByAgent(projectId, decision.item_kind, decision.item_id);
+    if ("outcome" in reviewed) return reviewed;
+    const createdKnowledge = decision.verdict === "promote" || decision.verdict === "accept";
+    const knowledge =
+      reviewed.knowledgeId !== undefined || createdKnowledge
+        ? this.archiveCreated(projectId, projectRoot, reviewed.knowledgeId ?? decision.knowledge_id ?? undefined)
+        : undefined;
+    if (decision.item_kind === "decision") {
       this.db
         .prepare(
-          `UPDATE agent_review_request_items SET overturned_at = ?
-           WHERE project_id = ? AND item_kind = ? AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL`,
+          `UPDATE session_decisions
+           SET review_status = 'pending', reviewed_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
+               review_reason = NULL, review_request_id = NULL
+           WHERE id = ?`,
         )
-        .run(nowIso(), projectId, input.itemKind, input.itemId);
-      return {
-        outcome: "agent_review_overturned",
-        itemKind: input.itemKind,
-        ...(input.itemKind === "decision"
-          ? { decision: toDecision(this.decisionRow(projectId, input.itemId)!) }
-          : { candidate: toCandidate(this.candidateRow(projectId, input.itemId)!) }),
-        ...(knowledge ? { knowledge } : {}),
-      };
-    });
+        .run(decision.item_id);
+    } else {
+      this.db
+        .prepare(
+          `UPDATE knowledge_candidates
+           SET status = 'proposed', decided_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
+               review_reason = NULL, review_request_id = NULL
+           WHERE id = ?`,
+        )
+        .run(decision.item_id);
+    }
+    return knowledge ? { knowledge } : {};
   }
 
   private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
@@ -1109,10 +1201,20 @@ export class AgentReviewService {
       this.db
         .prepare(
           `UPDATE agent_review_request_items
-           SET submission_id = ?, verdict = ?, outcome = ?, reason = ?, knowledge_id = ?, decided_at = ?
+           SET submission_id = ?, verdict = ?, outcome = ?, reason = ?, knowledge_id = ?, decided_at = ?,
+               decision_sequence = ?
            WHERE id = ?`,
         )
-        .run(submissionId, verdict.verdict, decided.outcome, reason.value, decided.knowledgeId ?? null, at, item.id);
+        .run(
+          submissionId,
+          verdict.verdict,
+          decided.outcome,
+          reason.value,
+          decided.knowledgeId ?? null,
+          at,
+          nextDecisionSequence(this.db, item.project_id, item.item_kind, item.item_id),
+          item.id,
+        );
       if (decided.redactions) redactions.push(decided.redactions);
       resultByKey.set(key, {
         itemKind: verdict.itemKind,
@@ -1322,33 +1424,17 @@ export class AgentReviewService {
     projectId: string,
     kind: AgentReviewItemKind,
     itemId: string,
-  ):
-    | { knowledgeId: string | undefined; createdKnowledge: boolean }
-    | Extract<OverturnAgentReviewResult, { outcome: "not_found" | "rejected" }> {
+  ): { knowledgeId: string | undefined } | Extract<OverturnAgentReviewResult, { outcome: "rejected" }> {
     const row =
       kind === "decision"
         ? (this.db
-            .prepare(
-              "SELECT reviewed_by, review_status, knowledge_id FROM session_decisions WHERE id = ? AND project_id = ?",
-            )
-            .get(itemId, projectId) as
-            { reviewed_by: string | null; review_status: string; knowledge_id: string | null } | undefined)
+            .prepare("SELECT reviewed_by, knowledge_id FROM session_decisions WHERE id = ? AND project_id = ?")
+            .get(itemId, projectId) as { reviewed_by: string | null; knowledge_id: string | null } | undefined)
         : (this.db
-            .prepare(
-              "SELECT reviewed_by, status AS review_status, knowledge_id FROM knowledge_candidates WHERE id = ? AND project_id = ?",
-            )
-            .get(itemId, projectId) as
-            { reviewed_by: string | null; review_status: string; knowledge_id: string | null } | undefined);
-    if (!row) return { outcome: "not_found", itemId };
-    if (row.reviewed_by !== "agent") return { outcome: "rejected", reason: "not_agent_reviewed" };
-    const created = this.db
-      .prepare(
-        `SELECT 1 AS found FROM agent_review_request_items
-         WHERE project_id = ? AND item_kind = ? AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL
-           AND verdict IN ('promote', 'accept')`,
-      )
-      .get(projectId, kind, itemId);
-    return { knowledgeId: row.knowledge_id ?? undefined, createdKnowledge: Boolean(created) };
+            .prepare("SELECT reviewed_by, knowledge_id FROM knowledge_candidates WHERE id = ? AND project_id = ?")
+            .get(itemId, projectId) as { reviewed_by: string | null; knowledge_id: string | null } | undefined);
+    if (row?.reviewed_by !== "agent") return { outcome: "rejected", reason: "not_agent_reviewed" };
+    return { knowledgeId: row.knowledge_id ?? undefined };
   }
 
   /** Only while still active: an edited, replaced or deleted Knowledge is left alone. */
@@ -1373,46 +1459,25 @@ export class AgentReviewService {
       : { id: current.id, action: "unchanged", status: current.status };
   }
 
-  /** Each undo step happens only while nothing else changed that Knowledge since the verdict. */
-  private overturnKnowledge(projectId: string, projectRoot: string, knowledgeId: string): OverturnAgentReviewResult {
-    return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
-      if (this.knowledgeRows(projectId, [knowledgeId]).length === 0)
-        return { outcome: "not_found", itemId: knowledgeId };
-      const standing = this.db
-        .prepare(
-          `SELECT * FROM agent_review_request_items
-           WHERE project_id = ? AND item_kind = 'knowledge' AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL
-           ORDER BY decided_at DESC, rowid DESC LIMIT 1`,
-        )
-        .get(projectId, knowledgeId) as ItemRow | undefined;
-      if (!standing) return { outcome: "rejected", reason: "not_agent_reviewed" };
-      let action: "confirmation_withdrawn" | "restored" | "unchanged" = "unchanged";
-      let created: ReturnType<AgentReviewService["archiveCreated"]> | undefined;
-      if (standing.verdict === "confirm") {
-        const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, standing.decided_at ?? "");
-        if (withdrawn?.withdrawn) action = "confirmation_withdrawn";
-      } else {
-        if (standing.verdict === "supersede") {
-          created = this.archiveCreated(projectId, projectRoot, standing.knowledge_id ?? undefined);
-        }
-        action = this.restoreArchived(projectId, projectRoot, knowledgeId);
+  /** Undoes one Knowledge verdict. Each undo step happens only while nothing else changed that Knowledge since then. */
+  private undoKnowledgeVerdict(projectId: string, projectRoot: string, decision: ItemRow): OverturnDetail {
+    const knowledgeId = decision.item_id;
+    let action: "confirmation_withdrawn" | "restored" | "unchanged" = "unchanged";
+    let created: ReturnType<AgentReviewService["archiveCreated"]> | undefined;
+    if (decision.verdict === "confirm") {
+      const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, decision.decided_at ?? "");
+      if (withdrawn?.withdrawn) action = "confirmation_withdrawn";
+    } else {
+      if (decision.verdict === "supersede") {
+        created = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
       }
-      this.db
-        .prepare(
-          `UPDATE agent_review_request_items SET overturned_at = ?
-           WHERE project_id = ? AND item_kind = 'knowledge' AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL`,
-        )
-        .run(nowIso(), projectId, knowledgeId);
-      const [knowledge] = this.dependencies.withKnowledgeTrustMany([
-        toKnowledge(this.knowledgeRows(projectId, [knowledgeId])[0]!),
-      ]);
-      return {
-        outcome: "agent_review_overturned",
-        itemKind: "knowledge",
-        reviewedKnowledge: { knowledge: knowledge!, action },
-        ...(created ? { knowledge: created } : {}),
-      };
-    });
+      action = this.restoreArchived(projectId, projectRoot, knowledgeId);
+    }
+    const knowledge = this.knowledgeRows(projectId, [knowledgeId])[0]!;
+    return {
+      reviewedKnowledge: { knowledge: toKnowledge(knowledge), action },
+      ...(created ? { knowledge: created } : {}),
+    };
   }
 
   private restoreArchived(projectId: string, projectRoot: string, knowledgeId: string): "restored" | "unchanged" {

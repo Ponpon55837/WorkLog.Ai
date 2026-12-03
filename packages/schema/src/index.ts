@@ -1881,8 +1881,22 @@ export const overturnAgentReviewInputSchema = z
     projectRoot: z.string().trim().min(1).max(1_000),
     itemKind: z.enum(["decision", "candidate", "knowledge"]),
     itemId: agentReviewIdSchema,
+    expectedRequestId: agentReviewIdSchema.describe("The request of the Agent decision being reversed, as listed."),
+    expectedKnowledgeRevision: z
+      .string()
+      .max(200)
+      .optional()
+      .describe("Knowledge only: the knowledgeRevision listed with the verdict."),
   })
-  .strict();
+  .strict()
+  .superRefine((input, context) => {
+    if (input.itemKind === "knowledge" && input.expectedKnowledgeRevision === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["expectedKnowledgeRevision"],
+        message: "A Knowledge overturn names the knowledgeRevision it saw.",
+      });
+  });
 
 export const agentReviewedKnowledgeQuerySchema = z
   .object({
@@ -2300,7 +2314,7 @@ const projectDataNumericColumns: Partial<Record<(typeof PROJECT_DATA_TABLES)[num
   outstanding_cleanup_requests: ["item_count"],
   outstanding_cleanup_request_items: ["position"],
   agent_review_requests: ["item_count", "omitted_count"],
-  agent_review_request_items: ["position"],
+  agent_review_request_items: ["position", "decision_sequence"],
   knowledge_pages: ["version"],
   knowledge_page_versions: ["version"],
   session_diagrams: ["format_version"],
@@ -2338,7 +2352,8 @@ export const projectDataColumnDefaults: Partial<
   // Required and numeric columns still fail the row check when null, so only absent rows pass.
   agent_review_requests: omittedColumns("agent_review_requests"),
   agent_review_submissions: omittedColumns("agent_review_submissions"),
-  agent_review_request_items: omittedColumns("agent_review_request_items"),
+  // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
+  agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
   knowledge_pages: {
     checked_through_session_id: null,
     covered_through_completed_at: null,

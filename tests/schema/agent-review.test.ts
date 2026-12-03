@@ -94,9 +94,17 @@ describe("Agent review inputs", () => {
     expect(agentReviewRequestQuerySchema.parse({})).toMatchObject({ pageSize: 5 });
     expect(agentReviewRequestQuerySchema.safeParse({ status: "unknown" }).success).toBe(false);
     expect(
+      overturnAgentReviewInputSchema.safeParse({
+        projectRoot: "/tmp/orchard",
+        itemKind: "decision",
+        itemId: "d-1",
+        expectedRequestId: "r-1",
+      }).success,
+    ).toBe(true);
+    expect(
       overturnAgentReviewInputSchema.safeParse({ projectRoot: "/tmp/orchard", itemKind: "decision", itemId: "d-1" })
         .success,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       overturnAgentReviewInputSchema.safeParse({ projectRoot: "/tmp/orchard", itemKind: "report", itemId: "d-1" })
         .success,
@@ -156,9 +164,22 @@ describe("Agent review inputs", () => {
 
   it("overturns knowledge items and lists Agent-reviewed Knowledge by project root", () => {
     expect(
-      overturnAgentReviewInputSchema.safeParse({ projectRoot: "/tmp/orchard", itemKind: "knowledge", itemId: "k-1" })
-        .success,
+      overturnAgentReviewInputSchema.safeParse({
+        projectRoot: "/tmp/orchard",
+        itemKind: "knowledge",
+        itemId: "k-1",
+        expectedRequestId: "r-1",
+        expectedKnowledgeRevision: "42",
+      }).success,
     ).toBe(true);
+    const withoutRevision = overturnAgentReviewInputSchema.safeParse({
+      projectRoot: "/tmp/orchard",
+      itemKind: "knowledge",
+      itemId: "k-1",
+      expectedRequestId: "r-1",
+    });
+    expect(withoutRevision.success).toBe(false);
+    expect(withoutRevision.error?.issues.map((issue) => issue.path)).toEqual([["expectedKnowledgeRevision"]]);
     expect(agentReviewedKnowledgeQuerySchema.safeParse({}).success).toBe(true);
     expect(agentReviewedKnowledgeQuerySchema.parse({ projectRoot: " /tmp/orchard " })).toEqual({
       projectRoot: "/tmp/orchard",

@@ -81,6 +81,41 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
     .join("\n");
 }
 
+/**
+ * `knowledge.change_seq`: the data revision at the row's last write, stamped by the row's own triggers, so every write
+ * moves it whoever issues it (a service, a permanent Session deletion's `SET session_id = NULL`, an import). It is the
+ * expected-state token of an Agent verdict's reversal: compared with the value a person read, on the database it was
+ * read from. Local: never exported or imported.
+ *
+ * The insert trigger takes one new counter value and writes it to the row, over anything the insert gave; the update
+ * trigger does the same for a write that left the stamp alone (`NEW.change_seq IS OLD.change_seq`), so the stamp's own
+ * write moves nothing and no write moves the counter twice. The guard lets a stamp change only to the counter's current
+ * value, which only these triggers write, right after moving it. They replace the Knowledge insert and update
+ * data-revision triggers; nothing depends on `recursive_triggers`.
+ *
+ * Existing rows start at 0. The counter only grows and is at least 1 after any write, so every later write gives the
+ * row a value it never had; uniqueness across rows is not needed for a per-row token, and no row or counter moves.
+ */
+const knowledgeChangeSeqSql = `
+  ALTER TABLE knowledge ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0;
+  DROP TRIGGER trg_data_revision_knowledge_insert;
+  DROP TRIGGER trg_data_revision_knowledge_update;
+  CREATE TRIGGER trg_change_seq_knowledge_fixed BEFORE UPDATE OF change_seq ON knowledge
+    WHEN NEW.change_seq IS NOT OLD.change_seq
+      AND NEW.change_seq IS NOT (SELECT data_revision FROM change_revisions WHERE singleton = 1) BEGIN
+    SELECT RAISE(ABORT, 'change_seq is assigned by the database');
+  END;
+  CREATE TRIGGER trg_stamp_knowledge_insert AFTER INSERT ON knowledge BEGIN
+    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+    UPDATE knowledge SET change_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+    WHERE rowid = NEW.rowid;
+  END;
+  CREATE TRIGGER trg_stamp_knowledge_update AFTER UPDATE ON knowledge WHEN NEW.change_seq IS OLD.change_seq BEGIN
+    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+    UPDATE knowledge SET change_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+    WHERE rowid = NEW.rowid;
+  END;`;
+
 const MIGRATIONS: SchemaMigration[] = [
   {
     version: 1,
@@ -1382,6 +1417,29 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_projects_status_updated ON projects(status, updated_at DESC, name);
       CREATE INDEX idx_projects_status_id ON projects(status, id);
       CREATE INDEX idx_snapshots_session_captured ON raw_snapshots(session_id, captured_at);`,
+  },
+  {
+    version: 53,
+    name: "agent-decision-sequence",
+    // The order of one item's Agent decisions is (decided_at, decision_sequence, id): time first, because an import
+    // merges two computers' decisions; the sequence orders one computer's decisions inside one millisecond; the ID is
+    // the last, arbitrary but stable tie. Exported (format 2), so a format-1 row gets 0 and falls back to its ID.
+    // Existing decided rows are numbered once per item in (decided_at, rowid) order: a project has one open request at
+    // a time and an item is in a request once, so on this computer row order is decision order. The numbering changes
+    // an exported value, so the data revision moves.
+    // The effective decision of an item (its greatest applied, not overturned row) is the first entry of its prefix in
+    // the partial index: one seek.
+    sql: `ALTER TABLE agent_review_request_items ADD COLUMN decision_sequence INTEGER NOT NULL DEFAULT 0;
+      UPDATE agent_review_request_items SET decision_sequence = numbered.n
+      FROM (
+        SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id, item_kind, item_id ORDER BY decided_at, rowid) AS n
+        FROM agent_review_request_items WHERE decided_at IS NOT NULL
+      ) AS numbered
+      WHERE numbered.id = agent_review_request_items.id;
+      CREATE INDEX idx_agent_review_items_effective
+        ON agent_review_request_items(project_id, item_kind, item_id, decided_at DESC, decision_sequence DESC, id DESC)
+        WHERE outcome = 'applied' AND overturned_at IS NULL;
+      ${knowledgeChangeSeqSql}`,
   },
 ];
 

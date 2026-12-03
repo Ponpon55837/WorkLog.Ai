@@ -522,6 +522,7 @@ function seedWorld(): Seeded {
         outcome: "applied",
         reason: "Fictional reason.",
         decided_at: createdAt,
+        decision_sequence: 1,
       }),
     );
   } finally {

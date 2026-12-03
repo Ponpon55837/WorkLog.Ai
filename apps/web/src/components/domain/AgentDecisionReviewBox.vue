@@ -243,7 +243,7 @@ watch(decisions, settleFocus, { flush: "post" });
             :verdict="verdictFor(item)"
             :reason="item.reviewReason"
             :reviewed-at="item.reviewedAt"
-            @overturn="overturn('decision', item.id, projectRootFor(item))"
+            @overturn="overturn('decision', item.id, projectRootFor(item), { requestId: item.reviewRequestId })"
           />
           <div class="agent-decisions__footer">
             <UiButton

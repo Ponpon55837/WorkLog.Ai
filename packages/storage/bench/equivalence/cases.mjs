@@ -895,6 +895,28 @@ function exportBeforeChange(store, projectId, change) {
   store.importProjectData({ bundle, strategy: "newer-wins" });
 }
 
+/**
+ * The reversal tokens the Agent-reviewed list shows for a Knowledge with one standing verdict: its request and, where the
+ * schema has the stamp, the record's `change_seq`. The base takes no tokens and ignores them.
+ */
+function listedVerdictTokens(db, knowledgeId) {
+  const verdict = db
+    .prepare(
+      `SELECT request_id FROM agent_review_request_items
+       WHERE item_kind = 'knowledge' AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL`,
+    )
+    .all(knowledgeId);
+  if (verdict.length !== 1) throw new Error(`Expected one standing verdict, found ${verdict.length}.`);
+  const stamped = db.prepare("SELECT 1 FROM pragma_table_info('knowledge') WHERE name = 'change_seq'").get();
+  const revision = stamped
+    ? String(db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId).change_seq)
+    : undefined;
+  return {
+    expectedRequestId: verdict[0].request_id,
+    ...(revision !== undefined ? { expectedKnowledgeRevision: revision } : {}),
+  };
+}
+
 const feedbackWithdrawCase = {
   name: "feedback.withdrawThenImport",
   sincePhase: 1,
@@ -912,6 +934,7 @@ const feedbackWithdrawCase = {
             projectRoot: input.root,
             itemKind: "knowledge",
             itemId: input.knowledgeId,
+            ...listedVerdictTokens(db, input.knowledgeId),
           });
           if (result.reviewedKnowledge?.action !== "confirmation_withdrawn")
             throw new Error("The confirmation was not withdrawn.");

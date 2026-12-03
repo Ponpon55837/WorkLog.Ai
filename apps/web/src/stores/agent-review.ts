@@ -122,19 +122,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     mutation: (input: OverturnAgentReviewInput) => useApi().client.overturnAgentReview(input),
     onSuccess: async (result) => {
       if (result.outcome !== "agent_review_overturned") return;
-      // Refreshes can be superseded by SSE; their errors do not undo the committed overturn.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-        queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.knowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-        queryCache.invalidateQueries({ key: queryKeys.reports.report }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
+      await refreshAfterOverturn();
     },
   });
 
@@ -242,6 +230,25 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     return overturnMutation.mutateAsync(input);
   }
 
+  /**
+   * Reloads everything an overturn can change. Also used after an overturn refused because the list was out of date.
+   * Refreshes can be superseded by SSE; their errors do not undo a committed overturn.
+   */
+  async function refreshAfterOverturn(): Promise<void> {
+    await Promise.allSettled([
+      queryCache.invalidateQueries({ key: queryKeys.attention.list }),
+      queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
+      queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
+      queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
+      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
+      queryCache.invalidateQueries({ key: queryKeys.agentReview.knowledge }),
+      queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
+      queryCache.invalidateQueries({ key: queryKeys.reports.report }),
+      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
+      queryCache.invalidateQueries({ key: queryKeys.views.graph }),
+    ]);
+  }
+
   return {
     active,
     filter,
@@ -283,5 +290,6 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     createRequest,
     cancelRequest,
     overturn,
+    refreshAfterOverturn,
   };
 });

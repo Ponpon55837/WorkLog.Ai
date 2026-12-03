@@ -116,8 +116,9 @@ describe("project data coverage", () => {
     );
     const missing = PROJECT_DATA_TABLES.flatMap((table) =>
       (["insert", "update", "delete"] as const).flatMap((operation) => {
-        const name = `trg_data_revision_${table}_${operation}`;
-        return triggerNames.has(name) ? [] : [`${table}:${operation}`];
+        // An insert or update moves the counter through its revision trigger or, on a stamped table, the stamp.
+        const names = [`trg_data_revision_${table}_${operation}`, `trg_stamp_${table}_${operation}`];
+        return names.filter((name) => triggerNames.has(name)).length === 1 ? [] : [`${table}:${operation}`];
       }),
     );
 

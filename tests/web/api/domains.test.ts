@@ -44,10 +44,26 @@ describe("domain API factories", () => {
     await api.createAgentReviewRequest({ projectId: "p1", idempotencyKey: "k1" });
     await api.listAgentReviewRequests({ projectId: "p1", page: 1, pageSize: 1 });
     await api.cancelAgentReviewRequest("r 1");
-    await api.overturnAgentReview({ projectRoot: "/work/orchard", itemKind: "decision", itemId: "d1" });
-    await api.overturnAgentReview({ projectRoot: "/work/orchard", itemKind: "candidate", itemId: "c1" });
+    await api.overturnAgentReview({
+      projectRoot: "/work/orchard",
+      itemKind: "decision",
+      itemId: "d1",
+      expectedRequestId: "r1",
+    });
+    await api.overturnAgentReview({
+      projectRoot: "/work/orchard",
+      itemKind: "candidate",
+      itemId: "c1",
+      expectedRequestId: "r1",
+    });
     await api.listKnowledgeCandidates("/work/orchard", undefined, "agent");
-    await api.overturnAgentReview({ projectRoot: "/work/orchard", itemKind: "knowledge", itemId: "k 1" });
+    await api.overturnAgentReview({
+      projectRoot: "/work/orchard",
+      itemKind: "knowledge",
+      itemId: "k 1",
+      expectedRequestId: "r2",
+      expectedKnowledgeRevision: "17",
+    });
     await api.listAgentReviewedKnowledge("/work/orchard");
     await api.listAgentReviewedKnowledge();
 
@@ -62,8 +78,12 @@ describe("domain API factories", () => {
       "GET /api/agent-review-knowledge?projectRoot=%2Fwork%2Forchard",
       "GET /api/agent-review-knowledge",
     ]);
-    expect(calls[3]?.body).toEqual({ projectRoot: "/work/orchard" });
-    expect(calls[6]?.body).toEqual({ projectRoot: "/work/orchard" });
+    expect(calls[3]?.body).toEqual({ projectRoot: "/work/orchard", expectedRequestId: "r1" });
+    expect(calls[6]?.body).toEqual({
+      projectRoot: "/work/orchard",
+      expectedRequestId: "r2",
+      expectedKnowledgeRevision: "17",
+    });
   });
 
   it("reads the Agent read audit with filters and per-record paths", async () => {

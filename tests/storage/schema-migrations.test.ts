@@ -149,6 +149,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (52, 'list-order-indexes', 'fixture')",
   ).run();
+  // Migration 53 stamps Knowledge rows from the change_revisions counter these partial fixtures lack; its own test
+  // covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (53, 'agent-decision-sequence', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 
@@ -998,7 +1003,15 @@ describe("database change revision migration", () => {
           "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND (name GLOB 'trg_data_revision_*' OR name GLOB 'trg_agent_read_revision_*') ORDER BY name",
         )
         .all() as Array<{ name: string; sql: string }>;
-      const expectedRevisionTriggers = expectedMigration31RevisionTriggers();
+      // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update).
+      const replacedLater = new Set(
+        Array.from({ length: LATEST_SCHEMA_VERSION - 31 }, (_, index) => schemaMigrationSql(32 + index) ?? "").flatMap(
+          (sql) => [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name),
+        ),
+      );
+      const expectedRevisionTriggers = expectedMigration31RevisionTriggers().filter(
+        ({ name }) => !replacedLater.has(name),
+      );
       expect(actualRevisionTriggers.map(({ name }) => name)).toEqual(expectedRevisionTriggers.map(({ name }) => name));
       const actualTriggerSql = new Map(actualRevisionTriggers.map(({ name, sql }) => [name, sql]));
       for (const expected of expectedRevisionTriggers) {

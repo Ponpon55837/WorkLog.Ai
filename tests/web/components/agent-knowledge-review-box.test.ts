@@ -60,6 +60,7 @@ function reviewed(overrides: Partial<AgentReviewedKnowledge> & { id: string; tit
     reason: "Still matches the <b>latest</b> mooring layout.",
     reviewedAt: "2030-01-02T00:00:00.000Z",
     requestId: "review-1",
+    knowledgeRevision: "41",
     ...rest,
   } as unknown as AgentReviewedKnowledge;
 }
@@ -116,13 +117,25 @@ describe("AgentKnowledgeReviewBox", () => {
     reviewedKnowledge.value = [reviewed({ id: "k1", title: "Pier lights", verdict: "archive" })];
     await render();
     overturnEmitters[0]?.();
-    expect(overturn).toHaveBeenCalledWith("knowledge", "k1", "/work/orchard", "archive");
+    expect(overturn).toHaveBeenCalledWith(
+      "knowledge",
+      "k1",
+      "/work/orchard",
+      { requestId: "review-1", knowledgeRevision: "41" },
+      "archive",
+    );
 
     overturn.mockClear();
     overturnEmitters.length = 0;
     await render("/work/selected");
     overturnEmitters[0]?.();
-    expect(overturn).toHaveBeenCalledWith("knowledge", "k1", "/work/selected", "archive");
+    expect(overturn).toHaveBeenCalledWith(
+      "knowledge",
+      "k1",
+      "/work/selected",
+      { requestId: "review-1", knowledgeRevision: "41" },
+      "archive",
+    );
   });
 
   it("shows a load error even without items", async () => {

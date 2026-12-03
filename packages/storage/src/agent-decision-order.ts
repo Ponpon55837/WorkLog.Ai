@@ -1,0 +1,89 @@
+import type { DatabaseSync } from "node:sqlite";
+import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
+
+/**
+ * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
+ * reversal read and the reversal write.
+ *
+ * The decisions of one item `(project_id, item_kind, item_id)` are ordered by `(decided_at, decision_sequence, id)`:
+ * time first, because an import merges two computers' decisions; `decision_sequence` orders one computer's decisions
+ * inside one millisecond (written in the verdict's transaction as the item's greatest plus one); `id` is the last tie,
+ * arbitrary but the same on every computer. All three are compared inside SQLite only, never in a cursor.
+ *
+ * The effective decision is the greatest applied, not overturned decision: the first entry of the item's prefix in
+ * `idx_agent_review_items_effective`, one seek.
+ *
+ * `effectiveDecisionIdSql` is that seek for the item named by three SQL expressions (columns of an outer row, or `?`
+ * parameters).
+ */
+export function effectiveDecisionIdSql(projectId: string, itemKind: string, itemId: string): string {
+  return `(SELECT e.id FROM agent_review_request_items e
+    WHERE e.project_id = ${projectId} AND e.item_kind = ${itemKind} AND e.item_id = ${itemId}
+      AND e.outcome = 'applied' AND e.overturned_at IS NULL
+    ORDER BY e.decided_at DESC, e.decision_sequence DESC, e.id DESC LIMIT 1)`;
+}
+
+/** @internal test-only */
+export type DecisionOrderKey = { decided_at: string | null; decision_sequence: number; id: string };
+
+/**
+ * @internal test-only
+ * The same order in Node, for tests that compare it with the SQL form. SQLite compares TEXT with BINARY (UTF-8 bytes),
+ * so the ID tie compares bytes, not UTF-16 code units.
+ */
+export function compareDecisions(left: DecisionOrderKey, right: DecisionOrderKey): number {
+  const time = compareBytes(left.decided_at ?? "", right.decided_at ?? "");
+  if (time !== 0) return time;
+  if (left.decision_sequence !== right.decision_sequence) return left.decision_sequence - right.decision_sequence;
+  return compareBytes(left.id, right.id);
+}
+
+/** The effective decision row of one item, or undefined when none stands. */
+export function readEffectiveDecision<Row>(
+  db: DatabaseSync,
+  projectId: string,
+  itemKind: AgentReviewItemKind,
+  itemId: string,
+): Row | undefined {
+  return db
+    .prepare(
+      `SELECT ${PROJECT_DATA_EXPORT_COLUMNS.agent_review_request_items.join(", ")} FROM agent_review_request_items
+       WHERE id = ${effectiveDecisionIdSql("?", "?", "?")}`,
+    )
+    .get(projectId, itemKind, itemId) as Row | undefined;
+}
+
+/** The sequence for a new decision on an item: one more than its greatest, in the verdict's own transaction. */
+export function nextDecisionSequence(
+  db: DatabaseSync,
+  projectId: string,
+  itemKind: AgentReviewItemKind,
+  itemId: string,
+): number {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(MAX(decision_sequence), 0) + 1 AS next FROM agent_review_request_items
+       WHERE project_id = ? AND item_kind = ? AND item_id = ?`,
+    )
+    .get(projectId, itemKind, itemId) as { next: number };
+  return row.next;
+}
+
+/**
+ * The revision a person saw of a Knowledge record, as the API carries it: its `change_seq`, which the row's own trigger
+ * moves on every write (migration 53). Phase 4 replaces it with the record version.
+ */
+export function knowledgeRevision(changeSeq: number): string {
+  return String(changeSeq);
+}
+
+/** The current revision of one Knowledge record (a primary-key seek), or undefined when the record is gone. */
+export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
+  const row = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as
+    { change_seq: number } | undefined;
+  return row ? knowledgeRevision(row.change_seq) : undefined;
+}
+
+function compareBytes(left: string, right: string): number {
+  return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}

@@ -304,7 +304,9 @@ function onRequest(projectId: string): void {
             :verdict="candidate.status === 'accepted' ? 'accepted' : 'rejected'"
             :reason="candidate.reviewReason"
             :reviewed-at="candidate.decidedAt"
-            @overturn="overturn('candidate', candidate.id, projectRootFor(candidate))"
+            @overturn="
+              overturn('candidate', candidate.id, projectRootFor(candidate), { requestId: candidate.reviewRequestId })
+            "
           />
           <div
             v-if="!isAgentView && candidate.overlaps?.length"

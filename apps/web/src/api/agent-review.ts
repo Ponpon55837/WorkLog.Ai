@@ -59,7 +59,13 @@ export function createAgentReviewApi(client: ApiTransport): AgentReviewApi {
       return client.write(
         OVERTURN_PATHS[input.itemKind](input.itemId),
         "POST",
-        { projectRoot: input.projectRoot },
+        {
+          projectRoot: input.projectRoot,
+          expectedRequestId: input.expectedRequestId,
+          ...(input.expectedKnowledgeRevision !== undefined
+            ? { expectedKnowledgeRevision: input.expectedKnowledgeRevision }
+            : {}),
+        },
         signal,
       );
     },

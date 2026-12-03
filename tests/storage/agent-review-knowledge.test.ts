@@ -13,6 +13,7 @@ import type {
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -95,7 +96,7 @@ function setup() {
   };
   const overturn = (knowledgeId: string): OverturnAgentReviewResult => {
     tick();
-    return store.overturnAgentReview({ projectRoot: root, itemKind: "knowledge", itemId: knowledgeId });
+    return overturnAsListed(store, db, { projectRoot: root, itemKind: "knowledge", itemId: knowledgeId });
   };
   const reviewed = () => {
     const result = store.listAgentReviewedKnowledge({ projectRoot: root });

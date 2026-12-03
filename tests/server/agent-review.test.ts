@@ -182,7 +182,7 @@ describe("Agent review REST routes", () => {
     const refused = await requestJson<{ code: string; details: { reason: string } }>(
       handler,
       `/api/session-decisions/${userDecisionId}/overturn`,
-      { method: "POST", body: { projectRoot: root } },
+      { method: "POST", body: { projectRoot: root, expectedRequestId: requestId } },
     );
     expect(refused).toMatchObject({
       status: 409,
@@ -192,7 +192,7 @@ describe("Agent review REST routes", () => {
     const overturned = await requestJson<{ outcome: string; decision: { reviewStatus: string } }>(
       handler,
       `/api/session-decisions/${decisionId}/overturn`,
-      { method: "POST", body: { projectRoot: root } },
+      { method: "POST", body: { projectRoot: root, expectedRequestId: requestId } },
     );
     expect(overturned).toMatchObject({
       status: 200,
@@ -202,7 +202,7 @@ describe("Agent review REST routes", () => {
     const missing = await requestJson<{ outcome: string }>(
       handler,
       "/api/knowledge/candidates/missing-candidate/overturn",
-      { method: "POST", body: { projectRoot: root } },
+      { method: "POST", body: { projectRoot: root, expectedRequestId: requestId } },
     );
     expect(missing).toMatchObject({ status: 200, body: { outcome: "not_found" } });
 
@@ -264,7 +264,13 @@ describe("Agent review REST routes", () => {
 
     const listed = await requestJson<{
       outcome: string;
-      items: Array<{ knowledge: { id: string }; verdict: string; reason: string }>;
+      items: Array<{
+        knowledge: { id: string };
+        verdict: string;
+        reason: string;
+        requestId: string;
+        knowledgeRevision: string;
+      }>;
     }>(handler, `/api/agent-review-knowledge?projectRoot=${encodeURIComponent(root)}`);
     expect(listed).toMatchObject({
       status: 200,
@@ -288,10 +294,24 @@ describe("Agent review REST routes", () => {
     const noLimit = await requestJson<{ code: string }>(handler, "/api/agent-review-knowledge?limit=0");
     expect(noLimit).toMatchObject({ status: 400, body: { code: "invalid_input" } });
 
+    const seen = listed.body.items[0]!;
+    const tokens = { expectedRequestId: seen.requestId, expectedKnowledgeRevision: seen.knowledgeRevision };
+    const stale = await requestJson<{ code: string; details: { reason: string } }>(
+      handler,
+      `/api/knowledge/${knowledgeId}/overturn`,
+      { method: "POST", body: { projectRoot: root, ...tokens, expectedKnowledgeRevision: "0" } },
+    );
+    expect(stale).toMatchObject({ status: 409, body: { code: "conflict", details: { reason: "knowledge_changed" } } });
+    const untokened = await requestJson<{ code: string }>(handler, `/api/knowledge/${knowledgeId}/overturn`, {
+      method: "POST",
+      body: { projectRoot: root, expectedRequestId: seen.requestId },
+    });
+    expect(untokened).toMatchObject({ status: 400, body: { code: "invalid_input" } });
+
     const overturned = await requestJson<{
       outcome: string;
       reviewedKnowledge: { knowledge: { id: string }; action: string };
-    }>(handler, `/api/knowledge/${knowledgeId}/overturn`, { method: "POST", body: { projectRoot: root } });
+    }>(handler, `/api/knowledge/${knowledgeId}/overturn`, { method: "POST", body: { projectRoot: root, ...tokens } });
     expect(overturned).toMatchObject({
       status: 200,
       body: {
@@ -302,12 +322,12 @@ describe("Agent review REST routes", () => {
 
     const after = await requestJson<{ items: unknown[] }>(handler, "/api/agent-review-knowledge");
     expect(after).toMatchObject({ status: 200, body: { items: [] } });
-    const again = await requestJson<{ code: string; details: { reason: string } }>(
+    const again = await requestJson<{ outcome: string; duplicate: boolean }>(
       handler,
       `/api/knowledge/${knowledgeId}/overturn`,
-      { method: "POST", body: { projectRoot: root } },
+      { method: "POST", body: { projectRoot: root, ...tokens } },
     );
-    expect(again).toMatchObject({ status: 409, body: { code: "conflict", details: { reason: "not_agent_reviewed" } } });
+    expect(again).toMatchObject({ status: 200, body: { outcome: "agent_review_overturned", duplicate: true } });
   });
 
   it("keeps candidate overturn routed to candidates beside the Knowledge overturn", async () => {
@@ -317,12 +337,12 @@ describe("Agent review REST routes", () => {
     const candidate = await requestJson<{ outcome: string }>(
       handler,
       "/api/knowledge/candidates/missing-candidate/overturn",
-      { method: "POST", body: { projectRoot: root } },
+      { method: "POST", body: { projectRoot: root, expectedRequestId: "request" } },
     );
     expect(candidate).toMatchObject({ status: 200, body: { outcome: "not_found" } });
     const knowledge = await requestJson<{ outcome: string }>(handler, "/api/knowledge/missing-knowledge/overturn", {
       method: "POST",
-      body: { projectRoot: root },
+      body: { projectRoot: root, expectedRequestId: "request", expectedKnowledgeRevision: "1" },
     });
     expect(knowledge).toMatchObject({ status: 200, body: { outcome: "not_found" } });
   });
@@ -399,7 +419,7 @@ describe("Agent review REST routes", () => {
     expect(listSkipped).toMatchObject({ status: 200, body: { outcome: "skipped" } });
     const overturnSkipped = await requestJson<{ outcome: string }>(handler, "/api/knowledge/x/overturn", {
       method: "POST",
-      body: { projectRoot: pausedRoot },
+      body: { projectRoot: pausedRoot, expectedRequestId: "request", expectedKnowledgeRevision: "1" },
     });
     expect(overturnSkipped).toMatchObject({ status: 200, body: { outcome: "skipped" } });
   });
