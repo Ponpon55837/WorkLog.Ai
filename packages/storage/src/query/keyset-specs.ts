@@ -19,7 +19,7 @@ export const WALK_KEY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   outstanding_items: ["id"],
   knowledge_audit: ["occurred_at", "sequence", "id"],
   knowledge_feedback: ["occurred_at", "id"],
-  session_links: ["created_at", "id"],
+  session_links: ["walk_seq"],
 };
 
 export interface SessionKeyRow {
@@ -101,21 +101,18 @@ export const OUTSTANDING_BY_ID: KeysetSpec<OutstandingKeyRow> = {
 };
 
 export interface SessionLinkKeyRow {
-  readonly created_at: string;
-  readonly id: string;
+  readonly walk_seq: number;
 }
 
 /**
- * Walk order of one Session's links, in the order they were made: a link's creation time and ID never change (linking
- * again revives the same row), so a link cannot move across the cursor.
+ * Walk order of one Session's links: `walk_seq`, assigned by the database at insert and never changed (migration 54;
+ * linking again revives the same row and keeps its position), unique across the table, so a link that stays live is
+ * listed once however its other columns change during the walk.
  */
-export const SESSION_LINKS_BY_CREATED: KeysetSpec<SessionLinkKeyRow> = {
+export const SESSION_LINKS_BY_WALK: KeysetSpec<SessionLinkKeyRow> = {
   name: "session.links",
-  version: 1,
-  columns: [
-    { sql: "l.created_at", direction: "asc", kind: "timestamp", read: (row) => row.created_at },
-    { sql: "l.id", direction: "asc", kind: "id", read: (row) => row.id },
-  ],
+  version: 2,
+  columns: [{ sql: "l.walk_seq", direction: "asc", kind: "integer", read: (row) => row.walk_seq }],
   defaultLimit: 50,
   maxLimit: 100,
 };

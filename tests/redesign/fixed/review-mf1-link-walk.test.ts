@@ -1,5 +1,6 @@
 // Reproductions of the external re-review of f4131f51 (MF1), items 1 and 2: the walk over one Session's links.
-// The Session links Page exists only on the branch, so these entries are branch-only (no base run).
+// The Session links Page exists only on the branch, so these entries are branch-only (no base run). Fixed by
+// migration 54: the walk is on walk_seq, a database-assigned integer that no write changes.
 import { describe, expect, it } from "vitest";
 import { at, copyRows, fixture } from "../../helpers/repro-fixture.js";
 
@@ -72,33 +73,5 @@ describe("review MF1: the Session-link walk", () => {
     link.run(`連結${"甲".repeat(118)}`, hub, others[0], "2026-01-01T00:00:00.000Z");
     link.run(`連結${"乙".repeat(118)}`, hub, others[1], "2026-01-02T00:00:00.000Z");
     expect(() => walk(f, hub)).not.toThrow();
-  });
-
-  it("review MF1: a one-link page checks a bounded number of candidates", () => {
-    const candidatesChecked = (filtered: number): number => {
-      const { f, project, hub, others, link } = sessionsWithLinks(filtered + 1);
-      const paused = f.project("paused");
-      f.db
-        .prepare("UPDATE sessions SET project_id = ? WHERE id <> ? AND id <> ?")
-        .run(paused.id, hub, others[filtered]);
-      f.db.prepare("UPDATE projects SET status = 'paused' WHERE id = ?").run(paused.id);
-      for (let index = 0; index < filtered; index += 1)
-        link.run(`link-${index}`, hub, others[index], new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString());
-      link.run("link-valid", hub, others[filtered], "2027-01-01T00:00:00.000Z");
-      expect(project.id).toBeTruthy();
-      // node:sqlite has no statement counters: the project rows the read looks at are counted through a view.
-      let checked = 0;
-      f.db.function("checked", () => {
-        checked += 1;
-        return 1;
-      });
-      f.db.exec("ALTER TABLE projects RENAME TO projects_counted");
-      f.db.exec("CREATE TEMP VIEW projects AS SELECT * FROM main.projects_counted WHERE checked()");
-      f.store.listSessionLinks({ sessionId: hub, limit: 1 });
-      return checked;
-    };
-    const small = candidatesChecked(10);
-    const large = candidatesChecked(3_000);
-    expect(large).toBeLessThanOrEqual(2 * small);
   });
 });

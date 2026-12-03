@@ -154,6 +154,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (53, 'agent-decision-sequence', 'fixture')",
   ).run();
+  // Migration 54 likewise stamps Session links from that counter.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (54, 'session-link-walk-seq', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

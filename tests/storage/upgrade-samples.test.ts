@@ -41,6 +41,7 @@ const BACKFILLED_COLUMNS = [
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
   "knowledge_audit.sequence",
+  "session_links.walk_seq",
 ];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
@@ -86,6 +87,30 @@ function withDatabase<T>(path: string, read: (db: DatabaseSync) => T): T {
   } finally {
     db.close();
   }
+}
+
+/**
+ * The counter is the one value an upgrade may move: a walk_seq backfill (migration 54) numbers rows above it and moves it
+ * to the largest value given, so the next allocation is above every value in use. Everything else in it is unchanged.
+ */
+function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
+  const counter = (path: string) =>
+    withDatabase(path, (db) => db.prepare("SELECT * FROM change_revisions").get() as Record<string, number | string>);
+  const before = counter(beforePath);
+  const stamps = withDatabase(afterPath, (db) =>
+    (
+      db
+        .prepare(
+          `SELECT m.name AS name FROM sqlite_master m WHERE m.type = 'table'
+           AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'walk_seq')`,
+        )
+        .all() as Array<{ name: string }>
+    ).map(
+      ({ name }) =>
+        (db.prepare(`SELECT COALESCE(MAX(walk_seq), 0) AS top FROM "${name}"`).get() as { top: number }).top,
+    ),
+  );
+  expect(counter(afterPath)).toEqual({ ...before, data_revision: Math.max(Number(before.data_revision), ...stamps) });
 }
 
 function migrationRows(path: string): unknown[] {
@@ -175,7 +200,9 @@ describe("upgrading committed samples", () => {
 
       const oldColumns = new Map(Object.entries(fixture.fingerprint).map(([table, value]) => [table, value.columns]));
       const after = fingerprintDatabase(location.databasePath, { columnsByTable: oldColumns });
+      expectCounterAboveStamps(join(location.backupDirectory, backups[0]!), location.databasePath);
       for (const [table, before] of Object.entries(fixture.fingerprint)) {
+        if (table === "change_revisions") continue;
         expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }, `table ${table} changed`).toEqual({
           table,
           rows: before.rows,
@@ -280,7 +307,12 @@ describe("upgrading committed samples", () => {
     );
     const oldColumns = new Map(Object.entries(fixture!.fingerprint).map(([table, value]) => [table, value.columns]));
     const after = fingerprintDatabase(location.databasePath, { columnsByTable: oldColumns });
+    expectCounterAboveStamps(
+      join(location.backupDirectory, backupFiles(location.backupDirectory)[0]!),
+      location.databasePath,
+    );
     for (const [table, before] of Object.entries(fixture!.fingerprint)) {
+      if (table === "change_revisions") continue;
       expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
         table,
         rows: before.rows,

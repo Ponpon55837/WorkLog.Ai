@@ -136,27 +136,24 @@
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
     "branchOnly": true,
-    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "file": "tests/redesign/fixed/review-mf1-link-walk.test.ts",
     "name": "review MF1: a link whose created_at an import rewrites between pages is not listed twice"
   },
   {
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
     "branchOnly": true,
-    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "file": "tests/redesign/fixed/review-mf1-link-walk.test.ts",
     "name": "review MF1: equal-time links in both directions with Unicode ids are all listed"
   },
   {
     "issue": 659,
     "phase": 1,
     "kind": "test",
-    "status": "open",
     "branchOnly": true,
-    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "file": "tests/redesign/fixed/review-mf1-link-walk.test.ts",
     "name": "review MF1: a legal long Chinese link id makes a cursor"
   },
   {
@@ -165,7 +162,7 @@
     "kind": "test",
     "status": "open",
     "branchOnly": true,
-    "file": "tests/redesign/open/review-mf1-link-walk.test.ts",
+    "file": "tests/redesign/open/review-mf1-link-candidates.test.ts",
     "name": "review MF1: a one-link page checks a bounded number of candidates"
   },
   {

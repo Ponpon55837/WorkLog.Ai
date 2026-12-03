@@ -196,9 +196,21 @@ describe("schema 31 to 33 upgrade", () => {
       "knowledge_page_deletion_audit",
     ]);
     expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0]);
-    expect(Object.fromEntries(Object.entries(afterTables).filter(([name]) => name in before.tables))).toEqual(
-      before.tables,
+    // Every row and value is kept; the counter alone moves, to the largest walk_seq the migration 54 backfill gave.
+    const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
+      Object.entries(afterTables).filter(([name]) => name in before.tables),
     );
+    const { change_revisions: counterBefore, ...keptBefore } = before.tables;
+    expect(keptAfter).toEqual(keptBefore);
+    expect(counterAfter?.rows).toBe(counterBefore?.rows);
+    const reading = new DatabaseSync(location.databasePath, { readOnly: true });
+    try {
+      expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(
+        reading.prepare("SELECT MAX(walk_seq) AS data_revision FROM session_links").get(),
+      );
+    } finally {
+      reading.close();
+    }
 
     const reader = new WorkIntelligenceStore(location.databasePath, {
       backup: { directory: location.backupDirectory },
@@ -226,6 +238,8 @@ describe("schema 31 to 33 upgrade", () => {
       "search_fts_idx",
       "search_paths",
       "related_work_dirty",
+      // Checked above: the counter moved to the largest walk_seq of the backfill.
+      "change_revisions",
     ];
     for (const [table, value] of Object.entries(before.tables)) {
       if (!derived.includes(table)) expect({ table, ...after.tables[table] }).toEqual({ table, ...value });

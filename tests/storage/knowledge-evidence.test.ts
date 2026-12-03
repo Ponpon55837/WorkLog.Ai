@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -107,6 +108,7 @@ describe("Knowledge evidence strength", () => {
     store.close();
 
     const database = new DatabaseSync(databasePath);
+    undoSchemaMigration(database, 54);
     // Rewind to before version 17; version 48 then adds the kept-state columns back and 52 their indexes, as on a real upgrade.
     database.exec(`
       DROP TABLE knowledge_feedback;

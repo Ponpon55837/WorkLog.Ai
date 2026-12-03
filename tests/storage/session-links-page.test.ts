@@ -64,26 +64,23 @@ function walk(f: Fixture, hub: string, limit: number): { links: SessionLinkRecor
 }
 
 describe("a Session's links as an embedded page", () => {
-  it("pages every live link of a tracked project once, in the order the links were made", () => {
+  it("pages every live link of a tracked project once, in walk_seq order", () => {
     const f = seeded();
     const { links, pages } = walk(f, f.hub, 40);
     expect(pages).toBe(1 + Math.ceil((f.live.length - 50) / 40));
     expect(links.map((link) => link.sessionId).sort()).toEqual([...f.live].sort());
     const made = new Map(
       (
-        f.db.prepare("SELECT session_id, related_session_id, created_at, id FROM session_links").all() as Array<{
+        f.db.prepare("SELECT session_id, related_session_id, walk_seq FROM session_links").all() as Array<{
           session_id: string;
           related_session_id: string;
-          created_at: string;
-          id: string;
+          walk_seq: number;
         }>
-      ).map((row) => [
-        row.session_id === f.hub ? row.related_session_id : row.session_id,
-        `${row.created_at}|${row.id}`,
-      ]),
+      ).map((row) => [row.session_id === f.hub ? row.related_session_id : row.session_id, row.walk_seq]),
     );
+    // Arrival order, not creation time: the seeded times interleave the two directions out of insert order.
     const keys = links.map((link) => made.get(link.sessionId)!);
-    expect(keys).toEqual([...keys].sort());
+    expect(keys).toEqual([...keys].sort((left, right) => left - right));
     expect(links.filter((link) => link.relation === "related")).toHaveLength(3);
     expect(links.filter((link) => link.relation === "continued_by")).toHaveLength(f.live.length - 3);
   });
@@ -102,7 +99,7 @@ describe("a Session's links as an embedded page", () => {
       const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x", 51) as Array<{ detail: string }>)
         .map((step) => step.detail)
         .join("; ");
-      expect(plan).toMatch(/SEARCH l USING INDEX idx_session_links_(from|to)_created/);
+      expect(plan).toMatch(/SEARCH l USING INDEX idx_session_links_(from|to)_walk/);
       expect(plan).not.toMatch(/TEMP B-TREE/);
     }
     expect(read.totals.unbounded).toEqual([]);
@@ -120,14 +117,14 @@ describe("a Session's links as an embedded page", () => {
     expect(f.store.listSessionLinks({ sessionId: "missing" })).toEqual({ outcome: "not_found", sessionId: "missing" });
   });
 
-  it("adds the ordered list indexes on upgrade from schema 51", () => {
+  it("adds the ordered list indexes on upgrade from schema 51 (the link ones as migration 54 replaces them)", () => {
     const f = fixture();
     const names = () =>
       (
         f.db
           .prepare(
             `SELECT name FROM sqlite_master WHERE type = 'index'
-               AND name IN ('idx_session_links_from_created', 'idx_session_links_to_created', 'idx_projects_status_updated',
+               AND name IN ('idx_session_links_from_walk', 'idx_session_links_to_walk', 'idx_projects_status_updated',
                             'idx_projects_status_id', 'idx_snapshots_session_captured')`,
           )
           .all() as Array<{ name: string }>

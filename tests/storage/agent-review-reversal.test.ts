@@ -468,17 +468,23 @@ describe("decision sequence in export and import", () => {
     f.decide(knowledgeId, "confirm");
     f.finalize(["src/transfer/b.ts"]);
     f.decide(knowledgeId, "confirm");
+    // Each decision by its ID, in the order it was written; the export lists rows in no promised order.
+    const [first, second] = f.decisions(knowledgeId).map((row) => row.id);
     const bundle = f.store.exportProjectData({ type: "all" });
-    expect(bundle.tables.agent_review_request_items.map((row) => row.decision_sequence)).toEqual([1, 2]);
+    const exported = Object.fromEntries(
+      bundle.tables.agent_review_request_items.map((row) => [row.id, row.decision_sequence]),
+    );
+    expect(exported).toEqual({ [first!]: 1, [second!]: 2 });
     const sequences = (db: DatabaseSync) =>
-      (
-        db
-          .prepare("SELECT decision_sequence FROM agent_review_request_items ORDER BY decision_sequence")
-          .all() as Array<{
-          decision_sequence: number;
-        }>
-      ).map((row) => row.decision_sequence);
-    expect(sequences(importInto(bundle))).toEqual([1, 2]);
+      Object.fromEntries(
+        (
+          db.prepare("SELECT id, decision_sequence FROM agent_review_request_items").all() as Array<{
+            id: string;
+            decision_sequence: number;
+          }>
+        ).map((row) => [row.id, row.decision_sequence]),
+      );
+    expect(sequences(importInto(bundle))).toEqual({ [first!]: 1, [second!]: 2 });
 
     const formatOne: ProjectDataExport = {
       ...bundle,
@@ -490,6 +496,6 @@ describe("decision sequence in export and import", () => {
         ),
       },
     };
-    expect(sequences(importInto(formatOne))).toEqual([0, 0]);
+    expect(sequences(importInto(formatOne))).toEqual({ [first!]: 0, [second!]: 0 });
   });
 });

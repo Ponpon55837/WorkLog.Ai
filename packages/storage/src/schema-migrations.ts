@@ -116,6 +116,54 @@ const knowledgeChangeSeqSql = `
     WHERE rowid = NEW.rowid;
   END;`;
 
+/**
+ * `walk_seq` of a stamped table: the data revision counter's value at the row's insert in this database (its arrival
+ * order here), never changed, unique, never exported or imported. Replaces the table's insert and update data-revision
+ * triggers (the delete one stays); each write still moves the counter exactly once.
+ *
+ * The insert trigger takes one new counter value and writes it to the new row; that write is the only transition from
+ * NULL, and the update trigger, which moves the counter for real writes, skips it (`OLD.walk_seq IS NOT NULL`). The guards
+ * refuse a given value on insert and any later change. Nothing depends on `recursive_triggers`. A rolled-back insert
+ * rolls the counter back with it, so its value is reused by one row only.
+ *
+ * Backfill: existing rows are numbered `base + ROW_NUMBER() OVER (ORDER BY created_at, rowid)` above the current
+ * counter, which then moves to the largest value given, so the next allocation is above every value in use
+ * (`data_revision >= MAX(walk_seq)`). Rows from before the migration are therefore in recorded creation order; the
+ * arrival order on this computer was not kept.
+ */
+function walkSeqSql(table: string, time: string): string {
+  return `
+  ALTER TABLE ${table} ADD COLUMN walk_seq INTEGER;
+  DROP TRIGGER trg_data_revision_${table}_insert;
+  DROP TRIGGER trg_data_revision_${table}_update;
+  UPDATE ${table} SET walk_seq = numbered.n
+  FROM (
+    SELECT rowid AS row_id, (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+      + ROW_NUMBER() OVER (ORDER BY ${time}, rowid) AS n
+    FROM ${table}
+  ) AS numbered
+  WHERE numbered.row_id = ${table}.rowid;
+  UPDATE change_revisions
+  SET data_revision = MAX(data_revision, (SELECT COALESCE(MAX(walk_seq), 0) FROM ${table}))
+  WHERE singleton = 1;
+  CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);
+  CREATE TRIGGER trg_walk_seq_${table}_given BEFORE INSERT ON ${table} WHEN NEW.walk_seq IS NOT NULL BEGIN
+    SELECT RAISE(ABORT, 'walk_seq is assigned by the database');
+  END;
+  CREATE TRIGGER trg_walk_seq_${table}_fixed BEFORE UPDATE OF walk_seq ON ${table}
+    WHEN OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq BEGIN
+    SELECT RAISE(ABORT, 'walk_seq is assigned once');
+  END;
+  CREATE TRIGGER trg_stamp_${table}_insert AFTER INSERT ON ${table} BEGIN
+    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+    UPDATE ${table} SET walk_seq = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+    WHERE rowid = NEW.rowid;
+  END;
+  CREATE TRIGGER trg_stamp_${table}_update AFTER UPDATE ON ${table} WHEN OLD.walk_seq IS NOT NULL BEGIN
+    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
+  END;`;
+}
+
 const MIGRATIONS: SchemaMigration[] = [
   {
     version: 1,
@@ -1440,6 +1488,18 @@ const MIGRATIONS: SchemaMigration[] = [
         ON agent_review_request_items(project_id, item_kind, item_id, decided_at DESC, decision_sequence DESC, id DESC)
         WHERE outcome = 'applied' AND overturned_at IS NULL;
       ${knowledgeChangeSeqSql}`,
+  },
+  {
+    version: 54,
+    name: "session-link-walk-seq",
+    // A Session's links are walked in `walk_seq` order (arrival order on this computer; recorded creation order for
+    // links from before this migration), through two partial indexes of the live links that replace migration 52's
+    // (side, created_at, id) ones: an import that rewrites `created_at` no longer moves a link across a cursor.
+    sql: `${walkSeqSql("session_links", "created_at")}
+      DROP INDEX idx_session_links_from_created;
+      DROP INDEX idx_session_links_to_created;
+      CREATE INDEX idx_session_links_from_walk ON session_links(session_id, walk_seq) WHERE removed_at IS NULL;
+      CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, walk_seq) WHERE removed_at IS NULL;`,
   },
 ];
 
