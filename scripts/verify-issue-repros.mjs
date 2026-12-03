@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import console from "node:console";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { prepareBase } from "../packages/storage/bench/equivalence/prepare-base.mjs";
@@ -21,27 +21,85 @@ const NOT_AN_ASSERTION =
 const ANSI = /\u001b\[[0-9;]*m/g;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Files a test imports from tests/helpers or tests/fixtures that the base ref does not have are copied along with it. */
-function supportFiles(file, baseRoot) {
-  const source = readFileSync(join(root, file), "utf8");
-  const found = [...source.matchAll(/from "(\.[^"]*\/(?:helpers|fixtures)\/[^"]+)"/g)].map((match) => match[1]);
-  return found
-    .map((specifier) => join(dirname(file), specifier).replace(/\.js$/, ".ts"))
-    .filter((path) => existsSync(join(root, path)) && !existsSync(join(baseRoot, path)));
+/** Files a test or its config imports from tests/helpers or tests/fixtures that the base ref does not have are copied along with it. */
+function supportFiles(files, baseRoot) {
+  return files.flatMap((file) => {
+    const source = readFileSync(join(root, file), "utf8");
+    const found = [...source.matchAll(/from "(\.[^"]*\/(?:helpers|fixtures)\/[^"]+)"/g)].map((match) => match[1]);
+    return found
+      .map((specifier) => join(dirname(file), specifier).replace(/\.js$/, ".ts"))
+      .filter((path) => existsSync(join(root, path)) && !existsSync(join(baseRoot, path)));
+  });
 }
 
-function runVitest(directory, file, name, workspace) {
+const ROOT_CONFIG = "vitest.config.ts";
+const STORAGE_CONFIG = "packages/storage/vitest.config.ts";
+
+/**
+ * Maps each test file to the vitest config of the project that runs it in `pnpm test`: vitest lists the files each
+ * project config includes, and a file no project includes falls to the root config, as the packages whose `test`
+ * script passes no `--config` run it.
+ */
+function testProjects() {
+  const configs = spawnSync("git", ["ls-files", `*/${ROOT_CONFIG}`], { cwd: root, encoding: "utf8" })
+    .stdout.split("\n")
+    .filter(Boolean);
+  const owners = new Map();
+  for (const config of configs) {
+    const listed = spawnSync(
+      "pnpm",
+      ["exec", "vitest", "list", "--filesOnly", "--json", "--root", ".", "--config", config],
+      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (listed.status !== 0) throw new Error(`vitest could not list the files of ${config}:\n${listed.stderr}`);
+    for (const { file } of JSON.parse(listed.stdout)) {
+      const path = relative(root, file);
+      owners.set(path, [...(owners.get(path) ?? []), config]);
+    }
+  }
+  return (file) => {
+    const found = owners.get(file) ?? [ROOT_CONFIG];
+    if (found.length > 1) throw new Error(`${file} is included by more than one vitest project: ${found.join(", ")}`);
+    return found[0];
+  };
+}
+
+/**
+ * Runs one named test under its project's config. On the base the branch's copy of that config is placed beside the
+ * base's own, so both builds run the test with the same plugins, environment, setup files and aliases; only the
+ * product sources differ.
+ */
+function runVitest(directory, file, name, workspace, config) {
   const outputFile = join(workspace, "result.json");
   rmSync(outputFile, { force: true });
-  spawnSync(
-    "pnpm",
-    ["exec", "vitest", "run", file, "-t", escapeRegExp(name), "--reporter=json", `--outputFile=${outputFile}`],
-    {
-      cwd: directory,
-      encoding: "utf8",
-      env: { ...process.env, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
-    },
-  );
+  const runConfig = directory === root ? config : join(dirname(config), "vitest.repro.config.ts");
+  if (runConfig !== config) copyFileSync(join(root, config), join(directory, runConfig));
+  try {
+    spawnSync(
+      "pnpm",
+      [
+        "exec",
+        "vitest",
+        "run",
+        "--root",
+        ".",
+        "--config",
+        runConfig,
+        file,
+        "-t",
+        escapeRegExp(name),
+        "--reporter=json",
+        `--outputFile=${outputFile}`,
+      ],
+      {
+        cwd: directory,
+        encoding: "utf8",
+        env: { ...process.env, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
+      },
+    );
+  } finally {
+    if (runConfig !== config) rmSync(join(directory, runConfig), { force: true });
+  }
   if (!existsSync(outputFile)) return { status: "error", assertion: false, detail: "no result" };
   const report = JSON.parse(readFileSync(outputFile, "utf8"));
   const tests = report.testResults.flatMap((suite) => suite.assertionResults);
@@ -106,21 +164,21 @@ function runPlaywright(directory, file, name) {
   };
 }
 
-function runner(entry) {
-  return entry.kind === "e2e" ? (directory, file, name) => runPlaywright(directory, file, name) : runVitest;
-}
-
-function verify(entry, baseRoot, workspace) {
+function verify(entry, baseRoot, workspace, projectOf) {
   if (entry.kind === "harness") return { base: "harness", branch: "harness", verdict: "harness (reviewer decides)" };
   if (entry.kind !== "test" && entry.kind !== "e2e")
     return { base: "-", branch: "-", verdict: "NOT PROVEN: unknown kind" };
-  const run = runner(entry);
+  const config = entry.kind === "test" ? projectOf(entry.file) : undefined;
+  const run = (directory) =>
+    config
+      ? runVitest(directory, entry.file, entry.name, workspace, config)
+      : runPlaywright(directory, entry.file, entry.name);
   const open = entry.status === "open";
   // A branch-only entry reproduces a problem in a contract the base does not have, so there is nothing to run there: the
   // branch fails by assertion while the entry is open and passes once it is fixed.
   if (entry.branchOnly) {
     if (baseOnly) return { base: "-", branch: "-", verdict: "branch only (no base contract)" };
-    const branch = run(root, entry.file, entry.name, workspace);
+    const branch = run(root);
     if (open)
       return {
         base: "-",
@@ -138,15 +196,18 @@ function verify(entry, baseRoot, workspace) {
       verdict: branch.status === "passed" ? "proven (branch only)" : "branch-only problem not fixed",
     };
   }
-  // Browser reproductions run from this checkout against the base build (WI_REPRO_BUILD_ROOT); only vitest files are copied.
-  const copied = entry.kind === "e2e" ? [] : [entry.file, ...supportFiles(entry.file, baseRoot)];
+  // Browser reproductions run from this checkout against the base build (WI_REPRO_BUILD_ROOT); only vitest files are
+  // copied, and only into paths the base does not have, so removing them afterwards leaves the base as it was.
+  if (config && existsSync(join(baseRoot, entry.file)))
+    return { base: "-", branch: "-", verdict: "NOT PROVEN: the base has its own file at this path; use a new file" };
+  const copied = config ? [entry.file, ...supportFiles([entry.file, config], baseRoot)] : [];
   for (const path of copied) {
     mkdirSync(dirname(join(baseRoot, path)), { recursive: true });
     copyFileSync(join(root, path), join(baseRoot, path));
   }
   let base;
   try {
-    base = run(baseRoot, entry.file, entry.name, workspace);
+    base = run(baseRoot);
   } finally {
     for (const path of copied) rmSync(join(baseRoot, path), { force: true });
   }
@@ -158,7 +219,7 @@ function verify(entry, baseRoot, workspace) {
     if (base.status !== "passed")
       return { base: baseLabel, branch: "-", verdict: `NOT PROVEN: a regression must pass on base, base ${baseLabel}` };
     if (baseOnly) return { base: baseLabel, branch: "-", verdict: "passes on base (regression)" };
-    const branch = run(root, entry.file, entry.name, workspace);
+    const branch = run(root);
     if (open)
       return {
         base: baseLabel,
@@ -183,7 +244,7 @@ function verify(entry, baseRoot, workspace) {
       verdict: `NOT PROVEN: base ${baseLabel}${base.detail ? ` - ${base.detail}` : ""}`,
     };
   if (baseOnly) return { base: baseLabel, branch: "-", verdict: "fails on base by assertion", detail: base.detail };
-  const branch = run(root, entry.file, entry.name, workspace);
+  const branch = run(root);
   // An open entry is a reproduction of a problem not fixed yet: it must fail by assertion on both builds.
   if (open)
     return {
@@ -213,16 +274,21 @@ if (phaseEnd !== undefined && openEntries.length > 0) {
   console.error(`Phase ${phaseEnd} cannot end: ${openEntries.length} reproductions are still open.`);
   process.exit(1);
 }
+const projectOf = testProjects();
+// The storage-only base build serves the storage project; any other project or a browser reproduction needs the whole
+// workspace installed and built.
 const baseRoot = prepareBase({
   log: (message) => console.error(message),
-  full: entries.some((entry) => entry.kind === "e2e"),
+  full: entries.some(
+    (entry) => entry.kind === "e2e" || (entry.kind === "test" && projectOf(entry.file) !== STORAGE_CONFIG),
+  ),
 });
 const workspace = mkdtempSync(join(tmpdir(), "wi-repros-"));
 let failed = false;
 try {
   console.log(["issue", "kind", "base", "branch", "verdict"].join("  |  "));
   for (const entry of entries) {
-    const result = verify(entry, baseRoot, workspace);
+    const result = verify(entry, baseRoot, workspace, projectOf);
     console.log([`#${entry.issue}`, entry.kind, result.base, result.branch, result.verdict].join("  |  "));
     if (result.detail) console.log(`      ${result.detailFrom ?? "base"}: ${result.detail}`);
     const accepted =

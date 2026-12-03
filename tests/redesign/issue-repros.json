@@ -230,5 +230,43 @@
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-r7-outstanding-items.test.ts",
     "name": "review r7 B16: a file-history continuation at limit 1 over a Session with 1,000 pending items reads at most two item rows"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/stores/timeline-pages.test.ts",
+    "name": "hub, empty page, older Session: each load more sends exactly one request and the empty page says so"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/web/stores/timeline-pages.test.ts",
+    "name": "40 empty pages in a row: 40 actions, 40 requests, none without an action, the cursor later after each"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/web/stores/timeline-pages.test.ts",
+    "name": "a page holding only link rows is progress"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "branchOnly": true,
+    "file": "tests/web/stores/timeline-pages.test.ts",
+    "name": "an action cancelled in flight leaves the cursor where it was, and the next action sends it again"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/stores/timeline-pages.test.ts",
+    "name": "a first page with no rows and a cursor shows the same state and sends nothing by itself"
   }
 ]
