@@ -1494,12 +1494,15 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "session-link-walk-seq",
     // A Session's links are walked in `walk_seq` order (arrival order on this computer; recorded creation order for
     // links from before this migration), through two partial indexes of the live links that replace migration 52's
-    // (side, created_at, id) ones: an import that rewrites `created_at` no longer moves a link across a cursor.
+    // (side, created_at, id) ones: an import that rewrites `created_at` no longer moves a link across a cursor. The
+    // relation is in the key, so a read of one relation (a Session's parents, its related Sessions) is a range of its
+    // own and the links page merges the four (side, relation) ranges.
     sql: `${walkSeqSql("session_links", "created_at")}
       DROP INDEX idx_session_links_from_created;
       DROP INDEX idx_session_links_to_created;
-      CREATE INDEX idx_session_links_from_walk ON session_links(session_id, walk_seq) WHERE removed_at IS NULL;
-      CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, walk_seq) WHERE removed_at IS NULL;`,
+      CREATE INDEX idx_session_links_from_walk ON session_links(session_id, relation, walk_seq) WHERE removed_at IS NULL;
+      CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, relation, walk_seq)
+        WHERE removed_at IS NULL;`,
   },
 ];
 

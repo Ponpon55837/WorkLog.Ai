@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { cursorForRow, readDatabaseId, resumeCursor } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import {
-  LINK_CANDIDATES_SQL,
+  LINK_READS,
+  linkReadParameters,
   readBounded,
   type LinkCandidate,
 } from "../../packages/storage/src/query/link-candidates.js";
@@ -16,7 +17,8 @@ type Kind = "live" | "voided" | "paused" | "removed";
 
 /**
  * A hub Session and one link per entry of `kinds`, inserted in that order (so in `walk_seq` order), alternating the
- * direction: a link the hub made, then a link made to it. "voided" links to a voided Session, "paused" to a Session of
+ * direction (a link the hub made, then a link made to it) and, every three links, the relation, so all four ranges of
+ * the live-link indexes (side, relation) hold links. "voided" links to a voided Session, "paused" to a Session of
  * a paused project, "removed" is a removed link.
  */
 function seeded(kinds: readonly Kind[]): Fixture & { hub: string; others: string[] } {
@@ -49,7 +51,7 @@ function seeded(kinds: readonly Kind[]): Fixture & { hub: string; others: string
       id: `l-${index}`,
       session_id: made ? hub : other,
       related_session_id: made ? other : hub,
-      relation: made ? "related" : "continues",
+      relation: Math.floor(index / 3) % 2 === 0 ? "related" : "continues",
       removed_at: kind === "removed" ? at(2) : null,
     });
     others.push(other);
@@ -170,7 +172,7 @@ describe("what a walk returns", () => {
       expect(links).toEqual(everyListed(f, f.hub));
       const items = pages.flatMap((result) => result.items);
       expect(items.filter((item) => item.voided).length).toBe(kinds.filter((kind) => kind === "voided").length);
-      expect(new Set(items.map((item) => item.relation))).toEqual(new Set(["related", "continued_by"]));
+      expect(new Set(items.map((item) => item.relation))).toEqual(new Set(["related", "continued_by", "continues"]));
     });
   }
 
@@ -196,8 +198,24 @@ describe("what a walk returns", () => {
   });
 });
 
-describe("the candidate statement", () => {
-  it("returns every entry of its two index ranges, so SQLite rejects nothing it reads", () => {
+describe("the candidate statements", () => {
+  const reads = Object.keys(LINK_READS) as Array<keyof typeof LINK_READS>;
+  /** The live links of the hub in a read, counted straight from each index range it is made of. */
+  const RANGES = {
+    all: [
+      ["session_id", "continues"],
+      ["session_id", "related"],
+      ["related_session_id", "continues"],
+      ["related_session_id", "related"],
+    ],
+    parents: [["session_id", "continues"]],
+    related: [
+      ["session_id", "related"],
+      ["related_session_id", "related"],
+    ],
+  } as const;
+
+  it("return every entry of their index ranges, so SQLite rejects nothing it reads", () => {
     const f = seeded(
       Array.from({ length: 60 }, (_, index) => (["live", "voided", "paused", "removed"] as const)[index % 4]!),
     );
@@ -208,41 +226,44 @@ describe("the candidate statement", () => {
       relation: "related",
       linked: true,
     });
-    const count = (index: string, side: string, after: number) =>
+    const count = (side: string, relation: string, after: number) =>
       (
         f.db
           .prepare(
-            `SELECT COUNT(*) AS total FROM session_links INDEXED BY ${index}
-              WHERE ${side} = ? AND removed_at IS NULL AND walk_seq > ?`,
+            `SELECT COUNT(*) AS total FROM session_links
+                INDEXED BY ${side === "session_id" ? "idx_session_links_from_walk" : "idx_session_links_to_walk"}
+              WHERE ${side} = ? AND relation = ? AND removed_at IS NULL AND walk_seq > ?`,
           )
-          .get(f.hub, after) as { total: number }
+          .get(f.hub, relation, after) as { total: number }
       ).total;
-    for (const after of [0, 20]) {
-      const rows = f.db.prepare(LINK_CANDIDATES_SQL).all(f.hub, after, f.hub, after) as unknown as LinkCandidate[];
-      expect(rows.length).toBe(
-        count("idx_session_links_from_walk", "session_id", after) +
-          count("idx_session_links_to_walk", "related_session_id", after),
-      );
-      expect(rows.map((row) => row.walk_seq)).toEqual(rows.map((row) => row.walk_seq).sort((a, b) => a - b));
+    for (const read of reads) {
+      for (const after of [0, 20]) {
+        const rows = f.db
+          .prepare(LINK_READS[read])
+          .all(...linkReadParameters(read, f.hub, after)) as unknown as LinkCandidate[];
+        const expected = RANGES[read].reduce((sum, [side, relation]) => sum + count(side, relation, after), 0);
+        expect(rows.length, read).toBe(expected);
+        expect(expected, read).toBeGreaterThan(0);
+        expect(rows.map((row) => row.walk_seq)).toEqual(rows.map((row) => row.walk_seq).sort((a, b) => a - b));
+      }
     }
   });
 
-  it("searches the two live-link indexes and sorts nothing, before and after ANALYZE", () => {
+  it("search one live-link index range per (side, relation) and sort nothing, before and after ANALYZE", () => {
     const f = seeded(Array<Kind>(200).fill("live"));
     for (const analyzed of [false, true]) {
       if (analyzed) f.db.exec("ANALYZE");
-      const plan = (
-        f.db.prepare(`EXPLAIN QUERY PLAN ${LINK_CANDIDATES_SQL}`).all(f.hub, 0, f.hub, 0) as Array<{ detail: string }>
-      ).map((step) => step.detail);
-      expect(
-        plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_from_walk/.test(step)),
-        plan.join("; "),
-      ).toHaveLength(1);
-      expect(
-        plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_to_walk/.test(step)),
-        plan.join("; "),
-      ).toHaveLength(1);
-      expect(plan.join("; ")).not.toMatch(/TEMP B-TREE/);
+      for (const read of reads) {
+        const plan = (
+          f.db.prepare(`EXPLAIN QUERY PLAN ${LINK_READS[read]}`).all(...linkReadParameters(read, f.hub, 0)) as Array<{
+            detail: string;
+          }>
+        ).map((step) => step.detail);
+        const searches = plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk /.test(step));
+        expect(searches, `${read}: ${plan.join("; ")}`).toHaveLength(RANGES[read].length);
+        for (const step of searches) expect(step).toMatch(/\(\w+=\? AND relation=\? AND walk_seq>\?\)/);
+        expect(plan.join("; "), read).not.toMatch(/TEMP B-TREE/);
+      }
     }
   });
 });

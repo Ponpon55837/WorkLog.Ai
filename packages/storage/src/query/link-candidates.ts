@@ -34,33 +34,84 @@ export type BoundedRead<Row, Item> =
   | { readonly state: "more"; readonly items: Item[]; readonly last: Row }
   | { readonly state: "not_read"; readonly items: Item[] };
 
-function direction(index: 0 | 1, side: string, other: string): string {
+/** One range of a live-link index: the links a Session made (direction 0) or received (1), of one relation. */
+type LinkRange = readonly [direction: 0 | 1, relation: SessionLinkRelation];
+
+const SIDES = [
+  { side: "session_id", other: "related_session_id" },
+  { side: "related_session_id", other: "session_id" },
+] as const;
+
+function range([index, relation]: LinkRange): string {
+  const { side, other } = SIDES[index];
   return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.title, s.completed_at, s.voided_at,
        p.id AS project_id, p.name AS project_name, p.status AS project_status
   FROM session_links l
   LEFT JOIN sessions s ON s.id = l.${other}
   LEFT JOIN projects p ON p.id = s.project_id
- WHERE l.${side} = ? AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
+ WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
+}
+
+function rangesSql(ranges: readonly LinkRange[]): string {
+  return `${ranges.map(range).join("\nUNION ALL\n")}\nORDER BY walk_seq`;
+}
+
+/** The ranges of each link read: every link of a Session; the Sessions it continues; its related Sessions, either way. */
+const LINK_RANGES = {
+  all: [
+    [0, "continues"],
+    [0, "related"],
+    [1, "continues"],
+    [1, "related"],
+  ],
+  parents: [[0, "continues"]],
+  related: [
+    [0, "related"],
+    [1, "related"],
+  ],
+} as const satisfies Record<string, readonly LinkRange[]>;
+
+export type LinkRead = keyof typeof LINK_RANGES;
+
+/** How many index ranges each link read merges: a reader that may pass over a known row once per range counts them. */
+export const LINK_READ_RANGES: Readonly<Record<LinkRead, number>> = {
+  all: LINK_RANGES.all.length,
+  parents: LINK_RANGES.parents.length,
+  related: LINK_RANGES.related.length,
+};
+
+/**
+ * Each link read as one statement over ranges of the live-link indexes on (side, relation, walk_seq). Every branch's
+ * WHERE holds only key terms, so every index entry visited is one row returned: a statement's work is the rows it
+ * returns. SQLite merges the ordered ranges itself (no temporary B-tree). Parameters: endpoint and after, once per
+ * range. @internal test-only: exported for the plan and row-conservation tests and the VM-step bench.
+ */
+export const LINK_READS: Readonly<Record<LinkRead, string>> = {
+  all: rangesSql(LINK_RANGES.all),
+  parents: rangesSql(LINK_RANGES.parents),
+  related: rangesSql(LINK_RANGES.related),
+};
+
+/**
+ * The parameters of `LINK_READS[read]`: endpoint and after for each of its ranges. @internal test-only: exported for
+ * the plan and row-conservation tests and the VM-step bench.
+ */
+export function linkReadParameters(read: LinkRead, endpoint: string, after: number): Array<string | number> {
+  return LINK_RANGES[read].flatMap(() => [endpoint, after]);
 }
 
 /**
- * Both directions of a Session's live links after a position, in `walk_seq` order, as one statement. Each branch is a
- * range of its partial index on (side, walk_seq) and its WHERE holds only key terms, so every index entry visited is
- * one row returned: the statement's work is the rows it returns. SQLite merges the two ordered ranges itself (no
- * temporary B-tree). Parameters: endpoint, after, endpoint, after. @internal test-only: exported for the plan and row-conservation tests and the VM-step bench.
+ * The live links of `endpoint` in the read `read` after position `after`, pulled one row at a time. The start of the
+ * walk is 0: `walk_seq` is at least 1 (the counter starts at 0 and an insert adds one before it stamps; a test holds it
+ * after every migration and restore).
  */
-export const LINK_CANDIDATES_SQL = `${direction(0, "session_id", "related_session_id")}
-UNION ALL
-${direction(1, "related_session_id", "session_id")}
-ORDER BY walk_seq`;
-
-/**
- * The live links of `endpoint` after position `after`, pulled one row at a time. The start of the walk is 0: `walk_seq`
- * is at least 1 (the counter starts at 0 and an insert adds one before it stamps; a test holds it after every migration
- * and restore).
- */
-export function linkCandidates(db: DatabaseSync, endpoint: string, after: number): Iterator<LinkCandidate> {
-  return db.prepare(LINK_CANDIDATES_SQL).iterate(endpoint, after, endpoint, after) as Iterator<LinkCandidate>;
+export function linkCandidates(
+  db: DatabaseSync,
+  read: LinkRead,
+  endpoint: string,
+  after: number,
+): Iterator<LinkCandidate> {
+  return db.prepare(LINK_READS[read]).iterate(...linkReadParameters(read, endpoint, after)) as Iterator<LinkCandidate>;
 }
 
 /** The `limit` of a read that wants every row the meter allows: no row limit, only the request's meter bounds it. */

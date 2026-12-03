@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ContextResult, FinalizeSessionInput, WorkSessionRecord } from "../../packages/core/src/index.js";
 import type { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { LINK_CANDIDATES_SQL } from "../../packages/storage/src/query/link-candidates.js";
+import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
+import { copyRows } from "../helpers/repro-fixture.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 interface TestProject {
@@ -442,7 +443,7 @@ describe("task-aware context supplements", () => {
     expect(JSON.stringify(context)).not.toContain("supplements");
   });
 
-  it("reads the parent through the shared link reader and says partial when the link meter cuts the read", () => {
+  it("reads parents and related Sessions as their own index ranges, each within its own limit", () => {
     const { root, store } = createTrackedProject();
     const db = (store as unknown as { db: DatabaseSync }).db;
     const pausedRoot = mkdtempSync(join(tmpdir(), "worklog-d1-paused-"));
@@ -454,39 +455,55 @@ describe("task-aware context supplements", () => {
     const contextOf = () => contextFor(store, root, "quartz relay alignment");
     const parentSupplement = (context: ContextResult) =>
       context.relevant!.supplements?.find((item) => item.id === parent.id);
-
-    // A parent behind a few ineligible links is found; nothing was cut, so the context is complete.
+    // 5,000 related links ahead of the parent link, alternating a Session of this project and one of a paused project.
+    const near = finalizeSession(store, root, "meter-near", "Workbench neighbour", "Elsewhere.");
+    const far = finalizeSession(store, pausedRoot, "meter-far", "Paused neighbour", "Elsewhere.");
+    store.updateProject(paused.id, { status: "paused" });
+    const template = (id: string) =>
+      db.prepare("SELECT * FROM sessions WHERE id = ?").get(id) as Record<string, unknown>;
+    const [addNear, addFar] = [copyRows(db, "sessions", template(near.id)), copyRows(db, "sessions", template(far.id))];
     const insert = db.prepare(
       `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
-       VALUES (?, ?, ?, 'related', 'web', '2030-01-01T00:00:00.000Z')`,
+       VALUES (?, ?, ?, ?, 'web', '2030-01-01T00:00:00.000Z')`,
     );
-    const neighbours = Array.from(
-      { length: 160 },
-      (_, index) => finalizeSession(store, pausedRoot, `meter-n-${index}`, `Neighbour ${index}`, "Elsewhere.").id,
-    );
-    store.updateProject(paused.id, { status: "paused" });
-    neighbours.slice(0, 5).forEach((id, index) => insert.run(`meter-l-${index}`, source.id, id));
+    db.exec("BEGIN");
+    for (let index = 0; index < 5_000; index += 1) {
+      const id = `meter-n-${index}`;
+      (index % 2 === 0 ? addNear : addFar)({ id, idempotency_key: id });
+      insert.run(`meter-l-${index}`, source.id, id, "related");
+    }
+    db.exec("COMMIT");
     store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
-    const found = contextOf();
-    expect(parentSupplement(found)?.includedBecause).toEqual({
+
+    const probed = withReadProbe(db, contextOf);
+    expect(parentSupplement(probed.value)?.includedBecause).toEqual({
       kind: "related_session",
       sourceSessionId: source.id,
       relation: "parent",
     });
-    expect(found.completeness).toEqual({ state: "complete" });
+    expect(probed.value.completeness).toEqual({ state: "complete" });
+    const rowsOf = (sql: string) => probed.totals.bySql.get(sql.replace(/\s+/g, " ").trim())?.rows ?? 0;
+    // The parents read is one range: the parent, and nothing to tell past it. The related read decides its one slot.
+    expect(rowsOf(LINK_READS.parents)).toBeLessThanOrEqual(3);
+    expect(rowsOf(LINK_READS.parents)).toBeGreaterThan(0);
+    expect(rowsOf(LINK_READS.related)).toBeLessThanOrEqual(2);
+    expect(rowsOf(LINK_READS.all)).toBe(0);
 
-    // 155 more ineligible links before it: the parent is past the meter, and the context says so.
-    neighbours.slice(5).forEach((id, index) => insert.run(`meter-l-${index + 5}`, source.id, id));
+    // Voided parents ahead of the live one, more than the read's limit and the ids already shown, fill the parents read:
+    // the live parent is not read, and the context says so.
     db.prepare("DELETE FROM session_links WHERE session_id = ? AND related_session_id = ?").run(source.id, parent.id);
+    for (const name of Array.from({ length: 40 }, (_, index) => `meter-voided-${index}`)) {
+      const voided = finalizeSession(store, root, name, `Voided ${name}`, "Withdrawn.");
+      store.linkSessions({ sessionId: source.id, relatedSessionId: voided.id, relation: "continues", linked: true });
+      store.setSessionVoid({ sessionId: voided.id, voided: true, reason: "test" });
+    }
     store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
-    const probed = withReadProbe(db, contextOf);
-    expect(parentSupplement(probed.value)).toBeUndefined();
-    expect(probed.value.completeness).toMatchObject({
+    const cut = contextOf();
+    expect(parentSupplement(cut)).toBeUndefined();
+    expect(cut.completeness).toMatchObject({
       state: "partial",
       reason: "work_budget",
-      unresumable: { window: "context.supplementLinks", examined: 150, limit: 150 },
+      unresumable: { window: "context.supplementLinks" },
     });
-    const candidates = [...probed.totals.bySql].find(([sql]) => sql.includes(LINK_CANDIDATES_SQL.slice(0, 60)));
-    expect(candidates?.[1].rows ?? 0).toBeLessThanOrEqual(150 + 1);
   });
 });

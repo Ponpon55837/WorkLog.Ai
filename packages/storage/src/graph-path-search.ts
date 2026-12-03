@@ -546,7 +546,7 @@ export class GraphPathSearch {
             }
           : null;
       }
-      const links = linkCandidates(this.db, session.id, 0);
+      const links = linkCandidates(this.db, "all", session.id, 0);
       try {
         for (let row = links.next(); !row.done; row = links.next()) {
           const link = row.value;

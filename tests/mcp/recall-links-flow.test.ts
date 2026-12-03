@@ -11,6 +11,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { cursorForRow, readDatabaseId } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
+import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 interface Served {
@@ -147,10 +148,9 @@ describe("recall without links, links read from the Session (A2.4)", () => {
 
     // 1. Recall: no related, within the limits; and the links are not read for the output.
     const probed = withReadProbe(f.db, () => f.store.recall({ projectRoot: home.root, q: QUERY, limit: 5 }));
-    const linkRows = [...probed.totals.bySql]
-      .filter(([sql]) => sql.includes("session_links"))
-      .reduce((sum, [, totals]) => sum + totals.rows, 0);
-    expect(linkRows).toBe(0);
+    // No link read runs (the ranking's own continuation query also names session_links, so the readers are named).
+    const linkReads = new Set(Object.values(LINK_READS).map((sql) => sql.replace(/\s+/g, " ").trim()));
+    expect([...probed.totals.bySql.keys()].filter((sql) => linkReads.has(sql))).toEqual([]);
     const recallFive = await f.read("work_recall", { projectRoot: home.root, q: QUERY, limit: 5 });
     const recallDefault = await f.read("work_recall", { projectRoot: home.root, q: QUERY });
     const hits = recallFive.value.hits as Array<Record<string, unknown>>;
@@ -185,7 +185,8 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     for (const page of pages)
       expect(page.items.some((item) => item.voided === true) || page.items.length === 0).toBe(true);
 
-    // 5. A cursor of another read mode is refused.
+    // 5. A cursor of another read mode is refused. The links page has one read mode ("detail"); this cursor names a mode
+    // no reader uses, built by hand, as a guard for a later reader with another eligibility rule.
     const otherMode = cursorForRow(
       SESSION_LINKS_BY_WALK,
       { walk_seq: 1 },
@@ -207,7 +208,7 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     const hubs = Array.from({ length: 10 }, (_, index) =>
       f.finalize(home.root, `${MIXED} ${index}`, `${MIXED}: 已完成 "step ${index}" \\ ✅ ${"detail ".repeat(20)}`),
     );
-    for (const hub of hubs.slice(0, 4))
+    for (const hub of hubs.slice(-4))
       linkKinds(
         f,
         hub,
@@ -219,6 +220,10 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     const eight = await f.read("work_recall", { projectRoot: home.root, q: QUERY });
     expect(five.value.hits).toHaveLength(5);
     expect(eight.value.hits).toHaveLength(8);
+    // The measured case is the high-degree one: Sessions with 60 links are among the hits.
+    const highDegree = new Set(hubs.slice(-4));
+    const ids = (served: Served) => (served.value.hits as Array<{ id: string }>).map((hit) => hit.id);
+    for (const served of [five, eight]) expect(ids(served).filter((id) => highDegree.has(id))).toHaveLength(4);
     expect(five.length).toBeLessThanOrEqual(2_400);
     expect(eight.length).toBeLessThanOrEqual(3_500);
     console.info(
@@ -229,5 +234,28 @@ describe("recall without links, links read from the Session (A2.4)", () => {
         recallDefaultBytes: eight.bytes,
       })}`,
     );
+  });
+
+  it("serves a partial context to the Agent when a supplement link read was cut (MF1-c review, S1)", async () => {
+    const f = await connect();
+    const home = f.project("home");
+    const source = f.finalize(home.root, "Zeppelin harbour migration", "Moved the zeppelin harbour migration forward.");
+    // The source continues 40 voided Sessions, more than its parents read may pass over, and then a live parent.
+    const titles = [
+      ...Array.from({ length: 40 }, (_, index) => `Withdrawn mooring plan ${index}`),
+      "Mooring mast survey",
+    ];
+    for (const title of titles) {
+      const parent = f.finalize(home.root, title);
+      f.store.linkSessions({ sessionId: source, relatedSessionId: parent, relation: "continues", linked: true });
+      if (title.startsWith("Withdrawn")) f.store.setSessionVoid({ sessionId: parent, voided: true, reason: "test" });
+    }
+    const served = await f.read("work_get_context", { projectRoot: home.root, task: QUERY });
+    expect(served.isError).toBe(false);
+    expect(served.value.completeness).toMatchObject({
+      state: "partial",
+      reason: "work_budget",
+      unresumable: { window: "context.supplementLinks" },
+    });
   });
 });

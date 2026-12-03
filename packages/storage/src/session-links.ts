@@ -59,7 +59,7 @@ export function readSessionLinks(
       from = values;
     }
     const limit = clampLimit(SESSION_LINKS_BY_WALK, request.limit);
-    const read = readBounded(linkCandidates(db, sessionId, from === undefined ? 0 : (from[0] as number)), {
+    const read = readBounded(linkCandidates(db, "all", sessionId, from === undefined ? 0 : (from[0] as number)), {
       accept: detailItem,
       limit,
       meter: { remaining: limit },

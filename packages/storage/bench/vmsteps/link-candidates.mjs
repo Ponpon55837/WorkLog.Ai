@@ -14,7 +14,7 @@ import { copier, templateRow } from "../lib/synthetic-scale.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "..", "..", "dist");
 const { WorkIntelligenceStore } = await import(pathToFileURL(join(dist, "index.js")).href);
-const { LINK_CANDIDATES_SQL } = await import(pathToFileURL(join(dist, "query", "link-candidates.js")).href);
+const { LINK_READS, linkReadParameters } = await import(pathToFileURL(join(dist, "query", "link-candidates.js")).href);
 
 /** Rows a page of `limit` 5 pulls: five decided and one read to tell the end. */
 const PULLED = 6;
@@ -67,7 +67,12 @@ try {
   writeFileSync(
     manifest,
     JSON.stringify({
-      sql: LINK_CANDIDATES_SQL,
+      // The links page (four ranges) and the related read (two): the paused links are related links.
+      reads: ["all", "related"].map((name) => ({
+        name,
+        sql: LINK_READS[name],
+        ranges: linkReadParameters(name, "", 0).length / 2,
+      })),
       pulled: PULLED,
       cases: [build(directory, 10), build(directory, 3_000)],
     }),

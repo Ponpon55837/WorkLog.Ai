@@ -59,10 +59,9 @@ import type { SessionListOptions } from "./session-repository.js";
 import type { SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
 import { AppliesToScanWindow } from "./query/applies-to-scan.js";
-import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
 import {
+  LINK_READ_RANGES,
   linkCandidates,
-  METER_ONLY,
   readBounded,
   type LinkCandidate,
   type ReadMeter,
@@ -87,11 +86,6 @@ const KNOWLEDGE_HINT_PATHS =
 const CONTEXT_SUPPLEMENT_SOURCE_LIMIT = 3;
 const CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE = 2;
 const CONTEXT_SUPPLEMENT_LIMIT = 4;
-/**
- * The links the supplements of one context may read, valid or not, on one meter for all source Sessions: the first
- * links page of each source, the work the old first-page read did. A Phase 2 valid-adjacency projection removes it.
- */
-const CONTEXT_SUPPLEMENT_LINK_BUDGET = CONTEXT_SUPPLEMENT_SOURCE_LIMIT * SESSION_LINKS_BY_WALK.defaultLimit;
 const RECALL_DEFAULT_LIMIT = 8;
 const RECALL_MAX_LIMIT = 30;
 const SEARCH_LIMIT = 20;
@@ -1260,6 +1254,14 @@ export class ContextRecallService {
     if (responseLength() <= limit() && context.relevant) {
       const supplements = this.contextSupplementsFor(context);
       if (supplements.length > 0) this.fitSupplements(context, supplements, limit());
+      // A cut supplement read adds a partial completeness after that fit. It is not optional: when the supplements are
+      // all dropped and it still does not fit, the main response makes room for it the same way it made room before.
+      while (
+        responseLength() > limit() &&
+        (shortenPathTitles() || trimNext() || shortenNext() || forgetBeyondLimitPointer() || trimLast())
+      ) {
+        trimmed = true;
+      }
     }
 
     if (responseLength() > limit()) {
@@ -1580,8 +1582,27 @@ export class ContextRecallService {
     for (const id of omittedIdsByContext.get(context) ?? []) excludedIds.add(id);
 
     const supplements: ContextSupplementIndicator[] = [];
-    const meter: ReadMeter = { remaining: CONTEXT_SUPPLEMENT_LINK_BUDGET };
-    let cut = false;
+    // Each link read decides at most its own limit of new items (decision 9). Its meter is that limit plus one row for
+    // each id already shown, which it passes over at most once per range; a read cut short by links it may not use
+    // (voided, untracked) says so in the context's completeness.
+    const links = { examined: 0, limit: 0, cut: false };
+    const readLinks = (sourceSessionId: string, read: "parents" | "related", limit: number): LinkSupplement[] => {
+      if (limit <= 0) return [];
+      const meter: ReadMeter = { remaining: limit + excludedIds.size * LINK_READ_RANGES[read] };
+      const budget = meter.remaining;
+      const result = readBounded(linkCandidates(this.db, read, sourceSessionId, 0), {
+        accept: (row) => {
+          const item = supplementLink(row, sourceSessionId);
+          return item && !excludedIds.has(item.id) ? item : undefined;
+        },
+        limit,
+        meter,
+      });
+      links.examined += budget - meter.remaining;
+      links.limit += budget;
+      if (result.state !== "ended" && result.items.length < limit) links.cut = true;
+      return result.items;
+    };
     const appliedBySession =
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map(({ record }) => record.id))
@@ -1591,20 +1612,11 @@ export class ContextRecallService {
     for (const source of sources) {
       if (supplements.length >= CONTEXT_SUPPLEMENT_LIMIT) break;
 
-      const read = readBounded(linkCandidates(this.db, source.record.id, 0), {
-        accept: (row) => supplementLink(row, source.record.id),
-        limit: METER_ONLY,
-        meter,
-      });
-      if (read.state !== "ended") cut = true;
-      const relatedCandidates = read.items.sort(
-        (left, right) =>
-          Number(left.includedBecause.relation !== "parent") - Number(right.includedBecause.relation !== "parent"),
-      );
       const knowledgeCandidates: ContextSupplementIndicator[] = (appliedBySession.get(source.record.id) ?? []).flatMap(
         (id) => {
           const knowledge = appliedKnowledge.get(id);
           if (!knowledge || knowledge.status !== "active" || knowledge.projectId !== source.record.projectId) return [];
+          if (excludedIds.has(knowledge.id)) return [];
           const includedBecause: ContextSupplementReason = {
             kind: "applied_knowledge",
             sourceSessionId: source.record.id,
@@ -1621,14 +1633,18 @@ export class ContextRecallService {
           ];
         },
       );
+      // Parents first, then one applied Knowledge, then related Sessions in the slots left, then the other Knowledge.
+      const slots = Math.min(CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE, CONTEXT_SUPPLEMENT_LIMIT - supplements.length);
+      const parents = readLinks(source.record.id, "parents", slots);
+      const related = readLinks(
+        source.record.id,
+        "related",
+        slots - parents.length - Math.min(knowledgeCandidates.length, 1),
+      );
       const orderedCandidates = [
-        ...relatedCandidates.filter(
-          (candidate) => candidate.type === "session" && candidate.includedBecause.relation === "parent",
-        ),
+        ...parents,
         ...knowledgeCandidates.slice(0, 1),
-        ...relatedCandidates.filter(
-          (candidate) => candidate.type === "session" && candidate.includedBecause.relation === "related",
-        ),
+        ...related,
         ...knowledgeCandidates.slice(1),
       ];
       let sourceCount = 0;
@@ -1662,10 +1678,9 @@ export class ContextRecallService {
       inferredCount += 1;
     }
 
-    if (cut) {
-      const examined = CONTEXT_SUPPLEMENT_LINK_BUDGET - meter.remaining;
+    if (links.cut) {
       context.completeness = combineCompleteness(context.completeness, [
-        windowHit("context.supplementLinks", examined, CONTEXT_SUPPLEMENT_LINK_BUDGET, "work_budget"),
+        windowHit("context.supplementLinks", links.examined, links.limit, "work_budget"),
       ]);
     }
     return supplements;

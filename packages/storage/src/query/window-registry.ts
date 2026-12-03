@@ -203,15 +203,13 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   {
     id: "context.supplementLinks",
     file: "packages/storage/src/context-recall-service.ts",
-    constant: "CONTEXT_SUPPLEMENT_LINK_BUDGET",
-    limit: 150,
-    // Three source Sessions times the first links page (3 × 50); the SQL-LIMIT ratchet does not scan it.
-    expression: "* SESSION_LINKS_BY_WALK.defaultLimit",
+    constant: "CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE",
+    limit: 2,
     signal: "completeness",
     resumable: false,
     removedIn: 2,
     reason:
-      "The work_get_context supplements read the parent and related Sessions of at most three source Sessions through the shared link reader (link-candidates.ts) on one meter of 150 candidate links, valid or not; a read the meter cut makes the context `completeness` partial (work_budget). A valid-adjacency projection (Phase 2) removes it.",
+      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per id already shown and range (decision 9); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2) holds only usable neighbours, so the reads become plain ranges and this goes.",
   },
   {
     id: "candidates.existingTitles",

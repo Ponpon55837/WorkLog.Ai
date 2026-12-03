@@ -87,7 +87,7 @@ describe("a Session's links as an embedded page", () => {
     expect(links.filter((link) => link.relation === "continued_by")).toHaveLength(f.live.length - 3);
   });
 
-  it("reads a page of links, not every link, through the two live-link indexes in one statement", () => {
+  it("reads a page of links, not every link, through the four ranges of the two live-link indexes in one statement", () => {
     const f = seeded();
     const read = withReadProbe(f.db, () => f.store.getSessionDetail(f.hub));
     // The first 50 links decided hold the paused project's link, which is not listed: the budget ends the page.
@@ -102,7 +102,7 @@ describe("a Session's links as an embedded page", () => {
     const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x", 0, "x", 0) as Array<{ detail: string }>).map(
       (step) => step.detail,
     );
-    expect(plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk/.test(step))).toHaveLength(2);
+    expect(plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk/.test(step))).toHaveLength(4);
     expect(plan.join("; ")).not.toMatch(/TEMP B-TREE/);
   });
 
