@@ -113,6 +113,8 @@ type ReportSummaryRow = {
   prompt_version: string;
   created_at: string;
   is_current: number;
+  /** The request's stored zone (null for a request imported from a format-1 file). */
+  time_zone: string | null;
 };
 
 type SynthesisSnapshotRow = {
@@ -134,6 +136,21 @@ function parseJson<T>(value: string | null, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/** Every summary read: the summary, its project's name and the zone its request was created for. */
+const SUMMARY_SELECT = `SELECT s.*, p.name AS project_name, r.time_zone AS time_zone
+  FROM report_summaries s
+  JOIN report_synthesis_requests r ON r.id = s.request_id
+  LEFT JOIN projects p ON p.id = s.project_id`;
+
+/**
+ * The zone a summary was written for, as SQL over the summary row `alias`: its request's stored zone, or the reading zone
+ * (bound to `fallback`) for a request stored without one, as `readingZone` reads it. A summary is current per
+ * (project, period, range, this zone): the same dates in two zones are two different sets of days.
+ */
+export function summaryZoneSql(alias: string, fallback = "?"): string {
+  return `COALESCE((SELECT zr.time_zone FROM report_synthesis_requests zr WHERE zr.id = ${alias}.request_id), ${fallback})`;
 }
 
 /**
@@ -223,6 +240,7 @@ function toReportSummary(row: ReportSummaryRow): ReportSummary {
     ...(row.generated_by_model ? { generatedByModel: row.generated_by_model } : {}),
     promptVersion: row.prompt_version,
     createdAt: row.created_at,
+    timeZone: readingZone(row.time_zone ?? undefined),
     isCurrent: row.is_current === 1,
   };
 }
@@ -421,9 +439,7 @@ export class ReportSynthesisService {
     }
     const summaryRow = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM report_summaries s
-         LEFT JOIN projects p ON p.id = s.project_id
+        `${SUMMARY_SELECT}
          WHERE s.request_id = ? AND s.is_current = 1
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT 1`,
@@ -808,9 +824,7 @@ export class ReportSynthesisService {
 
     const existingRow = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM report_summaries s
-         LEFT JOIN projects p ON p.id = s.project_id
+        `${SUMMARY_SELECT}
          WHERE s.request_id = ? AND s.is_current = 1
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT 1`,
@@ -902,6 +916,7 @@ export class ReportSynthesisService {
       ...(sanitizedInput.value.generatedByModel ? { generatedByModel: sanitizedInput.value.generatedByModel } : {}),
       promptVersion: sanitizedInput.value.promptVersion,
       createdAt: nowIso(),
+      timeZone: request.timeZone,
       isCurrent: true,
     };
 
@@ -910,15 +925,16 @@ export class ReportSynthesisService {
         .prepare(
           `UPDATE report_summaries
            SET is_current = 0
-           WHERE period = ? AND range_from = ? AND range_to = ?
-             AND (project_id = ? OR (project_id IS NULL AND ? IS NULL))`,
+           WHERE is_current = 1 AND project_id IS ? AND period = ? AND range_from = ? AND range_to = ?
+             AND ${summaryZoneSql("report_summaries")} = ?`,
         )
         .run(
+          request.projectId ?? null,
           request.period,
           request.range.from,
           request.range.to,
-          request.projectId ?? null,
-          request.projectId ?? null,
+          readingZone(undefined),
+          request.timeZone,
         );
       this.db
         .prepare(
@@ -967,9 +983,7 @@ export class ReportSynthesisService {
 
   public getReportSummaryById(summaryId: string): ReportSummary | undefined {
     const row = this.db
-      .prepare(
-        `SELECT s.*,p.name AS project_name FROM report_summaries s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=? AND (s.project_id IS NULL OR p.status='tracked')`,
-      )
+      .prepare(`${SUMMARY_SELECT} WHERE s.id = ? AND (s.project_id IS NULL OR p.status = 'tracked')`)
       .get(summaryId) as ReportSummaryRow | undefined;
     return row ? toReportSummary(row) : undefined;
   }
@@ -1003,7 +1017,7 @@ export class ReportSynthesisService {
       parameters.push(options.projectId);
     }
     if (options.scopeType) {
-      clauses.push("s.request_id IN (SELECT id FROM report_synthesis_requests WHERE scope_type = ?)");
+      clauses.push("r.scope_type = ?");
       parameters.push(options.scopeType);
     }
     addSynthesisRangeFilter(options, "s", clauses, parameters);
@@ -1017,9 +1031,7 @@ export class ReportSynthesisService {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
     const rows = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM report_summaries s
-         LEFT JOIN projects p ON p.id = s.project_id
+        `${SUMMARY_SELECT}
          WHERE ${clauses.join(" AND ")}
          ORDER BY s.created_at DESC, s.is_current DESC, s.id DESC
          LIMIT ?`,
@@ -1030,14 +1042,7 @@ export class ReportSynthesisService {
   }
 
   public deleteReportSummary(summaryId: string): DeleteReportSummaryResult {
-    const row = this.db
-      .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM report_summaries s
-         LEFT JOIN projects p ON p.id = s.project_id
-         WHERE s.id = ?`,
-      )
-      .get(summaryId) as ReportSummaryRow | undefined;
+    const row = this.db.prepare(`${SUMMARY_SELECT} WHERE s.id = ?`).get(summaryId) as ReportSummaryRow | undefined;
     if (!row) {
       return { outcome: "not_found", summaryId };
     }

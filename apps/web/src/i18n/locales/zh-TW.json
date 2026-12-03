@@ -1489,7 +1489,10 @@
     "sourceCoverageDetail": "整理於 {date}，引用 {used} 個 Session；目前期間有 {total} 個 Session。兩者代表不同範圍。",
     "expandSummary": "閱讀完整摘要",
     "collapseSummary": "收合摘要",
-    "partiallyVerifiedCount": "{count} 部分驗證"
+    "partiallyVerifiedCount": "{count} 部分驗證",
+    "synthesisOfOtherZone": "這段日期已有一份以 {zone} 的日期整理的版本。你的日期依 {viewerZone} 計算，涵蓋的 Session 可能不同。",
+    "showSynthesisOfOtherZone": "顯示 {zone} 版本",
+    "synthesisWrittenForZone": "這份整理依 {zone} 的日期撰寫；這份報告顯示的是 {viewerZone} 的日期，兩者涵蓋的 Session 可能不同，請重新產生你所在時區的整理。"
   },
   "session": {
     "addLink": "新增關聯",

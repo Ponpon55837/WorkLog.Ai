@@ -2221,6 +2221,79 @@ describe("two-machine portable sync", () => {
   });
 });
 
+describe("report summary currency on import", () => {
+  it("keeps the newest summary of each zone current for the same range (C2 must-fix 4)", () => {
+    const source = createSource();
+    const db = new DatabaseSync(source.store.databasePath);
+    try {
+      const add = (id: string, timeZone: string, createdAt: string) => {
+        insertRow(
+          db,
+          "report_synthesis_requests",
+          row("report_synthesis_requests", {
+            id: `${id}-request`,
+            idempotency_key: `${id}-key`,
+            scope_type: "all",
+            project_id: null,
+            period: "week",
+            range_from: "2026-09-14",
+            range_to: "2026-09-20",
+            time_zone: timeZone,
+            status: "completed",
+            requested_at: createdAt,
+            started_at: createdAt,
+            completed_at: createdAt,
+            failure_reason: null,
+            source_session_ids_json: JSON.stringify(source.sessionIds),
+          }),
+        );
+        insertRow(
+          db,
+          "report_summaries",
+          row("report_summaries", {
+            id,
+            request_id: `${id}-request`,
+            period: "week",
+            range_from: "2026-09-14",
+            range_to: "2026-09-20",
+            project_id: null,
+            title: id,
+            executive_summary: "A fictional week.",
+            themes_json: "[]",
+            highlights_json: "[]",
+            verification_json: "[]",
+            comparison_json: "[]",
+            risks_json: "[]",
+            decisions_json: "[]",
+            next_steps_json: "[]",
+            source_session_ids_json: JSON.stringify(source.sessionIds),
+            generated_by_agent: "test-agent",
+            generated_by_model: null,
+            prompt_version: "test-v1",
+            created_at: createdAt,
+            is_current: 1,
+          }),
+        );
+      };
+      add("utc-week", "UTC", "2026-09-21T12:00:00.000Z");
+      add("taipei-week-old", "Asia/Taipei", "2026-09-21T13:00:00.000Z");
+      add("taipei-week-new", "Asia/Taipei", "2026-09-21T14:00:00.000Z");
+    } finally {
+      db.close();
+    }
+    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    source.store.deleteProject(source.projectId, "Portable project");
+    source.store.importProjectData({ bundle, projectId: source.projectId });
+    expect(
+      readRows(source.store, "SELECT id, is_current FROM report_summaries WHERE project_id IS NULL ORDER BY id"),
+    ).toEqual([
+      { id: "taipei-week-new", is_current: 1 },
+      { id: "taipei-week-old", is_current: 0 },
+      { id: "utc-week", is_current: 1 },
+    ]);
+  });
+});
+
 function insertCrossProjectReport(store: WorkIntelligenceStore, sessionIds: readonly string[]): void {
   const db = new DatabaseSync(store.databasePath);
   try {

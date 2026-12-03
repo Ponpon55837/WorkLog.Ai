@@ -9,6 +9,7 @@ import { reportSynthesisInstruction, useReportsStore } from "../../stores/report
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
 import { requestStatus } from "../../utils/status";
+import { viewerTimeZone } from "../../utils/time-zone";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -33,6 +34,8 @@ const {
   reportProjectId,
   reportSynthesisRequest: request,
   reportSynthesisSummary: summary,
+  reportSynthesisOtherZoneSummary: otherZoneSummary,
+  reportSynthesisForeignZone: foreignZone,
   reportSynthesisHistory: history,
   reportSynthesisLoaded,
   reportSynthesisLoading,
@@ -104,7 +107,8 @@ function openSources(sessionIds: string[]): void {
 }
 
 function versionMeta(version: ReportSummary): string {
-  return `${formatRelative(version.createdAt)} · ${version.generatedByAgent}${version.isCurrent ? t("reports.currentVersion") : ""}`;
+  const zone = version.timeZone === viewerTimeZone() ? "" : ` · ${version.timeZone}`;
+  return `${formatRelative(version.createdAt)} · ${version.generatedByAgent}${zone}${version.isCurrent ? t("reports.currentVersion") : ""}`;
 }
 </script>
 
@@ -112,6 +116,12 @@ function versionMeta(version: ReportSummary): string {
   <div v-if="showBanner" class="synthesis__pending synthesis__banner" data-testid="report-synthesis">
     <Sparkles :size="16" :stroke-width="1.75" aria-hidden="true" />
     <p>{{ pendingMessage }}</p>
+    <p v-if="otherZoneSummary" class="synthesis__note" data-testid="report-synthesis-other-zone">
+      {{ t("reports.synthesisOfOtherZone", { zone: otherZoneSummary.timeZone, viewerZone: viewerTimeZone() }) }}
+      <UiButton size="sm" @click="selectReportSynthesisVersion(otherZoneSummary)">{{
+        t("reports.showSynthesisOfOtherZone", { zone: otherZoneSummary.timeZone })
+      }}</UiButton>
+    </p>
     <UiButton
       variant="primary"
       :icon="Sparkles"
@@ -173,6 +183,9 @@ function versionMeta(version: ReportSummary): string {
       </AgentHandoffNotice>
 
       <template v-if="summary">
+        <UiFlash v-if="foreignZone" tone="attention" data-testid="report-synthesis-foreign-zone">
+          {{ t("reports.synthesisWrittenForZone", { zone: foreignZone, viewerZone: viewerTimeZone() }) }}
+        </UiFlash>
         <SynthesisPresentation
           :summary="summary"
           :theme-hint="grainHints[summary.period]"

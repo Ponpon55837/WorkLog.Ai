@@ -1489,7 +1489,10 @@
     "sourceCoverageDetail": "Prepared {date}: {used} cited Sessions. Current period: {total} Sessions. These counts describe different scopes.",
     "expandSummary": "Read full summary",
     "collapseSummary": "Collapse summary",
-    "partiallyVerifiedCount": "{count} partially verified"
+    "partiallyVerifiedCount": "{count} partially verified",
+    "synthesisOfOtherZone": "A synthesis of these dates exists, written for the days of {zone}. Your days are in {viewerZone}, so it may cover other Sessions.",
+    "showSynthesisOfOtherZone": "Show the {zone} version",
+    "synthesisWrittenForZone": "This synthesis was written for the days of {zone}; this report shows the days of {viewerZone}. Its Sessions may differ from the report's: re-synthesize for your days."
   },
   "session": {
     "addLink": "Add link",

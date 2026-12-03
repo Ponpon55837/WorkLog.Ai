@@ -6,6 +6,7 @@ import {
   PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
   canonicalInstant,
+  readingZone,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -33,6 +34,7 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { backupDatabaseBeforeImport, type BackupRetentionOptions } from "./backup.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
+import { summaryZoneSql } from "./report-synthesis-service.js";
 import {
   buildProjectDataExport,
   ProjectDataTransferError,
@@ -2940,16 +2942,19 @@ function syncCurrentReportSummaries(db: DatabaseSync, summaries: readonly Projec
     ];
     scopes.set(JSON.stringify(scope), scope);
   }
+  // Within a scope, the newest summary of each zone is current (see summaryZoneSql).
   const statement = db.prepare(
     `UPDATE report_summaries
      SET is_current = CASE WHEN id = (
        SELECT s.id FROM report_summaries s
        WHERE s.period = ?1 AND s.range_from = ?2 AND s.range_to = ?3 AND s.project_id IS ?4
+         AND ${summaryZoneSql("s", "?5")} = ${summaryZoneSql("report_summaries", "?5")}
        ORDER BY s.created_at DESC, s.id DESC LIMIT 1
      ) THEN 1 ELSE 0 END
      WHERE period = ?1 AND range_from = ?2 AND range_to = ?3 AND project_id IS ?4`,
   );
-  for (const scope of scopes.values()) statement.run(...scope);
+  const fallbackZone = readingZone(undefined);
+  for (const scope of scopes.values()) statement.run(...scope, fallbackZone);
 }
 
 function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: TransferPlan): void {

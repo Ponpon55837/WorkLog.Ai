@@ -19,6 +19,7 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { errorMessage, toDateInputValue } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
+import { viewerTimeZone } from "../utils/time-zone";
 import { emptyPageInfo } from "./sessions";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -243,21 +244,36 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisRequest = computed<ReportSynthesisRequest | null>(() => {
     if (!report.value) return null;
     const result = synthesisQuery.data.value?.requests;
-    return result?.outcome === "report_synthesis_requests" ? (result.requests[0] ?? null) : null;
+    if (result?.outcome !== "report_synthesis_requests") return null;
+    // The same dates in another zone are other days: only a request for the viewer's days is this report's.
+    const zone = viewerTimeZone();
+    return result.requests.find((request) => request.timeZone === zone) ?? null;
   });
   const reportSynthesisHistory = computed<ReportSummary[]>(() => {
     if (!report.value) return [];
     const result = synthesisQuery.data.value?.summaries;
     return result?.outcome === "report_summaries" ? result.summaries : [];
   });
+  /** Shown by default only when written for the viewer's days; a version of another zone is shown when picked. */
   const reportSynthesisSummary = computed<ReportSummary | null>(() => {
     const summaries = reportSynthesisHistory.value;
+    const zone = viewerTimeZone();
+    const ofViewer = summaries.filter((summary) => summary.timeZone === zone);
     return (
       summaries.find((summary) => summary.id === selectedSummaryId.value) ??
-      summaries.find((summary) => summary.isCurrent) ??
-      summaries[0] ??
+      ofViewer.find((summary) => summary.isCurrent) ??
+      ofViewer[0] ??
       null
     );
+  });
+  /** The current summary of these dates written for another zone, offered when none was written for the viewer's. */
+  const reportSynthesisOtherZoneSummary = computed<ReportSummary | null>(() =>
+    reportSynthesisSummary.value ? null : (reportSynthesisHistory.value.find((summary) => summary.isCurrent) ?? null),
+  );
+  /** The zone the shown summary was written for, when it is not the viewer's; empty otherwise. */
+  const reportSynthesisForeignZone = computed(() => {
+    const summary = reportSynthesisSummary.value;
+    return summary && summary.timeZone !== viewerTimeZone() ? summary.timeZone : "";
   });
   const reportSynthesisLoaded = computed(() => synthesisQuery.data.value !== undefined);
   const reportSynthesisLoading = computed(() => reportSynthesisLoadingState.value || synthesisQuery.isLoading.value);
@@ -552,6 +568,8 @@ export const useReportsStore = defineStore("reports", () => {
     reportSessionLoading,
     reportSynthesisRequest,
     reportSynthesisSummary,
+    reportSynthesisOtherZoneSummary,
+    reportSynthesisForeignZone,
     reportSynthesisHistory,
     reportSynthesisLoaded,
     reportSynthesisLoading,

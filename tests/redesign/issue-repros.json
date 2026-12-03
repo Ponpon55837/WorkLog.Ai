@@ -168,5 +168,12 @@
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-mf1-recall-links.test.ts",
     "name": "review MF1: a recall hit does not grow with its Session's links"
+  },
+  {
+    "issue": 659,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/fixed/review-c2-mf4-summary-zone.test.ts",
+    "name": "review C2 MF4: the same dates in Taipei and UTC stay current independently"
   }
 ]

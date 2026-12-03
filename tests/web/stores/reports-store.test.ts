@@ -3,6 +3,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -11,6 +12,8 @@ vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: 
 let harness: ReturnType<typeof createStoreHarness>;
 let requestStatus: string;
 let exportStatus: "success" | "skipped";
+let summaryRows: Array<Record<string, unknown>>;
+let requestRows: () => Array<Record<string, unknown>>;
 
 const report = {
   outcome: "report",
@@ -47,6 +50,7 @@ const synthesisRequest = () => ({
   status: requestStatus,
   period: "week",
   range: { from: "2026-09-21", to: "2026-09-27" },
+  timeZone: viewerTimeZone(),
   sourceSessionIds: ["session-1"],
 });
 
@@ -74,15 +78,12 @@ function reportResponder({ url, method }: StoreRequest): unknown {
     };
   }
   if (url.pathname === "/api/reports/synthesis-requests" && method === "GET") {
-    return { outcome: "report_synthesis_requests", requests: [synthesisRequest()] };
+    return { outcome: "report_synthesis_requests", requests: requestRows() };
   }
   if (url.pathname === "/api/reports/summaries" && method === "GET") {
     return {
       outcome: "report_summaries",
-      summaries: [
-        { id: "current", title: "Current", isCurrent: true },
-        { id: "old", title: "Older", isCurrent: false },
-      ],
+      summaries: summaryRows,
     };
   }
   if (url.pathname === "/api/reports/synthesis-requests" && method === "POST") {
@@ -108,6 +109,11 @@ function reportResponder({ url, method }: StoreRequest): unknown {
 }
 
 beforeEach(() => {
+  summaryRows = [
+    { id: "current", title: "Current", isCurrent: true, timeZone: viewerTimeZone() },
+    { id: "old", title: "Older", isCurrent: false, timeZone: viewerTimeZone() },
+  ];
+  requestRows = () => [synthesisRequest()];
   requestStatus = "failed";
   exportStatus = "success";
   harness = createStoreHarness(reportResponder);
@@ -250,6 +256,21 @@ describe("reports store", () => {
     expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(0);
     await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
     expect(harness.count("/api/reports/summaries/old", "DELETE")).toBe(1);
+  });
+
+  it("shows by default only a summary written for the viewer's days, and offers another zone's (C2 must-fix 4)", async () => {
+    const elsewhere = viewerTimeZone() === "Asia/Taipei" ? "UTC" : "Asia/Taipei";
+    summaryRows = [{ id: "elsewhere", title: "Elsewhere", isCurrent: true, timeZone: elsewhere }];
+    requestRows = () => [{ ...synthesisRequest(), id: "request-elsewhere", timeZone: elsewhere }];
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
+    expect(store.reportSynthesisSummary).toBeNull();
+    expect(store.reportSynthesisRequest).toBeNull();
+    expect(store.reportSynthesisOtherZoneSummary?.id).toBe("elsewhere");
+    store.selectReportSynthesisVersion(store.reportSynthesisOtherZoneSummary!);
+    expect(store.reportSynthesisSummary?.id).toBe("elsewhere");
+    expect(store.reportSynthesisForeignZone).toBe(elsewhere);
   });
 
   it("exports the selected report and presents an API-level skipped response", async () => {

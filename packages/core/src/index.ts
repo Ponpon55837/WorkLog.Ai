@@ -1484,6 +1484,11 @@ export interface ReportSummary {
   generatedByModel?: string;
   promptVersion: string;
   createdAt: string;
+  /**
+   * The zone whose calendar days the range names: the zone stored on the request. The same dates in another zone are
+   * other days, so a summary is current per (scope, project, period, range, zone).
+   */
+  timeZone: string;
   isCurrent: boolean;
 }
 
