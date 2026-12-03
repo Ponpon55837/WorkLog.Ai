@@ -1361,6 +1361,14 @@ const MIGRATIONS: SchemaMigration[] = [
       if (revision) db.prepare("UPDATE change_revisions SET data_revision = ? WHERE singleton = 1").run(revision.value);
     },
   },
+  {
+    version: 51,
+    name: "agent-client-indexes",
+    // The Agent filter options (Sessions and the Agent read audit) are read by a loose index scan: one seek per distinct
+    // client and per project it has rows in. voided_at answers the live-Session check from the same index.
+    sql: `CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at);
+      CREATE INDEX idx_agent_read_audit_client_project ON agent_read_audit(agent_client, project_id);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

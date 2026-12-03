@@ -10,6 +10,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { createPageInfo } from "./pagination.js";
+import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export type {
@@ -327,15 +328,7 @@ export class AgentReadAuditService {
          ORDER BY a.created_at DESC, a.rowid DESC LIMIT ? OFFSET ?`,
       )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as unknown as AuditRow[];
-    const agents = this.db
-      .prepare(
-        `SELECT DISTINCT a.agent_client AS agent_client
-         FROM agent_read_audit a LEFT JOIN projects p ON p.id = a.project_id
-         WHERE a.agent_client IS NOT NULL AND (a.project_id IS NULL OR p.status = 'tracked')
-         ORDER BY a.agent_client`,
-      )
-      .all() as unknown as Array<{ agent_client: string }>;
-    return { items: rows.map(mapRow), pageInfo, agents: agents.map((row) => row.agent_client) };
+    return { items: rows.map(mapRow), pageInfo, agents: distinctAgentClients(this.db, "agentReads") };
   }
 
   public summarize(options: SummarizeAgentReadsOptions = {}): AgentReadStats {

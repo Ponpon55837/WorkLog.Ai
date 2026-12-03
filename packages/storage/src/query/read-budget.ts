@@ -135,15 +135,4 @@ export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegEx
     sql: /^SELECT l\.session_id, l\.relation, s\.id AS other_id, .* FROM session_links l /,
     reason: "The links of one Session, every one of which the detail returns.",
   },
-  {
-    step: "SCAN a",
-    sql: /^SELECT DISTINCT a\.agent_client AS agent_client FROM agent_read_audit a /,
-    reason:
-      "Known unbounded read (Phase 3, counters): the Agent filter options read every audit row for its distinct clients. Returned rows stay one per client, so the scale gates do not see it; the 1.8.0 notes list it.",
-  },
-  {
-    step: "USE TEMP B-TREE FOR DISTINCT",
-    sql: /^SELECT DISTINCT a\.agent_client AS agent_client FROM agent_read_audit a /,
-    reason: "The same read as above.",
-  },
 ];

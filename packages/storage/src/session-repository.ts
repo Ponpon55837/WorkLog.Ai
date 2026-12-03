@@ -17,6 +17,7 @@ import {
 } from "./list-search-scan.js";
 import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset } from "./query/keyset.js";
+import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
 
@@ -336,17 +337,9 @@ export class SessionRepository {
     return rows.map((row) => row.commit_sha);
   }
 
+  /** The Agent filter's options: clients with a live Session of a tracked project, by a loose index scan. */
   public listAgentClients(): string[] {
-    const rows = this.db
-      .prepare(
-        `SELECT DISTINCT s.agent_client AS agent_client
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
-         WHERE s.agent_client IS NOT NULL AND s.voided_at IS NULL AND p.status = 'tracked'
-         ORDER BY s.agent_client`,
-      )
-      .all() as Array<{ agent_client: string }>;
-    return rows.map((row) => row.agent_client);
+    return distinctAgentClients(this.db, "sessions");
   }
 
   /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
