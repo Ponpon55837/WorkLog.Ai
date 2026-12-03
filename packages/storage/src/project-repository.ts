@@ -56,6 +56,17 @@ export class ProjectRepository {
     return rows.map(toProject);
   }
 
+  /** The tracked projects, in the order of `list`: one index-ordered range of idx_projects_status_updated. */
+  public listTracked(): ProjectRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url
+         FROM projects WHERE status = 'tracked' ORDER BY updated_at DESC, name ASC`,
+      )
+      .all() as ProjectRow[];
+    return rows.map(toProject);
+  }
+
   public matching(projectRoot: string): MatchingProject[] {
     const rows = this.db
       .prepare("SELECT name, root_path AS rootPath, status FROM projects WHERE status IN ('tracked', 'paused')")

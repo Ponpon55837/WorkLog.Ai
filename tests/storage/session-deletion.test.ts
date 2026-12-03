@@ -126,7 +126,7 @@ describe("Session permanent deletion", () => {
       outstandingItems: 1,
     });
     expect(store.getSessionById(sessionId)).toBeUndefined();
-    expect(store.getSessionDetail(keptId)?.links ?? []).toEqual([]);
+    expect(store.getSessionDetail(keptId)?.links.items ?? []).toEqual([]);
     expect(store.listBackups()).toMatchObject({
       backups: expect.arrayContaining([expect.objectContaining({ kind: "session_deletion" })]),
     });

@@ -144,6 +144,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (51, 'agent-client-indexes', 'fixture')",
   ).run();
+  // Migration 52 likewise only adds indexes on columns these partial fixtures lack (session_links.removed_at); its own
+  // test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (52, 'list-order-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

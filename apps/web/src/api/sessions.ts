@@ -2,6 +2,7 @@ import type {
   RelatedWorkResult,
   DeleteSessionResult,
   LinkSessionsResult,
+  SessionLinkPageResult,
   SessionLinkRelation,
   SessionDetail,
   SessionListResult,
@@ -29,6 +30,7 @@ export interface SessionsApi {
   listSessions(options?: SessionListRequest, signal?: AbortSignal): Promise<SessionListResult>;
   listSessionAgents(signal?: AbortSignal): Promise<string[]>;
   getSessionDetail(sessionId: string, signal?: AbortSignal): Promise<SessionDetail>;
+  listSessionLinks(sessionId: string, cursor: string, signal?: AbortSignal): Promise<SessionLinkPageResult>;
   updateSessionVerification(
     sessionId: string,
     verification: VerificationSummary,
@@ -81,6 +83,13 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
 
     getSessionDetail(sessionId: string, signal?: AbortSignal): Promise<SessionDetail> {
       return client.request<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal });
+    },
+
+    listSessionLinks(sessionId: string, cursor: string, signal?: AbortSignal): Promise<SessionLinkPageResult> {
+      return client.request<SessionLinkPageResult>(
+        appendQuery(`/api/sessions/${encodeURIComponent(sessionId)}/links`, { cursor }),
+        { signal },
+      );
     },
 
     updateSessionVerification(

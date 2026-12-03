@@ -19,6 +19,7 @@ export const WALK_KEY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   outstanding_items: ["id"],
   knowledge_audit: ["occurred_at", "sequence", "id"],
   knowledge_feedback: ["occurred_at", "id"],
+  session_links: ["created_at", "id"],
 };
 
 export interface SessionKeyRow {
@@ -97,4 +98,24 @@ export const OUTSTANDING_BY_ID: KeysetSpec<OutstandingKeyRow> = {
   columns: [{ sql: "i.id", direction: "asc", kind: "id", read: (row) => row.id }],
   defaultLimit: 5_000,
   maxLimit: 5_000,
+};
+
+export interface SessionLinkKeyRow {
+  readonly created_at: string;
+  readonly id: string;
+}
+
+/**
+ * Walk order of one Session's links, in the order they were made: a link's creation time and ID never change (linking
+ * again revives the same row), so a link cannot move across the cursor.
+ */
+export const SESSION_LINKS_BY_CREATED: KeysetSpec<SessionLinkKeyRow> = {
+  name: "session.links",
+  version: 1,
+  columns: [
+    { sql: "l.created_at", direction: "asc", kind: "timestamp", read: (row) => row.created_at },
+    { sql: "l.id", direction: "asc", kind: "id", read: (row) => row.id },
+  ],
+  defaultLimit: 50,
+  maxLimit: 100,
 };

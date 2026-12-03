@@ -93,4 +93,20 @@ describe("omitWhenComplete (the Agent form, D3)", () => {
     const open = { outcome: "x", completeness: partial, other: null };
     expect(omitWhenComplete(open)).toBe(open);
   });
+
+  it("drops a complete completeness at any depth, inside lists too, and leaves untouched parts shared", () => {
+    const partial = cursorPartial("next");
+    const untouched = { id: "b", related: { items: [2], completeness: partial } };
+    const result = {
+      hits: [{ id: "a", related: { items: [1], completeness: COMPLETE } }, untouched],
+      nested: { deeper: { completeness: COMPLETE, value: 1 } },
+    };
+    const agentForm = omitWhenComplete(result);
+    expect(agentForm).toEqual({
+      hits: [{ id: "a", related: { items: [1] } }, untouched],
+      nested: { deeper: { value: 1 } },
+    });
+    expect(agentForm.hits[1]).toBe(untouched);
+    expect(result.hits[0]!.related.completeness).toBe(COMPLETE);
+  });
 });

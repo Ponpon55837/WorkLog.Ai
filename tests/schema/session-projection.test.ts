@@ -33,6 +33,20 @@ describe("Session Agent field read input boundary", () => {
     for (const knownRevision of ["A".repeat(15), "A".repeat(17), "Ab0+/cD1eF2gH3iJ", "Ab0_-cD1eF2gH3i="])
       expect(sessionDetailQuerySchema.safeParse({ sessionId: "synthetic", knownRevision }).success).toBe(false);
   });
+  it("takes linksCursor only with sessionId", () => {
+    const linksCursor = "synthetic-cursor";
+    expect(sessionDetailQuerySchema.parse({ sessionId: "synthetic", linksCursor }).linksCursor).toBe(linksCursor);
+    for (const extra of [
+      { view: "handoff" },
+      { select: ["links"] },
+      { knownRevision: "Ab0_-cD1eF2gH3iJ" },
+      { includeRawSnapshots: true },
+    ]) {
+      const parsed = sessionDetailQuerySchema.safeParse({ sessionId: "synthetic", linksCursor, ...extra });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.some((issue) => issue.path[0] === "linksCursor")).toBe(true);
+    }
+  });
   it("rejects contradictory modes, duplicates and implicit raw content", () => {
     for (const input of [
       { view: "completion", select: ["events"] },

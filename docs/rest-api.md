@@ -129,7 +129,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/agent-reads/stats`                         | 依工具彙整保留中的讀取稽核：`{ tools: [{ tool, count, errorCount, timedCount, p50Ms, p95Ms, maxMs, responseChars: { count, p50, p95, total }, errorCodes }] }`。`errorCount` 只計 `outcome` 為 `error` 的讀取；`errorCodes` 依代碼計數，也包含 not_found 原因代碼。`timedCount` 是有耗時的筆數，百分位採 nearest-rank，沒有耗時時為 `null`；`responseChars` 只計有記錄回應大小的筆數（`count`），百分位同為 nearest-rank，`count` 為 0 時 p50／p95 為 `null`、`total` 為 0；依 `p95Ms` 由大到小、再依 `count` 排序。可用 `projectId`、`agent`（完全相符）篩選，範圍與 `/api/agent-reads` 相同；參數無效回 400 `invalid_input` |
 | GET      | `/api/sessions/:id/agent-reads`                  | `{ total, items: [{ at, tool, agentClient? }] }`：這個 Session 被 Agent 讀取回傳過的次數與最近 20 筆 |
 | GET      | `/api/knowledge/:id/agent-reads`                 | 同上，對象為 Knowledge |
-| GET      | `/api/sessions/:id`                              | Session detail、events、raw handoff                                                    |
+| GET      | `/api/sessions/:id`                              | Session detail、events、raw handoff。`links` 是分頁物件 `{ items, completeness }`：最早建立的 50 筆關聯（1.8.0 起依關聯建立的先後，不再依對方 Session 的完成時間）；還有更多時 `completeness` 為 `partial` 並帶 `nextCursor` |
+| GET      | `/api/sessions/:id/links`                        | 接續 Session detail 的 `links`：`cursor`（上一頁 `completeness.nextCursor`）、`limit`（1–100，預設 50）；回應 `{ outcome: "session_links_page", sessionId, items, completeness }`。每頁從兩個方向（這個 Session 建立的關聯與指向它的關聯）各自依索引順序讀取再合併，讀取量與頁大小成正比，不隨關聯總數增加。Session 不存在或專案未追蹤回 404，cursor 屬於別的 Session 或亂寫回 200 `{ outcome: "invalid_cursor", reason }` |
 | PATCH    | `/api/sessions/:id/metadata`                     | Agent 回填 changed files、verification、Git metadata，或補報用上的 Knowledge             |
 | DELETE   | `/api/sessions/:id`                              | 永久刪除**已作廢**的 Session（body `{ "confirm": true }`）：先寫入獨立保留 3 份的 `pre-session-delete-` 備份，再在單一交易刪除它的事件、Evidence、圖表、修改紀錄、關聯與未結項；Knowledge 保留但不再指向它，只留不含內容的刪除紀錄。MCP 沒有對應工具 |
 | PATCH    | `/api/sessions/:id/title`                        | 修正 Session 標題（`title`，1–300 字）；原標題記成一筆 `note` 事件，已作廢的 Session 回傳 `skipped` |
@@ -137,7 +138,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | PATCH    | `/api/sessions/:id/work-summary`                 | 以 replace／patch 更新既有 finalized Session 五段 workSummary（Session 面板只 patch 有改的段落） |
 | POST     | `/api/sessions/:id/evidence`                     | 保存 Agent 提供的 evidence reference                                                   |
 | PATCH    | `/api/sessions/:id/verification`                 | 修正 verification（`status`：passed／failed／in_progress／not_run，選填 `summary`，選填 `gaps`：最多 10 項、每項 1–300 字元，只能搭配 passed／failed），每次變更寫入修改紀錄 |
-| POST     | `/api/sessions/:id/links`                        | 建立或更新 Session 關聯（`relatedSessionId`、`relation`：continues／related）            |
+| POST     | `/api/sessions/:id/links`                        | 建立或更新 Session 關聯（`relatedSessionId`、`relation`：continues／related）；回應的 `links` 與 Session detail 相同，是第一頁分頁物件 |
 | DELETE   | `/api/sessions/:id/links`                        | 沒有指定另一個 Session，一律回 400 `invalid_input`；請改用下一列                        |
 | DELETE   | `/api/sessions/:id/links/:relatedId`             | 移除兩筆 Session 之間的關聯                                                           |
 | PATCH    | `/api/sessions/:id/void`                         | 作廢（`voided: true` 與必填 `reason`）或還原（`voided: false`）Session，保留作廢紀錄 |

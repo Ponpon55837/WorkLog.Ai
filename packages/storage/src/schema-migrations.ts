@@ -1369,6 +1369,20 @@ const MIGRATIONS: SchemaMigration[] = [
     sql: `CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at);
       CREATE INDEX idx_agent_read_audit_client_project ON agent_read_audit(agent_client, project_id);`,
   },
+  {
+    version: 52,
+    name: "list-order-indexes",
+    // Lists read in index order instead of sorted. A Session's links, a page at a time in the order they were made: one
+    // stream per direction of the live links, merged lazily (a removed link keeps its row, so the indexes cover only the
+    // live ones). The tracked projects, in the timeline's order and in ID order (the partitions of an all-projects merge).
+    // A Session's raw snapshots in capture order.
+    sql: `CREATE INDEX idx_session_links_from_created ON session_links(session_id, created_at, id) WHERE removed_at IS NULL;
+      CREATE INDEX idx_session_links_to_created ON session_links(related_session_id, created_at, id)
+        WHERE removed_at IS NULL;
+      CREATE INDEX idx_projects_status_updated ON projects(status, updated_at DESC, name);
+      CREATE INDEX idx_projects_status_id ON projects(status, id);
+      CREATE INDEX idx_snapshots_session_captured ON raw_snapshots(session_id, captured_at);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

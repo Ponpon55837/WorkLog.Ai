@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import {
   Ban,
@@ -30,6 +31,7 @@ import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/lab
 import { sessionVerificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
+import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import VirtualList from "../VirtualList.vue";
@@ -37,6 +39,7 @@ import RelatedWorkBox from "./RelatedWorkBox.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import SessionDiagram from "./SessionDiagram.vue";
 import { router } from "../../router";
+import { useSessionsStore } from "../../stores/sessions";
 import { t } from "../../i18n";
 
 const props = defineProps<{ detail: SessionDetail }>();
@@ -48,6 +51,8 @@ const emit = defineEmits<{
 }>();
 
 const route = useRoute();
+const sessionsStore = useSessionsStore();
+const { selectedLinks, linksHaveMore, linksLoading, linksError } = storeToRefs(sessionsStore);
 const session = computed(() => props.detail.session);
 const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch));
 const commitLink = computed(() =>
@@ -309,13 +314,13 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
     <UiDisclosure
       :title="t('session.linkedSessions')"
       :icon="Link2"
-      :count="detail.links.length"
-      :open="detail.links.length > 0"
+      :count="selectedLinks.length"
+      :open="selectedLinks.length > 0"
       data-testid="session-links"
     >
       <VirtualList
-        :items="detail.links"
-        :enabled="detail.links.length > 4"
+        :items="selectedLinks"
+        :enabled="selectedLinks.length > 4"
         :estimate-item-height="80"
         max-height="min(38vh, 360px)"
         :label="t('session.linkedSessionsList')"
@@ -341,6 +346,17 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
           </div>
         </template>
       </VirtualList>
+      <UiFlash v-if="linksError" tone="danger">{{ linksError }}</UiFlash>
+      <div v-if="linksHaveMore" class="session-panel__item session-panel__item--action">
+        <UiButton
+          size="sm"
+          variant="invisible"
+          data-testid="session-links-more"
+          :disabled="linksLoading"
+          @click="sessionsStore.loadMoreLinks()"
+          >{{ t("session.loadMoreLinks") }}</UiButton
+        >
+      </div>
       <div class="session-panel__item session-panel__item--action">
         <UiButton size="sm" :icon="Plus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
       </div>

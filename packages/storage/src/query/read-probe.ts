@@ -3,11 +3,15 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 export interface ReadProbeSqlTotals {
   executions: number;
   rows: number;
-  /** Of `rows`: the rows a sort before the LIMIT read beyond the ones it returned. */
+  /**
+   * Of `rows`: the rows a sort before the LIMIT read beyond the ones it returned. Only a budget path's allowed sorts
+   * (UNBOUNDED_PLAN_ALLOWANCES) may run there, so on a passing path this measures those and nothing else; any other full
+   * sort is a plan failure first, whatever it counts.
+   */
   sortedRows: number;
   bytes: number;
   ms: number;
-  /** Plan steps of this read that no index bounds (see `UNBOUNDED_STEP`); empty when every step walks an index. */
+  /** Plan steps of this read that no index bounds (see `unboundedStepsOf`); empty when every step is bounded. */
   unboundedSteps: string[];
 }
 
@@ -30,13 +34,12 @@ const PAGE_CLAUSE = /\sLIMIT\s+(\?\d*|\d+)(?:\s+OFFSET\s+(\?\d*|\d+))?\s*;?\s*$/
  * "RIGHT PART OF" or "LAST n TERMS OF" and still stops at the LIMIT, so it is not counted.
  */
 const FULL_SORT = /^USE TEMP B-TREE FOR ORDER BY$/;
-/**
- * Plan steps whose work no index bounds: a table scan without an index (`SCAN t`, not `SCAN t USING INDEX ...`, a
- * virtual table such as `json_each` over a bound argument, or a subquery's own rows), and a temporary B-tree for GROUP
- * BY, DISTINCT or a full ORDER BY. The tie sorts ("RIGHT PART OF", "LAST n TERMS OF") stop at the LIMIT and are not
- * listed. A read's returned rows say nothing about such a step, so it is listed by plan.
- */
-const UNBOUNDED_STEP = /^(SCAN \w+(?: AS \w+)?|USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY))$/;
+/** A temporary B-tree over every row a step produced: GROUP BY, DISTINCT or a full ORDER BY (not the tie sorts). */
+const UNBOUNDED_TREE = /^USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY)$/;
+/** A scan step and what it walks: `SCAN t`, `SCAN t USING [COVERING] INDEX i`, `SCAN j VIRTUAL TABLE ...`. */
+const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
+/** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
+const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
 
 let probeActive = false;
 
@@ -75,10 +78,27 @@ function sortedPageCounter(
   };
 }
 
-/** The plan steps of a read that no index bounds, read once per statement text. */
+/**
+ * The plan steps of a read that no index bounds, read once per statement text. A step is bounded when it is a SEARCH
+ * (an index seek), or a SCAN in a statement that ends in LIMIT with no full sort, so the walk stops at the page. Every
+ * other SCAN is unbounded, with or without an index (an index walk without a LIMIT still reads every entry), as is a
+ * temporary B-tree for GROUP BY, DISTINCT or a full ORDER BY. Not listed: a scan of a virtual table such as `json_each`
+ * (its rows are the bound argument), of an intermediate result the plan built (its rows were counted where they were
+ * read), and of a constant row. A read's returned rows say nothing about such a step, so it is listed by plan.
+ */
 function unboundedStepsOf(prepare: (sql: string) => StatementSync, sql: string): string[] {
-  const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>;
-  return plan.map((step) => step.detail).filter((detail) => UNBOUNDED_STEP.test(detail));
+  const details = (prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((step) => step.detail);
+  const intermediate = new Set(details.flatMap((detail) => INTERMEDIATE.exec(detail)?.[1] ?? []));
+  const paged = PAGE_CLAUSE.test(sql) && !details.some((detail) => FULL_SORT.test(detail));
+  return details.filter((detail) => {
+    if (UNBOUNDED_TREE.test(detail)) return true;
+    const scan = SCAN_STEP.exec(detail);
+    if (!scan) return false;
+    const [, name, kind] = scan;
+    if (kind === "VIRTUAL TABLE" || name === "CONSTANT" || name!.startsWith("(") || intermediate.has(name!))
+      return false;
+    return !paged;
+  });
 }
 
 function wrapStatement(

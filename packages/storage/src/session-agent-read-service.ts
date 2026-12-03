@@ -12,6 +12,7 @@ import {
   type SessionDetailResult,
   type SessionDiagramRecord,
   type SessionFileEntry,
+  type Page,
   type SessionLinkRecord,
   type SessionProjectionResult,
   type SessionReadField,
@@ -47,7 +48,7 @@ export interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
   listDiagrams(sessionId: string): SessionDiagramRecord[];
-  getSessionLinks(sessionId: string): SessionLinkRecord[];
+  getSessionLinks(sessionId: string): Page<SessionLinkRecord>;
   agentSessionDetail(sessionId: string): SessionDetailResult | undefined;
 }
 

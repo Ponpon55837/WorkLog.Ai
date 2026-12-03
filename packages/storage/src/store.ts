@@ -42,6 +42,8 @@ import type {
   SubmitKnowledgeCandidatesResult,
   LinkSessionsInput,
   LinkSessionsResult,
+  Page,
+  SessionLinkPageResult,
   SessionLinkRecord,
   SessionLinkRelation,
   SetEvidenceVoidInput,
@@ -621,7 +623,7 @@ export class WorkIntelligenceStore {
     });
     this.reportReader = new ReportReadService(this.db, this);
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
-      listTrackedProjects: () => this.listProjects().filter((project) => project.status === "tracked"),
+      listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
     });
@@ -1450,8 +1452,12 @@ export class WorkIntelligenceStore {
     this.sessionRecords.writeSessionLink(sessionId, relatedSessionId, relation, source, createdAt);
   }
 
-  private getSessionLinks(sessionId: string): SessionLinkRecord[] {
+  private getSessionLinks(sessionId: string): Page<SessionLinkRecord> {
     return this.sessionRecords.getSessionLinks(sessionId);
+  }
+
+  public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {
+    return this.sessionRecords.listSessionLinks(input);
   }
 
   private hasConfirmedChangedFilesForSession(sessionId: string): boolean {
@@ -1671,7 +1677,8 @@ export class WorkIntelligenceStore {
   }
 
   public getTimeline(query: TimelineQuery = {}): TimelineResult {
-    let projects = this.listProjects().filter((project) => project.status === "tracked");
+    // One project read: the scoped project from its policy check, otherwise the tracked set.
+    let projects: ProjectRecord[];
     if (query.projectRoot || query.projectId) {
       const decision = query.projectRoot
         ? this.checkProjectRoot(query.projectRoot)
@@ -1685,6 +1692,8 @@ export class WorkIntelligenceStore {
         };
       }
       projects = [decision.project];
+    } else {
+      projects = this.projects.listTracked();
     }
     const zone = readingZone(query.timeZone);
     const to = query.to ?? calendarDateIn(zone, Date.now());
@@ -1710,7 +1719,8 @@ export class WorkIntelligenceStore {
   }
 
   public getActivity(query: ActivityQuery): ActivityResult {
-    let projects = this.listProjects().filter((project) => project.status === "tracked");
+    // One project read: the scoped project from its policy check, otherwise the tracked set.
+    let projects: ProjectRecord[];
     if (query.projectRoot || query.projectId) {
       const decision = query.projectRoot
         ? this.checkProjectRoot(query.projectRoot)
@@ -1724,6 +1734,8 @@ export class WorkIntelligenceStore {
         };
       }
       projects = [decision.project];
+    } else {
+      projects = this.projects.listTracked();
     }
     const boundaries = rangeBoundaries(readingZone(query.timeZone), query.from, query.to);
     const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), boundaries });
@@ -2489,6 +2501,10 @@ export class WorkIntelligenceStore {
   }): SessionDetailQueryResult;
   public getSessionDetailForAgent(query: SessionAgentReadQuery): SessionAgentReadResult;
   public getSessionDetailForAgent(query: SessionAgentReadQuery): SessionAgentReadResult {
+    if (query.linksCursor !== undefined) {
+      sessionDetailQuerySchema.parse(query);
+      return runReadTransaction(this.db, () => this.readSessionLinksForAgent(query.sessionId, query.linksCursor!));
+    }
     if (query.view !== undefined || query.select !== undefined) return this.sessionAgentReads.read(query);
     if (query.knownRevision !== undefined) sessionDetailQuerySchema.parse(query);
     return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));
@@ -2562,6 +2578,22 @@ export class WorkIntelligenceStore {
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       ...(scope.projectId ? { projectId: scope.projectId } : {}),
     });
+  }
+
+  /** A cursor read answers with the list it continues: the next page of the Session's links alone. */
+  private readSessionLinksForAgent(sessionId: string, cursor: string): SessionAgentReadResult {
+    const session = this.getSessionById(sessionId);
+    if (!session) return { outcome: "not_found", sessionId, reason: "Session does not exist." };
+    const decision = this.checkProjectById(session.projectId);
+    if (!decision.allowed || !decision.project) {
+      return {
+        outcome: "skipped",
+        sessionId,
+        projectStatus: decision.projectStatus,
+        reason: decision.reason ?? "Project recording is not enabled.",
+      };
+    }
+    return this.sessionRecords.listSessionLinks({ sessionId, cursor });
   }
 
   private readFullSessionForAgent(query: SessionAgentReadQuery): SessionAgentReadResult {

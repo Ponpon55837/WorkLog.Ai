@@ -166,7 +166,7 @@ describe("Agent Session projection", () => {
     ]);
     expect(result.session.workSummary).toEqual({ outcomes: [] });
     expect(result.session).not.toHaveProperty("verification");
-    expect(result.links).toEqual([]);
+    expect(result.links?.items).toEqual([]);
     expect(result.projection.unavailableFields).toEqual([
       "session.workSummary.nextSteps",
       "session.verification",
@@ -323,7 +323,7 @@ describe("Agent Session projection", () => {
     expect(prepared.mock.calls.length).toBe(oneCount);
     store.setSessionVoid({ sessionId: later.session.id, voided: true, reason: "Fictional stale link" });
     const links = projectRead(store, id, ["links"]);
-    expect(links.links?.[0]).toMatchObject({ sessionId: later.session.id, voided: true });
+    expect(links.links?.items[0]).toMatchObject({ sessionId: later.session.id, voided: true });
   });
   it("rejects invalid field selection and ambiguous raw options", () => {
     for (const options of [

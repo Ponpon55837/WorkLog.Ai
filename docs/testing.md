@@ -125,11 +125,11 @@ MCP 清單 regression test（`tests/mcp/tools-list-budget.test.ts`）以 MCP SDK
 | --- | ---: | ---: | ---: |
 | `work_get_context`，無 task | 16,175 | 14,689 | 16,000 |
 | `work_get_context`，有 task | 26,247 | 9,038 | 10,000 |
-| `work_recall`，預設 8 筆 | 6,807 | 3,799 | 7,000 |
-| `work_recall`，5 筆 | 4,741 | 2,532 | 3,500 |
+| `work_recall`，預設 8 筆 | 6,807 | 3,497 | 3,500 |
+| `work_recall`，5 筆 | 4,741 | 2,402 | 2,500 |
 | `work_search`，預設 20 筆 | 15,896 | 7,128 | 8,000 |
 
-- 第七輪開始前的數字是縮排 JSON；目前欄位取自第九輪 B3 最終合成回應大小測試，保留未結項脈絡；差距同時來自內容調整與移除縮排。待審整理請求另有獨立的 context 預算情境。
+- 第七輪開始前的數字是縮排 JSON；目前欄位取自第九輪 B3 最終合成回應大小測試，保留未結項脈絡；差距同時來自內容調整與移除縮排。兩列 `work_recall` 是 1.8.0 重量的數字：Session hit 的 `related` 改成內嵌分頁 `{ items }`，每筆有關聯的 hit 多 10 字元（5 筆的情境有 3 筆，2,372 → 2,402），上限取量測值往上的下一個百位。待審整理請求另有獨立的 context 預算情境。
 - context 的上限以緊湊 JSON 計算；省略清單只計數已在其他區出現的項目，預算省略每區最多列 5 個 id，所以省略資訊不會擠掉相關內容。
 - 來源核對壓力情境（20 個已引用 Session 全部更正）另有測試：無 task 15,638、有 task 9,517 字元，同樣守住上限並保留核對旗標。
 - 檢索品質門檻獨立執行，避免靠移除正確結果縮小回應。
@@ -308,7 +308,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 
 ### 門檻
 
-每個案例先暖機一次，再量 median 與 p90；另外在一次不計時的執行中用讀取探針（`packages/storage/src/query/read-probe.ts`）記錄從 SQLite 回到 Node.js 的列數與位元組。以 `LIMIT` 結尾、查詢計畫卻要先把所有符合的列放進暫存 B-tree 排序（`USE TEMP B-TREE FOR ORDER BY`）的頁面讀取，探針會不帶 `LIMIT` 再數一次符合的列，把超出頁面的部分（`sortedRows`）也算進列數，因為 SQLite 為了找出這一頁讀過它們；`COUNT(*) OVER ()` 這類視窗總數也屬此類。只排序索引前綴相同列的計畫（`RIGHT PART OF`、`LAST n TERMS OF`）會在 `LIMIT` 停下，不計入。聚合（如精確總數的 `COUNT(*)`）與沒有 `LIMIT` 的掃描仍只算回傳的列，靠成長比門檻把關；探針另外依查詢計畫列出沒有索引界定的步驟（`unbounded`：不走索引的資料表掃描 `SCAN t`，以及 GROUP BY、DISTINCT 或完整 ORDER BY 的暫存 B-tree；只排序同值列的形式不算），`tests/storage/read-budgets.test.ts` 要求每條預算路徑的這類步驟都列在 `UNBOUNDED_PLAN_ALLOWANCES`（`read-budget.ts`）並附理由，沒有路徑用到的項目也會失敗。`--check` 套用下列門檻，失敗的案例會重量一次：
+每個案例先暖機一次，再量 median 與 p90；另外在一次不計時的執行中用讀取探針（`packages/storage/src/query/read-probe.ts`）記錄從 SQLite 回到 Node.js 的列數與位元組。以 `LIMIT` 結尾、查詢計畫卻要先把所有符合的列放進暫存 B-tree 排序（`USE TEMP B-TREE FOR ORDER BY`）的頁面讀取，探針會不帶 `LIMIT` 再數一次符合的列，把超出頁面的部分（`sortedRows`）也算進列數，因為 SQLite 為了找出這一頁讀過它們；`COUNT(*) OVER ()` 這類視窗總數也屬此類。只排序索引前綴相同列的計畫（`RIGHT PART OF`、`LAST n TERMS OF`）會在 `LIMIT` 停下，不計入。聚合（如精確總數的 `COUNT(*)`）與沒有 `LIMIT` 的掃描仍只算回傳的列，靠成長比門檻把關；探針另外依查詢計畫列出沒有索引界定的步驟（`unbounded`：步驟只有在是索引 `SEARCH`，或所在語句以 `LIMIT` 結尾且沒有完整排序的 `SCAN` 時才算有界；其餘的 `SCAN`（走不走索引都一樣），以及 GROUP BY、DISTINCT 或完整 ORDER BY 的暫存 B-tree 都列入；只排序同值列的形式不算），`tests/storage/read-budgets.test.ts` 要求每條預算路徑的這類步驟都列在 `UNBOUNDED_PLAN_ALLOWANCES`（`read-budget.ts`）並附理由，沒有路徑用到的項目也會失敗；目前只剩 commit 前綴的 Session 排序（以同前綴的 Session 數為界；`sortedRows` 只對列入允許的排序計數，量它的成長）。`--check` 套用下列門檻，失敗的案例會重量一次：
 
 1. **列數與位元組**：有 `READ_BUDGETS` 項目的路徑（`packages/storage/src/query/read-budget.ts`），列數與位元組不得超過「頁面大小 × 常數 ＋ 常數」；合併多個分割區（每個追蹤中的專案，時間軸再乘四個來源）的路徑另加「分割區數 × 常數」（`rowsPerPartition`，惰性合併從每個分割區最多多讀一列）。常數取 S 級實測值的 1.5 倍。讀取預算測試（`tests/storage/read-budgets.test.ts`）的資料除了主專案，還有四個固定大小的追蹤中專案，`candidates.list (all projects)`、`agentReview.reviewedKnowledge (all projects)` 與 `timeline` 因此量的是跨專案的合併。
 2. **成長比**：L 對 S（資料量 20 倍）的 p90 不得超過 3 倍；只跑 S 與 M 時，M 對 S（4 倍）不得超過 2 倍。低於 2 ms 的 p90 以 2 ms 計。

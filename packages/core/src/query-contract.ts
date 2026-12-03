@@ -76,28 +76,38 @@ export function combineCompleteness(paged: Completeness, scans: readonly ScanCom
   return { ...paged, ...unresumable };
 }
 
-/** An embedded list page `{ items, completeness }` (for example Knowledge history and feedback). */
-function isPage(value: unknown): value is Page<unknown> {
-  return typeof value === "object" && value !== null && Array.isArray((value as { items?: unknown }).items);
+function isCompleteState(value: unknown): boolean {
+  return typeof value === "object" && value !== null && (value as { state?: unknown }).state === "complete";
+}
+
+function withoutComplete(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const items = value.map((item) => {
+      const next = withoutComplete(item);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? items : value;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  let rest: Record<string, unknown> | undefined;
+  for (const [field, child] of Object.entries(value)) {
+    const next = field === "completeness" && isCompleteState(child) ? undefined : withoutComplete(child);
+    if (next === child) continue;
+    rest ??= { ...(value as Record<string, unknown>) };
+    if (next === undefined) delete rest[field];
+    else rest[field] = next;
+  }
+  return rest ?? value;
 }
 
 /**
- * The Agent's form of a result (decision D3): a completeness appears only when it is not complete, at the top and inside
- * each embedded page; no field means complete. Storage and REST always carry it. MCP answers in this form, and a
- * response budget that measures what the Agent receives measures this form.
+ * The Agent's form of a result (decision D3): a completeness appears only when it is not complete, at whatever depth
+ * (the top, an embedded page, a page inside each hit of a list); no field means complete. One walk over the result,
+ * O(its size), copying only the objects on a path to a dropped field. Storage and REST always carry it. MCP answers in
+ * this form, and a response budget that measures what the Agent receives measures this form.
  */
 export function omitWhenComplete<T extends object>(result: T): T {
-  const rest = { ...result } as Record<string, unknown>;
-  let changed = false;
-  for (const [field, value] of Object.entries(rest)) {
-    if (field === "completeness" && (value as Completeness | undefined)?.state === "complete") {
-      delete rest[field];
-      changed = true;
-    } else if (isPage(value) && value.completeness?.state === "complete") {
-      const { completeness: _complete, ...page } = value;
-      rest[field] = page;
-      changed = true;
-    }
-  }
-  return changed ? (rest as T) : result;
+  return withoutComplete(result) as T;
 }

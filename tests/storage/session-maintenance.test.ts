@@ -218,16 +218,16 @@ describe("linking Sessions", () => {
     }
     expect(build.linkWarnings).toEqual(["missing-session: The related Session does not exist."]);
 
-    expect(store.getSessionDetail(build.session.id)?.links).toEqual([
+    expect(store.getSessionDetail(build.session.id)?.links.items).toEqual([
       expect.objectContaining({ sessionId: plan, relation: "continues" }),
     ]);
-    expect(store.getSessionDetail(plan)?.links).toEqual([
+    expect(store.getSessionDetail(plan)?.links.items).toEqual([
       expect.objectContaining({ sessionId: build.session.id, relation: "continued_by" }),
     ]);
 
     const recall = store.recall({ q: "plan pollination" });
     const planHit = recall.outcome === "recall" ? recall.hits.find((hit) => hit.id === plan) : undefined;
-    expect(planHit?.related).toEqual([
+    expect(planHit?.related?.items).toEqual([
       { id: build.session.id, title: "Implement the pollination scheduler", relation: "continued_by" },
     ]);
 
@@ -239,7 +239,7 @@ describe("linking Sessions", () => {
     store.setSessionVoid({ sessionId: build.session.id, voided: true, reason: "test" });
     const afterVoid = store.recall({ q: "plan pollination" });
     expect(afterVoid.outcome === "recall" && afterVoid.hits.find((hit) => hit.id === plan)?.related).toBeUndefined();
-    expect(store.getSessionDetail(plan)?.links[0]).toMatchObject({ voided: true });
+    expect(store.getSessionDetail(plan)?.links.items[0]).toMatchObject({ voided: true });
   });
 
   it("sends a link whose Sessions land on different graph pages so the pages can be joined", () => {
@@ -282,7 +282,7 @@ describe("linking Sessions", () => {
     ).toMatchObject({
       outcome: "session_link_updated",
       duplicate: false,
-      links: [expect.objectContaining({ sessionId: second, relation: "related" })],
+      links: { items: [expect.objectContaining({ sessionId: second, relation: "related" })] },
     });
     expect(
       store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: true }),
@@ -293,15 +293,15 @@ describe("linking Sessions", () => {
       store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true }, "web"),
     ).toMatchObject({
       duplicate: false,
-      links: [expect.objectContaining({ sessionId: first, relation: "continues" })],
+      links: { items: [expect.objectContaining({ sessionId: first, relation: "continues" })] },
     });
-    expect(store.getSessionDetail(first)?.links).toEqual([expect.objectContaining({ relation: "continued_by" })]);
+    expect(store.getSessionDetail(first)?.links.items).toEqual([expect.objectContaining({ relation: "continued_by" })]);
 
     expect(
       store.linkSessions({ sessionId: first, relatedSessionId: second, relation: "related", linked: false }),
     ).toMatchObject({
       duplicate: false,
-      links: [],
+      links: { items: [], completeness: { state: "complete" } },
     });
     expect(
       store.linkSessions({ sessionId: first, relatedSessionId: first, relation: "related", linked: true }),

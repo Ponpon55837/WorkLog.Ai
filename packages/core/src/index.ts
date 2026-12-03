@@ -594,7 +594,8 @@ export interface SessionDetail {
   decisions: SessionDecisionRecord[];
   voidHistory: VoidAuditRecord[];
   verificationHistory: VerificationUpdateRecord[];
-  links: SessionLinkRecord[];
+  /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
+  links: Page<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
 }
 
@@ -655,6 +656,12 @@ export interface SessionLinkRecord {
   voided?: boolean;
 }
 
+/** A page of a Session's links: the Session is not found (or not of a tracked project), or the cursor no longer applies. */
+export type SessionLinkPageResult =
+  | ({ outcome: "session_links_page"; sessionId: string } & Page<SessionLinkRecord>)
+  | { outcome: "not_found"; sessionId: string }
+  | { outcome: "invalid_cursor"; reason: string };
+
 export interface LinkSessionsInput {
   sessionId: string;
   relatedSessionId: string;
@@ -663,7 +670,7 @@ export interface LinkSessionsInput {
 }
 
 export type LinkSessionsResult =
-  | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: SessionLinkRecord[] }
+  | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: Page<SessionLinkRecord> }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; reason: string }
   | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
@@ -3067,7 +3074,8 @@ export interface RecallHit {
   broadChangesSince?: number;
   needsReview?: boolean;
   evidence?: { confirmed: number; contradicted: number };
-  related?: Array<{ id: string; title: string; relation: SessionLinkDirection }>;
+  /** The live links on the first page of the Session's links; work_session_read with linksCursor continues them. */
+  related?: Page<{ id: string; title: string; relation: SessionLinkDirection }>;
 }
 
 export type ContextSupplementReason =
@@ -3904,6 +3912,7 @@ export interface SessionAgentReadQuery {
   view?: SessionReadView;
   select?: SessionReadField[];
   knownRevision?: string;
+  linksCursor?: string;
 }
 export interface AgentSessionRevision {
   revision: string;
@@ -3933,7 +3942,7 @@ export interface SessionProjectionResult {
       >
     > & { workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];
-  links?: SessionLinkRecord[];
+  links?: Page<SessionLinkRecord>;
   verificationHistory?: VerificationUpdateRecord[];
   voidHistory?: VoidAuditRecord[];
   events?: WorkEventRecord[];
@@ -3946,7 +3955,8 @@ export interface SessionUnchangedResult {
   outcome: "session_unchanged";
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided"> & AgentSessionRevision;
 }
-export type SessionAgentReadResult = SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult;
+export type SessionAgentReadResult =
+  SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | SessionLinkPageResult;
 
 export interface SessionNotFoundResult {
   outcome: "not_found";

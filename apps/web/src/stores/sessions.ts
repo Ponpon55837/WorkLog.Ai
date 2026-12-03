@@ -5,6 +5,7 @@ import type {
   DeleteSessionResult,
   LinkSessionsResult,
   PageInfo,
+  SessionLinkRecord,
   SessionLinkRelation,
   SessionDetail,
   SessionListResult,
@@ -21,6 +22,7 @@ import type {
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
+import { useCursorPages } from "../composables/useCursorPages";
 import { useToast } from "../composables/useToast";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -118,6 +120,21 @@ export const useSessionsStore = defineStore("sessions", () => {
       if (!sessionId) throw new Error("A Session must be selected before loading its detail.");
       return useApi().client.getSessionDetail(sessionId, signal);
     },
+  });
+  const linkPages = useCursorPages<SessionLinkRecord>({
+    key: () => [...queryKeys.sessions.detail, selectedSessionId.value, "links"],
+    firstPage: () => detailQuery.data.value?.links,
+    loadPage: async (cursor, signal) => {
+      const sessionId = selectedSessionId.value;
+      if (!sessionId) throw new Error("A Session must be selected before loading its links.");
+      const page = await useApi().client.listSessionLinks(sessionId, cursor, signal);
+      if (page.outcome === "session_links_page") return page;
+      return {
+        message:
+          page.outcome === "invalid_cursor" ? t("knowledge.candidatesChangedReload") : t("session.couldNotLoadLinks"),
+      };
+    },
+    failureMessage: () => t("session.couldNotLoadLinks"),
   });
   const linkCandidatesQuery = useQuery({
     key: () => [
@@ -319,6 +336,11 @@ export const useSessionsStore = defineStore("sessions", () => {
   const sessionPageInfo = computed(() => sessionsQuery.data.value?.pageInfo ?? { ...emptyPageInfo, pageSize: 20 });
   const agentOptions = computed(() => agentsQuery.data.value ?? []);
   const selectedDetail = computed(() => detailQuery.data.value ?? null);
+  /** The selected Session's links: the page its detail embeds, then the pages loaded after it. */
+  const selectedLinks = computed(() => [...(selectedDetail.value?.links.items ?? []), ...linkPages.more.value]);
+  const linksHaveMore = linkPages.hasMore;
+  const linksLoading = linkPages.loading;
+  const linksError = linkPages.error;
   const linkCandidates = computed(
     () => linkCandidatesQuery.data.value?.items.filter((item) => item.id !== linkCandidateSourceId.value) ?? [],
   );
@@ -477,6 +499,11 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionFilterError,
     hasSessionFilters,
     selectedDetail,
+    selectedLinks,
+    linksHaveMore,
+    linksLoading,
+    linksError,
+    loadMoreLinks: linkPages.loadMore,
     position,
     setSessionsListActive,
     loadSessions,

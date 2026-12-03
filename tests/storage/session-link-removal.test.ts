@@ -92,8 +92,8 @@ describe("removing a Session link", () => {
     unlink(f.store, sibling, earlier);
 
     expect(links(f.db).map((row) => row.removed_at !== null)).toEqual([true, true]);
-    expect(f.store.getSessionDetail(later)?.links ?? []).toEqual([]);
-    expect(f.store.getSessionDetail(earlier)?.links ?? []).toEqual([]);
+    expect(f.store.getSessionDetail(later)?.links.items ?? []).toEqual([]);
+    expect(f.store.getSessionDetail(earlier)?.links.items ?? []).toEqual([]);
     expect(edgeCount()).toBe(0);
     expect(path()).toMatchObject({ found: false });
     expect(timelineLinks()).toBe(0);
@@ -127,7 +127,7 @@ describe("removing a Session link", () => {
         changed_at: expect.any(String),
       }),
     ]);
-    expect(f.store.getSessionDetail(later)?.links).toMatchObject([{ sessionId: earlier, relation: "related" }]);
+    expect(f.store.getSessionDetail(later)?.links.items).toMatchObject([{ sessionId: earlier, relation: "related" }]);
   });
 
   it("keeps one live direction when the pair is linked the other way", () => {
@@ -140,7 +140,7 @@ describe("removing a Session link", () => {
     expect(rows.filter((row) => row.removed_at === null)).toEqual([
       expect.objectContaining({ session_id: earlier, related_session_id: later }),
     ]);
-    expect(f.store.getSessionDetail(later)?.links).toHaveLength(1);
+    expect(f.store.getSessionDetail(later)?.links.items).toHaveLength(1);
   });
 
   it("does not let a finalize that reports the same continuation bring a removed link back, and warns", () => {
@@ -169,7 +169,7 @@ describe("removing a Session link", () => {
 
     expect(finished.linkWarnings).toEqual([`${earlier}: The link was removed by a person and was not restored.`]);
     expect(links(f.db)).toEqual([expect.objectContaining({ removed_at: expect.any(String) })]);
-    expect(f.store.getSessionDetail(started.session.id)?.links ?? []).toEqual([]);
+    expect(f.store.getSessionDetail(started.session.id)?.links.items ?? []).toEqual([]);
   });
 
   it("does not let a finalize bring back a link a person removed in the other direction", () => {
@@ -232,7 +232,7 @@ describe("removing a Session link", () => {
         outcome: "session_deleted",
         deletedCounts: { sessionLinks: 1 },
       });
-      expect(store.getSessionDetail(earlier)?.links ?? []).toEqual([]);
+      expect(store.getSessionDetail(earlier)?.links.items ?? []).toEqual([]);
     } finally {
       store.close();
       rmSync(directory, { recursive: true, force: true });
@@ -273,11 +273,11 @@ describe("a removed Session link across computers", () => {
     tick();
 
     toA();
-    expect(a.store.getSessionDetail(later)?.links ?? []).toEqual([]);
+    expect(a.store.getSessionDetail(later)?.links.items ?? []).toEqual([]);
 
     toB();
     expect(links(b.db)).toEqual([expect.objectContaining({ removed_at: links(a.db)[0]!.removed_at })]);
-    expect(b.store.getSessionDetail(later)?.links ?? []).toEqual([]);
+    expect(b.store.getSessionDetail(later)?.links.items ?? []).toEqual([]);
   });
 
   it.each(IMPORT_PATHS)("takes the later relink from B on both computers (%s path)", (path) => {
@@ -290,7 +290,9 @@ describe("a removed Session link across computers", () => {
     toB();
 
     for (const machine of [a, b]) {
-      expect(machine.store.getSessionDetail(later)?.links).toMatchObject([{ sessionId: earlier, relation: "related" }]);
+      expect(machine.store.getSessionDetail(later)?.links.items).toMatchObject([
+        { sessionId: earlier, relation: "related" },
+      ]);
     }
   });
 

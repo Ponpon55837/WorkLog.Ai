@@ -7,6 +7,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// The links became an embedded Page in 1.8.0 ({ items, completeness }); the base answers with an array.
+const linkItems = (links: unknown): unknown[] =>
+  Array.isArray(links) ? links : ((links as { items?: unknown[] } | undefined)?.items ?? []);
+
 describe("#662 link", () => {
   it("#662: a Session link removed on one computer stays removed after importing the other computer's export", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -26,7 +30,8 @@ describe("#662 link", () => {
       relation: "continues",
       linked: true,
     });
-    expect(linked).toMatchObject({ outcome: "session_link_updated", links: [{ sessionId: earlier }] });
+    expect(linked).toMatchObject({ outcome: "session_link_updated" });
+    expect(linkItems((linked as { links?: unknown }).links)).toMatchObject([{ sessionId: earlier }]);
 
     tick();
     b.store.importProjectData({
@@ -44,6 +49,6 @@ describe("#662 link", () => {
       bundle: b.store.exportProjectData({ type: "project", projectId: shared.id }),
       strategy: "newer-wins",
     });
-    expect(a.store.getSessionDetail(later)?.links ?? []).toEqual([]);
+    expect(linkItems(a.store.getSessionDetail(later)?.links)).toEqual([]);
   });
 });

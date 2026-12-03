@@ -14,6 +14,8 @@ import type {
   SessionDiagramRecord,
   SessionLinkRecord,
   SessionLinkRelation,
+  SessionLinkPageResult,
+  Page,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
   SetSessionVoidInput,
@@ -33,6 +35,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { deleteBaselineFingerprint } from "./baseline-reattribution.js";
+import { readSessionLinks } from "./session-links.js";
 import { deleteSegmentBase } from "./segment-base.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
@@ -284,33 +287,25 @@ export class SessionRecordService {
       .run(randomUUID(), sessionId, relatedSessionId, relation, source, createdAt);
   }
 
-  public getSessionLinks(sessionId: string): SessionLinkRecord[] {
-    const rows = this.db
+  /** The first page of the Session's links; `listSessionLinks` continues it. */
+  public getSessionLinks(sessionId: string): Page<SessionLinkRecord> {
+    const page = readSessionLinks(this.db, sessionId);
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return page;
+  }
+
+  public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {
+    const tracked = this.db
       .prepare(
-        `SELECT l.session_id, l.relation, s.id AS other_id, s.title, s.completed_at, s.voided_at, p.name AS project_name
-         FROM session_links l
-         JOIN sessions s ON s.id = CASE WHEN l.session_id = ? THEN l.related_session_id ELSE l.session_id END
-         JOIN projects p ON p.id = s.project_id
-         WHERE (l.session_id = ? OR l.related_session_id = ?) AND ${LIVE_LINK_SQL("l")} AND p.status = 'tracked'
-         ORDER BY s.completed_at ASC, s.id ASC`,
+        "SELECT 1 AS found FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ? AND p.status = 'tracked'",
       )
-      .all(sessionId, sessionId, sessionId) as Array<{
-      session_id: string;
-      relation: SessionLinkRelation;
-      other_id: string;
-      title: string;
-      completed_at: string;
-      voided_at: string | null;
-      project_name: string | null;
-    }>;
-    return rows.map((row) => ({
-      sessionId: row.other_id,
-      title: row.title,
-      ...(row.project_name ? { projectName: row.project_name } : {}),
-      completedAt: row.completed_at,
-      relation: row.relation === "related" ? "related" : row.session_id === sessionId ? "continues" : "continued_by",
-      ...(row.voided_at ? { voided: true } : {}),
-    }));
+      .get(input.sessionId);
+    // Like the Session detail: a Session of a project that is not tracked is not found.
+    if (!tracked) {
+      return { outcome: "not_found", sessionId: input.sessionId };
+    }
+    const page = readSessionLinks(this.db, input.sessionId, { cursor: input.cursor, limit: input.limit });
+    return "outcome" in page ? page : { outcome: "session_links_page", sessionId: input.sessionId, ...page };
   }
 
   public touchSession(sessionId: string, at: string, options: { content: boolean }): void {

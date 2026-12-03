@@ -49,7 +49,9 @@ const RESPONSE_BUDGETS = {
   relatedOutstandingItems: 3_000,
   contextRelatedOutstandingItems: 2_200,
   recallDefault: 3_500,
-  recallFive: 2_400,
+  // related is an embedded Page (1.8.0): +10 chars per hit with links ({"items":…}); 3 such hits here, measured 2,372 →
+  // 2,402, so the limit moves to the next hundred above the measurement, as every recall limit here is set.
+  recallFive: 2_500,
   searchDefault: 8_000,
   contextOmitted: 1_300,
   knowledgeSearchEmpty: 450,
@@ -333,7 +335,7 @@ describe("synthetic MCP response-size baseline", () => {
         title: string;
         excerpt: string;
         truncated?: boolean;
-        related?: Array<{ id: string; relation: string; title?: string }>;
+        related?: { items: Array<{ id: string; relation: string; title?: string }> };
       }>;
     };
     const searchResponse = searchDefault.value as {
@@ -350,7 +352,7 @@ describe("synthetic MCP response-size baseline", () => {
       }>;
     };
     const searchPayload = searchResponse.hits;
-    const relatedLinks = recallFivePayload.hits.flatMap((hit) => hit.related ?? []);
+    const relatedLinks = recallFivePayload.hits.flatMap((hit) => hit.related?.items ?? []);
     const defaultContext = contextWithoutTask.value as {
       pendingOutstandingItems: Array<{
         id: string;
@@ -442,7 +444,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(recallFivePayload.hits).toHaveLength(5);
     expect(recallFivePayload.hits.some((hit) => hit.title.includes("03"))).toBe(true);
     expect(recallFivePayload.hits.some((hit) => hit.title.includes("gotcha"))).toBe(true);
-    expect(recallFivePayload.hits.some((hit) => hit.related?.length === 3)).toBe(true);
+    expect(recallFivePayload.hits.some((hit) => hit.related?.items.length === 3)).toBe(true);
     expect(relatedLinks.every((link) => link.id && link.relation && !link.title)).toBe(true);
     expect(recallFive.value).toMatchObject({ project: { id: expect.any(String), name: expect.any(String) } });
     expect(Object.keys((recallFive.value as { project: object }).project)).toEqual(["id", "name"]);

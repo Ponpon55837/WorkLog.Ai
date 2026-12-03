@@ -230,6 +230,20 @@ export const sessionRoutes: Route[] = [
       ({ store }, data) => store.attachEvidence(data),
     ),
   },
+  {
+    method: "GET",
+    pattern: "/api/sessions/:sessionId/links",
+    // A page of the links the Session detail embeds; not found like the detail, a refused cursor 200 invalid_cursor.
+    handler: ({ store, response, params, url }) => {
+      const result = store.listSessionLinks({
+        sessionId: params.sessionId!,
+        cursor: textParam(url, "cursor"),
+        limit: numberParam(url, "limit"),
+      });
+      if (result.outcome === "not_found") sendError(response, 404, "Session not found.");
+      else sendJson(response, 200, result);
+    },
+  },
   { method: "POST", pattern: "/api/sessions/:sessionId/links", handler: linkSessions },
   { method: "DELETE", pattern: "/api/sessions/:sessionId/links", handler: linkSessions },
   { method: "DELETE", pattern: "/api/sessions/:sessionId/links/:relatedSessionId", handler: linkSessions },

@@ -763,6 +763,9 @@ export const sessionDetailQuerySchemaBase = z.object({
     .describe(
       "The revision of this Session's body that you still hold in full in this context. If it still matches, the result is session_unchanged without the body. Never pass it for content you no longer hold.",
     ),
+  linksCursor: cursorSchema
+    .optional()
+    .describe("links.completeness.nextCursor of an earlier read: returns the next page of this Session's links alone."),
 });
 export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine((input, context) => {
   if (input.view && input.select)
@@ -776,6 +779,12 @@ export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine
       code: "custom",
       path: ["select"],
       message: "Duplicate select fields are not allowed.",
+    });
+  if (input.linksCursor && (input.view || input.select || input.knownRevision || input.includeRawSnapshots))
+    context.addIssue({
+      code: "custom",
+      path: ["linksCursor"],
+      message: "linksCursor reads only the next page of links; pass it with sessionId alone.",
     });
   if (input.includeRawSnapshots && (input.view || input.select) && !input.select?.includes("rawSnapshots"))
     context.addIssue({

@@ -735,7 +735,9 @@ describe("context focus and search", () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: childSessionId,
-          related: expect.arrayContaining([expect.objectContaining({ id: parentSessionId, relation: "continues" })]),
+          related: expect.objectContaining({
+            items: expect.arrayContaining([expect.objectContaining({ id: parentSessionId, relation: "continues" })]),
+          }),
         }),
       ]),
     );

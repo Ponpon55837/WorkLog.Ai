@@ -2475,7 +2475,7 @@ describe("Work Intelligence MCP server", () => {
     );
     expect(build.linkWarnings).toBeUndefined();
     expect(await callJson(client, "work_get_session", { sessionId: plan.session.id })).toMatchObject({
-      links: [{ sessionId: build.session.id, relation: "continued_by" }],
+      links: { items: [{ sessionId: build.session.id, relation: "continued_by" }] },
     });
 
     expect(
@@ -2484,7 +2484,7 @@ describe("Work Intelligence MCP server", () => {
         relatedSessionId: plan.session.id,
         linked: false,
       }),
-    ).toMatchObject({ outcome: "session_link_updated", links: [] });
+    ).toMatchObject({ outcome: "session_link_updated", links: { items: [] } });
   });
 
   it("closes verified items through work_resolve_outstanding_items and reports continued items and rewording", async () => {

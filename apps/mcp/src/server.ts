@@ -965,7 +965,9 @@ export function createWorkIntelligenceMcpServer(
         ...hit,
         matchedIn: hit.matchedIn.slice(0, RECALL_MATCHED_IN_LIMIT),
         ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
-        ...(hit.related ? { related: hit.related.map(({ id, relation }) => ({ id, relation })) } : {}),
+        ...(hit.related
+          ? { related: { ...hit.related, items: hit.related.items.map(({ id, relation }) => ({ id, relation })) } }
+          : {}),
       }));
       if (!input.projectRoot || !result.project) return omitWhenComplete({ ...result, hits });
       return omitWhenComplete({

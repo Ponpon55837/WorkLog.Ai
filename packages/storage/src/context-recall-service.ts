@@ -39,13 +39,14 @@ import type {
   ReportSynthesisRequestQuery,
   SearchQueryResult,
   SearchResult,
+  Page,
   SessionLinkRecord,
   SkippedResult,
   WorkSessionRecord,
   Completeness,
   ScanCompleteness,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness, isComplete } from "@work-intelligence/core";
 import { serverClock } from "@work-intelligence/shared";
 import { dayEndBound, dayStartBound, readingZone } from "./query/calendar-range.js";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
@@ -144,7 +145,7 @@ interface ContextRecallStoreReader {
   listSessions(options: SessionListOptions): WorkSessionRecord[];
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
-  getSessionLinks(sessionId: string): SessionLinkRecord[];
+  getSessionLinks(sessionId: string): Page<SessionLinkRecord>;
   appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]>;
   getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
@@ -659,11 +660,13 @@ export class ContextRecallService {
           : {}),
       };
     }
-    const related = this.store
-      .getSessionLinks(hit.id)
+    const links = this.store.getSessionLinks(hit.id);
+    const items = links.items
       .filter((link) => !link.voided)
       .map((link) => ({ id: link.sessionId, title: link.title, relation: link.relation }));
-    return related.length > 0 ? { ...hit, related } : hit;
+    return items.length > 0 || !isComplete(links.completeness)
+      ? { ...hit, related: { items, completeness: links.completeness } }
+      : hit;
   }
 
   public search(query: string, projectRoot?: string, range: DateRange = {}): SearchResult[] | SkippedResult {
@@ -1567,7 +1570,7 @@ export class ContextRecallService {
     for (const source of sources) {
       if (supplements.length >= CONTEXT_SUPPLEMENT_LIMIT) break;
 
-      const linkedSessions = (source.hit.related ?? [])
+      const linkedSessions = (source.hit.related?.items ?? [])
         .filter((link) => link.relation === "continues" || link.relation === "related")
         .sort((left, right) => Number(left.relation !== "continues") - Number(right.relation !== "continues"));
       const relatedCandidates: ContextSupplementIndicator[] = linkedSessions.map((link) => {
