@@ -20,7 +20,7 @@ import {
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
 } from "./list-search-scan.js";
-import { instantClauses, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
+import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
@@ -208,11 +208,12 @@ export class SessionRepository {
     options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
     request: { cursor?: string; limit?: number } = {},
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
-    const { clauses, parameters, terms, warnings } = this.buildFilter(options);
+    // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side.
+    const { clauses, parameters, terms, warnings, completed } = this.buildFilter(options, "range");
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
     const filter = sessionListFilter(options);
     const read = () =>
-      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter }, (plan) => ({
+      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter, range: completed }, (plan) => ({
         // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
         sql: `SELECT ${SESSION_LIST_COLUMNS}, p.name AS project_name
                 FROM ${displaySource(options)} CROSS JOIN projects p ON p.id = s.project_id
@@ -428,11 +429,19 @@ export class SessionRepository {
     return { outcome: "sessions", items: rows.map(this.mapSession), pageInfo };
   }
 
-  private buildFilter(options: SessionListOptions): {
+  /**
+   * The WHERE of a list. Every completion bound (`completedIn`, `completedAfter`, `completedBefore`) folds into one
+   * range on `s.completed_at`, written as clauses, or with `completedAs` "range" returned for a keyset plan to write.
+   */
+  private buildFilter(
+    options: SessionListOptions,
+    completedAs: "clauses" | "range" = "clauses",
+  ): {
     clauses: string[];
     parameters: Array<string | number | null>;
     terms: string[];
     warnings: string[];
+    completed: { from?: string; before?: string };
   } {
     const clauses: string[] = [];
     const parameters: Array<string | number | null> = [];
@@ -504,12 +513,15 @@ export class SessionRepository {
       for (const term of terms) parameters.push(term, term, term, term, term);
     }
 
-    const bounds = [
-      rangeClauses("s.completed_at", options.completedIn),
-      rangeClauses("s.started_at", options.startedIn),
+    const completed = intersectInstants(
+      { from: options.completedIn?.start, before: options.completedIn?.end },
       // After the last day: from the range's end. Before the first day: up to its start.
-      instantClauses("s.completed_at", { from: options.completedAfter?.end }),
-      instantClauses("s.completed_at", { before: options.completedBefore?.start }),
+      { from: options.completedAfter?.end },
+      { before: options.completedBefore?.start },
+    );
+    const bounds = [
+      ...(completedAs === "clauses" ? [instantClauses("s.completed_at", completed)] : []),
+      rangeClauses("s.started_at", options.startedIn),
       rangeClauses("s.updated_at", options.updatedIn),
     ];
     if (options.updatedIn) {
@@ -521,6 +533,6 @@ export class SessionRepository {
       parameters.push(...bound.parameters);
     }
 
-    return { clauses, parameters, terms, warnings };
+    return { clauses, parameters, terms, warnings, completed };
   }
 }

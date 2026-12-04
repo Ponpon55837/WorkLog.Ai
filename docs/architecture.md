@@ -149,6 +149,17 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 
 檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。列出的每個 Session 的待處理未結項只讀它顯示得到的列：每個 Session 一次 `ORDER BY position, id LIMIT n` 的索引查找（n 是文字層級表裡最多顯示的項目數，目前 2），加上同一批 Session 一次 `GROUP BY source_session_id` 的 `COUNT(*)`，只用 `idx_outstanding_items_project_status` 回答（不讀資料表）；`pendingItemsOmitted` 是計數減去顯示數，路徑的 `totals.pendingItems` 也讀同一個計數。回傳的列數最多是「Session 數 × n」加上每個 Session 一列計數；計數的工作量是這些 Session 的索引項目數（和時間軸的 totals 一樣），若 C4 顯示它超過門檻，改存計數是階段 2 的事，不在這裡設上限。
 
+### 游標分頁：範圍與游標是同一個界線（1.8.0，#659 查詢契約第 1 點）
+
+keyset 清單的一頁只讀索引上的一段範圍。清單同時有「第一個排序欄位的範圍」（例如 Sessions 的 `from`／`to` 是 `completed_at` 的 `[開始, 結束)`）與 cursor 時，兩者都在限制同一段範圍：在由新到舊的清單裡，範圍的結束與 cursor 都是「從某個位置之後的列」，兩個條件的交集就是較後面那個位置之後的列。所以讀取端不自己寫範圍條件，而是交給共用的 keyset helper（`packages/storage/src/query/keyset.ts` 的 `keyBoundsSql`；`planKeyset` 從 `KeysetRequest.range` 取範圍），由它在每一側只寫一個條件：cursor 在範圍內時只寫 cursor 的 row value（`(completed_at, walk_seq) < (?, ?)`），範圍的結束已被它蘊含；cursor 在範圍的結束或之後（例如被竄改）時只寫範圍的結束，cursor 已被它蘊含。另一側（由新到舊時是範圍的開始）只有一個條件，照常是純量。兩個位置的先後在 Node.js 裡比較，時間是固定寬度的 ASCII 文字，所以字串順序就是 SQLite 的順序。
+
+為什麼必須如此：同一側有兩個條件時，SQLite 只拿其中一個界定索引範圍，另一個逐列檢查。合成資料實測，Sessions 全專案游標清單帶 `from`／`to`、深頁（第 N/2 列）時 VM 步數由 5,289（1,000 筆）增為 100,288（20,000 筆），整條走訪是平方級；查詢計畫、回傳列數與暫存 B-tree 檢查都看不出來。合成一個界線後兩種資料量都是約 300 步。專案範圍的 Sessions 以前不退化只是規劃器自己選了 cursor；現在同一側只剩一個條件，沒有選擇。
+
+- 時間軸的每個來源（`timeline-repository.ts` 的 `sourceSql`）的鍵是 `(時間, 來源排序, walk_seq)`，來源排序在一個來源內是常數，不是索引欄位。helper 讀 cursor 時把常數先比較掉：來源排序比 cursor 的低，表示這個來源在 cursor 那一刻的列都在它之後（`時間 <= ?`）；比 cursor 的高，表示都在它之前（`時間 < ?`）；相同時才比 `(時間, walk_seq)`。所以每個來源都只拿索引欄位界定範圍。
+- Session 來源的範圍是「完成於開始之後、開始於結束之前」（重疊），結束寫在 `COALESCE(started_at, completed_at)` 上，不是排序欄位的界線；它的排序欄位只有範圍的開始與 cursor。
+- Sessions 清單的三個完成時間條件（`completedIn`、`completedAfter`、`completedBefore`）先合成一個範圍（`calendar-range.ts` 的 `intersectInstants`：最晚的開始、最早的結束），頁碼清單與走訪也用它，所以 `completed_at` 每一側只有一個條件。
+- 驗收一律包含「日期範圍＋深頁游標」：`tests/storage/keyset.test.ts`（helper 選出的列與分開寫的範圍＋cursor 條件逐一相同，含空範圍、開放的一端、cursor 在範圍外、等值邊界、同一時刻的列與常數欄位）與 `tests/storage/key-range-bounds.test.ts`（Sessions 與時間軸的逐頁結果、每一側一個條件、索引範圍由 cursor 界定）。
+
 ## 設計原則與驗收基準
 
 以下需求來自實際用 MCP 回填既有 handoff 的使用經驗，作為目前版本的設計與驗收基準：

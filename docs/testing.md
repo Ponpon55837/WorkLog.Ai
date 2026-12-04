@@ -317,6 +317,8 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 4. **寫入成本**：最大資料量下，`finalizeSession` 的交易 p90 不得超過 50 ms。
 5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數與預算門檻是確定的，一次通過就算過期；時間門檻（成長、寫入）有雜訊，通過的項目會在新的子行程（同級的新資料庫）重新量測，最大一級保留較慢、其他級保留較快的一次，兩次都通過才算過期並失敗（1.8.0 起；之前只印 `note:`）。同一案例的列數門檻仍違反時，它的成長項目不做過期檢查：列數已確定地量到原因，而接近 2 ms 下限的 p90 會因雜訊而通過；列數項目移除後，成長項目才回到這項檢查。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。階段 3 結束時名單應為空。
 
+「範圍＋深頁游標」（#659 查詢契約第 1 點）：列數、位元組與查詢計畫都看不出同一欄位的範圍上界與 cursor 並列時的退化，只有 VM 步數看得出來。`tests/storage/key-range-bounds.test.ts` 檢查 Sessions 清單（全專案與專案範圍，store 統計與 `ANALYZE` 後）與時間軸每個來源在深頁時：排序欄位的上界只有一個、沒有綁定已被 cursor 蘊含的範圍結束、計畫的索引範圍含 `(completed_at,walk_seq)<(?,?)`；並以頁大小 1、4、7、37、200 走完範圍在歷史中間的清單，與頁碼讀取或單一大頁逐列相同。`tests/storage/keyset.test.ts` 以隨機範圍與 cursor（含範圍外的偽造值）比對 `keyBoundsSql` 與分開寫的條件選出的列。VM 步數的回歸斷言與 `READ_BUDGETS`、scale 的「範圍＋深頁」案例，在 `withReadProbe` 有 Node 26 的 `vmStep` 之後加入。
+
 既有的 `test:performance` 門檻與上限沒有改動。
 
 `scale.bench.mjs` 結束時也把完整 JSON 報告印在 stdout，前後以 `=====BEGIN SCALE REPORT JSON=====` 與 `=====END SCALE REPORT JSON=====` 標記，所以不能下載 artifact 時仍可從工作記錄取得。比較兩次執行（E1）：

@@ -29,6 +29,24 @@ export function instantClauses(
   return { clauses, parameters };
 }
 
+/**
+ * The instants that lie in every one of `bounds`: the latest start and the earliest end. Two bounds on one side of one
+ * column would leave SQLite to bound its index by one and test the other on every row it passes. Instants are canonical
+ * ASCII text, so the string order is SQLite's order.
+ */
+export function intersectInstants(...bounds: ReadonlyArray<{ from?: string; before?: string }>): {
+  from?: string;
+  before?: string;
+} {
+  let from: string | undefined;
+  let before: string | undefined;
+  for (const bound of bounds) {
+    if (bound.from !== undefined && (from === undefined || bound.from > from)) from = bound.from;
+    if (bound.before !== undefined && (before === undefined || bound.before < before)) before = bound.before;
+  }
+  return { ...(from === undefined ? {} : { from }), ...(before === undefined ? {} : { before }) };
+}
+
 /** The clauses of `column` within the days of a range. */
 export function rangeClauses(
   column: string,
