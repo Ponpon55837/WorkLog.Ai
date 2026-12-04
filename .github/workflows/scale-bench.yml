@@ -4,6 +4,11 @@ name: Scale bench
 # GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
 # the M tier runs on branch pushes and the L tier runs when the head commit message contains [scale-l].
 # After the merge, narrow `push` to `pull_request` with the same paths.
+# The paths are what the bench runs: it drives WorkIntelligenceStore directly (lib/synthetic-scale.mjs) and loads no
+# code from apps/, so a change there cannot move its numbers and is not a trigger. Of the read work that goes through
+# apps/, the MCP recall evaluator is in the read-paths work baseline, which CI's Storage (Node 26) job checks on every
+# push and PR without a paths filter; server and MCP handlers are not measured by either bench (docs/testing.md,
+# "讀取工作量").
 on:
   push:
     branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]

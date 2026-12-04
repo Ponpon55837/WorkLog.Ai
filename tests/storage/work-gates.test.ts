@@ -2,7 +2,18 @@
 // sources once per project (executions 49 -> 149 at the scale tiers, 17 -> 441 in read-paths), K2 re-attached a
 // per-row trigger to the derived index tables (VM steps about 2x on the first read after 5,000 dirty documents).
 import { describe, expect, it } from "vitest";
-import { compareToBaseline, toleranceBand, workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { updateBaseline } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import {
+  CURRENT_PHASE,
+  compareToBaseline,
+  knownCeilingProblems,
+  phaseEnded,
+  toleranceBand,
+  workGrowth,
+} from "../../packages/storage/bench/lib/work-gates.mjs";
+
+const clock = { version: "1.7.28", today: "2026-12-04" };
+const pending = { reason: "re-record with the timeline stream", issue: "#659", until: "1.8.0" };
 
 describe("scale growth gate", () => {
   it("fails F3: more statements at the larger tier", () => {
@@ -27,10 +38,14 @@ describe("work baseline", () => {
   };
 
   it("fails K2 (VM steps x2 at equal statements) and F3 (executions 17 -> 441) as regressions", () => {
-    const { regressions, stale, missing } = compareToBaseline(baseline, {
-      "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 6_693_913 },
-      "getTimeline (month)": { executions: 441, rows: 464, bytes: 67_726, vmSteps: 126_902 },
-    });
+    const { regressions, stale, missing } = compareToBaseline(
+      baseline,
+      {
+        "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 6_693_913 },
+        "getTimeline (month)": { executions: 441, rows: 464, bytes: 67_726, vmSteps: 126_902 },
+      },
+      clock,
+    );
     expect(regressions).toEqual([
       expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps 6693913/),
       expect.stringMatching(/^getTimeline \(month\): executions 441/),
@@ -38,23 +53,165 @@ describe("work baseline", () => {
     expect([...stale, ...missing]).toEqual([]);
   });
 
-  it("fails a value below its band as stale, and skips a pending case", () => {
-    const low = toleranceBand("vmSteps", 3_305_602).low - 1;
-    expect(
-      compareToBaseline(baseline, {
-        "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: low },
-        "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 },
-      }).stale,
-    ).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
-    expect(
-      compareToBaseline(
-        { "getTimeline (month)": { ...baseline["getTimeline (month)"], pending: "re-record, #659" } },
-        { "getTimeline (month)": { executions: 441 } },
-      ),
-    ).toEqual({ regressions: [], stale: [], missing: [] });
+  it("fails one extra full scan of 5,000 Sessions inside an existing statement of the heaviest case", () => {
+    // 15,511 VM steps: the cheapest such scan the red team measured (F4); the band is capped at 5,000 + 50.
+    expect(toleranceBand("vmSteps", 3_305_602).high).toBe(3_305_602 + 5_050);
+    const { regressions } = compareToBaseline(
+      baseline,
+      {
+        "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 3_305_602 + 15_511 },
+        "getTimeline (month)": baseline["getTimeline (month)"],
+      },
+      clock,
+    );
+    expect(regressions).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
+    expect(toleranceBand("vmSteps", 10_000).high).toBe(10_250);
   });
 
-  it("lists a case missing on either side", () => {
-    expect(compareToBaseline(baseline, { other: { executions: 1 } }).missing).toHaveLength(3);
+  it("fails a value below its band as stale, and skips a pending case until its deadline", () => {
+    const low = toleranceBand("vmSteps", 3_305_602).low - 1;
+    expect(
+      compareToBaseline(
+        baseline,
+        {
+          "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: low },
+          "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 },
+        },
+        clock,
+      ).stale,
+    ).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
+    const marked = { "getTimeline (month)": { ...baseline["getTimeline (month)"], pending } };
+    expect(compareToBaseline(marked, { "getTimeline (month)": { executions: 441 } }, clock)).toEqual({
+      regressions: [],
+      stale: [],
+      missing: [],
+    });
+    expect(
+      compareToBaseline(marked, { "getTimeline (month)": { executions: 441 } }, { ...clock, version: "1.8.0" }).missing,
+    ).toEqual([expect.stringContaining("pending ended at 1.8.0")]);
+  });
+
+  it("fails a measure on one side only, and a case missing on either side", () => {
+    const { vmSteps: _vmSteps, ...withoutSteps } = baseline["getTimeline (month)"];
+    expect(
+      compareToBaseline(
+        { "getTimeline (month)": withoutSteps },
+        { "getTimeline (month)": baseline["getTimeline (month)"] },
+        clock,
+      ).missing,
+    ).toEqual(["getTimeline (month): vmSteps measured but not in the baseline"]);
+    expect(
+      compareToBaseline(
+        { "getTimeline (month)": baseline["getTimeline (month)"] },
+        { "getTimeline (month)": withoutSteps },
+        clock,
+      ).missing,
+    ).toEqual(["getTimeline (month): vmSteps in the baseline but not measured"]);
+    expect(compareToBaseline(baseline, { other: { executions: 1 } }, clock).missing).toHaveLength(3);
+  });
+});
+
+describe("work baseline update", () => {
+  const recorded = {
+    fixture: { bench: "read-paths", sessions: 5000 },
+    measuredWith: { node: process.version, sqlite: process.versions.sqlite! },
+    cases: {
+      search: { executions: 10, rows: 40, bytes: 900, vmSteps: 100_000, changes: 0, appliesToUnits: 0 },
+      recall: { executions: 5, rows: 5, bytes: 50, vmSteps: 1_000, changes: 0, appliesToUnits: 0 },
+    },
+  };
+
+  it("does not write a raise inside the band, so steps inside it cannot add up to a drift", () => {
+    let current = recorded;
+    for (let step = 0; step < 40; step += 1) {
+      const vmSteps = Math.floor(current.cases.search.vmSteps * 1.02) + 40;
+      const result = updateBaseline(current, { search: { ...current.cases.search, vmSteps } }, { clock });
+      expect(result.refusals).toEqual([]);
+      current = result.baseline as typeof recorded;
+    }
+    expect(current.cases.search.vmSteps).toBe(100_000);
+    const lowered = updateBaseline(recorded, { search: { ...recorded.cases.search, vmSteps: 99_000 } }, { clock });
+    expect(lowered.baseline?.cases.search?.vmSteps).toBe(99_000);
+  });
+
+  it("writes a raise beyond the band only with a reason and an issue, as a raised entry", () => {
+    const raised = { search: { ...recorded.cases.search, vmSteps: 200_000 } };
+    expect(updateBaseline(recorded, raised, { clock }).refusals).toEqual([expect.stringContaining("is a raise")]);
+    const written = updateBaseline(recorded, raised, { clock, reason: "reads every kind", issue: "#659" });
+    expect(written.baseline?.cases.search).toMatchObject({
+      vmSteps: 200_000,
+      raised: [{ measure: "vmSteps", from: 100_000, to: 200_000, issue: "#659", reason: "reads every kind" }],
+    });
+  });
+
+  it("keeps a case the run did not measure, and retires it only with a record", () => {
+    const measured = { search: recorded.cases.search };
+    expect(updateBaseline(recorded, measured, { clock }).baseline?.cases.recall).toEqual(recorded.cases.recall);
+    expect(updateBaseline(recorded, measured, { clock, retire: ["recall"] }).refusals).toEqual([
+      expect.stringContaining('--retire "recall" needs --reason'),
+    ]);
+    const renamed = updateBaseline(
+      recorded,
+      { ...measured, "recall (task)": { ...recorded.cases.recall, vmSteps: 9_000 } },
+      { clock, retire: ["recall"], renamedTo: "recall (task)", reason: "split by mode", issue: "#659" },
+    );
+    expect(renamed.baseline?.retired).toEqual([
+      { name: "recall", issue: "#659", reason: "split by mode", renamedTo: "recall (task)" },
+    ]);
+    expect(renamed.baseline?.cases["recall (task)"]?.raised).toEqual([
+      { measure: "vmSteps", from: 1_000, to: 9_000, issue: "#659", reason: "split by mode" },
+    ]);
+  });
+
+  it("refuses to drop a recorded measure the run did not take", () => {
+    const { vmSteps: _vmSteps, ...withoutSteps } = recorded.cases.search;
+    expect(updateBaseline(recorded, { search: withoutSteps }, { clock }).refusals).toEqual([
+      "search: vmSteps is recorded but was not measured",
+    ]);
+  });
+});
+
+describe("known scale violations", () => {
+  const entry = {
+    gate: "growth",
+    phase: 3,
+    at: {
+      L: {
+        "no-stats": { statements: 40, vmSteps: 2_000_000, rows: 900 },
+        analyzed: { statements: 40, vmSteps: 1_500_000, rows: 900 },
+      },
+    },
+  };
+  // The analyzed state does three quarters of the work, as the recorded ceilings say.
+  const work =
+    (vmSteps: number, statements = 40) =>
+    (state: "no-stats" | "analyzed") => ({
+      statements,
+      vmSteps: state === "no-stats" ? vmSteps : vmSteps * 0.75,
+      rows: 900,
+    });
+
+  it("still bounds a listed case: twice its recorded work, or one more statement, fails", () => {
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_004_000))).toEqual([]);
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(4_000_000))).toEqual([
+      expect.stringContaining("grew past its recorded ceiling at L (no-stats): vmSteps 4000000"),
+      expect.stringContaining("grew past its recorded ceiling at L (analyzed): vmSteps 3000000"),
+    ]);
+    // One extra full scan of 5,000 Sessions (15,511 VM steps) is outside the capped band too.
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_015_511))).toHaveLength(2);
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(1_000_000, 41))).toHaveLength(2);
+  });
+
+  it("fails a listed case without a recorded ceiling at the tier, and ignores the measures of the other gate", () => {
+    expect(knownCeilingProblems("hotspots (all time)", entry, "M", work(1))).toEqual([
+      expect.stringContaining("has no recorded ceiling at M"),
+    ]);
+    expect(knownCeilingProblems("x", { ...entry, gate: "rows" }, "L", work(9_000_000, 99))).toEqual([]);
+  });
+
+  it("fails an entry whose phase has ended", () => {
+    expect(phaseEnded(CURRENT_PHASE)).toBeUndefined();
+    expect(phaseEnded(CURRENT_PHASE - 1)).toMatch(/has ended/);
+    expect(phaseEnded(undefined)).toMatch(/no phase/);
   });
 });

@@ -22,7 +22,7 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { templateRow } from "./lib/synthetic-scale.mjs";
-import { STAT_STATES, setStatState } from "./lib/work-gates.mjs";
+import { STAT_STATES, setStatState, workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
   measureCaseWork,
@@ -39,7 +39,7 @@ const sessionCountArgument = args.find((argument) => !argument.startsWith("--"))
 const sessionCount = Number(sessionCountArgument ?? 5000);
 const checkMode = args.includes("--check");
 // --work measures each case's SQL work once instead of timing it, against bench/work-baseline.json (--check) or into it
-// (--update-baseline [--reason="..." --issue=#n]). docs/testing.md, "讀取工作量".
+// (--update-baseline [--reason="..." --issue=#n] [--retire="<case>" [--renamed-to="<case>"]]). docs/testing.md, "讀取工作量".
 const workMode = args.includes("--work");
 const updateMode = args.includes("--update-baseline");
 const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -48,6 +48,8 @@ const baselinePath = resolve(
   valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
 );
 if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
+// Pending deadlines are checked against the real date: read before pinClock replaces the clock.
+const clock = workClock(benchRoot);
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
 // Every connection that prepares a statement, so the work mode can put each database into both planner-statistics
@@ -1078,7 +1080,7 @@ try {
   const withBenchConnection = (path, operation) => {
     const connection = new DatabaseSync(path);
     try {
-      connection.exec("PRAGMA busy_timeout = 5000");
+      connection.prepare("PRAGMA busy_timeout = 5000").run();
       operation(connection);
     } finally {
       connection.close();
@@ -2095,6 +2097,8 @@ try {
     // reached by several connections takes the state once, through its first writable connection; the others reload
     // the statistics (ANALYZE of the schema table loads sqlite_stat1 into that connection's planner).
     const measured = {};
+    // Work the probe could not count fails the run, every case listed, before any baseline is read or written.
+    const uncounted = [];
     for (const state of STAT_STATES) {
       const files = new Set();
       let skipped = 0;
@@ -2126,13 +2130,22 @@ try {
       console.log(`Statistics state ${state}: ${files.size} databases (${skipped} read-only connections skipped).`);
       for (const [name, run] of Object.entries(cases)) {
         if (benchmarkCaseFilter && name !== benchmarkCaseFilter) continue;
-        measured[state === "no-stats" ? name : `${name} [analyzed]`] = await measureCaseWork({
-          run,
-          before: beforeEachRun[name],
-          probe: withProcessReadProbe,
-          setAppliesToBudgetProbe,
-        });
+        const key = state === "no-stats" ? name : `${name} [analyzed]`;
+        try {
+          measured[key] = await measureCaseWork({
+            run,
+            before: beforeEachRun[name],
+            probe: withProcessReadProbe,
+            setAppliesToBudgetProbe,
+          });
+        } catch (error) {
+          if (!Array.isArray(error?.uncounted)) throw error;
+          uncounted.push(...error.uncounted.map((item) => `${key}: ${item}`));
+        }
       }
+    }
+    if (uncounted.length > 0) {
+      throw new Error(`The work probe could not count ${uncounted.length} statement(s):\n${uncounted.join("\n")}`);
     }
     const baseline = existsSync(baselinePath)
       ? readBaseline(baselinePath)
@@ -2145,7 +2158,13 @@ try {
       throw new Error(`The baseline is for ${baseline.fixture.sessions} Sessions; this run seeded ${sessionCount}.`);
     printWork(measured, baseline);
     if (updateMode) {
-      const updated = updateBaseline(baseline, measured, { reason: valueOf("reason"), issue: valueOf("issue") });
+      const updated = updateBaseline(baseline, measured, {
+        reason: valueOf("reason"),
+        issue: valueOf("issue"),
+        retire: args.filter((argument) => argument.startsWith("--retire=")).map((argument) => argument.slice(9)),
+        renamedTo: valueOf("renamed-to"),
+        clock,
+      });
       if (updated.refusals.length > 0) {
         for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);
         process.exitCode = 1;
@@ -2164,6 +2183,7 @@ try {
             }
           : baseline,
         measured,
+        clock,
       );
       for (const failure of failures) console.error(`FAIL ${failure}`);
       if (failures.length > 0) process.exitCode = 1;

@@ -4,13 +4,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#659",
-      "note": "Text scan over stored Session text; moves to the search projector"
+      "note": "Text scan over stored Session text; moves to the search projector",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 6483613,
+            "rows": 3294,
+            "bytes": 70600
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 6483653,
+            "rows": 3294,
+            "bytes": 70600
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 32401200,
+            "rows": 16387,
+            "bytes": 178565
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 32401240,
+            "rows": 16387,
+            "bytes": 178565
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#659",
-      "note": "Text scan over stored Session text; moves to the search projector"
+      "note": "Text scan over stored Session text; moves to the search projector",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 6483613,
+            "rows": 3294,
+            "bytes": 70600
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 6483653,
+            "rows": 3294,
+            "bytes": 70600
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 32401200,
+            "rows": 16387,
+            "bytes": 178565
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 32401240,
+            "rows": 16387,
+            "bytes": 178565
+          }
+        }
+      }
     }
   ],
   "knowledge.search.compact": [
@@ -18,13 +78,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause"
+      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 46041,
+            "rows": 209,
+            "bytes": 8052
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 46690,
+            "rows": 209,
+            "bytes": 8052
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 225739,
+            "rows": 905,
+            "bytes": 18910
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 228596,
+            "rows": 905,
+            "bytes": 18910
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project"
+      "note": "Staleness reads the newest focused Sessions of the project",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 46041,
+            "rows": 209,
+            "bytes": 8052
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 46690,
+            "rows": 209,
+            "bytes": 8052
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 225739,
+            "rows": 905,
+            "bytes": 18910
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 228596,
+            "rows": 905,
+            "bytes": 18910
+          }
+        }
+      }
     }
   ],
   "graph (first page)": [
@@ -32,13 +152,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764886,
+            "rows": 7777,
+            "bytes": 494478
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699790,
+            "rows": 7777,
+            "bytes": 494478
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394611,
+            "rows": 38650,
+            "bytes": 2375346
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067718,
+            "rows": 38650,
+            "bytes": 2375346
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 1,
       "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764886,
+            "rows": 7777,
+            "bytes": 494478
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699790,
+            "rows": 7777,
+            "bytes": 494478
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394611,
+            "rows": 38650,
+            "bytes": 2375346
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067718,
+            "rows": 38650,
+            "bytes": 2375346
+          }
+        }
+      }
     }
   ],
   "graph (path search)": [
@@ -46,14 +226,74 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range)."
+      "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range).",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 306124,
+            "rows": 24,
+            "bytes": 2299
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 306116,
+            "rows": 24,
+            "bytes": 2299
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1530211,
+            "rows": 33,
+            "bytes": 2398
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 1530203,
+            "rows": 33,
+            "bytes": 2398
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#649",
       "onlyAt": "L",
-      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature."
+      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 306124,
+            "rows": 24,
+            "bytes": 2299
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 306116,
+            "rows": 24,
+            "bytes": 2299
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1530211,
+            "rows": 33,
+            "bytes": 2398
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 1530203,
+            "rows": 33,
+            "bytes": 2398
+          }
+        }
+      }
     }
   ],
   "fileHistory (hot file)": [
@@ -61,13 +301,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 237962,
+            "rows": 2733,
+            "bytes": 175524
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 237972,
+            "rows": 2733,
+            "bytes": 175524
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 1100452,
+            "rows": 10769,
+            "bytes": 618075
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 1100452,
+            "rows": 10769,
+            "bytes": 618075
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 237962,
+            "rows": 2733,
+            "bytes": 175524
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 237972,
+            "rows": 2733,
+            "bytes": 175524
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 1100452,
+            "rows": 10769,
+            "bytes": 618075
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 1100452,
+            "rows": 10769,
+            "bytes": 618075
+          }
+        }
+      }
     }
   ],
   "fileHistory (cold file)": [
@@ -75,13 +375,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2"
+      "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 33310,
+            "rows": 1005,
+            "bytes": 91551
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 33312,
+            "rows": 1005,
+            "bytes": 91551
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 66323,
+            "rows": 2005,
+            "bytes": 186945
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 66323,
+            "rows": 2005,
+            "bytes": 186945
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 33310,
+            "rows": 1005,
+            "bytes": 91551
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 33312,
+            "rows": 1005,
+            "bytes": 91551
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 66323,
+            "rows": 2005,
+            "bytes": 186945
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 66323,
+            "rows": 2005,
+            "bytes": 186945
+          }
+        }
+      }
     }
   ],
   "hotspots (all time)": [
@@ -89,7 +449,37 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of every Session; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of every Session; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 31583498,
+            "rows": 120,
+            "bytes": 33981
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 33644153,
+            "rows": 120,
+            "bytes": 33981
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 143415647,
+            "rows": 120,
+            "bytes": 34120
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 153715718,
+            "rows": 120,
+            "bytes": 34120
+          }
+        }
+      }
     }
   ],
   "hotspots (date range)": [
@@ -97,13 +487,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 778138,
+            "rows": 118,
+            "bytes": 32573
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 803140,
+            "rows": 118,
+            "bytes": 32573
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 3720948,
+            "rows": 117,
+            "bytes": 32094
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 3846238,
+            "rows": 117,
+            "bytes": 32094
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 778138,
+            "rows": 118,
+            "bytes": 32573
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 803140,
+            "rows": 118,
+            "bytes": 32573
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 3720948,
+            "rows": 117,
+            "bytes": 32094
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 3846238,
+            "rows": 117,
+            "bytes": 32094
+          }
+        }
+      }
     }
   ],
   "timeline (month)": [
@@ -111,13 +561,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration."
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 499,
+            "vmSteps": 137804,
+            "rows": 557,
+            "bytes": 72412
+          },
+          "analyzed": {
+            "statements": 499,
+            "vmSteps": 176173,
+            "rows": 557,
+            "bytes": 72412
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 618,
+            "vmSteps": 478067,
+            "rows": 641,
+            "bytes": 85945
+          },
+          "analyzed": {
+            "statements": 618,
+            "vmSteps": 478067,
+            "rows": 641,
+            "bytes": 85945
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration."
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 499,
+            "vmSteps": 137804,
+            "rows": 557,
+            "bytes": 72412
+          },
+          "analyzed": {
+            "statements": 499,
+            "vmSteps": 176173,
+            "rows": 557,
+            "bytes": 72412
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 618,
+            "vmSteps": 478067,
+            "rows": 641,
+            "bytes": 85945
+          },
+          "analyzed": {
+            "statements": 618,
+            "vmSteps": 478067,
+            "rows": 641,
+            "bytes": 85945
+          }
+        }
+      }
     }
   ],
   "attention": [
@@ -125,13 +635,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#654",
-      "note": "Recomputed on read over a 200-source window per kind"
+      "note": "Recomputed on read over a 200-source window per kind",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 236,
+            "vmSteps": 8550892,
+            "rows": 12671,
+            "bytes": 561357
+          },
+          "analyzed": {
+            "statements": 236,
+            "vmSteps": 8587911,
+            "rows": 12671,
+            "bytes": 561357
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 258,
+            "vmSteps": 8336695,
+            "rows": 20905,
+            "bytes": 516457
+          },
+          "analyzed": {
+            "statements": 258,
+            "vmSteps": 8588180,
+            "rows": 20905,
+            "bytes": 516457
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#654",
-      "note": "Recomputed on read over a 200-source window per kind"
+      "note": "Recomputed on read over a 200-source window per kind",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 236,
+            "vmSteps": 8550892,
+            "rows": 12671,
+            "bytes": 561357
+          },
+          "analyzed": {
+            "statements": 236,
+            "vmSteps": 8587911,
+            "rows": 12671,
+            "bytes": 561357
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 258,
+            "vmSteps": 8336695,
+            "rows": 20905,
+            "bytes": 516457
+          },
+          "analyzed": {
+            "statements": 258,
+            "vmSteps": 8588180,
+            "rows": 20905,
+            "bytes": 516457
+          }
+        }
+      }
     }
   ],
   "dashboard.summary": [
@@ -139,7 +709,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Counts recomputed on read"
+      "note": "Counts recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 921591,
+            "rows": 9,
+            "bytes": 13910
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 980555,
+            "rows": 9,
+            "bytes": 13910
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 4611423,
+            "rows": 9,
+            "bytes": 13928
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 4905836,
+            "rows": 9,
+            "bytes": 13928
+          }
+        }
+      }
     }
   ],
   "knowledgePages.list": [
@@ -147,13 +747,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#620",
-      "note": "Page freshness derived per page on read"
+      "note": "Page freshness derived per page on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 445,
+            "vmSteps": 14134926,
+            "rows": 20094,
+            "bytes": 1064019
+          },
+          "analyzed": {
+            "statements": 445,
+            "vmSteps": 14135006,
+            "rows": 20094,
+            "bytes": 1064019
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2109,
+            "vmSteps": 333506994,
+            "rows": 100240,
+            "bytes": 5356270
+          },
+          "analyzed": {
+            "statements": 2109,
+            "vmSteps": 333506994,
+            "rows": 100240,
+            "bytes": 5356270
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#620",
-      "note": "Page freshness derived per page on read"
+      "note": "Page freshness derived per page on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 445,
+            "vmSteps": 14134926,
+            "rows": 20094,
+            "bytes": 1064019
+          },
+          "analyzed": {
+            "statements": 445,
+            "vmSteps": 14135006,
+            "rows": 20094,
+            "bytes": 1064019
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2109,
+            "vmSteps": 333506994,
+            "rows": 100240,
+            "bytes": 5356270
+          },
+          "analyzed": {
+            "statements": 2109,
+            "vmSteps": 333506994,
+            "rows": 100240,
+            "bytes": 5356270
+          }
+        }
+      }
     }
   ],
   "knowledgePage.versions": [
@@ -161,13 +821,73 @@
       "gate": "growth",
       "phase": 1,
       "issue": "#655",
-      "note": "Reads version bodies for the list (P1-6)"
+      "note": "Reads version bodies for the list (P1-6)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 162156,
+            "rows": 3978,
+            "bytes": 176154
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 162160,
+            "rows": 3978,
+            "bytes": 176154
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 806774,
+            "rows": 19659,
+            "bytes": 687805
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 806774,
+            "rows": 19659,
+            "bytes": 687805
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 1,
       "issue": "#655",
-      "note": "Reads version bodies for the list (P1-6)"
+      "note": "Reads version bodies for the list (P1-6)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 11,
+            "vmSteps": 162156,
+            "rows": 3978,
+            "bytes": 176154
+          },
+          "analyzed": {
+            "statements": 11,
+            "vmSteps": 162160,
+            "rows": 3978,
+            "bytes": 176154
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 806774,
+            "rows": 19659,
+            "bytes": 687805
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 806774,
+            "rows": 19659,
+            "bytes": 687805
+          }
+        }
+      }
     }
   ],
   "knowledgePage.context": [
@@ -175,13 +895,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#620",
-      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 224704,
+            "rows": 4048,
+            "bytes": 152990
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 424978,
+            "rows": 11769,
+            "bytes": 152990
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1106304,
+            "rows": 19728,
+            "bytes": 664550
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 2121936,
+            "rows": 58809,
+            "bytes": 664550
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#620",
-      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 224704,
+            "rows": 4048,
+            "bytes": 152990
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 424978,
+            "rows": 11769,
+            "bytes": 152990
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1106304,
+            "rows": 19728,
+            "bytes": 664550
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 2121936,
+            "rows": 58809,
+            "bytes": 664550
+          }
+        }
+      }
     }
   ],
   "getContext (task)": [
@@ -189,13 +969,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Several derived reads recomputed per call"
+      "note": "Several derived reads recomputed per call",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 202,
+            "vmSteps": 5294957,
+            "rows": 24257,
+            "bytes": 1299476
+          },
+          "analyzed": {
+            "statements": 202,
+            "vmSteps": 7123831,
+            "rows": 24257,
+            "bytes": 1299503
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 522,
+            "vmSteps": 121179564,
+            "rows": 117370,
+            "bytes": 3692989
+          },
+          "analyzed": {
+            "statements": 522,
+            "vmSteps": 129804621,
+            "rows": 120370,
+            "bytes": 3693016
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Several derived reads recomputed per call"
+      "note": "Several derived reads recomputed per call",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 202,
+            "vmSteps": 5294957,
+            "rows": 24257,
+            "bytes": 1299476
+          },
+          "analyzed": {
+            "statements": 202,
+            "vmSteps": 7123831,
+            "rows": 24257,
+            "bytes": 1299503
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 522,
+            "vmSteps": 121179564,
+            "rows": 117370,
+            "bytes": 3692989
+          },
+          "analyzed": {
+            "statements": 522,
+            "vmSteps": 129804621,
+            "rows": 120370,
+            "bytes": 3693016
+          }
+        }
+      }
     }
   ],
   "recall": [
@@ -203,13 +1043,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#659",
-      "note": "Ranking reads chunks and path references of every candidate"
+      "note": "Ranking reads chunks and path references of every candidate",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 394160,
+            "rows": 24081,
+            "bytes": 1030712
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 394160,
+            "rows": 24081,
+            "bytes": 1030712
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 1915906,
+            "rows": 118913,
+            "bytes": 5116169
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 1915906,
+            "rows": 118913,
+            "bytes": 5116169
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#659",
-      "note": "Ranking reads chunks and path references of every candidate"
+      "note": "Ranking reads chunks and path references of every candidate",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 394160,
+            "rows": 24081,
+            "bytes": 1030712
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 394160,
+            "rows": 24081,
+            "bytes": 1030712
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 1915906,
+            "rows": 118913,
+            "bytes": 5116169
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 1915906,
+            "rows": 118913,
+            "bytes": 5116169
+          }
+        }
+      }
     }
   ],
   "relatedWork": [
@@ -217,13 +1117,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Path postings read per call; session_paths in Phase 2"
+      "note": "Path postings read per call; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 48920,
+            "rows": 374,
+            "bytes": 132440
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 15480,
+            "rows": 374,
+            "bytes": 132440
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 395550,
+            "rows": 1202,
+            "bytes": 427493
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 48700,
+            "rows": 1202,
+            "bytes": 427493
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Path postings read per call; session_paths in Phase 2"
+      "note": "Path postings read per call; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 48920,
+            "rows": 374,
+            "bytes": 132440
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 15480,
+            "rows": 374,
+            "bytes": 132440
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 395550,
+            "rows": 1202,
+            "bytes": 427493
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 48700,
+            "rows": 1202,
+            "bytes": 427493
+          }
+        }
+      }
     }
   ],
   "report (year)": [
@@ -231,13 +1191,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Aggregates every Session of the year up to the 200 window"
+      "note": "Aggregates every Session of the year up to the 200 window",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 10936701,
+            "rows": 7277,
+            "bytes": 841371
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 10797491,
+            "rows": 7277,
+            "bytes": 841371
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 50310087,
+            "rows": 27048,
+            "bytes": 1423989
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 49542810,
+            "rows": 27048,
+            "bytes": 1423989
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Aggregates every Session of the year up to the 200 window"
+      "note": "Aggregates every Session of the year up to the 200 window",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 10936701,
+            "rows": 7277,
+            "bytes": 841371
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 10797491,
+            "rows": 7277,
+            "bytes": 841371
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 50310087,
+            "rows": 27048,
+            "bytes": 1423989
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 49542810,
+            "rows": 27048,
+            "bytes": 1423989
+          }
+        }
+      }
     }
   ],
   "agentReview.pending": [
@@ -245,13 +1265,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Knowledge in doubt recomputed on read"
+      "note": "Knowledge in doubt recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 267648,
+            "rows": 2978,
+            "bytes": 764560
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 271706,
+            "rows": 2978,
+            "bytes": 764560
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 1569171,
+            "rows": 18052,
+            "bytes": 4722900
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 1569171,
+            "rows": 18052,
+            "bytes": 4722900
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Knowledge in doubt recomputed on read"
+      "note": "Knowledge in doubt recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 267648,
+            "rows": 2978,
+            "bytes": 764560
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 271706,
+            "rows": 2978,
+            "bytes": 764560
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 1569171,
+            "rows": 18052,
+            "bytes": 4722900
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 1569171,
+            "rows": 18052,
+            "bytes": 4722900
+          }
+        }
+      }
     }
   ],
   "outstanding.list": [
@@ -259,7 +1339,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only (VM steps 9,046 -> 30,646 from S to M; 7,235 -> 28,835 in the total). The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Under the ms gate it showed only above M."
+      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only (VM steps 9,046 -> 30,646 from S to M; 7,235 -> 28,835 in the total). The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Under the ms gate it showed only above M.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 30646,
+            "rows": 23,
+            "bytes": 5336
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 21236,
+            "rows": 23,
+            "bytes": 5336
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 145846,
+            "rows": 23,
+            "bytes": 5377
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 98246,
+            "rows": 23,
+            "bytes": 5377
+          }
+        }
+      }
     }
   ],
   "graph (next page)": [
@@ -267,13 +1377,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764974,
+            "rows": 7777,
+            "bytes": 494470
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699902,
+            "rows": 7777,
+            "bytes": 494470
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394699,
+            "rows": 38650,
+            "bytes": 2375324
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067830,
+            "rows": 38650,
+            "bytes": 2375324
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 1,
       "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764974,
+            "rows": 7777,
+            "bytes": 494470
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699902,
+            "rows": 7777,
+            "bytes": 494470
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394699,
+            "rows": 38650,
+            "bytes": 2375324
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067830,
+            "rows": 38650,
+            "bytes": 2375324
+          }
+        }
+      }
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -281,7 +1451,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
+      "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 80102,
+            "rows": 1,
+            "bytes": 32
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 80102,
+            "rows": 1,
+            "bytes": 32
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 400222,
+            "rows": 1,
+            "bytes": 32
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 400222,
+            "rows": 1,
+            "bytes": 32
+          }
+        }
+      }
     }
   ],
   "sessions.list": [
@@ -289,7 +1489,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Shown by the work gate (VM steps 9,699 -> 36,159 from S to M): the exact page total, SELECT COUNT(*) over the project's live Sessions (8,843 -> 35,303 steps); the page itself is 856 at both tiers. Phase 3 per-project counters."
+      "note": "Shown by the work gate (VM steps 9,699 -> 36,159 from S to M): the exact page total, SELECT COUNT(*) over the project's live Sessions (8,843 -> 35,303 steps); the page itself is 856 at both tiers. Phase 3 per-project counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 36159,
+            "rows": 21,
+            "bytes": 46276
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 12826,
+            "rows": 21,
+            "bytes": 46276
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 177279,
+            "rows": 21,
+            "bytes": 46390
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 60076,
+            "rows": 21,
+            "bytes": 46390
+          }
+        }
+      }
     }
   ],
   "sessions.list (page 40)": [
@@ -297,7 +1527,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Same exact page total as sessions.list (COUNT(*) 8,843 -> 35,303 VM steps); the OFFSET walk of 800 rows is the same at every tier. Phase 3 per-project counters."
+      "note": "Same exact page total as sessions.list (COUNT(*) 8,843 -> 35,303 VM steps); the OFFSET walk of 800 rows is the same at every tier. Phase 3 per-project counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 44739,
+            "rows": 21,
+            "bytes": 46238
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 22966,
+            "rows": 21,
+            "bytes": 46238
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 185859,
+            "rows": 21,
+            "bytes": 46332
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 70216,
+            "rows": 21,
+            "bytes": 46332
+          }
+        }
+      }
     }
   ],
   "sessions.list (all projects)": [
@@ -305,7 +1565,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters."
+      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 59841,
+            "rows": 21,
+            "bytes": 46260
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 59841,
+            "rows": 21,
+            "bytes": 46260
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 295321,
+            "rows": 21,
+            "bytes": 46252
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 295321,
+            "rows": 21,
+            "bytes": 46252
+          }
+        }
+      }
     }
   ],
   "agentReads.list": [
@@ -313,7 +1603,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (VM steps 7,191 -> 26,691 from S to M; 2,535 -> 10,035 in the total alone). Phase 3 counters."
+      "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (VM steps 7,191 -> 26,691 from S to M; 2,535 -> 10,035 in the total alone). Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 26691,
+            "rows": 22,
+            "bytes": 2609
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 26691,
+            "rows": 22,
+            "bytes": 2609
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 65691,
+            "rows": 22,
+            "bytes": 2609
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 65691,
+            "rows": 22,
+            "bytes": 2609
+          }
+        }
+      }
     }
   ],
   "knowledge.list": [
@@ -321,14 +1641,74 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#612",
-      "note": "The exact page total, SELECT COUNT(*) of the project's Knowledge of the status (774 -> 3,024 VM steps from S to M). Phase 3 counters."
+      "note": "The exact page total, SELECT COUNT(*) of the project's Knowledge of the status (774 -> 3,024 VM steps from S to M). Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 4285,
+            "rows": 45,
+            "bytes": 9348
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 4472,
+            "rows": 45,
+            "bytes": 9348
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 16598,
+            "rows": 74,
+            "bytes": 14867
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 16995,
+            "rows": 74,
+            "bytes": 14867
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#612",
       "onlyAt": "L",
-      "note": "Staleness reads the newest focused Sessions; shows only above M"
+      "note": "Staleness reads the newest focused Sessions; shows only above M",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 4285,
+            "rows": 45,
+            "bytes": 9348
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 4472,
+            "rows": 45,
+            "bytes": 9348
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 16598,
+            "rows": 74,
+            "bytes": 14867
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 16995,
+            "rows": 74,
+            "bytes": 14867
+          }
+        }
+      }
     }
   ],
   "timeline (year)": [
@@ -336,7 +1716,37 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Executions 458 -> 491 from S to M: one read per source and tracked project (the M tier has more projects), and the day totals aggregate every Session of the year (114,750 -> 333,696 VM steps). Pending: the timeline stream (claude/backend-redesign-1.8-timeline) changes these reads; re-measure at integration."
+      "note": "Executions 458 -> 491 from S to M: one read per source and tracked project (the M tier has more projects), and the day totals aggregate every Session of the year (114,750 -> 333,696 VM steps). Pending: the timeline stream (claude/backend-redesign-1.8-timeline) changes these reads; re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 491,
+            "vmSteps": 384565,
+            "rows": 898,
+            "bytes": 91174
+          },
+          "analyzed": {
+            "statements": 491,
+            "vmSteps": 6611678,
+            "rows": 898,
+            "bytes": 91174
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 586,
+            "vmSteps": 1454711,
+            "rows": 960,
+            "bytes": 103003
+          },
+          "analyzed": {
+            "statements": 586,
+            "vmSteps": 1454711,
+            "rows": 960,
+            "bytes": 103003
+          }
+        }
+      }
     }
   ],
   "candidates.context": [
@@ -344,7 +1754,111 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "At M the context adds SELECT COUNT(*) of the project's Knowledge of one status (0 -> 3,017 VM steps; executions 33 -> 34), which reads every such Knowledge row. Phase 3 counters."
+      "note": "At M the context adds SELECT COUNT(*) of the project's Knowledge of one status (0 -> 3,017 VM steps; executions 33 -> 34), which reads every such Knowledge row. Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 34,
+            "vmSteps": 13838,
+            "rows": 398,
+            "bytes": 18787
+          },
+          "analyzed": {
+            "statements": 34,
+            "vmSteps": 13838,
+            "rows": 398,
+            "bytes": 18787
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 34,
+            "vmSteps": 25838,
+            "rows": 398,
+            "bytes": 19137
+          },
+          "analyzed": {
+            "statements": 34,
+            "vmSteps": 25838,
+            "rows": 398,
+            "bytes": 19137
+          }
+        }
+      }
+    }
+  ],
+  "session.detail": [
+    {
+      "gate": "budget",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 1492,
+            "rows": 109,
+            "bytes": 16882
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 1494,
+            "rows": 109,
+            "bytes": 16882
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 10492,
+            "rows": 1009,
+            "bytes": 112046
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 10492,
+            "rows": 1009,
+            "bytes": 112046
+          }
+        }
+      }
+    },
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 1492,
+            "rows": 109,
+            "bytes": 16882
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 1494,
+            "rows": 109,
+            "bytes": 16882
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 10492,
+            "rows": 1009,
+            "bytes": 112046
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 10492,
+            "rows": 1009,
+            "bytes": 112046
+          }
+        }
+      }
     }
   ]
 }

@@ -164,11 +164,13 @@ jobs:
         run: pnpm run test:scripts
 
   # Keeps the required status check names stable for branch protection and the release check: each passes only when
-  # every Quality leg of every OS passed.
+  # every Quality leg of its OS passed and Storage (Node 26) passed. That job is the only one that checks VM steps, the
+  # read-work baseline and its recorded raises (docs/testing.md, "讀取工作量"); requiring it here makes those gates
+  # required without changing branch protection, and adds no runner time (this job only waits for it).
   quality:
     name: Quality (${{ matrix.os }})
     runs-on: ubuntu-latest
-    needs: quality-part
+    needs: [quality-part, storage-node-next]
     if: always()
     strategy:
       # Each name reports on its own; one failing must not cancel the others.
@@ -180,6 +182,13 @@ jobs:
     permissions:
       actions: read
     steps:
+      - name: Require Storage (Node 26) to pass
+        env:
+          RESULT: ${{ needs.storage-node-next.result }}
+        run: |
+          echo "Storage (Node 26): $RESULT"
+          [ "$RESULT" = success ]
+
       - name: Require this OS's Quality legs to pass
         env:
           GH_TOKEN: ${{ github.token }}
@@ -207,9 +216,11 @@ jobs:
     name: Storage (Node 26)
     runs-on: ubuntu-latest
     steps:
+      # Full history: the work-baseline check below compares with the merge base of the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -247,21 +258,30 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-      # A raise in work-baseline.json against the base commit needs a matching `raised` entry with a reason and an
-      # issue (scripts/check-work-baseline.mjs), so a hand edit cannot widen the baseline. The base is the PR's base
-      # commit, or the commit before the push; a new branch, or a force push whose old commit is gone, compares with
-      # the integration branch.
-      - name: Work baseline raises carry a reason
+      # work-baseline.json against the baseline at the merge base with the target branch (scripts/check-work-baseline.mjs):
+      # a raise needs a matching `raised` entry, a case that leaves a `retired` entry, a measure cannot disappear, and a
+      # pending mark needs a deadline that has not passed, so a hand edit cannot widen the baseline. The merge base, not
+      # the commit before the push: a second push must not make the first one's unexplained raise its own base. Targets:
+      # a PR's base branch, the integration branch for a stream branch, main for the integration branch; a push to main
+      # (its PR was checked) compares with its first parent.
+      - name: Work baseline changes carry a record
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] \
-            || ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
-            git fetch --no-tags --depth=1 origin claude/backend-redesign-1.8
-            BASE_SHA=$(git rev-parse FETCH_HEAD)
+          case "$EVENT:$REF_NAME" in
+            pull_request:*) target="$BASE_REF" ;;
+            *:claude/backend-redesign-1.8-*) target=claude/backend-redesign-1.8 ;;
+            *:main) target="" ;;
+            *) target=main ;;
+          esac
+          if [ -z "$target" ]; then
+            node scripts/check-work-baseline.mjs --base HEAD^1
+          else
+            git fetch --no-tags origin "$target"
+            node scripts/check-work-baseline.mjs --merge-base-with FETCH_HEAD
           fi
-          echo "Comparing work-baseline.json with $BASE_SHA"
-          node scripts/check-work-baseline.mjs --base "$BASE_SHA"
 
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from

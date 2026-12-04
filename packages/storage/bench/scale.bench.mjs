@@ -7,7 +7,15 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
-import { GROWTH as GROWTH_RULE, STAT_STATES, setStatState, workGrowth } from "./lib/work-gates.mjs";
+import {
+  GROWTH as GROWTH_RULE,
+  STAT_STATES,
+  knownCeilingProblems,
+  phaseEnded,
+  setStatState,
+  workGrowth,
+} from "./lib/work-gates.mjs";
+import { pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -157,7 +165,7 @@ function buildCases(context) {
       name: "session.detail",
       budget: "session.detail",
       items: 1,
-      run: () => store.getSessionDetail(refs.newestSessionIds[0]),
+      run: () => store.getSessionDetail(refs.wideSessionId),
     },
     {
       name: "knowledge.list",
@@ -346,6 +354,8 @@ const RULES = {
   budget: "rows and bytes within READ_BUDGETS (page size x constant + constant), in both statistics states",
   growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}, in both statistics states`,
   rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states; not applied to a case with a budget`,
+  ceiling:
+    "its recorded ceiling at the largest tier (the work baseline's tolerance) during its phase (lib/work-gates.mjs, knownCeilingProblems)",
 };
 
 function evaluate(results, finalizeByTier) {
@@ -405,10 +415,33 @@ function evaluate(results, finalizeByTier) {
   const comparedGrowth = Boolean(largest && tiers.includes("S"));
   const reported = [];
   const staleWrite = [];
+  // A known violation holds only during its phase, and only up to the work it was recorded at (its ceiling).
+  for (const [name, entries] of Object.entries(known))
+    for (const entry of entries) {
+      const ended = phaseEnded(entry.phase);
+      if (ended)
+        failures.push(
+          `${name}: the known ${entry.gate} violation ${ended}; fix it, or move it to a later phase in a reviewed change`,
+        );
+    }
+  const overCeiling = new Map();
   for (const entry of flat) {
     const key = `${entry.name}|${entry.gate}`;
-    if (knownKeys.has(key)) reported.push(entry);
-    else failures.push(`${entry.name}: ${entry.gate} gate failed (${entry.detail})`);
+    if (!knownKeys.has(key)) {
+      failures.push(`${entry.name}: ${entry.gate} gate failed (${entry.detail})`);
+      continue;
+    }
+    reported.push(entry);
+    // Growth and rows compare S with the largest tier; a budget holds at every tier and is bounded at the largest.
+    const bounded = entry.gate === "budget" ? Boolean(largest) : comparedGrowth;
+    const big = bounded && results[largest].cases.find((candidate) => candidate.name === entry.name);
+    if (!big) continue;
+    const knownEntry = known[entry.name].find((candidate) => candidate.gate === entry.gate);
+    const problems = knownCeilingProblems(entry.name, knownEntry, largest, (state) => workIn(big, state));
+    if (problems.length > 0) {
+      overCeiling.set(key, problems.join("; "));
+      failures.push(...problems);
+    }
   }
   for (const [name, entries] of Object.entries(known)) {
     for (const entry of entries) {
@@ -438,7 +471,7 @@ function evaluate(results, finalizeByTier) {
       .map((gate) => {
         const key = `${entry.name}|${gate}`;
         const outcome = observed.has(key)
-          ? knownKeys.has(key)
+          ? knownKeys.has(key) && !overCeiling.has(key)
             ? "known"
             : "fail"
           : exempted.has(key)
@@ -453,8 +486,12 @@ function evaluate(results, finalizeByTier) {
           rule:
             outcome === "exempt" || outcome === "not-applied"
               ? `${RULES.rows} (budget ${entry.budget} decides)`
-              : RULES[gate],
-          ...(observed.has(key) || exempted.has(key) ? { detail: observed.get(key) ?? exempted.get(key) } : {}),
+              : knownKeys.has(key) && observed.has(key)
+                ? `${RULES[gate]}; listed in scale-known-violations.json, within ${RULES.ceiling}`
+                : RULES[gate],
+          ...(observed.has(key) || exempted.has(key)
+            ? { detail: [observed.get(key) ?? exempted.get(key), overCeiling.get(key)].filter(Boolean).join("; ") }
+            : {}),
         };
       }),
   );
@@ -552,6 +589,10 @@ async function measureTier(tier) {
 
 /** One tier per child process, so RSS and JIT warm-up belong to that tier alone. The child exits when it has reported. */
 async function runChild() {
+  // Seeded ids and a fixed clock make a tier the same data in every run, so a known violation's ceiling and
+  // scale-compare can use the work baseline's tolerance.
+  seedRandomUuids();
+  pinClock();
   try {
     const summary = await measureTier(childTier);
     process.send?.({ type: "result", summary }, () => process.exit(0));

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
@@ -74,46 +75,88 @@ export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number }
   },
 ];
 
+/** The work a listed path may do at the larger history, per planner-statistics state: its ceiling. */
+export interface KnownWorkCeiling {
+  executions: number;
+  vmSteps: number;
+}
+
 /**
  * Budget paths whose rows stay page-linear but whose SQL work (VM steps, Node 26.8+) still grows with history, each with
  * the statement that grows (measured at 40 and 400 Sessions of history) and the phase that removes it. read-budgets.test.ts
- * fails when one of them stops growing, so the list shrinks in the commit that fixes it.
+ * fails when one of them stops growing, so the list shrinks in the commit that fixes it; when its phase has ended
+ * (phase below CURRENT_PHASE, bench/lib/work-gates.mjs); and when it does more work at 400 Sessions than `at400`
+ * records, within the work baseline's tolerance (seeded ids make the fixture's values the same on every run), so a
+ * listed path cannot grow further unseen. A recorded value moves only in a reviewed edit of this file, with its note.
  */
-export const KNOWN_WORK_GROWTH: Readonly<Record<string, { phase: number; issue: string; note: string }>> = {
+export const KNOWN_WORK_GROWTH: Readonly<
+  Record<
+    string,
+    { phase: number; issue: string; note: string; at400: Record<"no-stats" | "analyzed", KnownWorkCeiling> }
+  >
+> = {
   "sessions.list": {
     phase: 3,
     issue: "#659",
     note: "The exact page total, SELECT COUNT(*) over the project's live Sessions (333 -> 3,213 steps); the page itself is 427 at both sizes. Phase 3 per-project counters.",
+    at400: {
+      "no-stats": { executions: 2, vmSteps: 4050 },
+      analyzed: { executions: 2, vmSteps: 1718 },
+    },
   },
   "sessions.cursor (all projects, voided only)": {
     phase: 3,
     issue: "#659",
     note: "Walks idx_sessions_completed until a page of voided Sessions matches (365 -> 1,805 steps); the scale bench lists the same shape for a rare Agent. Phase 3 list projection.",
+    at400: {
+      "no-stats": { executions: 2, vmSteps: 1813 },
+      analyzed: { executions: 2, vmSteps: 1813 },
+    },
   },
   "sessions.cursor (all projects, one Agent)": {
     phase: 3,
     issue: "#659",
     note: "Walks idx_sessions_completed until a page of the Agent's Sessions matches (366 -> 1,806 steps). Phase 3 list projection or an (agent_client, completed_at, id) index.",
+    at400: {
+      "no-stats": { executions: 2, vmSteps: 1814 },
+      analyzed: { executions: 2, vmSteps: 1814 },
+    },
   },
   "outstanding.list": {
     phase: 3,
     issue: "#659",
     note: "The exact page total joins each item to its Session for the voided check (356 -> 3,416 steps); the page is 863 at both sizes. Phase 3 per-project counters.",
+    at400: {
+      "no-stats": { executions: 4, vmSteps: 4527 },
+      analyzed: { executions: 4, vmSteps: 3398 },
+    },
   },
   "agentReads.list": {
     phase: 3,
     issue: "#659",
     note: "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (209 -> 2,009 steps). Phase 3 counters.",
+    at400: {
+      "no-stats": { executions: 3, vmSteps: 2377 },
+      analyzed: { executions: 3, vmSteps: 2377 },
+    },
   },
   "knowledge.history": {
     phase: 3,
     issue: "#659",
     note: "The trust counts aggregate every live feedback row of the Knowledge (SUM ... GROUP BY knowledge_id: 1,293 -> 12,453 steps) for each page. Phase 3 knowledge_trust.",
+    at400: {
+      "no-stats": { executions: 7, vmSteps: 12998 },
+      analyzed: { executions: 7, vmSteps: 13008 },
+    },
   },
   "agentReview.reviewedKnowledge": {
     phase: 3,
     issue: "#659",
     note: "The page's Knowledge rows are read by id IN json_each AND project_id = ?, which the planner answers by walking idx_knowledge_project_updated over the whole project (628 -> 2,716 steps) instead of seeking the ids. A seek by primary key removes it; listed under Phase 3 with the review list rework.",
+    at400: {
+      "no-stats": { executions: 6, vmSteps: 3436 },
+      analyzed: { executions: 6, vmSteps: 1083 },
+    },
   },
 };
 
@@ -234,7 +277,20 @@ function secondPageCursor(result: { outcome: string; completeness?: { state: str
  * Builds the tracked project "Apiary" whose history size is `history` Sessions, with Knowledge, Outstanding items and
  * Agent reads in proportion, and the sibling projects of a fixed size beside it.
  */
+/**
+ * The fixture's ids come from a seeded generator, so its B-trees, and the VM steps of a read that walks them, are the
+ * same on every run (KNOWN_WORK_GROWTH records values). The real generator is back once the fixture is built.
+ */
 export function createReadBudgetFixture(history: number): ReadBudgetFixture {
+  const restore = seedRandomUuids();
+  try {
+    return buildReadBudgetFixture(history);
+  } finally {
+    restore();
+  }
+}
+
+function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   const base = mkdtempSync(join(tmpdir(), "wi-rb-"));
   const padding = READ_BUDGET_ROOT_LENGTH - base.length - 1;
   if (padding < 1) throw new Error(`The temp directory ${base} is longer than the fixed project root length.`);

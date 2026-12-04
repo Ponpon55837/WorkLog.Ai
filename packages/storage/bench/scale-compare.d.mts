@@ -15,6 +15,15 @@ export interface ScaleReport {
   exempted?: Array<{ name: string; gate: string; detail: string }>;
   failures?: string[];
 }
+export function workRegression(
+  was: { statements?: number; vmSteps?: number; rows?: number },
+  now: { statements?: number; vmSteps?: number; rows?: number },
+): string | undefined;
+export function recordCeilings(
+  report: ScaleReport,
+  knownViolations: Record<string, Array<Record<string, unknown> & { gate: string }>>,
+  options?: { reason?: string; issue?: string },
+): { knownViolations: Record<string, Array<Record<string, unknown> & { gate: string }>>; refusals: string[] };
 export function parseReport(text: string): ScaleReport;
 export function compareReports(
   before: ScaleReport,

@@ -6,6 +6,7 @@ import {
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { vmStepsAvailable, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
+import { phaseEnded, toleranceBand } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
@@ -93,6 +94,17 @@ describe("read budgets", () => {
     }
   });
 
+  it("lists known violations only for a phase that has not ended", () => {
+    const ended = [
+      ...KNOWN_UNBOUNDED_PATHS.map((path) => [path.name, path.phase] as const),
+      ...Object.entries(KNOWN_WORK_GROWTH).map(([name, entry]) => [name, entry.phase] as const),
+    ].flatMap(([name, phase]) => {
+      const problem = phaseEnded(phase);
+      return problem ? [`${name}: ${problem}`] : [];
+    });
+    expect(ended).toEqual([]);
+  });
+
   it("lists the paths that still read more rows as history grows, so the list shrinks when one is fixed", () => {
     const small = measure(SMALL_HISTORY, KNOWN_UNBOUNDED_PATHS);
     const large = measure(LARGE_HISTORY, KNOWN_UNBOUNDED_PATHS);
@@ -108,11 +120,12 @@ describe("read budgets", () => {
       small: measure(SMALL_HISTORY, READ_BUDGET_PATHS, state),
       large: measure(LARGE_HISTORY, READ_BUDGET_PATHS, state),
     }));
-    // VM steps where Node reports them (Node 26.8+); elsewhere only executions, which a per-row read would raise.
+    // Executions everywhere (a per-row read raises them, and can lower VM steps while it does); VM steps as well where
+    // Node reports them (Node 26.8+).
     const vm = vmStepsAvailable();
     if (!vm) console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
     const grows = (before: ReadProbeTotals, after: ReadProbeTotals) =>
-      vm ? after.vmSteps! > 1.25 * before.vmSteps! + 500 : after.executions > before.executions + 2;
+      after.executions > before.executions + 2 || (vm && after.vmSteps! > 1.25 * before.vmSteps! + 500);
     const growing = (before: ReadProbeTotals, after: ReadProbeTotals) =>
       [...after.bySql]
         .filter(([sql, entry]) => vm && entry.vmSteps! > 1.25 * (before.bySql.get(sql)?.vmSteps ?? 0) + 500)
@@ -122,14 +135,28 @@ describe("read budgets", () => {
         const before = small.get(path.name)!;
         const after = large.get(path.name)!;
         if (!grows(before, after)) return [];
-        const label = vm
-          ? `${before.vmSteps} -> ${after.vmSteps} VM steps`
-          : `${before.executions} -> ${after.executions} executions`;
+        const label = `${before.executions} -> ${after.executions} executions${vm ? `, ${before.vmSteps} -> ${after.vmSteps} VM steps` : ""}`;
         return [`${state}: ${label}\n${growing(before, after).join("\n")}`];
       });
-      if (!(path.name in KNOWN_WORK_GROWTH)) expect(grew, path.name).toEqual([]);
+      const known = KNOWN_WORK_GROWTH[path.name];
+      if (!known) {
+        expect(grew, path.name).toEqual([]);
+        continue;
+      }
       // A listed path that stops growing in both states leaves the list (on the leg that measures VM steps).
-      else if (vm) expect(grew.length, `${path.name}: remove it from KNOWN_WORK_GROWTH`).toBeGreaterThan(0);
+      if (vm) expect(grew.length, `${path.name}: remove it from KNOWN_WORK_GROWTH`).toBeGreaterThan(0);
+      // A listed path may not grow further than its recorded work at 400 Sessions (the work baseline's tolerance).
+      for (const { state, large } of states) {
+        const after = large.get(path.name)!;
+        const ceiling = known.at400[state];
+        expect(after.executions, `${path.name} (${state}) executions over its recorded ceiling`).toBeLessThanOrEqual(
+          toleranceBand("executions", ceiling.executions).high,
+        );
+        if (vm)
+          expect(after.vmSteps!, `${path.name} (${state}) VM steps over its recorded ceiling`).toBeLessThanOrEqual(
+            toleranceBand("vmSteps", ceiling.vmSteps).high,
+          );
+      }
     }
     expect(
       Object.keys(KNOWN_WORK_GROWTH).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name)),

@@ -4,6 +4,12 @@ import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 
+/*
+ * `files` and `events` are per Session and stay the same at every tier; `wideFiles` and `wideEvents` apply to one wide
+ * Session (the oldest of the largest project, `refs.wideSessionId`, which session.detail reads) and widen with the tier,
+ * so a read that grows with one Session's events or files shows as growth from S to M or L (red team F5). The oldest,
+ * so the graph's first pages (newest first) stay the same at every width.
+ */
 export const TIERS = {
   S: {
     projects: 10,
@@ -11,6 +17,8 @@ export const TIERS = {
     largestSessions: 1_000,
     files: 20,
     events: 10,
+    wideFiles: 20,
+    wideEvents: 10,
     knowledge: 1_000,
     largestKnowledge: 250,
     pages: 100,
@@ -25,6 +33,8 @@ export const TIERS = {
     largestSessions: 4_000,
     files: 20,
     events: 10,
+    wideFiles: 100,
+    wideEvents: 100,
     knowledge: 4_000,
     largestKnowledge: 1_000,
     pages: 400,
@@ -39,6 +49,8 @@ export const TIERS = {
     largestSessions: 20_000,
     files: 20,
     events: 10,
+    wideFiles: 500,
+    wideEvents: 1000,
     knowledge: 20_000,
     largestKnowledge: 5_000,
     pages: 2_000,
@@ -125,6 +137,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
   const databasePath = join(directory, `scale-${tier}.sqlite`);
   const started = performance.now();
   const random = mulberry32(SEED);
+  const wideRandom = mulberry32(SEED + 1);
   const store = new WorkIntelligenceStore(databasePath);
   const projects = [];
   for (let index = 0; index < spec.projects; index += 1) {
@@ -219,7 +232,9 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           : START_MS + Math.floor((SPAN_MS * (index + 1)) / (count + 1)) + projectIndex * 1000;
         previousCompleted = completedMs;
         const completedAt = new Date(completedMs).toISOString();
-        const files = drawPaths(random, spec.files);
+        const wide = projectIndex === 0 && index === 0;
+        // The wide Session draws from its own generator, so every other Session is the same at every width.
+        const files = wide ? drawPaths(wideRandom, spec.wideFiles) : drawPaths(random, spec.files);
         if (projectIndex === 0 && index === 0) files[0] = COLD_PATH;
         const topic = TOPICS[(index + projectIndex) % TOPICS.length];
         addSession({
@@ -235,14 +250,15 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           changed_files_json: JSON.stringify(files),
           changed_files_provenance_json: JSON.stringify(files.map((path) => ({ path, sources: ["agent"] }))),
         });
-        events.slice(0, spec.events).forEach((event, eventIndex) => {
+        const eventCount = wide ? spec.wideEvents : spec.events;
+        for (let eventIndex = 0; eventIndex < eventCount; eventIndex += 1) {
           addEvent({
-            ...event,
+            ...events[eventIndex % spec.events],
             id: `e-${projectIndex}-${index}-${eventIndex}`,
             session_id: id,
             occurred_at: completedAt,
           });
-        });
+        }
         if (index % 10 === 0) {
           addDecision({
             id: `d-${projectIndex}-${index}`,
@@ -520,6 +536,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
     log(`items, links and reads copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
     refs.sessionIds = sessionIdsByProject.map((ids) => ids[Math.floor(ids.length / 2)]);
     refs.newestSessionIds = sessionIdsByProject.map((ids) => ids[ids.length - 1]);
+    refs.wideSessionId = sessionIdsByProject[0][0];
   } finally {
     database.close();
   }

@@ -6,14 +6,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { BASELINE_MEASURES, compareToBaseline, toleranceBand } from "./work-gates.mjs";
+import { BASELINE_MEASURES, compareToBaseline, pendingProblem, toleranceBand } from "./work-gates.mjs";
 
 /**
  * Replaces node:crypto's randomUUID with a seeded generator for the whole process. Every module of the store imports
  * it by name, and those bindings follow syncBuiltinESMExports, so ids keep their random order (and the B-trees their
- * shape) but are the same on every run.
+ * shape) but are the same on every run. Returns a function that puts the real generator back.
  */
 export function seedRandomUuids(seed = 0x5eed) {
+  const original = crypto.randomUUID;
   let state = seed >>> 0;
   const next = () => {
     // mulberry32
@@ -31,6 +32,10 @@ export function seedRandomUuids(seed = 0x5eed) {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
   syncBuiltinESMExports();
+  return () => {
+    crypto.randomUUID = original;
+    syncBuiltinESMExports();
+  };
 }
 
 /**
@@ -69,6 +74,7 @@ export async function measureCaseWork({ run, before, probe, setAppliesToBudgetPr
       rows: totals.rows,
       bytes: totals.bytes,
       ...(totals.vmSteps === undefined ? {} : { vmSteps: totals.vmSteps }),
+      changes: totals.changes,
       appliesToUnits: budgets.reduce((sum, budget) => sum + budget.units, 0),
     };
   } finally {
@@ -88,7 +94,7 @@ function engine() {
  * `--check`: the run must use the Node the baseline was measured with (VM steps follow the bundled SQLite, so another
  * version would fail or pass for the wrong reason), and every case must stay inside its band. Returns the failures.
  */
-export function checkAgainstBaseline(baseline, measured) {
+export function checkAgainstBaseline(baseline, measured, clock) {
   const failures = [];
   const now = engine();
   if (now.node !== baseline.measuredWith.node || now.sqlite !== baseline.measuredWith.sqlite)
@@ -97,7 +103,7 @@ export function checkAgainstBaseline(baseline, measured) {
     );
   if (Object.values(measured).some((entry) => entry.vmSteps === undefined))
     failures.push(`VM steps were not measured: Node ${now.node} has no StatementSync.stat (Node 26.8+).`);
-  const { regressions, stale, missing } = compareToBaseline(baseline.cases, measured);
+  const { regressions, stale, missing } = compareToBaseline(baseline.cases, measured, clock);
   failures.push(...regressions.map((line) => `regression: ${line}`));
   failures.push(
     ...stale.map((line) => `stale baseline: ${line}; lower it in this commit (--update-baseline) so it guards again`),
@@ -107,12 +113,20 @@ export function checkAgainstBaseline(baseline, measured) {
 }
 
 /**
- * `--update-baseline`: writes the measured values. A lower value is written as is. A value above its band needs
- * `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to the case's `raised`; a raised entry whose
- * measure went back to its `from` or below is dropped. A new case needs no reason. A case marked `pending` keeps the
- * mark. Moving to another Node or SQLite also needs a reason. Returns the refusals; nothing is written when there are any.
+ * `--update-baseline`: moves the baseline to the measured values, only in the directions the base check accepts.
+ *
+ * - A value below the recorded one is written: the anchor follows every improvement.
+ * - A value above the recorded one but inside its band is not written: the recorded value stays, so steps inside the
+ *   band cannot add up to a drift (35 raises of 2% double a value) without a reason.
+ * - A value above its band needs `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to `raised`; a
+ *   raised entry whose measure went back to its `from` or below is dropped.
+ * - A new case needs no reason. A case marked `pending` keeps the mark, which must still hold.
+ * - A recorded case this run did not measure stays as it is (a `--case` run updates one case), unless `retire` names
+ *   it: then it moves to `retired` with the reason and issue, and `renamedTo` names its new case if it was renamed.
+ * - Moving to another Node or SQLite also needs a reason.
+ * Returns the refusals; nothing is written when there are any.
  */
-export function updateBaseline(baseline, measured, { reason, issue }) {
+export function updateBaseline(baseline, measured, { reason, issue, retire = [], renamedTo, clock }) {
   const refusals = [];
   const explained = Boolean(reason?.trim()) && /^#\d+$/.test(issue ?? "");
   const now = engine();
@@ -121,31 +135,60 @@ export function updateBaseline(baseline, measured, { reason, issue }) {
     refusals.push(
       `moving the baseline from Node ${baseline.measuredWith.node} to ${now.node} needs --reason and --issue=#n`,
     );
+  const retired = [...(baseline.retired ?? [])];
+  for (const name of retire) {
+    if (!(name in baseline.cases)) refusals.push(`--retire "${name}": not in the baseline`);
+    else if (name in measured) refusals.push(`--retire "${name}": still measured`);
+    else if (!explained) refusals.push(`--retire "${name}" needs --reason and --issue=#n`);
+    else if (renamedTo !== undefined && !(renamedTo in measured))
+      refusals.push(`--renamed-to "${renamedTo}": not measured`);
+    else retired.push({ name, issue, reason: reason.trim(), ...(renamedTo === undefined ? {} : { renamedTo }) });
+  }
   const cases = {};
+  for (const [name, was] of Object.entries(baseline.cases))
+    if (!(name in measured) && !retire.includes(name)) cases[name] = was;
   for (const [name, values] of Object.entries(measured)) {
-    const was = baseline.cases[name];
-    const raised = [...(was?.raised ?? [])];
+    const renamedFrom = renamedTo === name && retire.length === 1 ? baseline.cases[retire[0]] : undefined;
+    const was = baseline.cases[name] ?? renamedFrom;
+    const pendingIssue = pendingProblem(name, baseline.cases[name]?.pending, clock);
+    if (pendingIssue) refusals.push(pendingIssue);
+    const raised = [...(baseline.cases[name]?.raised ?? [])];
+    const written = {};
     for (const measure of BASELINE_MEASURES) {
-      if (values[measure] === undefined || was?.[measure] === undefined || was.pending) continue;
-      if (values[measure] > toleranceBand(measure, was[measure]).high) {
-        if (!explained)
-          refusals.push(
-            `${name}: ${measure} ${was[measure]} -> ${values[measure]} is a raise; pass --reason and --issue=#n`,
-          );
-        else raised.push({ measure, from: was[measure], to: values[measure], issue, reason: reason.trim() });
+      const value = values[measure];
+      if (value === undefined) {
+        if (was?.[measure] !== undefined) refusals.push(`${name}: ${measure} is recorded but was not measured`);
+        continue;
       }
+      if (was?.[measure] === undefined || value <= was[measure]) {
+        written[measure] = value;
+        continue;
+      }
+      if (value <= toleranceBand(measure, was[measure]).high) {
+        written[measure] = was[measure];
+        continue;
+      }
+      if (!explained)
+        refusals.push(`${name}: ${measure} ${was[measure]} -> ${value} is a raise; pass --reason and --issue=#n`);
+      else raised.push({ measure, from: was[measure], to: value, issue, reason: reason.trim() });
+      written[measure] = value;
     }
-    const kept = raised.filter((entry) => values[entry.measure] === undefined || values[entry.measure] > entry.from);
+    const kept = raised.filter((entry) => written[entry.measure] === undefined || written[entry.measure] > entry.from);
     cases[name] = {
-      ...(was?.pending ? { pending: was.pending } : {}),
-      ...values,
+      ...(baseline.cases[name]?.pending ? { pending: baseline.cases[name].pending } : {}),
+      ...written,
       ...(kept.length > 0 ? { raised: kept } : {}),
     };
   }
   if (refusals.length > 0) return { refusals };
+  const names = [
+    ...Object.keys(baseline.cases).filter((name) => name in cases),
+    ...Object.keys(cases).filter((name) => !(name in baseline.cases)),
+  ];
+  const ordered = Object.fromEntries(names.map((name) => [name, cases[name]]));
   return {
     refusals,
-    baseline: { ...baseline, measuredWith: now, cases },
+    baseline: { ...baseline, measuredWith: now, cases: ordered, ...(retired.length > 0 ? { retired } : {}) },
   };
 }
 
@@ -161,6 +204,8 @@ export function printWork(measured, baseline) {
         ? `${measure} -`
         : `${measure} ${values[measure]}${was?.[measure] !== undefined && was[measure] !== values[measure] ? ` (baseline ${was[measure]})` : ""}`,
     );
-    console.log(`${name}: ${cells.join(", ")}${was?.pending ? ` [pending: ${was.pending}]` : ""}`);
+    console.log(
+      `${name}: ${cells.join(", ")}${was?.pending ? ` [pending until ${was.pending.until}: ${was.pending.reason}, ${was.pending.issue}]` : ""}`,
+    );
   }
 }
