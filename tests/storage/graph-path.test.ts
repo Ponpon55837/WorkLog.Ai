@@ -554,12 +554,16 @@ describe("graph path search", () => {
       }
     });
 
-    it("under small budgets is complete and equal to the reference, or partial and never wrong", () => {
-      const seen = { complete: 0, partialPath: 0, partialNone: 0 };
-      for (const [seed, world] of SEEDS.flatMap((seed) => [
-        [seed, randomWorld] as const,
-        [seed, sparseWorld] as const,
-      ])) {
+    // One case per world, each within the default timeout; the outcome counts are summed over every world.
+    const budgetWorlds = SEEDS.flatMap((seed) => [
+      ["random", seed, randomWorld] as const,
+      ["sparse", seed, sparseWorld] as const,
+    ]);
+    const seen = { worlds: 0, complete: 0, partialPath: 0, partialNone: 0 };
+
+    it.each(budgetWorlds)(
+      "under small budgets is complete and equal to the reference, or partial and never wrong (%s world %i)",
+      (_shape, seed, world) => {
         const { f, queries } = world(seed);
         for (const query of queries) {
           const graph = referenceGraph(f.db, query.projectId);
@@ -567,30 +571,33 @@ describe("graph path search", () => {
             graph.has(query.from) && graph.has(query.to) ? distance(graph, query.from, query.to) : undefined;
           for (const maxEdges of [1, 2, 3, 5, 8, 13, 21]) {
             for (const maxScannedSessions of [0, 3, 100]) {
-              {
-                const result = searchWith(f, { maxEdges, maxScannedSessions }, query);
-                if (result.completeness.state === "complete") {
-                  seen.complete += 1;
-                  expect(result.found).toBe(expected !== undefined);
-                  if (expected !== undefined) expect(result.steps).toHaveLength(expected);
-                } else if (result.found) {
-                  seen.partialPath += 1;
-                  expect(result.steps.length).toBeGreaterThanOrEqual(expected!);
-                } else {
-                  seen.partialNone += 1;
-                }
-                if (result.found) expectValidPath(graph, result, query.from, query.to);
+              const result = searchWith(f, { maxEdges, maxScannedSessions }, query);
+              if (result.completeness.state === "complete") {
+                seen.complete += 1;
+                expect(result.found).toBe(expected !== undefined);
+                if (expected !== undefined) expect(result.steps).toHaveLength(expected);
+              } else if (result.found) {
+                seen.partialPath += 1;
+                expect(result.steps.length).toBeGreaterThanOrEqual(expected!);
+              } else {
+                seen.partialNone += 1;
               }
+              if (result.found) expectValidPath(graph, result, query.from, query.to);
             }
           }
         }
-      }
-      // Both common outcomes occur, so the checks above are not vacuous. A partial answer with a path needs one side cut
-      // by the scan budget in mid-level and the other cut by the meter after meeting it; these worlds rarely build that,
-      // so the meeting-order cases below cover it.
+        seen.worlds += 1;
+      },
+    );
+
+    // Both common outcomes occur, so the checks above are not vacuous. A partial answer with a path needs one side cut
+    // by the scan budget in mid-level and the other cut by the meter after meeting it; these worlds rarely build that,
+    // so the meeting-order cases below cover it. Runs only when every world above ran.
+    it("under small budgets reaches both the complete and the partial outcome across the worlds", (context) => {
+      if (seen.worlds !== budgetWorlds.length) context.skip();
       expect(seen.complete).toBeGreaterThan(0);
       expect(seen.partialNone).toBeGreaterThan(0);
-    }, 30_000);
+    });
 
     /**
      * Forward x0: files f1, f2, a link to b. Backward z0: a link to w, and its project of ten Sessions, so the forward
