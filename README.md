@@ -232,7 +232,7 @@ The **Agent** tab sets up Codex and Claude Code. Claude Desktop needs manual set
 <details>
 <summary>Is there a Linux installer?</summary>
 
-No. Releases include installers for Windows and macOS only. Command-line users can run the [standalone package (Traditional Chinese)](docs/standalone.md), which needs Node.js.
+No. Releases include installers for Windows and macOS only. Command-line users can run the [standalone package (Traditional Chinese)](docs/standalone.md), which needs Node.js 24.7 or later.
 
 </details>
 

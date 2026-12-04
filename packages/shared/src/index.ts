@@ -10,16 +10,14 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
  */
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
-/** 22.13-22.15 and every 23.x ship SQLite without FTS5, so migrations cannot create the search index. */
-export const MINIMUM_NODE_VERSION = "22.16.0";
-export const SUPPORTED_NODE_RANGE = ">=22.16.0 <23 || >=24.0.0";
+/** Node.js 24.7.0 is the first 24.x where `node:sqlite` binds `?NNN` parameters by position (nodejs/node#59350); the code uses them. */
+export const MINIMUM_NODE_VERSION = "24.7.0";
 
 export function isSupportedNodeVersion(version: string): boolean {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  const match = /^v?(\d+)\.(\d+)\./.exec(version.trim());
   if (!match) return false;
   const major = Number(match[1]);
-  const minor = Number(match[2]);
-  return major >= 24 || (major === 22 && minor >= 16);
+  return major > 24 || (major === 24 && Number(match[2]) >= 7);
 }
 export function nowIso(): string {
   return new Date().toISOString();

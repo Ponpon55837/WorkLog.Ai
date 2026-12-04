@@ -8,14 +8,12 @@ import { runPnpm } from "./run-pnpm.mjs";
 
 // `pnpm bootstrap`. Node built-ins only: it can run before `pnpm install`.
 
-export const MINIMUM_NODE = "22.16.0";
+export const MINIMUM_NODE = "24.7.0";
 
-/** Mirrors isSupportedNodeVersion in packages/shared (this script runs before pnpm install): 23.x has no FTS5. */
+/** Mirrors isSupportedNodeVersion in packages/shared (this script runs before pnpm install). */
 export function isSupportedNode(version) {
   const parts = versionParts(version);
-  if (!parts) return false;
-  const [major, minor] = parts;
-  return major >= 24 || (major === 22 && minor >= 16);
+  return parts !== undefined && (parts[0] > 24 || (parts[0] === 24 && parts[1] >= 7));
 }
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -134,10 +132,8 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   }
 
   if (!isSupportedNode(dependencies.nodeVersion)) {
-    error(
-      `Node.js 版本不支援：目前 ${dependencies.nodeVersion}，需要 ${MINIMUM_NODE} 以上的 22.x，或 24 以上（23.x 內建的 SQLite 沒有 FTS5）。`,
-    );
-    error("請升級 Node.js（建議 24），再重新執行 pnpm bootstrap。");
+    error(`Node.js 版本不支援：目前 ${dependencies.nodeVersion}，需要 Node.js ${MINIMUM_NODE} 以上。`);
+    error("請升級到 Node.js 24.7 以上，再重新執行 pnpm bootstrap。");
     return 1;
   }
   const requiredPnpm = dependencies.requiredPnpm;

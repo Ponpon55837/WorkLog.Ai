@@ -54,9 +54,9 @@ describe("shared runtime helpers", () => {
 });
 
 describe("isSupportedNodeVersion", () => {
-  it("accepts 22.16+ on the 22 line and 24+, rejecting releases whose SQLite lacks FTS5", () => {
-    expect(["22.16.0", "v22.22.0", "24.0.0", "26.13.0"].map(isSupportedNodeVersion)).toEqual([true, true, true, true]);
-    expect(["22.15.0", "22.13.1", "23.11.0", "21.9.0", "not-a-version"].map(isSupportedNodeVersion)).toEqual([
+  it("accepts Node.js 24.7 and later only", () => {
+    expect(["24.7.0", "v24.22.3", "26.13.0"].map(isSupportedNodeVersion)).toEqual([true, true, true]);
+    expect(["22.23.5", "23.11.0", "24.0.0", "24.6.0", "not-a-version"].map(isSupportedNodeVersion)).toEqual([
       false,
       false,
       false,

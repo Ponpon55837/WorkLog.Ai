@@ -792,10 +792,8 @@ export async function collectDoctorFindings(
       (sqlite.sqlite ? "可用" : "無法使用") +
       "，FTS5 " +
       (sqlite.fts5 ? "可用" : "無法使用") +
-      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 24 以上（23.x 沒有 FTS5）。`,
-    nodeSupported
-      ? undefined
-      : `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 Node.js 24 以上；搜尋索引需要內建 SQLite 的 FTS5。`,
+      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+    nodeSupported ? undefined : `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上；搜尋索引需要內建 SQLite 的 FTS5。`,
   );
 
   if (sqlite.sqlite && sqlite.version) {

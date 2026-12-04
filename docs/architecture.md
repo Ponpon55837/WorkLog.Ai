@@ -8,7 +8,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 
 - Vue 3 + TypeScript + Vite Dashboard
 - Node.js + TypeScript REST API
-- Node.js 內建的 `node:sqlite` SQLite 儲存，避免額外 native binding；搜尋索引需要內建 SQLite 的 FTS5，因此需要 Node.js 22.16 以上的 22.x 或 24 以上（建議 24；22.13–22.15 與 23.x 沒有 FTS5）
+- Node.js 內建的 `node:sqlite` SQLite 儲存，避免額外 native binding；搜尋索引需要內建 SQLite 的 FTS5，查詢使用 `?NNN` 位置參數，`node:sqlite` 從 Node.js 24.7.0 起支援，因此最低版本為 Node.js 24.7
 - MCP stdio server：4 個依安全語義分類的 dispatcher 對應 55 個 operation，並提供 2 個 prompts（`finalize-work`、`synthesize-report`）；精簡 MCP resource 提供 operation index，每個 operation 的完整 schema、行為與原始 annotations 由對應 resource template 提供，詳見 [mcp-tools.md](mcp-tools.md)
 - Reports：日報／週報／月報／季報／年報（日曆日期依請求的 `timeZone`，不帶時依 server 所在系統時區，回應附 `timezone`），包含期間摘要、上一期比較、主要完成事項、Verification、風險／決策、活動趨勢與來源證據；季報／年報以月份聚合趨勢
 - 報告匯出：唯讀 dispatcher `work_read` 的 operation `work_export_report` 與 REST `/api/reports/export`，可輸出 Markdown 或 JSON

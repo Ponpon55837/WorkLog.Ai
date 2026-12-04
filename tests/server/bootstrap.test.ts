@@ -20,7 +20,7 @@ function createHarness(
   const questions: string[] = [];
   const answers = [...(options.answers ?? [])];
   const dependencies: BootstrapDependencies = {
-    nodeVersion: "24.0.0",
+    nodeVersion: "24.22.3",
     pnpmVersion: () => "11.16.0",
     requiredPnpm: "11.16.0",
     interactive: true,
@@ -46,21 +46,9 @@ describe("pnpm bootstrap", () => {
     expect(MINIMUM_NODE).toBe(MINIMUM_NODE_VERSION);
   });
 
-  it("accepts only Node.js releases whose built-in SQLite has FTS5, matching the shared rule", () => {
-    // Probed on GitHub Actions: 22.13.1, 22.14.0, 22.15.0 and 23.11.0 report "no such module: fts5".
-    const versions = [
-      "22.12.0",
-      "22.13.1",
-      "22.15.0",
-      "22.16.0",
-      "v22.22.0",
-      "23.0.0",
-      "23.11.0",
-      "24.0.0",
-      "26.13.0",
-      "x",
-    ];
-    const expected = [false, false, false, true, true, false, false, true, true, false];
+  it("accepts only Node.js 24.7 and later, matching the shared rule", () => {
+    const versions = ["22.23.5", "23.11.0", "24.0.0", "24.6.0", "24.7.0", "v24.22.3", "26.13.0", "x"];
+    const expected = [false, false, false, false, true, true, true, false];
     expect(versions.map(isSupportedNode)).toEqual(expected);
     expect(versions.map(isSupportedNodeVersion)).toEqual(expected);
   });
@@ -83,16 +71,12 @@ describe("pnpm bootstrap", () => {
     expect(output).not.toContain("在 Agent 重新連線 MCP");
   });
 
-  it.each(["22.15.0", "23.11.0"])(
-    "stops before running anything on Node.js %s, which lacks FTS5",
-    async (nodeVersion) => {
-      const harness = createHarness({ nodeVersion });
-      expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
-      expect(harness.steps).toEqual([]);
-      expect(harness.errors.join("\n")).toContain(MINIMUM_NODE);
-      expect(harness.errors.join("\n")).toContain("FTS5");
-    },
-  );
+  it.each(["22.23.5", "24.6.0"])("stops before running anything on Node.js %s", async (nodeVersion) => {
+    const harness = createHarness({ nodeVersion });
+    expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
+    expect(harness.steps).toEqual([]);
+    expect(harness.errors.join("\n")).toContain(MINIMUM_NODE);
+  });
 
   it("stops when pnpm is older than the repository requires", async () => {
     const harness = createHarness({ pnpmVersion: () => "10.0.0" });

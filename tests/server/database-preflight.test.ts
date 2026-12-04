@@ -473,7 +473,7 @@ describe("sidecar side effects of the read-only probe", () => {
     }
   });
 
-  // A read-only open of a cleanly closed WAL database creates -shm and -wal beside it (Node 22 bundled SQLite), so "read-only" is not "0 writes": assert main file bytes, mtime and business rows unchanged, and only SQLite sidecars may appear.
+  // A read-only open of a cleanly closed WAL database creates -shm and -wal beside it (the Node.js bundled SQLite), so "read-only" is not "0 writes": assert main file bytes, mtime and business rows unchanged, and only SQLite sidecars may appear.
   it("keeps main-file bytes and business data unchanged when probing a cleanly closed WAL database", async () => {
     const directory = tempDir();
     const path = join(directory, "closed.sqlite");
