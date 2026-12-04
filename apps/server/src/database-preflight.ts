@@ -16,7 +16,12 @@ export interface DatabaseIdentity {
   lineageId: string | null;
 }
 
-export type DatabasePreflightStatus = "missing" | "offline" | "denied" | "unreadable" | "unsupported-schema" | "ok";
+/**
+ * `busy`: another connection held the file's lock past the read's bounded wait (a writer in exclusive locking mode, or
+ * the last connection's closing checkpoint of a large WAL). Not known yet, so the caller retries; never a file problem.
+ */
+export type DatabasePreflightStatus =
+  "missing" | "offline" | "denied" | "unreadable" | "busy" | "unsupported-schema" | "ok";
 
 export type SchemaCompatibility = "empty" | "current" | "older-needs-migration" | "newer-unsupported";
 
@@ -49,6 +54,8 @@ export interface PreflightOptions {
   settled?: boolean;
   /** How long one attempt at the write lock waits before the event loop runs again (tests shorten it). */
   lockAttemptMs?: number;
+  /** How long the plain read waits for another connection's lock before it answers `busy` (tests shorten it). */
+  busyTimeoutMs?: number;
 }
 
 export interface VerifiedDatabaseConfig {
@@ -58,13 +65,15 @@ export interface VerifiedDatabaseConfig {
 }
 
 export type RevalidationFailureReason =
-  "missing" | "offline" | "denied" | "unreadable" | "path-replaced" | "file-replaced" | "lineage-changed";
+  "missing" | "offline" | "denied" | "unreadable" | "busy" | "path-replaced" | "file-replaced" | "lineage-changed";
 
 export type RevalidationResult =
   { ok: true; identity: DatabaseIdentity } | { ok: false; reason: RevalidationFailureReason; detail: string };
 
 // SQLite primary result codes (sqlite3.h) used to classify node:sqlite errors without matching on message text alone.
 const SQLITE_PERM = 3;
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
 const SQLITE_READONLY = 8;
 const SQLITE_CORRUPT = 11;
 const SQLITE_CANTOPEN = 14;
@@ -82,9 +91,23 @@ function readSidecars(databasePath: string): SidecarState {
   return { wal: sidecarState(`${databasePath}-wal`), shm: sidecarState(`${databasePath}-shm`) };
 }
 
+/**
+ * How long a read waits for another connection's lock, as the store's connections do (`busy_timeout` 5000). The last
+ * connection to close takes the file's exclusive lock while it checkpoints the WAL; without a wait, a read in that
+ * window failed at once with SQLITE_BUSY (B32 round 4, graph red team M1).
+ */
+const READ_BUSY_TIMEOUT_MS = 5_000;
+
 /** Opens the file read-only. Never `immutable`: that would ignore a live WAL and show stale, possibly torn, data. */
-function openReadOnly(path: string): ReadOnlySqliteDatabase {
-  return new DatabaseSync(path, { readOnly: true }) as unknown as ReadOnlySqliteDatabase;
+function openReadOnly(path: string, busyTimeoutMs = READ_BUSY_TIMEOUT_MS): ReadOnlySqliteDatabase {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    database.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+  return database as unknown as ReadOnlySqliteDatabase;
 }
 
 /** True when the OS refuses read access to the file; SQLite's CANTOPEN message ("unable to open database file") omits why. */
@@ -98,10 +121,11 @@ function readAccessDenied(path: string): boolean {
   }
 }
 
-function sqliteErrorStatus(error: unknown, path: string): "denied" | "unreadable" {
+function sqliteErrorStatus(error: unknown, path: string): "denied" | "unreadable" | "busy" {
   const { errcode, code, message } = (error ?? {}) as { errcode?: unknown; code?: unknown; message?: unknown };
   const primary = typeof errcode === "number" ? errcode & 0xff : undefined;
   const text = typeof message === "string" ? message : "";
+  if (primary === SQLITE_BUSY || primary === SQLITE_LOCKED) return "busy";
   if (code === "EACCES" || code === "EPERM") return "denied";
   if (primary === SQLITE_PERM || primary === SQLITE_READONLY) return "denied";
   if (primary === SQLITE_NOTADB || primary === SQLITE_CORRUPT) return "unreadable";
@@ -174,7 +198,12 @@ function quickCheckPasses(database: ReadOnlySqliteDatabase): boolean {
   return rows.length === 1 && rows[0]?.quick_check === "ok";
 }
 
-function preflightSync(path: string, supportedSchemaVersion: number, quickCheck: boolean): DatabasePreflightResult {
+function preflightSync(
+  path: string,
+  supportedSchemaVersion: number,
+  quickCheck: boolean,
+  busyTimeoutMs?: number,
+): DatabasePreflightResult {
   const located = readFileIdentity(path);
   if (!located.ok) {
     return { status: located.kind, detail: `${located.code}: ${located.message}` };
@@ -188,7 +217,7 @@ function preflightSync(path: string, supportedSchemaVersion: number, quickCheck:
 
   let database: ReadOnlySqliteDatabase | undefined;
   try {
-    database = openReadOnly(realPath);
+    database = openReadOnly(realPath, busyTimeoutMs);
     const schemaVersion = readSchemaVersion(database);
     const lineageId = readLineageId(database);
     const identity: DatabaseIdentity = { realPath, fileId, lineageId };
@@ -241,8 +270,6 @@ function preflightSync(path: string, supportedSchemaVersion: number, quickCheck:
   }
 }
 
-const SQLITE_BUSY = 5;
-const SQLITE_LOCKED = 6;
 const LOCK_ATTEMPT_MS = 200;
 
 function isBusy(error: unknown): boolean {
@@ -275,7 +302,7 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, Math.max(1, Math.trunc(attemptMs))));
   for (;;) {
     try {
-      anchor ??= openReadOnly(path);
+      anchor ??= openReadOnly(path, attemptMs);
       anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
       break;
     } catch (error) {
@@ -323,7 +350,12 @@ export async function preflightDatabase(
   options: PreflightOptions = {},
 ): Promise<DatabasePreflightResult> {
   const read = () =>
-    preflightSync(path, options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION, options.quickCheck === true);
+    preflightSync(
+      path,
+      options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION,
+      options.quickCheck === true,
+      options.busyTimeoutMs,
+    );
   if (!options.settled) return read();
   const located = readFileIdentity(path);
   if (!located.ok) return read();
@@ -349,7 +381,11 @@ function lineageStillValid(expected: string | null, actual: string | null, sameF
  * TOCTOU guard: re-reads path, file id and lineage right before the store opens. A file id that still matches wins over a
  * changed path; a null lineage may appear only in that same file (the first migration wrote it).
  */
-export function revalidateBeforeCommit(path: string, expected: DatabaseIdentity): RevalidationResult {
+export function revalidateBeforeCommit(
+  path: string,
+  expected: DatabaseIdentity,
+  options: { busyTimeoutMs?: number } = {},
+): RevalidationResult {
   const located = readFileIdentity(path);
   if (!located.ok) {
     return { ok: false, reason: located.kind, detail: `${located.code}: ${located.message}` };
@@ -371,7 +407,7 @@ export function revalidateBeforeCommit(path: string, expected: DatabaseIdentity)
   let lineageId: string | null;
   let database: ReadOnlySqliteDatabase | undefined;
   try {
-    database = openReadOnly(actual.realPath);
+    database = openReadOnly(actual.realPath, options.busyTimeoutMs);
     lineageId = readLineageId(database);
   } catch (error) {
     return { ok: false, reason: sqliteErrorStatus(error, actual.realPath), detail: describeError(error) };

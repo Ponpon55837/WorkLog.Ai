@@ -609,6 +609,52 @@ describe("the settled preflight (M-1)", () => {
   });
 });
 
+/*
+ * B32 round 4 (graph red team M1): another process holding the file's exclusive lock, as the last connection to close
+ * does while it checkpoints the WAL, or a writer in exclusive locking mode. The plain preflight (ordinary start, first-run
+ * preview, the preview before an approved upgrade) waits a bounded time for it, and past that answers "busy", which
+ * the App retries: never "unreadable", which it treats as a file problem.
+ */
+describe("the plain preflight while another process holds the file's exclusive lock", () => {
+  /** A process that commits version 57 under the file's exclusive lock and keeps it `holdMs`, then closes. */
+  function holdExclusive(path: string, holdMs: number) {
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(path)});
+      db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE");
+      db.exec("INSERT INTO schema_migrations VALUES (57, 'm57', 'x'); COMMIT");
+      process.stdout.write("held\\n");
+      setTimeout(() => { db.close(); process.exit(0); }, ${holdMs});`;
+    const holder = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+    const exited = new Promise((resolveExit) => holder.on("exit", resolveExit));
+    const held = new Promise<void>((resolveHeld) => holder.stdout.on("data", () => resolveHeld()));
+    return { held, exited };
+  }
+
+  it("waits for a lock held 300 ms and reads what was committed", async () => {
+    const path = join(tempDir(), "held.sqlite");
+    createDatabase(path, { wal: true, versions: [46], projects: 1 }).close();
+    const holder = holdExclusive(path, 300);
+    await holder.held;
+    const result = await preflightDatabase(path, { supportedSchemaVersion: 57 });
+    await holder.exited;
+    expect(result).toMatchObject({ status: "ok", schemaVersion: 57 });
+  }, 30_000);
+
+  it("past its bound answers busy, and so does the check before commit: never unreadable", async () => {
+    const path = join(tempDir(), "kept.sqlite");
+    createDatabase(path, { wal: true, versions: [46], projects: 1 }).close();
+    const identity = requireIdentity(await preflightDatabase(path, { supportedSchemaVersion: 57 }));
+    const holder = holdExclusive(path, 1_500);
+    await holder.held;
+    const result = await preflightDatabase(path, { supportedSchemaVersion: 57, busyTimeoutMs: 50 });
+    const revalidated = revalidateBeforeCommit(path, identity, { busyTimeoutMs: 50 });
+    await holder.exited;
+    expect(result).toMatchObject({ status: "busy" });
+    expect(revalidated).toMatchObject({ ok: false, reason: "busy" });
+  }, 30_000);
+});
+
 describe("startApi with an injected database", () => {
   async function verified(path: string): Promise<{ path: string; identity: DatabaseIdentity }> {
     return { path, identity: requireIdentity(await preflightDatabase(path)) };

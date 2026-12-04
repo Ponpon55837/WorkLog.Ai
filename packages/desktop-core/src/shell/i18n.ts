@@ -286,6 +286,7 @@ const zhTW: ShellMessages = {
     offline: "儲存位置離線",
     denied: "沒有讀取權限",
     unreadable: "無法讀取",
+    busy: "另一個程式正在使用",
     "unsupported-schema": "版本不支援",
     "needs-migration": "需要更新資料庫",
     unknown: "尚未檢查",
@@ -300,6 +301,10 @@ const zhTW: ShellMessages = {
       hint: "檔案可能被移動或刪除。請選擇資料庫，或到「資料」分頁 → 「從備份還原」。",
     },
     DB_OFFLINE: { title: "資料庫所在的儲存位置離線", hint: "請接上外接硬碟或網路磁碟後重試。" },
+    DB_BUSY: {
+      title: "另一個程式正在使用資料庫",
+      hint: "資料庫沒有問題，也沒有被改動：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
+    },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
@@ -593,6 +598,7 @@ const en: ShellMessages = {
     offline: "Storage offline",
     denied: "No read permission",
     unreadable: "Cannot be read",
+    busy: "In use by another program",
     "unsupported-schema": "Unsupported version",
     "needs-migration": "Needs update",
     unknown: "Not checked yet",
@@ -609,6 +615,10 @@ const en: ShellMessages = {
     DB_OFFLINE: {
       title: "The storage holding the database is offline",
       hint: "Reconnect the external or network drive and retry.",
+    },
+    DB_BUSY: {
+      title: "Another program is using the database",
+      hint: "Nothing is wrong with the database and nothing was changed: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
     DB_DISK_FULL: {

@@ -440,6 +440,7 @@ describe("DesktopChild", () => {
     ["offline", "DB_OFFLINE"],
     ["denied", "DB_PERMISSION"],
     ["unreadable", "REPAIR_REQUIRED"],
+    ["busy", "DB_BUSY"],
     ["path-replaced", "DB_IDENTITY_CHANGED"],
     ["file-replaced", "DB_IDENTITY_CHANGED"],
     ["lineage-changed", "DB_IDENTITY_CHANGED"],

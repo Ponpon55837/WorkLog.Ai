@@ -137,3 +137,48 @@ describe("start-up recovery of an upgrade on another file than the settings' (S-
     expect((await journal.get("op-switch"))?.recoveryNotice?.kind).toBe("upgrade-interrupted");
   });
 });
+
+describe("start-up recovery when another program keeps the database locked (graph red team M1)", () => {
+  it("a plain read answered busy is not a file problem: it waits under the lock and reads, without repair", async () => {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin({
+      operationId: "op-restart",
+      kind: "restart",
+      previousOwner: "MANAGED",
+      selectedDb: DB_A,
+      schemaVersionAtStart: null,
+    });
+    for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-restart", phase);
+    const state = new ShellState();
+    state.settings = settingsOn(DB_A.realPath);
+    const previews: Array<{ settled: boolean; trayWait: boolean }> = [];
+    const supervisor = {
+      running: undefined,
+      preview: async (_path: string, options: { settled?: boolean } = {}) => {
+        previews.push({ settled: options.settled === true, trayWait: state.waitingForDatabaseWriter });
+        const preflight = options.settled
+          ? { type: "preflight-result" as const, status: "ok" as const, identity: DB_A, schemaVersion: 57 }
+          : { type: "preflight-result" as const, status: "busy" as const };
+        return { outcome: "checked" as const, preflight, willMigrate: false };
+      },
+    };
+    const result = await recoverAtStartup({
+      journal: journal as never,
+      state,
+      supervisor: supervisor as never,
+      detectLegacy: async () => ({ kind: "none" }) as never,
+      prepareRuntime: async () => undefined,
+      platform: "linux",
+      settingsLoad: "ok" as never,
+      log: (() => undefined) as never,
+    });
+
+    expect(previews).toEqual([
+      { settled: false, trayWait: false },
+      { settled: true, trayWait: true },
+    ]);
+    expect(state.waitingForDatabaseWriter).toBe(false);
+    expect(result).toMatchObject({ holdStart: false });
+    expect(await journal.get("op-restart")).not.toMatchObject({ phase: "NEEDS_REPAIR" });
+  });
+});

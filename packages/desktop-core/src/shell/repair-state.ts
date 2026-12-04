@@ -142,6 +142,7 @@ export function databaseStatusFor(running: boolean, latestErrorCode: string | un
   if (running) return "ok";
   if (latestErrorCode === "DB_MISSING") return "missing";
   if (latestErrorCode === "DB_OFFLINE") return "offline";
+  if (latestErrorCode === "DB_BUSY") return "busy";
   if (latestErrorCode === "DB_PERMISSION") return "denied";
   if (latestErrorCode === "SCHEMA_MIGRATION_BLOCKED") return "needs-migration";
   if (latestErrorCode?.startsWith("SCHEMA_")) return "unsupported-schema";
