@@ -124,16 +124,11 @@ describe("start-up recovery with nothing to recover", () => {
     const store = new CountingStore();
     const journal = new OperationJournal(store, makeClock());
     const { probeFn, result } = run(journal, probe());
-    const started = performance.now();
     expect(await result).toEqual({ closed: 0, holdStart: false });
-    const elapsedMs = performance.now() - started;
+    // The work is the contract: one read, no probe, no write (a probe or an fsync per start would show here).
     expect(probeFn).not.toHaveBeenCalled();
     expect(store.loads).toBe(1);
     expect(store.saves).toBe(0);
-    // Benchmark note: with the probe and every write skipped, the whole pass is one in-memory read (well under a
-    // millisecond here). The bound is deliberately generous only against CI scheduling noise, not against the work: a
-    // probe or an fsync per start would be the single file read this pass is allowed to cost, repeated.
-    expect(elapsedMs).toBeLessThan(250);
   });
 
   it("does not probe when every record is already closed", async () => {

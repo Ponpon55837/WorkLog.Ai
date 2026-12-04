@@ -59,7 +59,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 
 ## 效能設計
 
-- **門檻**：`pnpm test:performance` 在 5,000 筆合成 Session 上量測關鍵讀取路徑的 p90，並在 CI 執行；上限見 [testing.md](testing.md)。新增讀取路徑時要同時加上情境與上限。
+- **門檻**：讀取路徑以工作量判定（1.8.0，#659）：`pnpm run test:work` 在 5,000 筆合成 Session 上量每個讀取案例的語句數、列數、位元組與 SQLite VM steps，對照 `packages/storage/bench/work-baseline.json`；規模基準以 S／M／L 三級的語句數與 VM steps 判定讀取是否隨資料量成長。毫秒門檻只留給成本不在 SQL 裡的操作（重操作、finalize 寫入交易、MCP runtime、重疊評分）。細節見 [testing.md](testing.md)「讀取工作量」。新增讀取路徑時要加上情境並寫進基準。
 - **全文搜尋**：`search_fts` 與 `search_chunks` 用 `CROSS JOIN`，固定由 FTS 當外層迴圈。Raw handoff chunk 在 `search_chunks.content_hash` 保存正規化內容的 SHA-256，同一專案內重複片段只讓最早引用保留完整分數，其他引用降權。若用一般 `JOIN` 並加上可走索引的條件（例如 `doc_type IN (…)`），SQLite 會改以 `search_chunks` 為外層、對每一筆 chunk 重跑全文搜尋，在 5,000 筆 Session 時從約 5 ms 變成約 2 秒。
 - **批次計算**：清單需要衍生資料時，依專案分組、一個群組查詢一次，再在記憶體中計算，不可以逐筆查詢（例如 Knowledge 的「可能過時」）。
 - **一次分組**：報告趨勢等分桶計算用 `Map` 一次完成，不對每個時間桶重新掃描全部 Session。

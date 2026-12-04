@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { doublingGrowth } from "../helpers/timing.js";
 import {
   LEGACY_OPEN_REQUEST_REASON,
   reportGroupUnreplaced,
@@ -191,24 +192,32 @@ describe("the head function", () => {
     expect(body).not.toMatch(/\.sort\(|toSorted|localeCompare/);
   });
 
-  it("reads a 5,000-version head in under 100 ms as a chain, a star, one cycle and dense-20", () => {
-    const n = 5_000;
-    const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
-    const oldestFirst = [...ids].reverse();
-    const shapes: Record<string, ReportReplacement[]> = {
-      chain: chain(oldestFirst),
-      star: oldestFirst.slice(0, -1).map((id) => ({ replaced_id: id, replaced_by_id: oldestFirst.at(-1)! })),
-      cycle: [...chain(oldestFirst), { replaced_id: oldestFirst.at(-1)!, replaced_by_id: oldestFirst[0]! }],
-      dense: oldestFirst.flatMap((id, index) =>
-        oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
-      ),
+  it("finds the head of 5,000 versions in linear time as a chain, a star, one cycle and dense-20", () => {
+    const shapesOf = (n: number) => {
+      const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
+      const oldestFirst = [...ids].reverse();
+      const shapes: Record<string, ReportReplacement[]> = {
+        chain: chain(oldestFirst),
+        star: oldestFirst.slice(0, -1).map((id) => ({ replaced_id: id, replaced_by_id: oldestFirst.at(-1)! })),
+        cycle: [...chain(oldestFirst), { replaced_id: oldestFirst.at(-1)!, replaced_by_id: oldestFirst[0]! }],
+        dense: oldestFirst.flatMap((id, index) =>
+          oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
+        ),
+      };
+      return { ids, shapes };
     };
-    for (const [shape, edges] of Object.entries(shapes)) {
-      const started = performance.now();
-      const head = unreplaced(ids, edges)[0];
-      const elapsed = performance.now() - started;
-      expect(head, shape).toBe(ids[0]);
-      expect(elapsed, shape).toBeLessThan(100);
+    const half = shapesOf(2_500);
+    const full = shapesOf(5_000);
+    for (const shape of Object.keys(full.shapes)) {
+      expect(unreplaced(full.ids, full.shapes[shape]!)[0], shape).toBe(full.ids[0]);
+      // Doubling the versions doubles linear work and quadruples a quadratic walk; the ratio, not a time, is the gate.
+      const { smallMs, largeMs } = doublingGrowth({
+        small: () => unreplaced(half.ids, half.shapes[shape]!),
+        large: () => unreplaced(full.ids, full.shapes[shape]!),
+        floorMs: 2,
+        withinLimit: (small, large) => large < small * 3,
+      });
+      expect(largeMs, shape).toBeLessThan(smallMs * 3);
     }
   });
 });
