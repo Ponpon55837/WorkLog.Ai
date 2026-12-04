@@ -15,6 +15,12 @@
   ],
   "knowledge.search.compact": [
     {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause"
+    },
+    {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
