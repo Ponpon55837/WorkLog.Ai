@@ -1858,9 +1858,30 @@ const MIGRATIONS: SchemaMigration[] = [
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
   },
+  {
+    version: 60,
+    name: "related-work-project-inputs",
+    // A project's related-work postings are derived from its Sessions' paths normalized by the project's root path and
+    // name (`normalizePath` strips the root and a leading `<name>/`), so only a change of either value can change them.
+    // The trigger from version 28 fired on every UPDATE that set root_path, name or status, and `updateProject` sets name
+    // and status on every call, so saving a repository URL or the same status marked every Session of the project for
+    // rebuilding: one transaction the size of the project (#672 N2). Status is not an input: postings are rebuilt and
+    // read only for tracked projects, and a paused project's postings stay valid until it is tracked again.
+    sql: `DROP TRIGGER trg_related_work_project_update;
+      CREATE TRIGGER trg_related_work_project_update AFTER UPDATE OF root_path,name ON projects
+      WHEN OLD.name IS NOT NEW.name OR OLD.root_path IS NOT NEW.root_path BEGIN
+        INSERT OR IGNORE INTO related_work_dirty SELECT id,project_id FROM sessions WHERE project_id=NEW.id;
+      END;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+/**
+ * @internal test-only: the versions in order. Numbers are assigned per work stream, so a branch may skip some (60 can
+ * follow 57); a test that needs "the version before" reads it here, not as LATEST_SCHEMA_VERSION - 1.
+ */
+export const SCHEMA_MIGRATION_VERSIONS: readonly number[] = MIGRATIONS.map((migration) => migration.version);
 
 /** @internal test-only: a migration's SQL as it would run on `db` (a generated migration reads the database). */
 export function schemaMigrationSql(version: number, db: DatabaseSync): string | undefined {

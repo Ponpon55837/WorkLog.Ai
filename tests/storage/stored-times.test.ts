@@ -35,7 +35,7 @@ import {
   timeColumnCopyMismatchSql,
 } from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -407,9 +407,8 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       ),
     });
     const before = state(here.db);
-    here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
-    here.db.exec("COMMIT");
+    // Migration 57 alone: a later migration may change schema text on purpose.
+    applyMigrationsThrough(here.db, 57);
     expect(state(here.db)).toEqual(before);
     expect(here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get()).toEqual({ report: "{}" });
     // The trigger set is the generated one: two per listed table, whatever an earlier build left.

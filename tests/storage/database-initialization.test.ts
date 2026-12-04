@@ -478,7 +478,7 @@ describe("database initialization", () => {
       const after = backupFiles(backupDirectory);
       const migration = after.filter((name) => name.includes("pre-migration-v"));
       expect(migration).toHaveLength(1);
-      expect(migration[0]).toContain(`pre-migration-v${DEFAULT_OLD_SCHEMA_VERSION + 1}-`);
+      expect(migration[0]).toContain(`pre-migration-v${LATEST_SCHEMA_VERSION}-`);
       expect(after.filter((name) => /-\d+\.sqlite$/.test(name))).toEqual([]);
       expect([...after].sort()).toEqual([...existing, ...migration].sort());
       expect(listDatabaseBackups(databasePath, backupDirectory)).toHaveLength(3);

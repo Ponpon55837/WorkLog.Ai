@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -173,6 +174,30 @@ describe("a restore that cannot finish never loses data", () => {
     const { databasePath, snapshot } = fixture();
     const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
     expect(code).toBe("RESTORE_DATABASE_IN_USE");
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(existsSync(`${databasePath}.restoring`)).toBe(false);
+  });
+
+  /*
+   * #672 N1: the connection settings read the schema, so they meet another process's exclusive lock (maintenance,
+   * redaction, an exclusive upgrade) before the probe's own lock does. The probe asks for no wait, so the answer is
+   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The bound is a fifth of
+   * that default, so a wait of any configured length fails it.
+   */
+  it("answers in use at once while another connection holds an exclusive lock", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const holder = new DatabaseSync(databasePath);
+    try {
+      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      const started = performance.now();
+      const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+      const elapsed = performance.now() - started;
+      expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(elapsed).toBeLessThan(1_000);
+    } finally {
+      holder.close();
+    }
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(existsSync(`${databasePath}.restoring`)).toBe(false);
   });

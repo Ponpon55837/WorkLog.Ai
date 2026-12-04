@@ -10,7 +10,7 @@ import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from 
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
-import { isDatabaseBusyError } from "./sqlite-errors.js";
+import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
@@ -87,24 +87,43 @@ function assertDatabaseIntegrity(database: DatabaseSync): void {
   }
 }
 
+// Only lock contention means another process is using the file; anything else (a file that is not a SQLite database,
+// for example) must not send the user off to stop servers that are not running.
+function lockOrFileError(error: unknown): DatabaseMaintenanceError {
+  if (isDatabaseBusyError(error)) {
+    return new DatabaseMaintenanceError(
+      "DATABASE_IN_USE",
+      "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
+      { cause: error },
+    );
+  }
+  return new DatabaseMaintenanceError(
+    "DATABASE_INVALID",
+    "無法讀取這個檔案；它不是 Work Intelligence 資料庫或已損壞。維護程序沒有變更檔案。",
+    { cause: error },
+  );
+}
+
+/**
+ * Opens without waiting, so another process's exclusive lock is answered at once. The connection's settings read the
+ * schema, so a busy file or a file that is not a database already fails here, and is reported as the lock would be.
+ */
+function openForMaintenance(databasePath: string): DatabaseSync {
+  try {
+    return openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
+  } catch (error) {
+    if (isDatabaseBusyError(error) || isNotDatabaseError(error)) throw lockOrFileError(error);
+    throw new DatabaseMaintenanceError("DATABASE_INVALID", "無法開啟資料庫；檢查檔案權限後再試。", {
+      cause: error,
+    });
+  }
+}
+
 function acquireExclusiveLock(database: DatabaseSync): void {
   try {
     database.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
   } catch (error) {
-    // Only lock contention means another process is using the file; anything else (a file that is not a SQLite
-    // database, for example) must not send the user off to stop servers that are not running.
-    if (isDatabaseBusyError(error)) {
-      throw new DatabaseMaintenanceError(
-        "DATABASE_IN_USE",
-        "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
-        { cause: error },
-      );
-    }
-    throw new DatabaseMaintenanceError(
-      "DATABASE_INVALID",
-      "無法讀取這個檔案；它不是 Work Intelligence 資料庫或已損壞。維護程序沒有變更檔案。",
-      { cause: error },
-    );
+    throw lockOrFileError(error);
   }
 }
 
@@ -132,14 +151,7 @@ export function maintainDatabase(options: {
     );
   }
 
-  let database: DatabaseSync;
-  try {
-    database = openDatabaseConnection(databasePath);
-  } catch (error) {
-    throw new DatabaseMaintenanceError("DATABASE_INVALID", "無法開啟資料庫；檢查檔案權限後再試。", {
-      cause: error,
-    });
-  }
+  const database = openForMaintenance(databasePath);
 
   try {
     acquireExclusiveLock(database);
@@ -327,7 +339,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
-  const database = openDatabaseConnection(databasePath);
+  const database = openForMaintenance(databasePath);
   try {
     acquireExclusiveLock(database);
     try {

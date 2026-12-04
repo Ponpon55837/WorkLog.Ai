@@ -11,7 +11,7 @@ import {
   type ProbeReport,
 } from "../../packages/desktop-core/src/index.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
-import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { makeClock, newInput } from "./operations-helpers.js";
@@ -217,7 +217,7 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     expect(after).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
     expect(after.migrations.map((row) => row.version)).toEqual([
       ...before.migrations.map((row) => row.version),
-      ...Array.from({ length: LATEST_SCHEMA_VERSION - OLD_VERSION }, (_, index) => OLD_VERSION + index + 1),
+      ...SCHEMA_MIGRATION_VERSIONS.filter((version) => version > OLD_VERSION),
     ]);
     // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
     expect(migrationBackups()).toHaveLength(2);

@@ -1,6 +1,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { performance } from "node:perf_hooks";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterAll, describe, expect, it } from "vitest";
@@ -45,6 +47,17 @@ const ROLES = new Map<string, Role>([
     "apps/mcp/src/recall-evaluation.ts",
     { kind: "read-only", members: ["DatabaseSync", "backup"], why: "evaluation snapshot of a read-only source" },
   ],
+]);
+/*
+ * Module loads whose specifier is computed at run time cannot be read by this check, so `import()`, `require()` and a
+ * `createRequire(...)` loader must name a literal everywhere but here; each entry loads only its own compiled files.
+ */
+const COMPUTED_LOADS = new Map<string, string>([
+  [
+    "packages/desktop-core/src/runtime/launcher-entry.ts",
+    "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
+  ],
+  ["apps/server/src/standalone-cli.ts", "loads the sibling MCP bundle by a URL relative to import.meta.url"],
 ]);
 const SCRIPT_EXTENSIONS = /\.(?:ts|mts|cts|tsx|js|mjs|cjs)$/;
 
@@ -92,6 +105,7 @@ function isReference(node: ts.Identifier): boolean {
   if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
   if ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent)) && parent.name === node) return false;
   if (ts.isBindingElement(parent) || ts.isImportSpecifier(parent) || ts.isNamespaceImport(parent)) return false;
+  if (ts.isExportSpecifier(parent) && (parent.isTypeOnly || parent.parent.parent.isTypeOnly)) return false;
   if (ts.isImportClause(parent) || ts.isVariableDeclaration(parent)) return parent.name !== node;
   return true;
 }
@@ -169,13 +183,41 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
   return literalArguments(parent, role) ? undefined : `DatabaseSync arguments are not the ${role.kind} literal`;
 }
 
+function isCreateRequireCall(node: ts.Node): boolean {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "createRequire";
+}
+
+/** `import(x)`, `require(x)`, `module.require(x)`, `createRequire(...)(x)` and a call to a createRequire loader. */
+function isModuleLoad(node: ts.CallExpression, loaders: ReadonlySet<string>): boolean {
+  const callee = node.expression;
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  if (ts.isIdentifier(callee)) return callee.text === "require" || loaders.has(callee.text);
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === "require";
+  return isCreateRequireCall(callee);
+}
+
 export function boundaryViolations(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const role = ROLES.get(file);
   const problems: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const bindings: Binding[] = [];
+  const loaders = new Set<string>();
   walk(source, (node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isCreateRequireCall(node.initializer)
+    )
+      loaders.add(node.name.text);
+  });
+  walk(source, (node) => {
+    if (ts.isCallExpression(node) && isModuleLoad(node, loaders) && !COMPUTED_LOADS.has(file)) {
+      const specifier = node.arguments[0];
+      if (!specifier || !(ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier)))
+        problems.push(`${file}:${line(node)} loads a module by a computed name`);
+    }
     if (ts.isIdentifier(node) && node.text === "getBuiltinModule")
       problems.push(`${file}:${line(node)} getBuiltinModule`);
     const literalText =
@@ -184,8 +226,10 @@ export function boundaryViolations(file: string, text: string): string[] {
         : undefined;
     if (literalText === undefined) return;
     if (role && /\battach\b/i.test(literalText)) problems.push(`${file}:${line(node)} names ATTACH`);
-    if (literalText !== SQLITE || ts.isTemplateLiteralToken(node)) return;
+    // Every literal piece counts, backquoted ones included: `node:sqlite` in backquotes is the same import.
+    if (literalText !== SQLITE) return;
     if (ts.isLiteralTypeNode(node.parent) && ts.isImportTypeNode(node.parent.parent)) return;
+    if (ts.isExportDeclaration(node.parent) && node.parent.isTypeOnly) return;
     const bound = bindingsOf(node);
     const typeOnly = bound !== undefined && bound.length > 0 && bound.every((binding) => binding.typeOnly);
     if (typeOnly) {
@@ -271,6 +315,34 @@ describe("SQLite connection boundary", () => {
       `import { DatabaseSync } from "node:sqlite"; export const j = (p) => new DatabaseSync(p);`,
     ],
   ];
+  // #672 third round (S/redesign/redteam-672b.md, N3): a backquoted specifier and specifiers computed at run time.
+  const loads: Array<[string, string, string]> = [
+    [
+      "K backquoted import",
+      ordinary,
+      "export const k = async () => new (await import(`node:sqlite`)).DatabaseSync(p);",
+    ],
+    [
+      "K2 backquoted createRequire",
+      "packages/storage/src/zz-probe.mjs",
+      'import { createRequire } from "node:module"; const { DatabaseSync } = createRequire(import.meta.url)(`node:sqlite`);',
+    ],
+    ["L concatenated import", ordinary, `export const l = () => import("node:" + "sqlite");`],
+    ["M concatenated require", "packages/storage/src/zz-probe.cjs", `const s = require("node:" + "sqlite");`],
+    [
+      "N import by a variable",
+      ordinary,
+      `const spec = ["node", "sqlite"].join(":"); export const n = () => import(spec);`,
+    ],
+    [
+      "N2 createRequire loader by a variable",
+      ordinary,
+      `import { createRequire } from "node:module"; const load = createRequire(import.meta.url); load(name);`,
+    ],
+    ["N3 module.require by a variable", "packages/storage/src/zz-probe.cjs", `module.require(name);`],
+    ["N4 template with a placeholder", ordinary, "export const n4 = () => import(`node:${'sqlite'}`);"],
+    ["N5 placeholder after the name", ordinary, "export const n5 = () => import(`node:sqlite${''}`);"],
+  ];
   // The same shapes inside listed modules, where the import itself is allowed.
   const memory = "apps/server/src/sqlite-runtime.ts";
   const readOnly = "apps/server/src/database-inspection.ts";
@@ -313,7 +385,7 @@ describe("SQLite connection boundary", () => {
     ["getBuiltinModule", ordinary, `const s = process.getBuiltinModule("node:sq" + "lite");`],
   ];
 
-  for (const [name, file, text] of [...bypasses, ...inListed])
+  for (const [name, file, text] of [...bypasses, ...loads, ...inListed])
     it(`refuses: ${name}`, () => {
       expect(boundaryViolations(file, text)).not.toEqual([]);
     });
@@ -322,15 +394,33 @@ describe("SQLite connection boundary", () => {
     expect(
       boundaryViolations(
         ordinary,
-        `import type { DatabaseSync } from "node:sqlite"; import { type StatementSync } from "node:sqlite"; let d: DatabaseSync; type T = typeof import("node:sqlite");`,
+        `import type { DatabaseSync } from "node:sqlite"; import { type StatementSync } from "node:sqlite"; let d: DatabaseSync; type T = typeof import("node:sqlite"); export type { DatabaseSync as Db } from "node:sqlite";`,
       ),
     ).toEqual([]);
     expect(
       boundaryViolations(memory, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(":memory:");`),
     ).toEqual([]);
     expect(
+      boundaryViolations(ordinary, 'export const x = () => import("./x.js"); const y = () => import(`./y.js`);'),
+    ).toEqual([]);
+    expect(
       boundaryViolations(readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`),
     ).toEqual([]);
+  });
+
+  // #672 N1: the wait is set before any setting that reads the schema, so a caller's 0 holds under an exclusive lock.
+  it("the factory waits no longer than asked while another connection holds an exclusive lock", () => {
+    const path = join(temporary, "locked.sqlite");
+    openDatabaseConnection(path).close();
+    const holder = new DatabaseSync(path);
+    try {
+      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      const started = performance.now();
+      expect(() => openDatabaseConnection(path, { busyTimeoutMs: 0 })).toThrow(/database is locked/);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    } finally {
+      holder.close();
+    }
   });
 
   it("the factory configures every writable connection and leaves a read-only one as opened", () => {

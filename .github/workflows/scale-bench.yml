@@ -1,10 +1,13 @@
 name: Scale bench
 
-# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). Never part of main's PR time.
+# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). The scale tiers are never part of
+# a pull request's time; the one job that is, on pull requests to any branch that change these paths, is the WAL size
+# limit's routine part (about two minutes, beside the Quality jobs), because a change to a write path changes what it
+# measures (#672).
 # GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
-# the M tier runs on branch pushes and the L tier runs when the head commit message contains [scale-l].
-# After the merge, narrow `push` to `pull_request` with the same paths. The WAL size limit's routine part already runs on
-# every event, pull requests included, so that change does not drop it.
+# the M tier runs on branch pushes and the L tier runs when the head commit's title (its first line) contains [scale-l];
+# a mention further down the message does not count.
+# After the merge, narrow `push` to `pull_request` with the same paths; the routine part keeps running on pull requests.
 on:
   push:
     branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
@@ -42,6 +45,21 @@ defaults:
     shell: bash
 
 jobs:
+  # The L tier's switch: [scale-l] in the title of a pushed head commit. Expressions cannot split the message into lines.
+  switch:
+    name: L tier switch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      scale_l: ${{ steps.title.outputs.scale_l }}
+    steps:
+      - id: title
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          title="${MESSAGE%%$'\n'*}"
+          if [[ "$title" == *"[scale-l]"* ]]; then echo "scale_l=true"; else echo "scale_l=false"; fi >> "$GITHUB_OUTPUT"
+
   scale-m:
     name: Scale tiers S and M
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,M')
@@ -80,6 +98,7 @@ jobs:
   # The fast acceptance (tests/storage/wal-size-limit.test.ts) is in CI's storage leg on every pull request.
   wal-limit:
     name: WAL size limit
+    needs: switch
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -105,7 +124,7 @@ jobs:
 
       - name: Two-process acceptance after a 1,100 MiB transaction
         if: >-
-          (github.event_name == 'push' && contains(github.event.head_commit.message, '[scale-l]')) ||
+          (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
           github.event_name == 'schedule' ||
           (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
         run: pnpm run bench:wal-limit -- --part=large --check --report=wal-limit-large-report.json
@@ -162,8 +181,9 @@ jobs:
 
   scale-l:
     name: Scale tiers S and L
+    needs: switch
     if: >-
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[scale-l]')) ||
+      (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
     runs-on: ubuntu-latest
@@ -198,8 +218,9 @@ jobs:
 
   upgrade-l:
     name: Upgrade of a schema 46 file at tier L
+    needs: switch
     if: >-
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[scale-l]')) ||
+      (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
     runs-on: ubuntu-latest

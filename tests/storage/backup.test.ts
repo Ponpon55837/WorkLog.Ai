@@ -34,7 +34,7 @@ import {
   type BackupRetentionOptions,
   type BackupWriteOptions,
 } from "../../packages/storage/src/backup.js";
-import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -163,7 +163,7 @@ describe("database backups", () => {
     stores.splice(stores.indexOf(store), 1);
 
     const oldDatabase = new DatabaseSync(databasePath);
-    undoMigrationsAfter(oldDatabase, LATEST_SCHEMA_VERSION - 1);
+    undoMigrationsAfter(oldDatabase, SCHEMA_MIGRATION_VERSIONS.at(-2)!);
     oldDatabase.close();
 
     fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };

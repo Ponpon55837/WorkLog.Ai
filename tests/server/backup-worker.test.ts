@@ -30,6 +30,7 @@ import {
 import type { ProjectDataImportUpload } from "../../apps/server/src/routes/router.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 
 const roots: string[] = [];
 
@@ -80,7 +81,7 @@ describe("backup worker", () => {
     const initialStore = new WorkIntelligenceStore(databasePath);
     initialStore.close();
     const oldDatabase = new DatabaseSync(databasePath);
-    undoMigrationsAfter(oldDatabase, LATEST_SCHEMA_VERSION - 1);
+    undoMigrationsAfter(oldDatabase, SCHEMA_MIGRATION_VERSIONS.at(-2)!);
     oldDatabase.close();
 
     const backupDirectory = join(root, "backups");
@@ -94,7 +95,7 @@ describe("backup worker", () => {
     const current = new DatabaseSync(databasePath, { readOnly: true });
     try {
       expect(current.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: LATEST_SCHEMA_VERSION - 1,
+        version: SCHEMA_MIGRATION_VERSIONS.at(-2),
       });
     } finally {
       current.close();

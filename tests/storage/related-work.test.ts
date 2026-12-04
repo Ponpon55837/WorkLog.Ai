@@ -180,4 +180,42 @@ describe("related work candidate boundaries", () => {
     }
     expect(store.getRelatedWork(plain.id).items).toEqual([]);
   });
+
+  /*
+   * #672 N2 (migration 60): the trigger fires only when a posting input, the name or the root path, changes value.
+   * `updateProject` sets name and status on every call, so these updates used to mark every Session of the project.
+   */
+  it("marks no Session when a project update leaves its name and root path as they were", () => {
+    const { store, project, finalize, databasePath } = setup();
+    const prefixed = finalize("prefixed", { files: ["orchard/src/shared.ts"] });
+    const plain = finalize("plain", { files: ["src/shared.ts"] });
+    expect(store.getRelatedWork(plain.id).items.map((item) => item.id)).toEqual([prefixed.id]);
+    const dirty = () => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return (
+          db.prepare("SELECT count(*) AS n FROM related_work_dirty WHERE project_id = ?").get(project.id) as {
+            n: number;
+          }
+        ).n;
+      } finally {
+        db.close();
+      }
+    };
+    expect(dirty()).toBe(0);
+    store.updateProject(project.id, { repositoryUrl: "https://example.invalid/orchard.git" });
+    expect(dirty()).toBe(0);
+    store.updateProject(project.id, { status: "tracked" });
+    expect(dirty()).toBe(0);
+    store.updateProject(project.id, { name: "Orchard" });
+    expect(dirty()).toBe(0);
+    // Paused and tracked again: the postings were kept, so nothing is rebuilt and the answer is the same.
+    store.updateProject(project.id, { status: "paused" });
+    store.updateProject(project.id, { status: "tracked" });
+    expect(dirty()).toBe(0);
+    expect(store.getRelatedWork(plain.id).items.map((item) => item.id)).toEqual([prefixed.id]);
+    // A real rename still marks every Session.
+    store.updateProject(project.id, { name: "Grove" });
+    expect(dirty()).toBe(2);
+  });
 });

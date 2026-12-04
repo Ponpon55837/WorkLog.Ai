@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -331,5 +331,22 @@ describe("database redaction", () => {
     } finally {
       read.close();
     }
+  });
+
+  // #672 N5: the apply connection's settings meet a file that is not a database first; the answer names the file.
+  it("calls a file that is not a database invalid without sending the user to check permissions", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-not-sqlite-"));
+    tempDirs.push(directory);
+    const databasePath = join(directory, "notes.sqlite");
+    writeFileSync(databasePath, "Synthetic notes that are not a database. ".repeat(200), "utf8");
+    let failure: unknown;
+    try {
+      redactDatabase({ databasePath, apply: true, backup: { directory: join(directory, "backups") } });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({ code: "DATABASE_INVALID" });
+    expect((failure as Error).message).toMatch(/不是 Work Intelligence 資料庫或已損壞/);
+    expect((failure as Error).message).not.toMatch(/權限/);
   });
 });

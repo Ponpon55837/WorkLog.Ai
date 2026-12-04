@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
  */
 
 const DEFAULT_CACHE_SIZE_KIB = 16_000;
+const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 
 /*
  * After a checkpoint has copied every frame back, the connection that starts the next write rewinds the WAL and, at
@@ -19,18 +20,23 @@ export const WAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024;
 
 export interface DatabaseConnectionOptions {
   readOnly?: boolean;
-  /** Overrides the configured 5 s wait, for a connection that must learn at once that the file is in use. */
+  /** Replaces the 5 s wait, for a connection that must learn at once that the file is in use; 0 means no wait. */
   busyTimeoutMs?: number;
   cacheSizeKib?: number;
 }
 
-/** The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one. */
+/**
+ * The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one.
+ * The busy timeout comes first: `cache_size` reads the schema, so it waits on another connection's exclusive lock, and
+ * it must wait only as long as the caller asked.
+ */
 export function configureWorkIntelligenceDatabaseConnection(
   db: DatabaseSync,
   cacheSizeKib = DEFAULT_CACHE_SIZE_KIB,
+  busyTimeoutMs = DEFAULT_BUSY_TIMEOUT_MS,
 ): void {
   db.exec(
-    `PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}; PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`,
+    `PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}; PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`,
   );
 }
 
@@ -39,9 +45,7 @@ export function openDatabaseConnection(path: string, options: DatabaseConnection
   if (options.readOnly) return new DatabaseSync(path, { readOnly: true });
   const db = new DatabaseSync(path);
   try {
-    configureWorkIntelligenceDatabaseConnection(db, options.cacheSizeKib);
-    if (options.busyTimeoutMs !== undefined)
-      db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(options.busyTimeoutMs))}`);
+    configureWorkIntelligenceDatabaseConnection(db, options.cacheSizeKib, options.busyTimeoutMs);
   } catch (error) {
     db.close();
     throw error;

@@ -614,15 +614,16 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
 }
 
 function isInUse(databasePath: string): boolean {
-  // No wait: a busy lock is the answer.
-  const probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
+  // No wait: a busy lock is the answer, whether the open's settings or the lock itself meets it.
+  let probe: DatabaseSync | undefined;
   try {
+    probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
   } catch {
     return true;
   } finally {
-    probe.close();
+    probe?.close();
   }
 }
 
