@@ -404,11 +404,11 @@ export class AgentReadAuditService {
   private withoutLockWait(operation: () => void): void {
     if (this.db.isTransaction) return operation();
     const row = this.db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined;
-    this.db.exec("PRAGMA busy_timeout = 0");
+    this.db.prepare("PRAGMA busy_timeout = 0").run();
     try {
       operation();
     } finally {
-      this.db.exec(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`);
+      this.db.prepare(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`).run();
     }
   }
 

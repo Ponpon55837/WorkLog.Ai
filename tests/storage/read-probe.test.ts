@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { vmStepsAvailable, withProcessReadProbe, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import {
+  ReadProbeUncountedError,
+  vmStepsAvailable,
+  withProcessReadProbe,
+  withReadProbe,
+} from "../../packages/storage/src/query/read-probe.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
 
 const databases: DatabaseSync[] = [];
@@ -136,11 +141,60 @@ describe("read probe", () => {
     expect(totals.bySql.get(sought)?.unboundedSteps).toEqual([]);
   });
 
-  it("cannot see a statement prepared before the probe started", () => {
+  it("fails on a statement prepared before the probe started, which it cannot count", () => {
     const db = setup();
     const early = db.prepare("SELECT id FROM t");
-    const { totals } = withReadProbe(db, () => early.all());
-    expect(totals.executions).toBe(0);
+    expect(() => withReadProbe(db, () => early.all())).toThrow(ReadProbeUncountedError);
+    expect(() => withReadProbe(db, () => early.get())).toThrow(/prepared outside the probe: SELECT id FROM t/);
+    expect(early.all()).toHaveLength(2);
+  });
+
+  it("counts the rows written, those FTS5 writes to its shadow tables through its own statements included", () => {
+    const db = setup();
+    db.exec("CREATE VIRTUAL TABLE f USING fts5(body, content='', contentless_delete=1)");
+    const plain = withReadProbe(db, () => db.prepare("UPDATE t SET note = 'z'").run()).totals;
+    expect([plain.executions, plain.changes]).toEqual([1, 2]);
+    const fts = withReadProbe(db, () => {
+      const insert = db.prepare("INSERT INTO f (rowid, body) VALUES (?, ?)");
+      for (let row = 1; row <= 20; row += 1) insert.all(row, `word${row} hive comb`);
+    }).totals;
+    expect(fts.executions).toBe(20);
+    // The 20 rows the statements inserted, plus the rows FTS5 wrote to f_data, f_idx and f_docsize itself.
+    expect(fts.changes).toBeGreaterThan(20);
+  });
+
+  it("counts the rows a connection wrote before it closed inside the process probe", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    const { totals } = await withProcessReadProbe(() => {
+      db.prepare("INSERT INTO t (id) VALUES (1), (2), (3)").run();
+      db.close();
+    });
+    expect(totals.changes).toBe(3);
+  });
+
+  it("fails on exec work it cannot count and lets transaction control pass", () => {
+    const db = setup();
+    const caught = (() => {
+      try {
+        withReadProbe(db, () => db.exec("DELETE FROM t WHERE id = 1"));
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(caught).toBeInstanceOf(ReadProbeUncountedError);
+    expect((caught as ReadProbeUncountedError).uncounted).toEqual(["exec: DELETE FROM t WHERE id = 1"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM t").get()).toEqual({ n: 1 });
+    const { totals } = withReadProbe(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+      db.exec("SAVEPOINT inner_step");
+      db.prepare("DELETE FROM t WHERE id = 2").run();
+      db.exec("RELEASE inner_step");
+      db.exec("ROLLBACK");
+    });
+    expect([totals.executions, totals.uncounted]).toEqual([1, []]);
+    expect(() => withReadProbe(db, () => db.exec("BEGIN; DELETE FROM t; COMMIT"))).toThrow(ReadProbeUncountedError);
+    expect(Object.prototype.hasOwnProperty.call(db, "exec")).toBe(false);
   });
 });
 
@@ -240,6 +294,23 @@ describe("read probe VM steps", () => {
     expect(after.executions).toBe(1);
     const nested = withReadProbe(left, () => withProcessReadProbe(() => 1)).value;
     await expect(nested).rejects.toThrow(/nested/);
+  });
+
+  it("fails on another connection's exec or early statement under the process probe", async () => {
+    const left = setup();
+    const right = setup();
+    const early = right.prepare("SELECT id FROM t");
+    await expect(withProcessReadProbe(() => left.exec("UPDATE t SET note = 'y'"))).rejects.toThrow(
+      /exec: UPDATE t SET note = 'y'/,
+    );
+    await expect(withProcessReadProbe(() => early.all())).rejects.toThrow(/prepared outside the probe/);
+    const { totals } = await withProcessReadProbe(() => {
+      left.exec("BEGIN");
+      left.prepare("UPDATE t SET note = 'z'").run();
+      left.exec("COMMIT");
+    });
+    expect([totals.executions, totals.uncounted]).toEqual([1, []]);
+    expect(early.all()).toHaveLength(2);
   });
 });
 

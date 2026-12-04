@@ -142,6 +142,7 @@ export {
   type ReadPathName,
 } from "./query/read-budget.js";
 export {
+  ReadProbeUncountedError,
   vmStepsAvailable,
   withProcessReadProbe,
   withReadProbe,

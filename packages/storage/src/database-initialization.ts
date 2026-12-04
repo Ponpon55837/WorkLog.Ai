@@ -70,7 +70,9 @@ export function configureWorkIntelligenceDatabaseConnection(
   db: DatabaseSync,
   cacheSizeKib = DEFAULT_CACHE_SIZE_KIB,
 ): void {
-  db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -${Math.trunc(cacheSizeKib)};`);
+  db.prepare("PRAGMA foreign_keys = ON").run();
+  db.prepare("PRAGMA busy_timeout = 5000").run();
+  db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
 }
 
 export function assertDatabaseSchemaVersion(db: DatabaseSync, expectedSchemaVersion: number): void {
@@ -248,7 +250,7 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
  */
 function useWriteAheadLog(db: DatabaseSync): void {
   if (usesWriteAheadLog(db)) return;
-  db.exec("PRAGMA journal_mode = WAL;");
+  db.prepare("PRAGMA journal_mode = WAL").get();
   db.prepare("SELECT count(*) FROM sqlite_master").get();
 }
 
@@ -265,7 +267,7 @@ function unavailableError(error: unknown): DatabaseInitializationError | undefin
  */
 function assertWritable(db: DatabaseSync): void {
   const { user_version: userVersion } = db.prepare("PRAGMA user_version").get() as { user_version: number };
-  db.exec(`PRAGMA user_version = ${Number(userVersion)}`);
+  db.prepare(`PRAGMA user_version = ${Number(userVersion)}`).run();
 }
 
 function assertSchemaVersionSupported(db: DatabaseSync): void {
@@ -343,7 +345,7 @@ function backupInsideMigrationLock(
   try {
     const snapshotSource = new DatabaseSync(databasePath, { readOnly: true });
     try {
-      snapshotSource.exec(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`);
+      snapshotSource.prepare(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`).run();
       backupDatabaseBeforeMigration(snapshotSource, databasePath, schemaVersion, backupOptions);
     } finally {
       snapshotSource.close();
@@ -495,14 +497,14 @@ export function initializeWorkIntelligenceDatabase(
   let previousBusyTimeout: number | undefined;
   const restoreBusyTimeout = (): void => {
     if (previousBusyTimeout !== undefined) {
-      db.exec(`PRAGMA busy_timeout = ${previousBusyTimeout}`);
+      db.prepare(`PRAGMA busy_timeout = ${previousBusyTimeout}`).run();
       previousBusyTimeout = undefined;
     }
   };
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
-      db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`);
+      db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`).run();
     }
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.

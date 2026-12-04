@@ -331,15 +331,15 @@ export async function createReadOnlySnapshot(
   assertReadOnlySqliteSupport();
   const source = new DatabaseSync(sourcePath, { readOnly: true });
   try {
-    source.exec("PRAGMA query_only = ON;");
+    source.prepare("PRAGMA query_only = ON").run();
     const sqlite = await import("node:sqlite");
     if (!options.forceVacuumInto && typeof sqlite.backup === "function") {
       await sqlite.backup(source, snapshotPath);
     } else {
       // Node 22.5–22.15 lack node:sqlite backup(); VACUUM INTO still writes only the scratch target.
-      source.exec("PRAGMA query_only = OFF;");
+      source.prepare("PRAGMA query_only = OFF").run();
       source.prepare("VACUUM INTO ?").run(snapshotPath);
-      source.exec("PRAGMA query_only = ON;");
+      source.prepare("PRAGMA query_only = ON").run();
     }
     chmodSync(snapshotPath, 0o600);
     const snapshot = new DatabaseSync(snapshotPath, { readOnly: true });

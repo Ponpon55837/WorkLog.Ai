@@ -412,13 +412,15 @@ export class SearchRepository {
     const knowledge = this.db.prepare("SELECT COUNT(*) AS count FROM knowledge").get() as { count: number };
 
     runImmediateTransaction(this.db, () => {
-      this.db.exec(
-        "DELETE FROM search_fts; DELETE FROM search_chunks; DELETE FROM search_paths; DELETE FROM search_dirty;",
-      );
-      this.db.exec(`
-        INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions;
-        INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;
-      `);
+      runFtsWrite(this.db.prepare("DELETE FROM search_fts"));
+      resetLastInsertRowid(this.db);
+      this.db.prepare("DELETE FROM search_chunks").run();
+      this.db.prepare("DELETE FROM search_paths").run();
+      this.db.prepare("DELETE FROM search_dirty").run();
+      this.db.prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions").run();
+      this.db
+        .prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge")
+        .run();
     });
     this.syncIndex();
 
@@ -454,7 +456,7 @@ export class SearchRepository {
           this.insertDocument(statements, row.doc_type, row.doc_id, document);
         }
       }
-      this.db.exec("DELETE FROM search_dirty");
+      this.db.prepare("DELETE FROM search_dirty").run();
     });
     resetLastInsertRowid(this.db);
   }
@@ -1552,12 +1554,14 @@ export class SearchRepository {
       runFtsWrite(statements.deleteFts, chunk.id);
     }
     resetLastInsertRowid(this.db);
-    this.db.exec(`DELETE FROM search_chunks WHERE id IN (${dirtyChunks})`);
-    this.db.exec(
-      `DELETE FROM search_paths WHERE EXISTS (
+    this.db.prepare(`DELETE FROM search_chunks WHERE id IN (${dirtyChunks})`).run();
+    this.db
+      .prepare(
+        `DELETE FROM search_paths WHERE EXISTS (
          SELECT 1 FROM search_dirty d WHERE d.doc_type = search_paths.doc_type AND d.doc_id = search_paths.doc_id
        )`,
-    );
+      )
+      .run();
   }
 
   private insertDocument(statements: IndexWriteStatements, type: DocType, id: string, document: IndexedDocument): void {
