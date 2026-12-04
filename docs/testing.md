@@ -38,6 +38,7 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 - **訊息目錄**：`tests/web/i18n/catalog.test.ts` 確認 `zh-TW.json` 與 `en-US.json` 的 key 與 `{placeholder}` 完全一致、沒有空字串、沒有已不再使用的 key，且 `apps/web/src` 裡沒有寫死的中文字串（只允許 `資料不足` 這類資料標記）。不存在的 key 由型別檢查擋下（`t()` 只接受 `MessageKey`）。同一檔案也測試插值、單複數與常數標籤表隨語系切換。
 - **測試也不寫死介面文字**：單元測試以 `t("key", 參數)` 取得預期文字；E2E 以 `tests/e2e/helpers/i18n.ts` 的 `tt()`、`ttPattern()`、`textIn()` 從同一份 JSON 取字。`tests/web/i18n/e2e-copy.test.ts` 會在 spec 把中文直接傳給 locator 或文字斷言時失敗（伺服器與 fixture 寫入的資料除外）。
 - **virtual list 的列不一定在 DOM**：多個 spec 共用同一個資料庫，目標列可能在可視範圍外而未被渲染。依文字找 virtual list 的列時，使用 `tests/e2e/helpers/virtual-list.ts` 的 `scrollVirtualListToRow()`，不要直接對列做 `filter({ hasText })`。
+- **指令面板的 axe 只掃面板**：整頁 axe 由主要頁面的測試負責；`accessibility-states.spec.ts` 的指令面板測試以 `seriousViolations(page, label, scope)`（`AxeBuilder.include()`）限定在面板與其背景遮罩，這是面板開啟時加入頁面的全部內容。指令面板測試原本在面板的四個狀態各掃一次整個總覽頁，總覽頁有約 370 個工作熱度日期按鈕，節點約為面板的 20 倍，四次整頁掃描占了測試大部分時間（Firefox 約 17 秒，慢的 runner 逾時）。axe 解析 `aria-controls`、`aria-activedescendant` 等 ID 參照與色彩對比時仍查整份文件，所以限定範圍不會漏掉面板本身的問題。同檔其他對話框與選單測試仍掃整頁，所在頁面較輕，每項 2–4 秒。
 - **偏好設定**：`tests/web/stores/preferences-store.test.ts` 涵蓋主題（含跟隨系統）、語言的保存與還原，以及無法使用 localStorage 時的退回行為。
 - **E2E 預設**：Playwright 以 `locale: "zh-TW"`、`colorScheme: "dark"` 執行，所以既有測試維持以繁體中文文案與深色主題斷言。淺色主題由「light theme @accessibility」axe 測試覆蓋；「switches the interface language and theme」測試從頁首切換英文與主題並確認重新整理後保留；另有英文版在 640／390px 的水平溢位檢查，因為英文文案較長。
 
