@@ -201,7 +201,8 @@ jobs:
           exit "$fail"
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
-  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()).
+  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the leg that checks
+  # VM steps (docs/testing.md, "讀取工作量").
   storage-node-next:
     name: Storage (Node 26)
     runs-on: ubuntu-latest
@@ -227,7 +228,11 @@ jobs:
       - name: Check bundled SQLite version
         run: node scripts/check-sqlite-version.mjs
 
+      # withReadProbe reports VM steps here (StatementSync.stat, Node 26.8+); without them every probe throws instead
+      # of skipping the VM-step assertions.
       - run: pnpm --filter @work-intelligence/storage test
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
 
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { vmStepsAvailable, withProcessReadProbe, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
 
 const databases: DatabaseSync[] = [];
@@ -141,6 +141,105 @@ describe("read probe", () => {
     const early = db.prepare("SELECT id FROM t");
     const { totals } = withReadProbe(db, () => early.all());
     expect(totals.executions).toBe(0);
+  });
+});
+
+describe("read probe VM steps", () => {
+  function candidates(excluded: number) {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE c (id INTEGER PRIMARY KEY, session TEXT, state TEXT)");
+    const insert = db.prepare("INSERT INTO c (session, state) VALUES (?, ?)");
+    for (let index = 0; index < 5; index += 1) insert.run("s", "open");
+    for (let index = 0; index < excluded; index += 1) insert.run("s", "paused");
+    return db;
+  }
+
+  it.runIf(vmStepsAvailable())("sees rows a read examined and dropped, which rows and bytes cannot", () => {
+    const read = "SELECT id FROM c WHERE session = ? AND state = 'open' LIMIT 10";
+    const measure = (excluded: number) => {
+      const db = candidates(excluded);
+      return withReadProbe(db, () => db.prepare(read).all("s")).totals;
+    };
+    const few = measure(10);
+    const many = measure(3000);
+    expect([few.rows, few.bytes]).toEqual([many.rows, many.bytes]);
+    expect(few.vmSteps).toBeGreaterThan(0);
+    expect(many.vmSteps!).toBeGreaterThan(10 * few.vmSteps!);
+    expect(many.bySql.get(read)?.vmSteps).toBe(many.vmSteps);
+  });
+
+  it.runIf(vmStepsAvailable())("counts each execution once and charges a trigger to the write that fired it", () => {
+    const db = setup();
+    db.exec("CREATE TABLE audit (at TEXT)");
+    const write = "UPDATE t SET note = ? WHERE id = 1";
+    const plain = withReadProbe(db, () => {
+      const statement = db.prepare(write);
+      statement.run("a");
+      statement.run("b");
+    }).totals;
+    db.exec(
+      "CREATE TRIGGER t_audit AFTER UPDATE ON t BEGIN INSERT INTO audit VALUES (new.note); INSERT INTO audit VALUES (new.note); END",
+    );
+    const triggered = withReadProbe(db, () => {
+      const statement = db.prepare(write);
+      statement.run("a");
+      statement.run("b");
+    }).totals;
+    expect(plain.executions).toBe(triggered.executions);
+    expect(triggered.vmSteps!).toBeGreaterThan(plain.vmSteps!);
+    // Statement counters add up across executions unless reset: two runs measure twice one run, not three times.
+    const once = withReadProbe(db, () => db.prepare(write).run("c")).totals;
+    expect(triggered.vmSteps).toBe(2 * once.vmSteps!);
+  });
+
+  it.runIf(vmStepsAvailable())("counts the steps of the rows an iterate pulled", () => {
+    const db = candidates(0);
+    const read = "SELECT id FROM c";
+    const all = withReadProbe(db, () => db.prepare(read).all()).totals;
+    const first = withReadProbe(db, () => {
+      for (const row of db.prepare(read).iterate()) {
+        void row;
+        break;
+      }
+    }).totals;
+    expect(first.vmSteps!).toBeGreaterThan(0);
+    expect(first.vmSteps!).toBeLessThan(all.vmSteps!);
+  });
+
+  it.skipIf(vmStepsAvailable())("reports VM steps as unavailable, never as 0, where Node has no stat", () => {
+    const db = setup();
+    const { totals } = withReadProbe(db, () => db.prepare("SELECT id FROM t").all());
+    expect(totals.vmSteps).toBeUndefined();
+    expect(totals.bySql.get("SELECT id FROM t")?.vmSteps).toBeUndefined();
+  });
+
+  it.skipIf(vmStepsAvailable())("fails instead of skipping when WI_REQUIRE_VM_STEPS=1 and Node has no stat", () => {
+    vi.stubEnv("WI_REQUIRE_VM_STEPS", "1");
+    try {
+      const db = setup();
+      expect(() => withReadProbe(db, () => 1)).toThrow(/WI_REQUIRE_VM_STEPS=1/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(withReadProbe(setup(), () => 2).value).toBe(2);
+  });
+
+  it("probes every connection of the process and awaits the run", async () => {
+    const left = setup();
+    const right = setup();
+    const { value, totals } = await withProcessReadProbe(async () => {
+      left.prepare("SELECT id FROM t").all();
+      await Promise.resolve();
+      return right.prepare("SELECT id FROM t WHERE id = ?").get(2);
+    });
+    expect(value).toEqual({ id: 2 });
+    expect([totals.executions, totals.rows]).toEqual([2, 3]);
+    expect(totals.vmSteps === undefined).toBe(!vmStepsAvailable());
+    const after = withReadProbe(left, () => left.prepare("SELECT id FROM t").all()).totals;
+    expect(after.executions).toBe(1);
+    const nested = withReadProbe(left, () => withProcessReadProbe(() => 1)).value;
+    await expect(nested).rejects.toThrow(/nested/);
   });
 });
 
