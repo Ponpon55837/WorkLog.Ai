@@ -2,6 +2,7 @@
 // inside the range; created Knowledge per Session outside the timeline.
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import { ANCHORED_LINK_READS, LINK_READ_RANGES } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { capture, explain } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
@@ -12,6 +13,8 @@ const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" } as const
 const START = "2031-03-01T00:00:00.000Z";
 const END = "2031-04-01T00:00:00.000Z";
 const minute = (index: number) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
+/** The statements of the page's anchored link read. */
+const ANCHORED = /CROSS JOIN session_links l\b/;
 
 /** One tracked project with `count` Sessions a minute apart (index 0 the oldest), plus a second tracked project. */
 function sessions(count: number) {
@@ -85,6 +88,90 @@ function linksOfRange(f: Fixture): string[] {
     .sort();
 }
 
+/** Every Session of the stream over the whole range, in stream order (newest first). */
+function sessionsOfRange(f: Fixture): string[] {
+  return (
+    f.db
+      .prepare(
+        `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
+         WHERE p.status = 'tracked' AND s.voided_at IS NULL AND s.completed_at >= ?
+           AND COALESCE(s.started_at, s.completed_at) < ?
+         ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+      )
+      .all(START, END) as Array<{ id: string }>
+  ).map((row) => row.id);
+}
+
+/** The executions of the anchored link read on one page. */
+function anchoredExecutions(f: Fixture, query: TimelineQuery): number {
+  const { totals } = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, ...query }));
+  return [...totals.bySql].reduce((sum, [sql, statement]) => sum + (ANCHORED.test(sql) ? statement.executions : 0), 0);
+}
+
+type Neighbours = "other-project" | "other-project-paused" | "after-range" | "older";
+
+/**
+ * A newest hub linked over all four link ranges to `size` Sessions the page passes over: in another project (the
+ * query scoped to the hub's), in a paused project, completed after the range, or older than the hub (their rows, not
+ * the hub's). With `eligibleLast`, the hub's last link is a row under it. A newer `top` Session alone on a page of
+ * limit 1 gives the cursor page, which reads no totals: the first page's totals cover the whole range.
+ */
+function inflated(neighbours: Neighbours, size: number, eligibleLast: boolean) {
+  const { f, project, other, add, link } = sessions(40);
+  const hub = "hub-00000";
+  f.db.exec("BEGIN");
+  add({ id: hub, idempotency_key: hub, completed_at: minute(25_000), started_at: null });
+  add({ id: "top-00000", idempotency_key: "top-00000", completed_at: minute(40_000), started_at: null });
+  for (let index = 0; index < size; index += 1) {
+    const id = `o-${String(index).padStart(5, "0")}`;
+    const outside = neighbours === "other-project" || neighbours === "other-project-paused";
+    const completed =
+      neighbours === "after-range"
+        ? "2031-04-05T00:00:00.000Z"
+        : neighbours === "older"
+          ? minute(100 + index)
+          : minute(30_000);
+    add({
+      id,
+      idempotency_key: id,
+      project_id: outside ? other.id : project.id,
+      completed_at: completed,
+      started_at: null,
+    });
+    const relation = (index >> 1) % 2 === 0 ? "related" : "continues";
+    if (index % 2 === 0) link(hub, id, relation);
+    else link(id, hub, relation);
+  }
+  if (eligibleLast) {
+    add({ id: "e-00000", idempotency_key: "e-00000", completed_at: minute(26_000), started_at: null });
+    link(hub, "e-00000");
+  }
+  f.db.exec("COMMIT");
+  if (neighbours === "other-project-paused") f.store.updateProject(other.id, { status: "paused" });
+  const query: TimelineQuery = neighbours === "other-project" ? { projectId: project.id, limit: 20 } : { limit: 20 };
+  const summary = (page: TimelineResult) => {
+    if (page.outcome !== "timeline") throw new Error("Expected a timeline.");
+    const { completeness } = page;
+    return {
+      sessions: page.sessions.map((session) => session.id),
+      links: page.links,
+      state: completeness.state,
+      reason: completeness.state === "partial" ? completeness.reason : undefined,
+    };
+  };
+  const head = f.store.getTimeline({ ...RANGE, ...query, limit: 1 });
+  if (head.outcome !== "timeline") throw new Error("Expected a timeline.");
+  const cursor = nextOf(head.completeness);
+  const probed = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, ...query, cursor }));
+  const { executions, rows, bytes } = probed.totals;
+  return {
+    f,
+    query,
+    first: summary(f.store.getTimeline({ ...RANGE, ...query })),
+    cursorPage: { work: { executions, rows, bytes }, page: summary(probed.value) },
+  };
+}
+
 /** The rows of a page in stream order as the API lists them: Sessions newest first, each followed by its link rows. */
 function rowCount(page: Timeline): number {
   return page.sessions.length + page.knowledgeEvents.length + page.links.length;
@@ -119,17 +206,20 @@ describe("timeline link rows (review F3)", () => {
     const { f, ids, link } = sessions(1_201);
     const hub = ids[1_200]!;
     for (let index = 0; index < 1_200; index += 1) link(hub, ids[index]!);
-    const calls = capture(f.db, /FROM session_links l/, () => {
+    const calls = capture(f.db, ANCHORED, () => {
       const first = f.store.getTimeline({ ...RANGE, limit: 50 });
       if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
       expect(first.sessions.map((session) => session.id)).toEqual([hub]);
       expect(first.links).toEqual([]);
       expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
     });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(LINK_READ_RANGES.all);
     const { totals } = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 50 }));
-    const candidateRows = [...totals.bySql].filter(([sql]) => /FROM session_links l/.test(sql));
-    expect(candidateRows.reduce((sum, [, statement]) => sum + statement.rows, 0)).toBeLessThanOrEqual(51);
+    const candidateRows = [...totals.bySql].filter(([sql]) => ANCHORED.test(sql));
+    // The meter's 50, one look-ahead row, and at most one head row in each other range.
+    expect(candidateRows.reduce((sum, [, statement]) => sum + statement.rows, 0)).toBeLessThanOrEqual(
+      50 + 1 + (LINK_READ_RANGES.all - 1),
+    );
     const links = walk(f, { limit: 50 }).flatMap((page) => page.links.map(key));
     expect(links).toHaveLength(1_200);
     expect([...links].sort()).toEqual(linksOfRange(f));
@@ -217,19 +307,135 @@ describe("timeline link rows (review F3)", () => {
     expect(rowsAt(1_000)).toBeLessThanOrEqual(bound);
   });
 
-  it("reads one Session's link candidates through the relation-keyed indexes without a sort", () => {
+  it("reads a page's links with four statements, each through its own relation-keyed index without a sort", () => {
     const { f, ids, link } = sessions(20);
-    for (const id of ids.slice(1)) link(id, ids[0]!);
-    f.db.exec("ANALYZE");
-    const calls = capture(f.db, /FROM session_links l/, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
-    expect(calls.length).toBeGreaterThan(0);
-    for (const call of calls) {
-      const detail = explain(f.db, call);
-      expect(detail).toMatch(/idx_session_links_from_walk/);
-      expect(detail).toMatch(/idx_session_links_to_walk/);
-      expect(detail).not.toMatch(/TEMP B-TREE/);
+    for (const id of ids.slice(1)) link(id, ids[0]!, "related");
+    for (const id of ids.slice(2)) link(ids[1]!, id, "continues");
+    for (const analyzed of [false, true]) {
+      if (analyzed) f.db.exec("ANALYZE");
+      const calls = capture(f.db, ANCHORED, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
+      expect(calls).toHaveLength(LINK_READ_RANGES.all);
+      expect(new Set(calls.map((call) => call.sql))).toEqual(new Set(ANCHORED_LINK_READS));
+      const indexes = calls.map((call) => {
+        const detail = explain(f.db, call);
+        expect(detail.split("\n")[0]).toMatch(/^SCAN a VIRTUAL TABLE/);
+        expect(detail).not.toMatch(/TEMP B-TREE/);
+        const used = detail.match(/idx_session_links_(from|to)_walk/g) ?? [];
+        expect(used).toHaveLength(1);
+        return used[0];
+      });
+      expect(new Set(indexes)).toEqual(new Set(["idx_session_links_from_walk", "idx_session_links_to_walk"]));
+    }
+    for (const sql of ANCHORED_LINK_READS) {
+      // Fails to compile when an `INDEXED BY` index is renamed or dropped.
+      expect(() => f.db.prepare(sql)).not.toThrow();
+      expect(sql).toMatch(/ORDER BY a\.rowid LIMIT \?3$/);
+      // Declaring the order within an anchor sorts every anchor's links, so the read checks it per row instead.
+      const declared = sql.replace("ORDER BY a.rowid", "ORDER BY a.rowid, l.walk_seq");
+      const plan = f.db.prepare(`EXPLAIN QUERY PLAN ${declared}`).all("[]", 0, 1) as Array<{ detail: string }>;
+      expect(plan.map((step) => step.detail)).toContain("USE TEMP B-TREE FOR ORDER BY");
     }
   });
+
+  it("fails loudly when a link range leaves its order within an anchor", () => {
+    const { f, ids, link } = sessions(5);
+    for (const id of ids.slice(1)) link(id, ids[0]!);
+    const prepare = f.db.prepare.bind(f.db);
+    f.db.prepare = ((sql: string) => {
+      const statement = prepare(sql);
+      if (!ANCHORED.test(sql)) return statement;
+      const iterate = statement.iterate.bind(statement);
+      statement.iterate = ((...values: never[]) => [...iterate(...values)].reverse()[Symbol.iterator]()) as never;
+      return statement;
+    }) as typeof f.db.prepare;
+    try {
+      expect(() => f.store.getTimeline({ ...RANGE, limit: 50 })).toThrow(/left its key order/);
+    } finally {
+      f.db.prepare = prepare;
+    }
+  });
+});
+
+describe("timeline link reads per page (#659 scale goal 7)", () => {
+  it("runs the link read four times on a page, however many Sessions it lists", () => {
+    const measure = (count: number) => {
+      const { f, ids, link } = sessions(count);
+      for (let index = 1; index < count; index += 1) link(ids[index]!, ids[index - 1]!);
+      const { totals } = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 500 }));
+      const anchored = [...totals.bySql].filter(([sql]) => ANCHORED.test(sql));
+      const perSession = [...totals.bySql].filter(([sql]) => /WHERE l\.(session_id|related_session_id) = \?/.test(sql));
+      return {
+        executions: totals.executions,
+        anchored: anchored.reduce((sum, [, statement]) => sum + statement.executions, 0),
+        perSession: perSession.length,
+      };
+    };
+    const small = measure(3);
+    const large = measure(400);
+    expect(small).toEqual({ executions: large.executions, anchored: LINK_READ_RANGES.all, perSession: 0 });
+    expect(large.anchored).toBe(LINK_READ_RANGES.all);
+  });
+
+  it("runs it eight times on a page whose cursor is inside a Session's links, at any page size", () => {
+    for (const count of [40, 400]) {
+      const { f, ids, link } = sessions(count);
+      // The oldest Session has 30 rows under it: pages end inside them.
+      for (const id of ids.slice(1, 31)) link(id, ids[0]!);
+      let cursor: string | undefined;
+      const executions = new Set<number>();
+      do {
+        executions.add(anchoredExecutions(f, { limit: 10, cursor }));
+        const page = f.store.getTimeline({ ...RANGE, limit: 10, cursor });
+        if (page.outcome !== "timeline") throw new Error("Expected a timeline.");
+        cursor = nextOf(page.completeness);
+      } while (cursor);
+      expect([...executions].sort()).toEqual([LINK_READ_RANGES.all, 2 * LINK_READ_RANGES.all]);
+    }
+  });
+
+  it("does not read links on a page without Sessions", () => {
+    const { f, project } = sessions(0);
+    const recorded = f.store.recordKnowledge({
+      projectRoot: project.root,
+      idempotencyKey: "template",
+      kind: "gotcha",
+      title: "Template",
+      body: "Template body.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const add = copyRows(
+      f.db,
+      "knowledge",
+      f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<string, unknown>,
+    );
+    for (let index = 0; index < 3; index += 1)
+      add({ id: `k-${index}`, idempotency_key: `k-${index}`, created_at: minute(index), updated_at: minute(index) });
+    const page = f.store.getTimeline({ ...RANGE, limit: 10 });
+    if (page.outcome !== "timeline") throw new Error("Expected a timeline.");
+    expect(page.knowledgeEvents).toHaveLength(3);
+    expect(anchoredExecutions(f, { limit: 10 })).toBe(0);
+  });
+
+  // Pages that only pass over candidates are empty `work_budget` pages, so the page count grows with the neighbours:
+  // that is the registered meter behaviour P2-7 (b) removes, and the page count is not asserted.
+  describe.each(["other-project", "other-project-paused", "after-range", "older"] as const)(
+    "with a fixed page size under a hub of neighbours %s",
+    (neighbours) => {
+      it.each([false, true])("does no more work at 3,000 than at 300 (eligible last link: %s)", (eligibleLast) => {
+        const small = inflated(neighbours, 300, eligibleLast);
+        const large = inflated(neighbours, 3_000, eligibleLast);
+        expect(large.cursorPage).toEqual(small.cursorPage);
+        expect(large.first).toEqual(small.first);
+        if (neighbours === "other-project") return;
+        for (const world of [small, large]) {
+          const pages = walk(world.f, world.query);
+          for (const page of pages) expect(rowCount(page)).toBeLessThanOrEqual(20);
+          expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(sessionsOfRange(world.f));
+          expect(pages.flatMap((page) => page.links.map(key)).sort()).toEqual(linksOfRange(world.f));
+        }
+      });
+    },
+  );
 });
 
 describe("timeline totals inside the range (review F3)", () => {
