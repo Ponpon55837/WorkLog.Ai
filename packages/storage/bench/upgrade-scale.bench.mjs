@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import console from "node:console";
 import {
   copyFileSync,
@@ -25,8 +25,11 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
  * 57, commit). Two spellings of the same data: T (1 stored time in 67 respelled) and W (every stored time respelled).
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
- * The search and related-work indexes copy their document's time (`doc_date`, R1): each copy follows its source's text,
- * so the upgrade marks what it respells and the plain run then times the first search, which rebuilds those documents.
+ * The search and related-work indexes copy their document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
+ * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It marks only the
+ * Sessions whose event or snapshot order the respelling changes (F-1); the plain run times the first search after it.
+ * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade (and
+ * the marked Sessions' rebuild) hash the same as after a full rebuild, and no copy differs from its source.
  * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
  * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
@@ -44,8 +47,41 @@ const CANONICAL_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0
 const SCAN_STEP = /^SCAN (\S+)(?: AS (\S+))?(?: (USING (?:COVERING )?INDEX \S+|VIRTUAL TABLE))?/;
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
 
-function storageModule() {
-  return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href);
+function storageModule(file = "index.js") {
+  return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", file)).href);
+}
+
+function coreModule() {
+  return import(pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href);
+}
+
+/** Per entry of `TIME_COLUMN_COPIES`, the rows whose copy differs from its source. */
+async function copyMismatches(db) {
+  const { TIME_COLUMN_COPIES } = await coreModule();
+  const { timeColumnCopyMismatchSql } = await storageModule();
+  return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
+}
+
+/** The three index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
+function indexDigest(db) {
+  const hash = createHash("sha256");
+  const add = (sql) => {
+    for (const row of db.prepare(sql).iterate()) hash.update(JSON.stringify(row));
+  };
+  add(`SELECT doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash
+       FROM search_chunks ORDER BY doc_type, doc_id, id`);
+  add(`SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
+       ORDER BY doc_type, doc_id, rowid`);
+  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
+  add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
+  db.exec("DROP TABLE temp.bench_vocab");
+  const search = hash.digest("hex");
+  const related = createHash("sha256");
+  for (const row of db
+    .prepare("SELECT doc_id, project_id, path, doc_date FROM related_work_paths ORDER BY doc_id, path")
+    .iterate())
+    related.update(JSON.stringify(row));
+  return { search, related: related.digest("hex") };
 }
 
 function round(value, digits = 1) {
@@ -215,6 +251,7 @@ async function runChild() {
     .prepare("SELECT version FROM schema_migrations ORDER BY version")
     .all()
     .map((row) => row.version);
+  const dirtyBefore = probe.prepare("SELECT count(*) AS n FROM search_dirty").get().n;
   probe.close();
   const { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } = await storageModule();
   const versions = Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1).filter(
@@ -235,6 +272,39 @@ async function runChild() {
     relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
   };
   let firstSearchMs;
+  let digest;
+  if (mode === "digest") {
+    // The acceptance (S-1, F-1): the index after the upgrade, with what it marked rebuilt, equals a full rebuild.
+    const { SearchRepository } = await storageModule("search-repository.js");
+    const writer = new DatabaseSync(databasePath);
+    writer.exec("PRAGMA busy_timeout = 60000");
+    const mismatchesAfterUpgrade = await copyMismatches(writer);
+    const repository = new SearchRepository(writer);
+    repository.syncIndex();
+    const dirtyRelated = writer.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n;
+    const afterUpgrade = indexDigest(writer);
+    repository.rebuildIndex();
+    writer.exec(`INSERT OR IGNORE INTO related_work_dirty (session_id, project_id)
+      SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL`);
+    for (const { id } of writer
+      .prepare(
+        "SELECT min(id) AS id FROM sessions WHERE voided_at IS NULL AND project_id IS NOT NULL GROUP BY project_id",
+      )
+      .all())
+      store.getRelatedWork(id);
+    const afterRebuild = indexDigest(writer);
+    const mismatchesAfterRebuild = await copyMismatches(writer);
+    writer.close();
+    digest = {
+      mismatchesAfterUpgrade,
+      mismatchesAfterRebuild,
+      relatedWorkDirtyBeforeCompare: dirtyRelated,
+      afterUpgrade,
+      afterRebuild,
+      searchEqual: afterUpgrade.search === afterRebuild.search,
+      relatedEqual: dirtyRelated > 0 || afterUpgrade.related === afterRebuild.related,
+    };
+  }
   if (mode === "plain") {
     const searchStarted = performance.now();
     store.search("zzqxnomatchterm");
@@ -255,8 +325,10 @@ async function runChild() {
       versions,
       migratedTo: migrated?.version,
       report: migrated?.report ? JSON.parse(migrated.report) : undefined,
+      dirtyBeforeUpgrade: dirtyBefore,
       dirtyAfterUpgrade: dirty,
       firstSearchMs,
+      digest,
       staged,
     }),
   );
@@ -271,23 +343,14 @@ function presentTimeColumns(db, columns) {
 }
 
 /** Sets every index copy of a time to its source's text, as 1.7's indexer left it after its last read. */
-function followSources(db) {
-  const source = `CASE doc_type WHEN 'session' THEN (SELECT completed_at FROM sessions WHERE id = doc_id)
-    ELSE (SELECT updated_at FROM knowledge WHERE id = doc_id) END`;
+function followSources(db, copySql) {
   let changed = 0;
-  for (const table of ["search_chunks", "search_paths"])
-    changed += Number(
-      db.prepare(`UPDATE ${table} SET doc_date = ${source} WHERE doc_date IS NOT ${source}`).run().changes,
-    );
-  const session = "(SELECT completed_at FROM sessions WHERE id = doc_id)";
-  changed += Number(
-    db.prepare(`UPDATE related_work_paths SET doc_date = ${session} WHERE doc_date IS NOT ${session}`).run().changes,
-  );
+  for (const sql of copySql) changed += Number(db.prepare(sql).run().changes);
   return changed;
 }
 
 /** Respells stored times in place, as a 1.7 writer could have stored them (`+00:00` for `Z`: the same instant). */
-function respell(path, columns, every) {
+function respell(path, columns, every, copySql) {
   const db = new DatabaseSync(path);
   try {
     let position = 0;
@@ -314,7 +377,7 @@ function respell(path, columns, every) {
       }
       for (const trigger of triggers) db.exec(trigger.sql);
     }
-    counts.indexCopies = { respelled: followSources(db) };
+    counts.indexCopies = { respelled: followSources(db, copySql) };
     db.exec("COMMIT");
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return counts;
@@ -523,6 +586,11 @@ async function runDesktop(source, workspace, term) {
   }
 }
 
+/** The F-1 check's statements (the order record before the rewrite, the compare and mark after it). */
+function eventOrderCheckMs(staged) {
+  return staged.events.filter((event) => /stored_time_order/.test(event.sql)).reduce((sum, event) => sum + event.ms, 0);
+}
+
 function summarizeStaged(staged) {
   const ends = staged.marks.slice(1).map((mark) => mark.at);
   const stages = [];
@@ -593,9 +661,9 @@ async function runParent() {
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer.");
   const { prepareBase, readBaseRef } = await import("./equivalence/prepare-base.mjs");
   const { generateScaleDatabase } = await import("./lib/synthetic-scale.mjs");
-  const { TIME_COLUMN_LIST } = await import(
-    pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
-  );
+  const { TIME_COLUMN_LIST, TIME_COLUMN_COPIES } = await coreModule();
+  const { timeColumnCopyFollowSql } = await storageModule();
+  const copySql = TIME_COLUMN_COPIES.map(timeColumnCopyFollowSql);
   const { DEFAULT_BACKEND_TIMEOUTS } = await import(
     pathToFileURL(join(repositoryRoot, "packages", "desktop-core", "dist", "backend", "types.js")).href
   );
@@ -641,7 +709,7 @@ async function runParent() {
       const every = variant === "W" ? 1 : RESPELL_EVERY;
       const file = join(workspace, `variant-${variant}.sqlite`);
       copyFileSync(generated.databasePath, file);
-      const counts = respell(file, columns, every);
+      const counts = respell(file, columns, every, copySql);
       const { indexCopies, ...stored } = counts;
       const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
       const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
@@ -657,6 +725,13 @@ async function runParent() {
           (mode === "plain" ? plainRuns : stagedRuns).push(result);
         }
       }
+      const digest = runUpgrade(file, workspace, "digest").digest;
+      console.error(
+        `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}, ` +
+          `related work ${digest.relatedEqual}; copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
+      );
+      if (!digest.searchEqual || !digest.relatedEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
+        throw new Error(`variant ${variant}: the index after the upgrade differs from a full rebuild.`);
       const desktop = await runDesktop(file, workspace, searchTermOf(file));
       console.error(
         `variant ${variant}: desktop ready ${desktop.processStartToReadyMs} ms, first search ${desktop.firstSearchMs} ms, ` +
@@ -673,6 +748,9 @@ async function runParent() {
         indexCopiesRespelled: indexCopies.respelled,
         rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
+        eventOrderMarks: plain.dirtyAfterUpgrade.search - plain.dirtyBeforeUpgrade,
+        eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
+        digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),
         plain: {
           totalMs: plainRuns.map((result) => round(result.totalMs)),

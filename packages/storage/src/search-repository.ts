@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { COMPLETE, combineCompleteness, KNOWLEDGE_STATUSES } from "@work-intelligence/core";
+import {
+  COMPLETE,
+  combineCompleteness,
+  KNOWLEDGE_STATUSES,
+  TIME_ORDERED_INDEX_SOURCES,
+  type TimeOrderedIndexSource,
+} from "@work-intelligence/core";
 import type {
   CalendarRange,
   KnowledgeKind,
@@ -74,6 +80,20 @@ const APPLIES_TO_WINDOW_WARNING =
   "Only the newest 2,000 Knowledge with appliesTo were compared; an older record that applies to these paths was not read, so file-scope matches may be incomplete.";
 const RECALL_APPLIES_TO_SHARE = 0.85;
 const EXCERPT_LENGTH = 220;
+
+function orderedSource(table: string): TimeOrderedIndexSource {
+  const source = TIME_ORDERED_INDEX_SOURCES.find((entry) => entry.table === table);
+  if (!source) throw new Error(`${table} is not a time-ordered index source`);
+  return source;
+}
+
+/** A Session's rows in the order the document joins them: their time as stored, ties by rowid (F-1, B32). */
+function orderedRowsSql(source: TimeOrderedIndexSource, column: string): string {
+  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ? ORDER BY ${source.column} ASC, rowid ASC`;
+}
+
+const EVENT_ORDER = orderedSource("work_events");
+const SNAPSHOT_ORDER = orderedSource("raw_snapshots");
 const MAX_SYNONYM_TERMS = 32;
 const SYNONYM_SCORE_WEIGHT = 0.2;
 const MAX_SYNONYM_SCORE_SHARE = 0.25;
@@ -1483,8 +1503,8 @@ export class SearchRepository {
         `SELECT project_id, title, summary, work_summary_json, completed_at, git_branch, changed_files_json
          FROM sessions WHERE id = ? AND voided_at IS NULL`,
       ),
-      events: this.db.prepare("SELECT summary FROM work_events WHERE session_id = ? ORDER BY occurred_at ASC"),
-      snapshots: this.db.prepare("SELECT content FROM raw_snapshots WHERE session_id = ? ORDER BY captured_at ASC"),
+      events: this.db.prepare(orderedRowsSql(EVENT_ORDER, "summary")),
+      snapshots: this.db.prepare(orderedRowsSql(SNAPSHOT_ORDER, "content")),
       knowledge: this.db.prepare(
         "SELECT project_id, title, body, tags_json, references_json, updated_at FROM knowledge WHERE id = ?",
       ),

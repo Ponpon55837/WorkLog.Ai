@@ -7,7 +7,8 @@ import {
   quoteIdentifier,
   registerStoredInstant,
   StoredTimePreflight,
-  storedTimeIndexMarksSql,
+  storedTimeCopyTriggers,
+  storedTimeOrderMarks,
   storedTimeRewriteSql,
   storedTimeTriggers,
   storedTimeTriggersSql,
@@ -351,17 +352,24 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
 }
 
 /**
- * For the stored times `db` has: the generated instant triggers, the index documents whose source time is about to be
- * respelled marked for rebuilding, then each value that is not stored rewritten. Migration 57 and the trigger rebuild
- * both run this, so every path that respells a source marks its index copies first.
+ * For the stored times `db` has: the generated instant triggers, then each value that is not stored rewritten. While
+ * the rewrite runs, temporary triggers set each derived index copy (`TIME_COLUMN_COPIES`) of a respelled source to the
+ * new text, and the Sessions whose indexed row order the rewrite changes (`TIME_ORDERED_INDEX_SOURCES`) are marked for
+ * rebuilding. Migration 57 and the trigger rebuild both run this, so every path that respells a source keeps the index
+ * equal to a rebuild.
  */
 function storedTimesSql(db: DatabaseSync): string {
   const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
   const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
+  const copies = storedTimeCopyTriggers(columns);
+  const order = storedTimeOrderMarks(columns);
   return [
     storedTimeTriggersSql(columns, fields),
-    storedTimeIndexMarksSql(columns),
+    copies.create,
+    order.before,
     storedTimeRewriteSql(columns, fields),
+    order.after,
+    copies.drop,
   ].join("\n");
 }
 
@@ -1843,7 +1851,8 @@ const MIGRATIONS: SchemaMigration[] = [
     // has stopped the upgrade if any value denotes no such instant and has no reading, so this changes only spelling,
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision and stamps stay as they were; the index
-    // documents whose source time is respelled are marked first (`storedTimesSql`), and a read rebuilds their copies.
+    // copies of a respelled time follow it in the same transaction, and a Session whose indexed row order changes is
+    // marked for rebuilding (`storedTimesSql`).
     // The report on this row counts the values rewritten per column.
     before: beforeStoredTimes,
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,

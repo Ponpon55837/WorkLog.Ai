@@ -6,8 +6,7 @@ import { readInstant } from "./instant.js";
  * refuses any other value, the upgrade (migration 57) rewrites other spellings of the same instant and stops on a text
  * that denotes none, and import refuses a file holding one. Each column is named once here, so the triggers, the
  * upgrade, the repair and the import check cover the same columns. A derived index's copy of a stored time is not
- * listed (`NOT_TIME_COLUMNS`): it is rebuilt from its source, and the upgrade marks its document for rebuilding when it
- * rewrites the source.
+ * listed: it is named in `TIME_COLUMN_COPIES` with its source, and follows its source's text.
  *
  * `empty` names the meaning the empty text had in 1.7 where it had one:
  * - `"kept"`: the empty text is a stored value of the column, below every instant. Only a Knowledge page's coverage time
@@ -75,21 +74,11 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
 };
 
 /**
- * Columns whose name reads like a time and that are not stored times, each with its reason: not an instant, a
- * file-level contract, or a derived index's copy of a stored time, written only by the indexer from its source column
- * and rebuilt from it (the copy is right when it equals the source, which the index's dirty marks keep). A test keeps
- * every such column of the schema in one of the two lists.
+ * Columns whose name reads like a time and that are neither stored times nor copies of one, each with its reason: not
+ * an instant, or a file-level contract. A test keeps every such column of the schema in exactly one of the three lists
+ * (`TIME_COLUMNS`, `TIME_COLUMN_COPIES`, this one).
  */
 export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  search_chunks: {
-    doc_date: "derived index copy of sessions.completed_at or knowledge.updated_at, rebuilt from it (search_dirty)",
-  },
-  search_paths: {
-    doc_date: "derived index copy of sessions.completed_at or knowledge.updated_at, rebuilt from it (search_dirty)",
-  },
-  related_work_paths: {
-    doc_date: "derived index copy of sessions.completed_at, rebuilt from it (related_work_dirty)",
-  },
   schema_migrations: {
     applied_at: "file-level contract: read by builds that hold no migrated store, and its shape never changes",
   },
@@ -111,6 +100,74 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
     range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
   },
 };
+
+/**
+ * A derived index's copy of a stored time: the indexer writes `table.column` from `source.column` of the row whose
+ * `source.key` equals the copy's `key` (and, where the index holds several kinds of document, whose `docType` column
+ * names this source). The copy is right when it equals its source's text, so it is not a stored time of its own: no
+ * preflight, trigger or canonicalizer reads it. This is the one declaration of which copy follows which source. The
+ * upgrade's copy step (`storedTimeCopyTriggers`), the "copy differs from its source" check, the tests and the bench are
+ * generated from it, and a test holds the indexer (`SearchRepository`, `RelatedWorkService`) to it.
+ */
+export interface TimeColumnCopy {
+  readonly table: string;
+  readonly column: string;
+  readonly key: string;
+  readonly docType?: { readonly column: string; readonly value: string };
+  readonly source: { readonly table: string; readonly column: string; readonly key: string };
+}
+
+const SESSION_TIME = { table: "sessions", column: "completed_at", key: "id" } as const;
+const KNOWLEDGE_TIME = { table: "knowledge", column: "updated_at", key: "id" } as const;
+
+export const TIME_COLUMN_COPIES: readonly TimeColumnCopy[] = [
+  {
+    table: "search_chunks",
+    column: "doc_date",
+    key: "doc_id",
+    docType: { column: "doc_type", value: "session" },
+    source: SESSION_TIME,
+  },
+  {
+    table: "search_chunks",
+    column: "doc_date",
+    key: "doc_id",
+    docType: { column: "doc_type", value: "knowledge" },
+    source: KNOWLEDGE_TIME,
+  },
+  {
+    table: "search_paths",
+    column: "doc_date",
+    key: "doc_id",
+    docType: { column: "doc_type", value: "session" },
+    source: SESSION_TIME,
+  },
+  {
+    table: "search_paths",
+    column: "doc_date",
+    key: "doc_id",
+    docType: { column: "doc_type", value: "knowledge" },
+    source: KNOWLEDGE_TIME,
+  },
+  { table: "related_work_paths", column: "doc_date", key: "doc_id", source: SESSION_TIME },
+];
+
+/**
+ * Rows of a stored-time table the search indexer joins into one Session document in the order of that time, ties by
+ * rowid: the work events (one `event` block) and the raw snapshots (the `raw` blocks' order). Respelling such a time can
+ * change that order (`…10:00:00Z` sorts after `…10:00:00.500Z` as text), and with it the document a rebuild writes, so
+ * the upgrade marks exactly the Sessions whose order changes. The indexer's reads are generated from this list too.
+ */
+export interface TimeOrderedIndexSource {
+  readonly table: string;
+  readonly column: string;
+  readonly sessionKey: string;
+}
+
+export const TIME_ORDERED_INDEX_SOURCES: readonly TimeOrderedIndexSource[] = [
+  { table: "work_events", column: "occurred_at", sessionKey: "session_id" },
+  { table: "raw_snapshots", column: "captured_at", sessionKey: "session_id" },
+];
 
 /** One listed column, by table and name, with its entry. */
 export interface TimeColumn extends TimeColumnEntry {

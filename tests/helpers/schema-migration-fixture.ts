@@ -88,8 +88,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.exec(`DROP TABLE IF EXISTS "${name}"`);
   }
   // A trigger or index the migration dropped is restored from its earlier definition, also one it defined again (its
-  // new form was dropped above).
-  for (const [, kind, name] of sql.matchAll(/DROP\s+(TRIGGER|INDEX)\s+(?:IF EXISTS\s+)?(\w+)/gi)) {
+  // new form was dropped above). A temporary object (`temp.`) lived only inside the migration's transaction.
+  for (const [, kind, name] of sql.matchAll(/DROP\s+(TRIGGER|INDEX)\s+(?:IF EXISTS\s+)?(?!temp\.)(\w+)/gi)) {
     db.exec(earlierDefinitionSql(db, version, kind!.toUpperCase() as "TRIGGER" | "INDEX", name!));
   }
   if (version === 56) db.exec("ALTER TABLE report_synthesis_requests DROP COLUMN calendar_json");

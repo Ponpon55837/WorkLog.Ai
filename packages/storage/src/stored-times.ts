@@ -8,8 +8,12 @@ import {
   storedTimeFindingLine,
   timeJsonFieldColumn,
   type StoredTimeFinding,
+  TIME_COLUMN_COPIES,
+  TIME_ORDERED_INDEX_SOURCES,
   type TimeColumn,
+  type TimeColumnCopy,
   type TimeJsonField,
+  type TimeOrderedIndexSource,
 } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 
@@ -137,40 +141,112 @@ export function storedTimeRewriteSql(
     .join("\n");
 }
 
-/**
- * The stored times the search and related-work indexes copy (`doc_date`), with the mark that has a document rebuilt
- * from its source. The related-work mark refreshes the project like the business trigger does, so a mark naming an
- * old project cannot keep the Session out of its project's rebuild.
- */
-const INDEX_COPY_MARKS: ReadonlyArray<{ table: string; column: string; marks: (where: string) => string[] }> = [
-  {
-    table: "sessions",
-    column: "completed_at",
-    marks: (where) => [
-      `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions WHERE ${where};`,
-      `INSERT INTO related_work_dirty (session_id, project_id) SELECT id, project_id FROM sessions
-        WHERE project_id IS NOT NULL AND ${where}
-        ON CONFLICT(session_id) DO UPDATE SET project_id = excluded.project_id;`,
-    ],
-  },
-  {
-    table: "knowledge",
-    column: "updated_at",
-    marks: (where) => [
-      `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge WHERE ${where};`,
-    ],
-  },
-];
+function copyRowsSql(copy: TimeColumnCopy, alias: string, key: string): string {
+  const docType = copy.docType
+    ? ` AND ${alias}.${quoteIdentifier(copy.docType.column)} = '${copy.docType.value.replaceAll("'", "''")}'`
+    : "";
+  return `${alias}.${quoteIdentifier(copy.key)} = ${key}${docType}`;
+}
+
+function triggerTag(name: string): string {
+  return name.replace(/\W/g, "_");
+}
 
 /**
- * The documents whose indexed copy of a stored time `storedTimeRewriteSql` is about to respell, marked for rebuilding.
- * It runs before the rewrite and selects with the rewrite's own condition, so the marked set is the respelled set.
+ * The upgrade's copy step (S-1, B32): while `storedTimeRewriteSql` runs, one temporary trigger per source time in
+ * `columns` that an index copies sets each copy of a respelled document to the source's new text, one indexed update per
+ * copying table and document. Only the documents the rewrite changes are touched; no index table is scanned, no FTS
+ * row and no dirty mark is written. `drop` removes the triggers; a rolled-back transaction removes them with it.
  */
-export function storedTimeIndexMarksSql(columns: readonly TimeColumn[]): string {
-  return INDEX_COPY_MARKS.flatMap((copy) => {
-    const entry = columns.find((column) => column.table === copy.table && column.column === copy.column);
-    return entry ? copy.marks(`NOT ${storedTimeSql(quoteIdentifier(entry.column), entry)}`) : [];
-  }).join("\n");
+export function storedTimeCopyTriggers(
+  columns: readonly TimeColumn[],
+  copies: readonly TimeColumnCopy[] = TIME_COLUMN_COPIES,
+): { create: string; drop: string } {
+  const sources = [
+    ...new Map(copies.map((copy) => [`${copy.source.table}.${copy.source.column}`, copy.source])).values(),
+  ].filter((source) => columns.some((entry) => entry.table === source.table && entry.column === source.column));
+  const names: string[] = [];
+  const create = sources.map((source) => {
+    const name = `stored_time_copy_${triggerTag(source.table)}_${triggerTag(source.column)}`;
+    names.push(name);
+    const column = quoteIdentifier(source.column);
+    const updates = copies
+      .filter((copy) => copy.source.table === source.table && copy.source.column === source.column)
+      .map(
+        (copy) =>
+          `UPDATE ${quoteIdentifier(copy.table)} SET ${quoteIdentifier(copy.column)} = NEW.${column}
+           WHERE ${copyRowsSql(copy, quoteIdentifier(copy.table), `NEW.${quoteIdentifier(source.key)}`)};`,
+      );
+    return `CREATE TEMP TRIGGER ${name} AFTER UPDATE OF ${column} ON main.${quoteIdentifier(source.table)}
+      WHEN NEW.${column} IS NOT OLD.${column} BEGIN ${updates.join(" ")} END;`;
+  });
+  return { create: create.join("\n"), drop: names.map((name) => `DROP TRIGGER temp.${name};`).join("\n") };
+}
+
+/** The number of `copy`'s rows whose text differs from their source's (rows whose source row is gone are not counted). */
+export function timeColumnCopyMismatchSql(copy: TimeColumnCopy): string {
+  const { table, column, key } = copy.source;
+  return `SELECT count(*) AS n FROM ${quoteIdentifier(copy.table)} c JOIN ${quoteIdentifier(table)} s
+    ON ${copyRowsSql(copy, "c", `s.${quoteIdentifier(key)}`)}
+    WHERE c.${quoteIdentifier(copy.column)} IS NOT s.${quoteIdentifier(column)}`;
+}
+
+/** Sets every row of `copy` whose source row exists to its source's text, as an indexer writes it (test and bench setup). */
+export function timeColumnCopyFollowSql(copy: TimeColumnCopy): string {
+  const { table, column, key } = copy.source;
+  const target = quoteIdentifier(copy.table);
+  const from = `FROM ${quoteIdentifier(table)} s WHERE s.${quoteIdentifier(key)} = ${target}.${quoteIdentifier(copy.key)}`;
+  const docType = copy.docType
+    ? `${target}.${quoteIdentifier(copy.docType.column)} = '${copy.docType.value.replaceAll("'", "''")}' AND `
+    : "";
+  return `UPDATE ${target} SET ${quoteIdentifier(copy.column)} = (SELECT s.${quoteIdentifier(column)} ${from})
+    WHERE ${docType}EXISTS (SELECT 1 ${from} AND s.${quoteIdentifier(column)} IS NOT ${target}.${quoteIdentifier(copy.column)});`;
+}
+
+/**
+ * F-1 (B32): respelling a time in `TIME_ORDERED_INDEX_SOURCES` can change the order in which the indexer joins a
+ * Session's rows, and so the document a full rebuild writes. `before` records, for each Session holding two or more
+ * rows of which one is about to be respelled, every row's position in the old order (text, then rowid, as the indexer
+ * reads it); `after`, run after the rewrite, marks the Sessions in which some row's position changed for rebuilding and
+ * drops the record. A Session whose order is unchanged is not marked: its document already equals a rebuild.
+ */
+export function storedTimeOrderMarks(
+  columns: readonly TimeColumn[],
+  sources: readonly TimeOrderedIndexSource[] = TIME_ORDERED_INDEX_SOURCES,
+): { before: string; after: string } {
+  const listed = sources.flatMap((source) => {
+    const entry = columns.find((column) => column.table === source.table && column.column === source.column);
+    return entry ? [{ source, entry }] : [];
+  });
+  if (listed.length === 0) return { before: "", after: "" };
+  const position = (source: TimeOrderedIndexSource) =>
+    `row_number() OVER (PARTITION BY ${quoteIdentifier(source.sessionKey)} ORDER BY ${quoteIdentifier(source.column)}, rowid)`;
+  const before = listed.map(({ source, entry }, index) => {
+    const table = quoteIdentifier(source.table);
+    const session = quoteIdentifier(source.sessionKey);
+    return `INSERT INTO temp.stored_time_order (source, session_id, row_id, position)
+      SELECT ${index}, ${session}, rowid, ${position(source)} FROM ${table}
+      WHERE ${session} IN (SELECT ${session} FROM ${table} GROUP BY ${session}
+        HAVING count(*) >= 2 AND max(NOT ${storedTimeSql(quoteIdentifier(entry.column), entry)}) = 1);`;
+  });
+  const after = listed.map(({ source }, index) => {
+    const table = quoteIdentifier(source.table);
+    const session = quoteIdentifier(source.sessionKey);
+    return `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id)
+      SELECT DISTINCT 'session', o.session_id FROM temp.stored_time_order o
+      JOIN (SELECT rowid AS row_id, ${position(source)} AS position FROM ${table}
+            WHERE ${session} IN (SELECT session_id FROM temp.stored_time_order WHERE source = ${index})) n
+        ON n.row_id = o.row_id
+      WHERE o.source = ${index} AND n.position <> o.position;`;
+  });
+  return {
+    before: [
+      `CREATE TEMP TABLE stored_time_order (source INTEGER NOT NULL, session_id TEXT NOT NULL, row_id INTEGER NOT NULL,
+        position INTEGER NOT NULL, PRIMARY KEY (source, row_id)) WITHOUT ROWID;`,
+      ...before,
+    ].join("\n"),
+    after: [...after, "DROP TABLE temp.stored_time_order;"].join("\n"),
+  };
 }
 
 function jsonFieldKey(field: TimeJsonField): string {
