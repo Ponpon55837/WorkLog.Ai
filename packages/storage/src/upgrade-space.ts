@@ -8,8 +8,8 @@ import { dirname, resolve } from "node:path";
  * inside the one transaction, so the size at COMMIT is the peak. Rounded up to the whole file.
  */
 export const UPGRADE_WAL_PEAK_FRACTION = 1;
-export const UPGRADE_SPACE_MARGIN_MIN_BYTES = 64 * 1024 * 1024;
-export const UPGRADE_SPACE_MARGIN_FRACTION = 0.1;
+const UPGRADE_SPACE_MARGIN_MIN_BYTES = 64 * 1024 * 1024;
+const UPGRADE_SPACE_MARGIN_FRACTION = 0.1;
 
 export interface UpgradeSpaceNeed {
   /** Free bytes the database's volume needs: the WAL peak, plus the backup when it is written to the same volume. */
@@ -43,7 +43,7 @@ function nearestExisting(directory: string): string {
   return current;
 }
 
-export const freeBytesOnVolume: FreeBytes = (directory) => {
+const freeBytesOnVolume: FreeBytes = (directory) => {
   try {
     const { bavail, bsize } = statfsSync(directory);
     return Number(bavail) * Number(bsize);
