@@ -417,7 +417,8 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     void g;
   });
 
-  it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order in under 1 s each", () => {
+  // Bounded by work, not wall clock: each delete is one keyed row change, nothing scans or rewrites the records.
+  it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order with keyed work per row", () => {
     for (const [shape, n] of [
       ["chain", 5_000],
       ["dense", 2_000],
@@ -453,8 +454,39 @@ describe("publish, delete and import (B13, B17, B26)", () => {
               .map((id) => ({ id, rank: (seed = (seed * 48271) % 2147483647) }))
               .sort((left, right) => left.rank - right.rank)
               .map((entry) => entry.id);
+      const plan = m.db.prepare("EXPLAIN QUERY PLAN DELETE FROM report_summaries WHERE id = ?").all("v00000") as {
+        detail: string;
+      }[];
+      expect(plan.map((row) => row.detail).join("; "), shape).toMatch(/^SEARCH report_summaries USING /);
+      const triggers = m.db
+        .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'report_summaries'")
+        .all() as { name: string; sql: string }[];
+      expect(triggers.filter((row) => row.sql.includes("report_summary_replacements"))).toEqual([]);
+      const children = (
+        m.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
+      ).flatMap(({ name }) =>
+        (
+          m.db.prepare('SELECT "from" AS column, "table" AS parent FROM pragma_foreign_key_list(?)').all(name) as {
+            column: string;
+            parent: string;
+          }[]
+        )
+          .filter((key) => key.parent === "report_summaries")
+          .map((key) => ({ name, column: key.column })),
+      );
+      for (const child of children) {
+        const indexed = (
+          m.db.prepare("SELECT name FROM pragma_index_list(?)").all(child.name) as { name: string }[]
+        ).some(
+          (index) =>
+            (
+              m.db.prepare("SELECT name FROM pragma_index_info(?) WHERE seqno = 0").get(index.name) as
+                { name: string } | undefined
+            )?.name === child.column,
+        );
+        expect(indexed, `${child.name}.${child.column}`).toBe(true);
+      }
       const remaining = new Set(ids);
-      const started = performance.now();
       for (const [step, id] of order.entries()) {
         m.db.prepare("DELETE FROM report_summaries WHERE id = ?").run(id);
         remaining.delete(id);
@@ -462,9 +494,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
           expect(current(m)).toBe([...remaining].at(-1));
         }
       }
-      const elapsed = performance.now() - started;
       expect(m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get()).toEqual(count);
-      expect(elapsed, shape).toBeLessThan(1_000);
     }
   });
 

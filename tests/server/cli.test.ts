@@ -1041,25 +1041,64 @@ describe("the printed db:repair-instants command on each shell (T5)", () => {
     });
   }
 
-  it.each([
-    ["POSIX sh", posixArguments],
+  // Each shell's rules are checked as a model on every machine; the shells this machine really has are also run.
+  function realArguments(shell: "cmd.exe" | "PowerShell", text: string): string[] {
+    const directory = mkdtempSync(join(tmpdir(), "wi-argv-"));
+    try {
+      const script = join(directory, "argv.cjs");
+      const output = join(directory, "argv.json");
+      writeFileSync(
+        script,
+        `require("node:fs").writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));`,
+      );
+      const args = argumentTokens(text).join(" ");
+      const run =
+        shell === "cmd.exe"
+          ? spawnSync("cmd.exe", ["/d", "/s", "/c", `""${process.execPath}" "${script}" ${args}"`], {
+              windowsVerbatimArguments: true,
+            })
+          : spawnSync("powershell.exe", [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              `& '${process.execPath}' '${script}' ${args}`,
+            ]);
+      expect(run.status, String(run.stderr)).toBe(0);
+      return JSON.parse(readFileSync(output, "utf8")) as string[];
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  const shells: [string, (text: string) => string[]][] = [
     ["cmd.exe", cmdArguments],
     ["PowerShell", powerShellArguments],
-  ] as const)("reaches the program unchanged through %s, and the CLI reads every text back", async (_shell, argv) => {
-    const calls: Array<readonly { read: string; as: string }[]> = [];
-    const deps: DatabaseCliDependencies = {
-      runStoredTimeRepair: (readings) => {
-        calls.push(readings);
-        return { upgraded: false, remaining: [], warnings: [] };
-      },
-      log: () => undefined,
-      error: (message) => {
-        throw new Error(message);
-      },
-    };
-    expect(await runDatabaseCli(["repair-instants", ...argv(command())], deps)).toBe(0);
-    expect(calls).toEqual([TEXTS.map((read) => ({ read, as: TIME }))]);
-  });
+    ...(process.platform === "win32"
+      ? ([
+          ["cmd.exe (real)", (text: string) => realArguments("cmd.exe", text)],
+          ["PowerShell (real)", (text: string) => realArguments("PowerShell", text)],
+        ] satisfies [string, (text: string) => string[]][])
+      : ([["POSIX sh (real)", posixArguments]] satisfies [string, (text: string) => string[]][])),
+  ];
+
+  it.each(shells)(
+    "reaches the program unchanged through %s, and the CLI reads every text back",
+    async (_shell, argv) => {
+      const calls: Array<readonly { read: string; as: string }[]> = [];
+      const deps: DatabaseCliDependencies = {
+        runStoredTimeRepair: (readings) => {
+          calls.push(readings);
+          return { upgraded: false, remaining: [], warnings: [] };
+        },
+        log: () => undefined,
+        error: (message) => {
+          throw new Error(message);
+        },
+      };
+      expect(await runDatabaseCli(["repair-instants", ...argv(command())], deps)).toBe(0);
+      expect(calls).toEqual([TEXTS.map((read) => ({ read, as: TIME }))]);
+    },
+  );
 
   it("writes a text every shell keeps as it is in plain view, and any other text in hex", () => {
     const printed = command();
