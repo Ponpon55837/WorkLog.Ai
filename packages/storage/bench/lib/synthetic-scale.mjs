@@ -98,10 +98,16 @@ export function skewedCounts(total, largest, projects) {
   return counts;
 }
 
+function drawIndexes(random, count, already = []) {
+  const chosen = new Set(already);
+  while (chosen.size < already.length + count) {
+    chosen.add(Math.min(PATH_COUNT - 1, Math.floor(PATH_COUNT * random() ** 2.5)));
+  }
+  return [...chosen].slice(already.length);
+}
+
 function drawPaths(random, count) {
-  const chosen = new Set();
-  while (chosen.size < count) chosen.add(Math.min(PATH_COUNT - 1, Math.floor(PATH_COUNT * random() ** 2.5)));
-  return [...chosen].map(pathAt);
+  return drawIndexes(random, count).map(pathAt);
 }
 
 export function copier(database, table, template, overrides = {}) {
@@ -233,8 +239,14 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
         previousCompleted = completedMs;
         const completedAt = new Date(completedMs).toISOString();
         const wide = projectIndex === 0 && index === 0;
-        // The wide Session draws from its own generator, so every other Session is the same at every width.
-        const files = wide ? drawPaths(wideRandom, spec.wideFiles) : drawPaths(random, spec.files);
+        const indexes = drawIndexes(random, spec.files);
+        // The wide Session draws the same paths as any Session and its extra ones from its own generator, so the shared
+        // generator advances as it would without it and every other row is the same at every width.
+        const files = (
+          wide && spec.wideFiles > spec.files
+            ? [...indexes, ...drawIndexes(wideRandom, spec.wideFiles - spec.files, indexes)]
+            : indexes
+        ).map(pathAt);
         if (projectIndex === 0 && index === 0) files[0] = COLD_PATH;
         const topic = TOPICS[(index + projectIndex) % TOPICS.length];
         addSession({
