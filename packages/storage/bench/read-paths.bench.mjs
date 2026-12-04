@@ -1688,10 +1688,21 @@ try {
     },
     previewMetadataBackfill: () => benchStore.previewMetadataBackfill({}),
     getGraph: () => benchStore.getGraph({}),
-    "getGraph (default 180 nodes)": () => {
+    "getGraph (default first page)": () => {
+      // One page of the walk ends at the first limit it reaches: 180 nodes, 360 edges besides Session links, or 50
+      // Sessions.
       const result = benchStore.getGraph({});
-      if (result.outcome !== "graph" || result.nodes.length !== 180 || result.totalNodes <= 180) {
-        throw new Error("Default graph benchmark must truncate to 180 nodes of a larger synthetic graph.");
+      const edges = result.edges?.filter((edge) => edge.kind !== "session_link").length ?? 0;
+      if (
+        result.outcome !== "graph" ||
+        result.completeness?.state !== "partial" ||
+        result.completeness.reason !== "page_limit" ||
+        result.nodes.length > 180 ||
+        edges > 360 ||
+        result.totalNodes <= result.nodes.length
+      ) {
+        const seen = `${result.nodes?.length} nodes, ${edges} edges, ${JSON.stringify(result.completeness)}`;
+        throw new Error(`The default graph benchmark must read one full first page of a larger graph (${seen}).`);
       }
       return result;
     },
@@ -2091,7 +2102,7 @@ try {
     "recall (synonym expansion)": 500,
     "recall (20 Knowledge hits with staleness)": 250,
     "recall evaluator (snapshot + MCP recall/context)": 1000,
-    "getGraph (default 180 nodes)": 250,
+    "getGraph (default first page)": 250,
     "getGraph (with derived)": 750,
     "getGraphPath (500 nodes)": 750,
     "getTimeline (month)": 250,

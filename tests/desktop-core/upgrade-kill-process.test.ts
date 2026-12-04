@@ -43,6 +43,9 @@ interface FileState {
 function readFileState(path: string): FileState {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
+    // The child that committed lives on as a backend and may still write for a moment; this read waits for it as the
+    // App's own connections do.
+    db.exec("PRAGMA busy_timeout = 5000");
     return {
       version: (db.prepare("SELECT max(version) AS v FROM schema_migrations").get() as { v: number }).v,
       userVersion: (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version,
