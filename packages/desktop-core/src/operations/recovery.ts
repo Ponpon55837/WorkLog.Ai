@@ -1,4 +1,3 @@
-import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import { compareDatabaseIdentity } from "../db-source/identity-compare.js";
 import type { DatabaseIdentityRecord } from "../db-source/identity-schema.js";
 import type { OperationRecord, RecoveryPolicy } from "./journal-record.js";
@@ -14,6 +13,11 @@ export interface ProbeReport {
   readonly migrationEvidence: boolean;
   readonly settingsPort: number | null;
   readonly settingsState: "absent" | "active" | "no-active";
+  /**
+   * For a record whose upgrade run names its file (`upgradeRun.databasePath`): whether the settings name that file.
+   * The version and identity above were read from the run's file. Absent when the record names none.
+   */
+  readonly upgradeTargetInSettings?: boolean;
 }
 
 /** May throw when state cannot be determined; recovery treats that as unknown and fails closed to repair. */
@@ -55,8 +59,9 @@ export { repair as repairDecision };
 
 /**
  * How the upgrade this operation started ended, read from the file. The upgrade runs in one transaction while the
- * operation is STARTING. The probe reads the version while holding the write lock, after the child that ran the upgrade
- * is gone (`settledSchemaVersion`), so nothing can still be writing: the file holds either the version found before it
+ * operation is STARTING. The probe first revokes the recorded run in the journal, then reads the version while holding
+ * the write lock (the upgrade fence, M-1): a child that took the lock first has committed or rolled back by then, and one
+ * that takes it later sees the revocation and changes nothing. So the file holds either the version found before it
  * (`rolled-back`: never committed, the file is as it was, and the next start offers the upgrade again) or a later one
  * (`committed`: the whole upgrade is in, only the start after it was cut off). `null` when the record or the file cannot
  * say, which recovery treats as repair.
@@ -79,39 +84,6 @@ export function upgradeEnding(record: OperationRecord, report: ProbeReport): "ro
 /** Records whose ending is read from the file: the start step of an upgrade that recorded the version it found. */
 export function awaitsUpgradeEnding(record: OperationRecord): boolean {
   return record.migrationStarted && record.phase === "STARTING" && record.schemaVersionAtStart !== null;
-}
-
-/**
- * An upgrade child still queued for the write lock when its App died is the one writer the lock cannot show: it holds
- * nothing yet. Its wait began before the App died, so it gets the lock or gives up within the migration's lock wait
- * of the recovery starting; this margin covers the moment between the App's death and the child noticing it.
- */
-export const ORPHAN_UPGRADE_WAIT_MS = MIGRATION_LOCK_BUSY_TIMEOUT_MS + 5_000;
-
-export interface SettleDependencies {
-  /** The file's schema version, read while holding its write lock (null when it could not be read). */
-  readonly read: () => Promise<number | null>;
-  /** False once the process is gone; a reused pid only makes the wait last to `ORPHAN_UPGRADE_WAIT_MS`. */
-  readonly processAlive: (pid: number) => boolean;
-  readonly now: () => number;
-  readonly sleep: (ms: number) => Promise<void>;
-}
-
-/**
- * The version the upgrade left (M-1, B32). A version read under the write lock that moved past the recorded one is
- * final: the upgrade committed whole. One that did not move is final once the child that was to run the upgrade is gone,
- * or once a child queued for the lock would have given up. Until then the read is repeated; the lock wait inside each
- * read has no deadline, because a busy lock means a writer is still in its transaction, not that the file is broken.
- */
-export async function settledSchemaVersion(record: OperationRecord, deps: SettleDependencies): Promise<number | null> {
-  const started = deps.now();
-  for (;;) {
-    const version = await deps.read();
-    if (version === null || version !== record.schemaVersionAtStart) return version;
-    const pid = record.childPid;
-    if (pid === null || !deps.processAlive(pid) || deps.now() - started >= ORPHAN_UPGRADE_WAIT_MS) return version;
-    await deps.sleep(250);
-  }
 }
 
 function planRestore(record: OperationRecord, report: ProbeReport): RestorePlan {
@@ -311,6 +283,11 @@ export async function recover(recorded: OperationRecord, probe: StateProbe): Pro
       record.migrationStarted,
       `state probe failed: ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+  // A database switch whose settings still name the previous database never switched (S-2): its upgrade ran on the
+  // target only, which the App does not use, whatever that file holds now or whether it is still there.
+  if (record.kind === "change-db" && report.upgradeTargetInSettings === false && !report.desktopChild.running) {
+    return untouched(record, "the database switch never committed; the settings name the previous database");
   }
   const ending = upgradeEnding(record, report);
   if (ending === "rolled-back") record = { ...record, migrationStarted: false, recoveryPolicy: "restore-previous" };

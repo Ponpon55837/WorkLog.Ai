@@ -121,8 +121,13 @@ describe("buildTrayMenu", () => {
   });
 
   it("says, first and disabled, while start-up recovery waits for the last update to end (M-1)", () => {
-    const menu = buildTrayMenu({ messages: zh, owner: "STARTING", backendRunning: false, upgradeSettling: true });
-    expect(menu[0]).toEqual({ id: "upgrade-settling", label: zh.trayUpgradeSettling, enabled: false });
+    const menu = buildTrayMenu({
+      messages: zh,
+      owner: "STARTING",
+      backendRunning: false,
+      waitingForDatabaseWriter: true,
+    });
+    expect(menu[0]).toEqual({ id: "database-writer-wait", label: zh.trayWaitingForDatabaseWriter, enabled: false });
     expect(menu.at(-1)?.id).toBe("quit");
     expect(buildTrayMenu({ messages: zh, owner: "STARTING", backendRunning: false })[0]?.id).toBe("open-dashboard");
   });

@@ -27,7 +27,7 @@ export interface ShellMessages {
   readonly trayQuit: string;
   readonly trayDisabledTemplate: string;
   readonly trayReasonStarting: string;
-  readonly trayUpgradeSettling: string;
+  readonly trayWaitingForDatabaseWriter: string;
   readonly trayReasonNeedsRepair: string;
   readonly trayReasonStopped: string;
   readonly trayTooltipManaged: string;
@@ -124,7 +124,7 @@ const zhTW: ShellMessages = {
   trayQuit: "退出（退出後不會每日備份）",
   trayDisabledTemplate: "{label}（{reason}）",
   trayReasonStarting: "服務啟動中",
-  trayUpgradeSettling: "上次的資料庫更新還在收尾，App 正在等它結束…",
+  trayWaitingForDatabaseWriter: "另一個程式正在寫入資料庫（可能是上次被中斷的更新，或其他工具），App 正在等它結束…",
   trayReasonNeedsRepair: "服務需要修復",
   trayReasonStopped: "服務未執行",
   trayTooltipManaged: "Work Intelligence：服務執行中",
@@ -404,7 +404,8 @@ const en: ShellMessages = {
   trayQuit: "Quit (no daily backup after quitting)",
   trayDisabledTemplate: "{label} ({reason})",
   trayReasonStarting: "service is starting",
-  trayUpgradeSettling: "The last database update is still finishing; the App is waiting for it…",
+  trayWaitingForDatabaseWriter:
+    "Another program is writing to the database (the interrupted update, or another tool); the App is waiting for it to finish…",
   trayReasonNeedsRepair: "service needs repair",
   trayReasonStopped: "service is not running",
   trayTooltipManaged: "Work Intelligence: service running",

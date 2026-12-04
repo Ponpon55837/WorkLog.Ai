@@ -1,8 +1,9 @@
+import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
+import { normalizePathForCompare } from "@work-intelligence/shared/file-identity";
 import {
   awaitsUpgradeEnding,
   runStartupRecovery,
-  settledSchemaVersion,
   settleOrphanCopy,
   type BackendSupervisor,
   type DatabaseIdentityRecord,
@@ -25,18 +26,17 @@ export interface StartupRecoveryOptions {
   readonly platform: NodeJS.Platform;
   readonly settingsLoad: SettingsLoad;
   readonly log: Logger;
-  /** Tests replace the process check; by default a signal-0 probe (`EPERM` means the process exists). */
-  readonly processAlive?: (pid: number) => boolean;
-  readonly sleep?: (ms: number) => Promise<void>;
 }
 
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as { code?: unknown } | null)?.code === "EPERM";
-  }
+function samePath(left: string, right: string): boolean {
+  const resolved = (path: string) => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return path;
+    }
+  };
+  return normalizePathForCompare(resolved(left)) === normalizePathForCompare(resolved(right));
 }
 
 function needsDatabase(record: OperationRecord): boolean {
@@ -59,31 +59,32 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     const settings = state.settings;
     let dbIdentity: DatabaseIdentityRecord | null = null;
     let dbSchemaVersion: number | null = null;
+    let upgradeTargetInSettings: boolean | undefined;
     if (settings !== null && needsDatabase(record)) {
       await options.prepareRuntime();
-      const path = settings.desired.databasePath;
+      // The file an upgrade ran on is the one its run recorded (S-2): for a database switch, not the settings' database.
+      const run = awaitsUpgradeEnding(record) ? record.upgradeRun : null;
+      const path = run?.databasePath ?? settings.desired.databasePath;
+      if (run) upgradeTargetInSettings = samePath(run.databasePath, settings.desired.databasePath);
       // The read-only child opens the file without writing; `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
       const read = async (previewOptions: { quickCheck?: boolean; settled?: boolean }) => {
         const preview = await supervisor.preview(path, previewOptions);
         if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
         dbIdentity = preview.preflight.status === "ok" ? (preview.preflight.identity ?? null) : null;
         dbSchemaVersion = preview.preflight.status === "ok" ? (preview.preflight.schemaVersion ?? null) : null;
-        return dbSchemaVersion;
       };
       if (awaitsUpgradeEnding(record)) {
-        // An upgrade's ending is read under the write lock once its child is gone (M-1): a busy lock is a writer still
-        // in its transaction, so the App waits, says so in the tray, and quitting is the way out.
-        state.upgradeSettling = true;
+        // The upgrade fence (M-1): the run is revoked in the journal first, then the version is read under the file's
+        // write lock. A child that took the lock earlier has committed or rolled back once the read gets it; one that
+        // takes it later reads the revocation and changes nothing. A writer that keeps the lock (the interrupted update
+        // or another program) makes the read wait, which the tray says; quitting is the way out.
+        if (run && !run.revoked) await journal.revokeUpgradeRun(record.operationId);
+        state.waitingForDatabaseWriter = true;
         state.touch();
         try {
-          await settledSchemaVersion(record, {
-            read: () => read({ settled: true }),
-            processAlive: options.processAlive ?? processAlive,
-            now: () => Date.now(),
-            sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
-          });
+          await read({ settled: true });
         } finally {
-          state.upgradeSettling = false;
+          state.waitingForDatabaseWriter = false;
           state.touch();
         }
       } else {
@@ -100,6 +101,7 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
       migrationEvidence: false,
       settingsPort: settings?.desired.port ?? null,
       settingsState: settings === null ? "absent" : settings.active ? "active" : "no-active",
+      ...(upgradeTargetInSettings === undefined ? {} : { upgradeTargetInSettings }),
     };
   }
 

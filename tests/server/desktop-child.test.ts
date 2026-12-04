@@ -288,6 +288,34 @@ describe("DesktopChild", () => {
     });
   });
 
+  it("gives the store a fence that reads the journal: allowed while the run stands, refused once revoked (M-1)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    try {
+      const journalPath = join(directory, "operations.json");
+      const runId = "synthetic-upgrade-run-0123456789-child";
+      const journal = (revoked: boolean) =>
+        JSON.stringify({
+          records: [{ upgradeRun: { id: runId, databasePath: "/synthetic/work.sqlite", revoked } }],
+        });
+      const { child, startApi } = setup();
+      await child.handle({ ...START, upgradeFence: { journalPath, runId } });
+      const { upgradeFence } = startApi.mock.calls[0]?.[0] as { upgradeFence: () => boolean };
+
+      // No journal, or a run it does not name: refused, because the App did not record this upgrade.
+      expect(upgradeFence()).toBe(false);
+      writeFileSync(journalPath, journal(false));
+      expect(upgradeFence()).toBe(true);
+      writeFileSync(journalPath, journal(true));
+      expect(upgradeFence()).toBe(false);
+
+      const plain = setup();
+      await plain.child.handle(START);
+      expect(plain.startApi.mock.calls[0]?.[0]).not.toHaveProperty("upgradeFence");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("passes settled to the preflight, so start-up recovery reads under the write lock (M-1)", async () => {
     const preflight = vi.fn(async (_path: string, _options?: { settled?: boolean }) => ({
       status: "ok" as const,
@@ -404,6 +432,7 @@ describe("DesktopChild", () => {
     ["DATABASE_READ_ONLY", "DB_PERMISSION"],
     ["DATABASE_DISK_FULL", "DB_DISK_FULL"],
     ["DATABASE_BUSY", "REPAIR_REQUIRED"],
+    ["DATABASE_UPGRADE_REVOKED", "SCHEMA_MIGRATION_BLOCKED"],
   ] as const)("maps the store error %s to %s", async (storeCode, code) => {
     const storeError = new DatabaseInitializationError(storeCode, "synthetic");
     const { child, sent } = setup(failing(new StartApiError("store-open", "d", { storeError })));

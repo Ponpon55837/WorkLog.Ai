@@ -269,6 +269,8 @@ export function createBackendController(options: BackendControllerOptions): Back
         backupDirectory: settings.desired.backupDirectory,
         ...(override ? { expectedIdentity: override.expectedIdentity } : {}),
         ...(override?.allowSchemaMigration ? { allowSchemaMigration: true } : {}),
+        // An upgrade's child migrates only while this journal records its run unrevoked (the upgrade fence, M-1).
+        upgradeJournalPath: paths.journalFile,
         desktop,
         ...(options.backendEnvironment ? { environment: options.backendEnvironment } : {}),
       },

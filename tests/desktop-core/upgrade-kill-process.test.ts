@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FileOperationJournalStore,
   InMemoryOperationJournalStore,
   OperationJournal,
   runStartupRecovery,
-  settledSchemaVersion,
   type DatabaseIdentityRecord,
   type ProbeReport,
 } from "../../packages/desktop-core/src/index.js";
@@ -92,13 +92,38 @@ async function waitForFile(path: string): Promise<void> {
 }
 
 /** The journal as the App leaves it when it is ended mid-start: in progress, STARTING, the upgrade marked. */
-async function journalOfKilledApp(identity: DatabaseIdentityRecord, childPid?: number): Promise<OperationJournal> {
+async function journalOfKilledApp(identity: DatabaseIdentityRecord): Promise<OperationJournal> {
   const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
   await journal.begin(
     newInput({ kind: "restart", previousOwner: "MANAGED", selectedDb: identity, schemaVersionAtStart: null }),
   );
   for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", phase);
-  await journal.markMigrationStarted("op-1", OLD_VERSION, childPid);
+  await journal.markMigrationStarted("op-1", OLD_VERSION);
+  return journal;
+}
+
+const FENCE_RUN_ID = "synthetic-upgrade-run-0123456789-fence";
+
+/**
+ * The App's side of a fenced start, as `ManagedBackendService` and the supervisor do it: the run is recorded in the
+ * journal file (`beforeStart`), then `start` names the journal and the run (`upgradeFence`).
+ */
+async function fencedStart(sandbox: BarrierSandbox, child: Waiter, identity: DatabaseIdentityRecord, backups: string) {
+  const journalPath = join(sandbox.root, "operations.json");
+  const journal = new OperationJournal(new FileOperationJournalStore(journalPath), makeClock());
+  await journal.begin(
+    newInput({ kind: "restart", previousOwner: "MANAGED", selectedDb: identity, schemaVersionAtStart: null }),
+  );
+  for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", phase);
+  await journal.markMigrationStarted("op-1", OLD_VERSION, { id: FENCE_RUN_ID, databasePath: identity.realPath });
+  child.send({
+    type: "start",
+    runId: RUN_ID,
+    port: await freePort(),
+    database: { path: sandbox.databasePath, identity },
+    backupDirectory: backups,
+    upgradeFence: { journalPath, runId: FENCE_RUN_ID },
+  });
   return journal;
 }
 
@@ -108,33 +133,17 @@ async function settledPreflight(child: Waiter, path: string): Promise<Preflight>
   return child.waitFor<Preflight & { type: string }>("preflight-result");
 }
 
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /**
- * Start-up recovery as `recoverAtStartup` runs it for a record that awaits the upgrade's ending: the settled read,
- * repeated while the recorded child lives, then the decision on the version it settled on.
+ * Start-up recovery as `recoverAtStartup` runs it for a record that awaits the upgrade's ending: the run revoked in the
+ * journal, then one read under the write lock, then the decision on that version.
  */
-async function settledRecovery(sandbox: BarrierSandbox, journal: OperationJournal) {
+async function fencedRecovery(sandbox: BarrierSandbox, journal: OperationJournal) {
+  const record = (await journal.get("op-1"))!;
+  if (record.upgradeRun) await journal.revokeUpgradeRun("op-1");
   const child = sandbox.spawnIpc(ENTRY);
   await child.waitFor("hello");
-  const record = (await journal.get("op-1"))!;
-  let seen: Preflight = { status: "unread" };
-  const version = await settledSchemaVersion(record, {
-    read: async () => {
-      seen = await settledPreflight(child, sandbox.databasePath);
-      return seen.status === "ok" ? (seen.schemaVersion ?? null) : null;
-    },
-    processAlive,
-    now: () => Date.now(),
-    sleep: (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
-  });
+  const seen = await settledPreflight(child, record.upgradeRun?.databasePath ?? sandbox.databasePath);
+  const version = seen.status === "ok" ? (seen.schemaVersion ?? null) : null;
   const report: ProbeReport = {
     oldServiceRegistered: false,
     oldServiceEnabled: false,
@@ -145,6 +154,7 @@ async function settledRecovery(sandbox: BarrierSandbox, journal: OperationJourna
     migrationEvidence: false,
     settingsPort: 43_219,
     settingsState: "active",
+    ...(record.upgradeRun ? { upgradeTargetInSettings: true } : {}),
   };
   const recovery = await runStartupRecovery({
     journal,
@@ -221,7 +231,7 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     ]);
     // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
     expect(migrationBackups()).toHaveLength(2);
-  });
+  }, 120_000);
 
   it("after COMMIT, before ready reaches the App: the file is the whole new version, accepted without a second upgrade", async () => {
     const { sandbox, backupDirectory, migrationBackups } = setup();
@@ -249,45 +259,72 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     // No second migration and no second upgrade backup.
     expect(readFileState(sandbox.databasePath).migrations).toEqual(committed.migrations);
     expect(migrationBackups()).toHaveLength(1);
-  });
+  }, 120_000);
 });
 
-describe("start-up recovery while another process still writes (M-1)", () => {
-  // With the pid, recovery waits while the child lives; without it (or past ORPHAN_UPGRADE_WAIT_MS, as an upgrade longer
-  // than that would be) the read under the write lock alone waits for the child's transaction to end.
-  it.each([
-    ["the child's pid recorded", true],
-    ["no pid to wait on", false],
-  ] as const)(
-    "the App dies, its child goes on to COMMIT (%s): recovery waits for it and ends on the committed branch",
-    async (_label, withPid) => {
-      const { sandbox, backupDirectory, migrationBackups } = setup();
-      const marker = join(sandbox.root, "held-then-continued");
-      const held = sandbox.spawnIpc(HOLD_ENTRY, [], {
-        WI_TEST_UPGRADE_HOLD_MARKER: marker,
-        WI_TEST_UPGRADE_HOLD_MS: "3000",
-      });
-      const first = await preflight(held, sandbox.databasePath);
-      await sendStart(held, sandbox.databasePath, first.identity!, backupDirectory);
-      await waitForFile(marker);
-      // The App dies: its end of the channel goes away and the child is not killed. It is still inside the transaction.
-      held.markKilled();
-      held.child.disconnect();
-      const journal = await journalOfKilledApp(first.identity!, withPid ? held.child.pid : undefined);
+describe("start-up recovery while another process still writes: the upgrade fence (M-1, B32 round 3)", () => {
+  it("the child took the lock first: recovery revokes, waits for its COMMIT and ends on the committed branch", async () => {
+    const { sandbox, backupDirectory, migrationBackups } = setup();
+    const marker = join(sandbox.root, "held-then-continued");
+    const held = sandbox.spawnIpc(HOLD_ENTRY, [], {
+      WI_TEST_UPGRADE_HOLD_MARKER: marker,
+      WI_TEST_UPGRADE_HOLD_MS: "3000",
+    });
+    const first = await preflight(held, sandbox.databasePath);
+    const journal = await fencedStart(sandbox, held, first.identity!, backupDirectory);
+    // Past the fence and inside its transaction: the hold is at the last migration's row.
+    await waitForFile(marker);
+    // The App dies: its end of the channel goes away and the child is not killed.
+    held.markKilled();
+    held.child.disconnect();
 
-      const { child, version, recovery, record } = await settledRecovery(sandbox, journal);
-      // The settled read could only take the lock once the child's transaction ended, which was its COMMIT.
-      expect(existsSync(`${marker}.continued`)).toBe(true);
-      expect(version).toBe(LATEST_SCHEMA_VERSION);
-      expect(recovery).toEqual({ closed: 1, holdStart: false });
-      expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
-      expect(record?.recoveryNotice?.kind).toBe("upgrade-finished");
-      expect(readFileState(sandbox.databasePath)).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
-      expect(migrationBackups()).toHaveLength(1);
-      child.send({ type: "shutdown" });
-    },
-    120_000,
-  );
+    const { child, version, recovery, record } = await fencedRecovery(sandbox, journal);
+    // The revocation came too late for this child, and the settled read could only take the lock after its COMMIT.
+    expect(record?.upgradeRun?.revoked).toBe(true);
+    expect(existsSync(`${marker}.continued`)).toBe(true);
+    expect(version).toBe(LATEST_SCHEMA_VERSION);
+    expect(recovery).toEqual({ closed: 1, holdStart: false });
+    expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
+    expect(record?.recoveryNotice?.kind).toBe("upgrade-finished");
+    // The orphan closes after its COMMIT, checkpointing under the file's exclusive lock; read the file once it is gone.
+    await held.exited;
+    expect(readFileState(sandbox.databasePath)).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
+    expect(migrationBackups()).toHaveLength(1);
+    child.send({ type: "shutdown" });
+  }, 120_000);
+
+  it("recovery revoked first: the queued child reads the revocation under the lock, writes nothing and exits", async () => {
+    const { sandbox, backupDirectory, migrationBackups } = setup();
+    const before = readFileState(sandbox.databasePath);
+    // Another writer holds the lock, so the upgrade child queues for it before its transaction begins.
+    const writer = new DatabaseSync(sandbox.databasePath);
+    writer.exec("BEGIN IMMEDIATE");
+    const upgrade = sandbox.spawnIpc(ENTRY);
+    const first = await preflight(upgrade, sandbox.databasePath);
+    const journal = await fencedStart(sandbox, upgrade, first.identity!, backupDirectory);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+    upgrade.markKilled();
+    upgrade.child.disconnect();
+
+    // Recovery revokes the run, then its settled read queues for the same lock; the writer then lets go, and the two
+    // queued processes take the lock in either order: both orders end with the file untouched.
+    const recovering = fencedRecovery(sandbox, journal);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+    writer.exec("ROLLBACK");
+    writer.close();
+    const { child, version, recovery, record } = await recovering;
+    await upgrade.exited;
+
+    expect(record?.upgradeRun?.revoked).toBe(true);
+    expect(version).toBe(OLD_VERSION);
+    expect(recovery).toEqual({ closed: 1, holdStart: false });
+    expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED" });
+    expect(record?.recoveryNotice?.kind).toBe("upgrade-interrupted");
+    // The revoked child changed nothing, not even a backup: the fence is read before the backup is written.
+    expect(readFileState(sandbox.databasePath)).toEqual(before);
+    expect(migrationBackups()).toHaveLength(0);
+    child.send({ type: "shutdown" });
+  }, 120_000);
 
   it("a writer holding the lock for a moment (an MCP write): recovery waits for it and goes on, without repair", async () => {
     const { sandbox, backupDirectory } = setup();
@@ -308,8 +345,8 @@ describe("start-up recovery while another process still writes (M-1)", () => {
       released = Date.now();
     }, 1_500);
 
-    const journal = await journalOfKilledApp(first.identity!, held.child.pid);
-    const { seen, version, recovery, record } = await settledRecovery(sandbox, journal);
+    const journal = await journalOfKilledApp(first.identity!);
+    const { seen, version, recovery, record } = await fencedRecovery(sandbox, journal);
     clearTimeout(release);
     expect(released).toBeGreaterThan(0);
     expect(seen).toMatchObject({ status: "ok", schemaVersion: OLD_VERSION });

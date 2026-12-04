@@ -36,6 +36,7 @@ export type DatabaseInitializationErrorCode =
   | "DATABASE_BUSY"
   | "DATABASE_READ_ONLY"
   | "DATABASE_DISK_FULL"
+  | "DATABASE_UPGRADE_REVOKED"
   | "DATABASE_FILE_MISSING";
 
 export class DatabaseInitializationError extends Error {
@@ -405,11 +406,19 @@ function migrateInsideLock(
   /** The exclusive lock was held from before the transaction, and the preflight and backup ran there. */
   preparedUnderExclusiveLock: boolean,
   context: SchemaMigrationContext,
+  upgradeFence?: () => boolean,
 ): void {
   assertSchemaVersionSupported(db);
   const state = readMigrationState(db);
   if (schemaCurrent(db, state)) {
     return;
+  }
+  // Under the write lock and before anything is written: a run start-up recovery revoked rolls back here (M-1).
+  if (upgradeFence && !upgradeFence()) {
+    throw new DatabaseInitializationError(
+      "DATABASE_UPGRADE_REVOKED",
+      "這次資料庫更新已由 App 的啟動復原撤回；Work Intelligence 沒有修改資料庫。",
+    );
   }
   assertWritable(db);
   if (!preparedUnderExclusiveLock) stopOnStoredTimes(db, state, context);
@@ -442,6 +451,11 @@ export interface DatabaseInitializationOptions extends SchemaMigrationContext {
   storedTimePreflight?: StoredTimePreflight;
   /** Free bytes of a folder's volume (tests stand in for the disk). */
   freeBytes?: FreeBytes;
+  /**
+   * Asked under the write lock before a migration changes anything; false rolls the transaction back with
+   * `DATABASE_UPGRADE_REVOKED` (the desktop child's upgrade fence, `upgradeRunAllowed`).
+   */
+  upgradeFence?: () => boolean;
 }
 
 function gibibytes(bytes: number): string {
@@ -498,7 +512,13 @@ export function initializeWorkIntelligenceDatabase(
   backupOptions: BackupRetentionOptions = {},
   options: DatabaseInitializationOptions = {},
 ): void {
-  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, storedTimePreflight, freeBytes, ...context } = options;
+  const {
+    lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
+    storedTimePreflight,
+    freeBytes,
+    upgradeFence,
+    ...context
+  } = options;
   configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
@@ -541,7 +561,7 @@ export function initializeWorkIntelligenceDatabase(
     }
     runImmediateTransaction(db, () => {
       restoreBusyTimeout();
-      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context);
+      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context, upgradeFence);
     });
     useWriteAheadLog(db);
   } catch (error) {

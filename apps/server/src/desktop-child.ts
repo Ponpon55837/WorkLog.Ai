@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import {
   DESKTOP_CHILD_PROTOCOL_VERSION,
   DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL,
   parseDesktopParentMessage,
   sanitizeBrowserPreferences,
   sanitizeHandoffRoute,
+  upgradeRunAllowed,
   type DesktopBackendErrorCode,
   type DesktopChildMessage,
   type DesktopFacts,
@@ -94,9 +96,26 @@ const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
   ["DATABASE_FILE_MISSING", { code: "DB_MISSING", detail: "the database file is missing" }],
   ["DATABASE_READ_ONLY", { code: "DB_PERMISSION", detail: "the database is read-only" }],
   ["DATABASE_DISK_FULL", { code: "DB_DISK_FULL", detail: "the disk lacks the free space the update needs" }],
+  [
+    "DATABASE_UPGRADE_REVOKED",
+    { code: "SCHEMA_MIGRATION_BLOCKED", detail: "start-up recovery revoked this upgrade before it changed anything" },
+  ],
 ]);
 
 const PORT_ERRNO_CODES = new Set(["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"]);
+
+/** Reads the App's journal at the moment the store asks, under the write lock (M-1); an unreadable one means no. */
+function fenceOf(fence: { readonly journalPath: string; readonly runId: string }): () => boolean {
+  return () => {
+    let text: string | undefined;
+    try {
+      text = readFileSync(fence.journalPath, "utf8");
+    } catch {
+      text = undefined;
+    }
+    return upgradeRunAllowed(text, fence.runId);
+  };
+}
 
 function startFailure(error: unknown): ChildFailure {
   if (!(error instanceof StartApiError)) return { code: "REPAIR_REQUIRED", detail: "unexpected start failure" };
@@ -419,6 +438,7 @@ export class DesktopChild {
           identity: message.database.identity,
           ...(message.backupDirectory ? { backupDirectory: message.backupDirectory } : {}),
         },
+        ...(message.upgradeFence ? { upgradeFence: fenceOf(message.upgradeFence) } : {}),
         port: message.port,
         instanceRunId: message.runId,
         onBackupCompleted: (at) => this.host.send({ type: "backup-completed", at }, () => undefined),

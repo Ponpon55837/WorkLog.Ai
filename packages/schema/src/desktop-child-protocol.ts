@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_HANDOFF_ROUTE_LENGTH } from "./port-handoff.js";
+import { upgradeRunIdSchema } from "./upgrade-fence.js";
 
 /** Version of the private parent/child control protocol; a different version is a repair case, never a fallback. */
 export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
@@ -114,6 +115,11 @@ const startRequestSchema = z.strictObject({
   database: z.strictObject({ path: pathSchema, identity: desktopDatabaseIdentitySchema }),
   backupDirectory: pathSchema.optional(),
   desktop: desktopFactsSchema.optional(),
+  /**
+   * Sent with a start that upgrades the file: the child migrates only while the journal at `journalPath` records run
+   * `runId` unrevoked (`upgradeRunAllowed`), checked under the write lock before it changes anything.
+   */
+  upgradeFence: z.strictObject({ journalPath: pathSchema, runId: upgradeRunIdSchema }).optional(),
 });
 
 const shutdownRequestSchema = z.strictObject({ type: z.literal("shutdown") });
