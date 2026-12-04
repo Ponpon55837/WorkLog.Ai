@@ -830,6 +830,8 @@ export interface KnowledgeFeedbackRecord {
   sessionId?: string;
   sessionTitle?: string;
   occurredAt: string;
+  /** Set when a person withdrew it; it is listed for the record and counts for nothing. */
+  reversedAt?: string;
 }
 
 export interface KnowledgeReview {
@@ -1108,7 +1110,7 @@ export interface KnowledgeHistoryQueryResult {
   knowledge: KnowledgeRecord;
   /** Audit rows, newest first. */
   history: Page<KnowledgeAuditRecord>;
-  /** Live confirmations and contradictions, newest first. */
+  /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
   feedback: Page<KnowledgeFeedbackRecord>;
 }
 
