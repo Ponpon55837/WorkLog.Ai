@@ -160,7 +160,7 @@ describe("MCP completeness contract", () => {
       expect(resource, window).toContain(`- ${window}: `);
     }
     // Windows whose legacy flag this package replaced with completeness (the `flags` package updates their signal).
-    for (const window of ["outstanding.relatedPending", "knowledge.breadth", "report.sessions"]) {
+    for (const window of ["outstanding.relatedPending", "report.sessions"]) {
       expect(Object.keys(COMPLETENESS_WINDOW_ACTIONS), window).toContain(window);
     }
   });

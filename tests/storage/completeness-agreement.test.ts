@@ -142,7 +142,6 @@ const CASES: readonly AgreementCase[] = [
       return { completeness: result.completeness, result };
     },
   },
-  { window: "knowledge.breadth", limit: 200, coveredBy: "tests/storage/knowledge-staleness-breadth.test.ts" },
   { window: "report.sessions", limit: 200, coveredBy: "tests/storage/report-custom.test.ts" },
   { window: "search.weightedReferences", limit: 2000, coveredBy: "tests/storage/weighted-path-knowledge.test.ts" },
   { window: "knowledge.appliesTo.scan", limit: 2000, coveredBy: "tests/storage/applies-to-scan-window.test.ts" },

@@ -70,7 +70,7 @@ describe("MCP Knowledge staleness signals", () => {
     const recorded = await callJson<{
       outcome: string;
       knowledge: KnowledgeRecord;
-      appliesToBreadth: { share: number; sessions: number; broad: boolean };
+      appliesToBreadth: { share: number; sessions: number; truncated: boolean; broad: boolean };
       warnings: string[];
     }>(client, "work_write_idempotent", "work_record_knowledge", {
       projectRoot: root,
@@ -81,7 +81,7 @@ describe("MCP Knowledge staleness signals", () => {
       appliesTo: ["src/**"],
     });
     expect(recorded.outcome).toBe("knowledge_recorded");
-    expect(recorded.appliesToBreadth).toEqual({ share: 1, sessions: 12, broad: true });
+    expect(recorded.appliesToBreadth).toEqual({ share: 1, sessions: 12, truncated: false, broad: true });
     expect(recorded.warnings[0]).toContain("Narrow it");
 
     vi.setSystemTime(Date.now() + 60_000);

@@ -26,8 +26,6 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
   "outstanding.relatedPending":
     "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
-  "knowledge.breadth":
-    "The share covers only the project's newest 200 Sessions with 1-20 changed files; nothing to do.",
   "report.sessions":
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
 };

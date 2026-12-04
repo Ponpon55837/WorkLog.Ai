@@ -868,9 +868,8 @@ export interface KnowledgeAppliesToBreadth {
 }
 
 export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
+  truncated: boolean;
   broad: boolean;
-  /** Partial (window knowledge.breadth) when the project has more such Sessions than the newest ones compared. */
-  completeness: ScanCompleteness;
 }
 
 export interface KnowledgeStaleness {

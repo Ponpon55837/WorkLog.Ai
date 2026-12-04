@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { windowCut, type KnowledgeAppliesToBreadth, type KnowledgeWriteBreadth } from "@work-intelligence/core";
+import type { KnowledgeAppliesToBreadth, KnowledgeWriteBreadth } from "@work-intelligence/core";
 import {
   chargeAppliesTo,
   createAppliesToBudget,
@@ -10,7 +10,6 @@ import {
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import type { PathContext } from "./search-text.js";
-import { windowScan } from "./query/scan-window.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -25,7 +24,6 @@ export const BROAD_APPLIES_TO_SHARE = 0.15;
 export const MIN_BREADTH_SESSIONS = 10;
 
 export const BREADTH_SCAN_LIMIT = 200;
-const BREADTH_WINDOW_ID = "knowledge.breadth";
 
 /** A stored value that is not valid JSON, not an array, or above the load bound counts as no files, so it never throws. */
 export const FOCUSED_SESSION_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
@@ -76,9 +74,7 @@ export function touchedInWindow(
 
 export function broadAppliesToWarning(breadth: KnowledgeWriteBreadth): string {
   const percent = Math.round(breadth.share * 100);
-  const scope = windowCut(breadth.completeness, BREADTH_WINDOW_ID)
-    ? `the newest ${breadth.sessions}`
-    : `${breadth.sessions}`;
+  const scope = breadth.truncated ? `the newest ${breadth.sessions}` : `${breadth.sessions}`;
   return (
     `appliesTo touches ${percent}% of this project's recent Sessions (${scope} with 1-${CHANGED_FILES_NORMAL} ` +
     `changed files), so it will often be flagged possibly stale and offered for unrelated tasks. ` +
@@ -115,6 +111,7 @@ export function scanAppliesToBreadth(
     completed_at: string;
     changed_files_json: string;
   }>;
+  const truncated = rows.length > BREADTH_SCAN_LIMIT;
   const index = new LaterChangeIndex(contexts, history);
   // The index takes Sessions oldest first.
   for (const row of rows.slice(0, BREADTH_SCAN_LIMIT).reverse()) {
@@ -135,6 +132,5 @@ export function scanAppliesToBreadth(
   if (touched === undefined) return { broad: false, unchecked: true };
   const breadth = appliesToBreadthOf(touched, window.sessions)!;
   const broad = isBroadAppliesTo(touched, window.sessions);
-  const completeness = windowScan(BREADTH_WINDOW_ID, rows.length, BREADTH_SCAN_LIMIT);
-  return { breadth: { ...breadth, broad, completeness }, broad, unchecked: false };
+  return { breadth: { ...breadth, truncated, broad }, broad, unchecked: false };
 }
