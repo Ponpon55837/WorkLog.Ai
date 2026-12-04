@@ -81,7 +81,7 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
     const { directory, backup } = fixture();
     const store = new WorkIntelligenceStore(join(directory, "imported.sqlite"), { backup });
     try {
-      const bundle = export17() as ProjectDataExport;
+      const bundle = export17(directory) as ProjectDataExport;
       const preview = store.previewProjectDataImport({ bundle });
       expect(preview.instantsRewritten).toBeGreaterThan(0);
       const imported = store.importProjectData({ bundle, expectedPlanDigest: preview.planDigest });

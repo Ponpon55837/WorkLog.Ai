@@ -1,6 +1,7 @@
-import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 /*
@@ -15,21 +16,44 @@ export interface TimeHashFacts {
   readonly hiddenKinds: readonly string[];
   readonly cleanupRequestId: string;
   readonly reviewRequestId: string;
+  /** The project folder on the machine that wrote the files, a POSIX temporary path. */
+  readonly rootPath: string;
 }
 
 export const TIME_HASH_FACTS = JSON.parse(readFileSync(join(FIXTURE, "facts.json"), "utf8")) as TimeHashFacts;
 
-/** A fresh copy of the 1.7.28 database, in its own temporary folder. */
+/** A project folder that exists on this machine, for the project the files name (the recorded one is a POSIX path). */
+function localRoot(directory: string): string {
+  const root = join(directory, "orchard");
+  mkdirSync(root, { recursive: true });
+  return root;
+}
+
+/**
+ * A fresh copy of the 1.7.28 database, in its own temporary folder, its project pointed at a folder there: a path the
+ * project policy accepts on every platform (on Windows the recorded POSIX path is not one, and every read is skipped).
+ * No stored hash covers the project's folder.
+ */
 export function copyOf17Database(): { directory: string; databasePath: string } {
   const directory = mkdtempSync(join(tmpdir(), "wi-time-hashes-"));
   const databasePath = join(directory, "work.sqlite");
   copyFileSync(join(FIXTURE, "schema-46.sqlite"), databasePath);
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.prepare("UPDATE projects SET root_path = ? WHERE root_path = ?").run(
+      localRoot(directory),
+      TIME_HASH_FACTS.rootPath,
+    );
+  } finally {
+    db.close();
+  }
   return { directory, databasePath };
 }
 
-/** The 1.7.28 project export, parsed afresh. */
-export function export17(): unknown {
-  return JSON.parse(readFileSync(join(FIXTURE, "export.json"), "utf8"));
+/** The 1.7.28 project export, parsed afresh, its project folder replaced by one under `directory` (as above). */
+export function export17(directory: string): unknown {
+  const text = readFileSync(join(FIXTURE, "export.json"), "utf8");
+  return JSON.parse(text.split(JSON.stringify(TIME_HASH_FACTS.rootPath)).join(JSON.stringify(localRoot(directory))));
 }
 
 /** What the stored hashes decide, as the user sees it. */
