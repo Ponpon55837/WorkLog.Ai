@@ -5,10 +5,11 @@ import {
   budgetViolation,
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import { inBothStatStates } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
+  KNOWN_WORK_GROWTH,
   READ_BUDGET_PATHS,
   createReadBudgetFixture,
   type ReadBudgetFixture,
@@ -96,5 +97,31 @@ describe("read budgets", () => {
     for (const path of KNOWN_UNBOUNDED_PATHS) {
       expect(large.get(path.name)?.rows, path.name).toBeGreaterThan((small.get(path.name)?.rows ?? 0) + 2);
     }
+  });
+
+  it("does not do more SQL work when the history is ten times larger, except the listed paths", () => {
+    const small = measure(SMALL_HISTORY);
+    const large = measure(LARGE_HISTORY);
+    // VM steps where Node reports them (Node 26.8+); elsewhere only executions, which a per-row read would raise.
+    const vm = vmStepsAvailable();
+    if (!vm) console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
+    const grows = (before: ReadProbeTotals, after: ReadProbeTotals) =>
+      vm ? after.vmSteps! > 1.25 * before.vmSteps! + 500 : after.executions > before.executions + 2;
+    const growing = (before: ReadProbeTotals, after: ReadProbeTotals) =>
+      [...after.bySql]
+        .filter(([sql, entry]) => vm && entry.vmSteps! > 1.25 * (before.bySql.get(sql)?.vmSteps ?? 0) + 500)
+        .map(([sql, entry]) => `${before.bySql.get(sql)?.vmSteps ?? 0} -> ${entry.vmSteps} steps: ${sql}`);
+    for (const path of READ_BUDGET_PATHS) {
+      const before = small.get(path.name)!;
+      const after = large.get(path.name)!;
+      const label = `${path.name}: ${vm ? `${before.vmSteps} -> ${after.vmSteps} VM steps` : `${before.executions} -> ${after.executions} executions`}`;
+      if (!(path.name in KNOWN_WORK_GROWTH))
+        expect(grows(before, after), `${label}\n${growing(before, after).join("\n")}`).toBe(false);
+      // A listed path that stops growing leaves the list (on the leg that measures VM steps, which lists them).
+      else if (vm) expect(grows(before, after), `${label}: remove it from KNOWN_WORK_GROWTH`).toBe(true);
+    }
+    expect(
+      Object.keys(KNOWN_WORK_GROWTH).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name)),
+    ).toEqual([]);
   });
 });

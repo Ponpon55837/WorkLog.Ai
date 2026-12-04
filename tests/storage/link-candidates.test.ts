@@ -7,7 +7,7 @@ import {
   readBounded,
   type LinkCandidate,
 } from "../../packages/storage/src/query/link-candidates.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -104,6 +104,7 @@ function linkReadTotals(f: Fixture, run: () => void) {
     statements: totals.statements,
     linkStatements: reads.length,
     rows: reads.reduce((sum, [, entry]) => sum + entry.rows, 0),
+    vmSteps: vmStepsAvailable() ? reads.reduce((sum, [, entry]) => sum + entry.vmSteps!, 0) : undefined,
   };
 }
 
@@ -126,6 +127,8 @@ describe("one page's candidate work", () => {
       }
       expect(measured[1]!.statements).toBe(measured[0]!.statements);
       expect(measured[1]!.rows).toBe(measured[0]!.rows);
+      // The rows a page pulls hide nothing: SQLite's own steps are the same with 3,000 paused links ahead (Node 26.8+).
+      if (vmStepsAvailable()) expect(measured[1]!.vmSteps).toBe(measured[0]!.vmSteps);
     });
   }
 
@@ -196,6 +199,40 @@ describe("what a walk returns", () => {
       outcome: "invalid_cursor",
       reason: "other_query",
     });
+  });
+});
+
+describe("the candidate statements' SQLite work (Node 26.8+)", () => {
+  /** VM steps of pulling `rows` rows of `sql`, and the rows pulled, with `paused` paused links ahead of the live ones. */
+  function pull(paused: number, sql: (read: keyof typeof LINK_READS) => string, read: keyof typeof LINK_READS) {
+    const f = seeded([...Array<Kind>(paused).fill("paused"), ...Array<Kind>(12).fill("live")]);
+    const { totals } = withReadProbe(f.db, () => {
+      let pulled = 0;
+      for (const row of f.db.prepare(sql(read)).iterate(...linkReadParameters(read, f.hub, 0))) {
+        void row;
+        if ((pulled += 1) === 6) break;
+      }
+    });
+    return { rows: totals.rows, vmSteps: totals.vmSteps };
+  }
+
+  // Replaces bench/vmsteps (Python's progress handler on the same statement text): six rows of the links page (four
+  // ranges) and of the related read (two) cost the same steps at 10 and 3,000 paused links ahead.
+  it.runIf(vmStepsAvailable())("takes the same steps for six rows at 10 and 3,000 paused links ahead", () => {
+    for (const read of ["all", "related"] as const) {
+      const few = pull(10, (name) => LINK_READS[name], read);
+      const many = pull(3_000, (name) => LINK_READS[name], read);
+      expect(many, read).toEqual(few);
+    }
+  });
+
+  it.runIf(vmStepsAvailable())("sees the walk a status test above the LIMIT would hide behind the same rows", () => {
+    const filtered = (name: keyof typeof LINK_READS) =>
+      `SELECT * FROM (${LINK_READS[name]}) WHERE project_status = 'tracked'`;
+    const few = pull(10, filtered, "all");
+    const many = pull(3_000, filtered, "all");
+    expect(many.rows).toBe(few.rows);
+    expect(many.vmSteps!).toBeGreaterThan(10 * few.vmSteps!);
   });
 });
 
