@@ -565,6 +565,14 @@ function baselineOf(section: StoredKnowledgePageSection, pageSourcedThrough: str
   return "sourcedThrough" in section ? (section.sourcedThrough ?? null) : pageSourcedThrough;
 }
 
+/** A section's baseline as stored (`TIME_JSON_FIELDS`): null, or the stored spelling of an instant. */
+function storedBaseline(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const read = readInstant(value);
+  if (read.kind !== "instant") throw new Error("A Knowledge page section baseline is not a stored time.");
+  return read.value;
+}
+
 function serializeStoredSections(
   sections: readonly KnowledgePageSection[],
   baselines: readonly StoredKnowledgePageSection[],
@@ -572,7 +580,7 @@ function serializeStoredSections(
   return JSON.stringify(
     sections.map((section, index) =>
       "sourcedThrough" in baselines[index]!
-        ? { ...section, sourcedThrough: baselines[index]!.sourcedThrough }
+        ? { ...section, sourcedThrough: storedBaseline(baselines[index]!.sourcedThrough) }
         : section,
     ),
   );

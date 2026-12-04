@@ -125,10 +125,13 @@ describe("Codex finalize reminder hook", () => {
     );
   });
 
-  it("states a start time only when the clock reads as a stored instant (r7i H9)", () => {
-    const { deps } = createDeps(true, () => new Date(Date.UTC(10_000, 0, 1)));
+  it("states a start time only when the clock reads as a stored instant, and never a later prompt's (r7i H9, M2)", () => {
+    let clock = new Date(Date.UTC(10_000, 0, 1));
+    const { deps } = createDeps(true, () => clock);
     const prompt = JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" });
 
+    expect(responseForCodexHook(prompt, deps)).toBeNull();
+    clock = new Date("2026-09-27T02:30:00.000Z");
     expect(responseForCodexHook(prompt, deps)).toBeNull();
     responseForCodexHook(postToolEvent("apply_patch"), deps);
     expect(responseForCodexHook(stopEvent(), deps)).toBe(JSON.stringify({ decision: "block", reason: REMINDER }));

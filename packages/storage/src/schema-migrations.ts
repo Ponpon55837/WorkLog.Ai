@@ -1,13 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
-import { canonicalTimeZone, TIME_COLUMN_LIST } from "@work-intelligence/core";
+import { canonicalTimeZone, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
 import {
   presentTimeColumns,
+  presentTimeJsonFields,
   quoteIdentifier,
   registerStoredInstant,
-  storedTimeFindings,
-  StoredTimesNeedReadingError,
+  StoredTimePreflight,
   storedTimeRewriteSql,
+  storedTimeTriggers,
   storedTimeTriggersSql,
 } from "./stored-times.js";
 import {
@@ -303,23 +304,29 @@ function keysetWalkSeqSql(db: DatabaseSync): string {
 }
 
 /**
- * The stored times as of migration 57 (`TIME_COLUMNS`, 82 columns in 43 tables). A later change to the list needs its
- * own migration, with this constant frozen as a literal first; a test keeps the triggers equal to the live list.
+ * The stored times as of migration 57 (`TIME_COLUMNS`, 82 columns in 43 tables, and `TIME_JSON_FIELDS`). A later change
+ * to the list needs its own migration, with these constants frozen as literals first; a test keeps the triggers equal
+ * to the live list.
  */
 const MIGRATION_57_TIME_COLUMNS = TIME_COLUMN_LIST;
+const MIGRATION_57_TIME_JSON_FIELDS = TIME_JSON_FIELDS;
 const STORED_TIMES_MIGRATION_VERSION = 57;
 
 /** Business triggers taken off the listed tables while their values change, by connection, put back after. */
 const heldTriggers = new WeakMap<DatabaseSync, Array<{ sql: string }>>();
 const storedTimeRewrites = new WeakMap<DatabaseSync, Map<string, number>>();
 
+let generatedStoredTimeTriggers: Map<string, string> | undefined;
+
 /**
- * Migration 57's step before its SQL. Every trigger on a listed table is dropped: the instant triggers of any earlier
- * build by name, the others saved by their text, so no trigger that writes data (the data revision, stamps, search
- * marks) runs while a value's spelling changes. `stored_instant` is registered with the given readings.
+ * Migration 57's step before its SQL (and the trigger rebuild's). Every trigger on a listed table is dropped: the
+ * instant triggers by name, the others saved by their text, so no trigger that writes data (the data revision, stamps,
+ * search marks) runs while a value's spelling changes. `stored_instant` is registered with the given readings.
  */
 function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
-  const tables = [...new Set(MIGRATION_57_TIME_COLUMNS.map((entry) => entry.table))];
+  const tables = [
+    ...new Set([...MIGRATION_57_TIME_COLUMNS, ...MIGRATION_57_TIME_JSON_FIELDS].map((entry) => entry.table)),
+  ];
   const triggers = db
     .prepare(
       `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))
@@ -331,7 +338,20 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   heldTriggers.set(db, held);
   const rewritten = new Map<string, number>();
   storedTimeRewrites.set(db, rewritten);
-  registerStoredInstant(db, MIGRATION_57_TIME_COLUMNS, context.instantReadings, rewritten);
+  registerStoredInstant(
+    db,
+    MIGRATION_57_TIME_COLUMNS,
+    MIGRATION_57_TIME_JSON_FIELDS,
+    context.instantReadings,
+    rewritten,
+  );
+}
+
+/** The generated instant triggers, then each value that is not stored rewritten, for the stored times `db` has. */
+function storedTimesSql(db: DatabaseSync): string {
+  const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
+  const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
+  return `${storedTimeTriggersSql(columns, fields)}\n${storedTimeRewriteSql(columns, fields)}`;
 }
 
 /** Migration 57's step after its SQL: the saved triggers back, unchanged; the report is the rewrites per column. */
@@ -1807,15 +1827,14 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "stored-instants",
     // Every stored time (`TIME_COLUMNS`) holds NULL or a stored instant, `YYYY-MM-DDTHH:mm:ss.SSSZ` in UTC years
     // 0000-9999 (a Knowledge page's coverage time may also hold the empty text 1.7 wrote; `''` in a Knowledge record's
-    // convention time meant "none" and becomes NULL). The preflight (`assertStoredTimesReadable`, before the backup)
+    // convention time meant "none" and becomes NULL). A Knowledge page section's `sourcedThrough` (`TIME_JSON_FIELDS`)
+    // follows the same rule inside its JSON. The preflight (`StoredTimePreflight`, before the backup)
     // has stopped the upgrade if any value denotes no such instant and has no reading, so this changes only spelling,
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision, stamps and search marks stay as they
     // were. The report on this row counts the values rewritten per column.
     before: beforeStoredTimes,
-    sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;
-      ${storedTimeTriggersSql(presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS))}
-      ${storedTimeRewriteSql(presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS))}`,
+    sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
   },
 ];
@@ -1870,25 +1889,48 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
   }
 }
 
-/** Whether the upgrade still has migration 57 to run, so the stored times must be checked before anything is written. */
-export function storedTimesPending(db: DatabaseSync): boolean {
-  return !getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION);
+/** Whether the instant triggers are exactly the set generated from the stored-time list, by name and text. */
+function storedTimeTriggersCurrent(db: DatabaseSync): boolean {
+  generatedStoredTimeTriggers ??= new Map(
+    storedTimeTriggers(MIGRATION_57_TIME_COLUMNS, MIGRATION_57_TIME_JSON_FIELDS).map((trigger) => [
+      trigger.name,
+      trigger.sql,
+    ]),
+  );
+  const stored = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, 12) = 'trg_instant_'")
+    .all() as Array<{ name: string; sql: string }>;
+  return (
+    stored.length === generatedStoredTimeTriggers.size &&
+    stored.every((trigger) => generatedStoredTimeTriggers!.get(trigger.name) === trigger.sql)
+  );
 }
 
 /**
- * The preflight of migration 57, on the database as found, before the pre-migration backup: it stops the upgrade when a
- * listed column holds a value that neither denotes an instant inside UTC years 0000–9999 nor has a reading. It reads
- * only, so a stopped upgrade has written nothing.
+ * Whether the stored times must be checked before anything is written: migration 57 is still to run, or the instant
+ * triggers are not the generated set, so values may have been written that they would have refused.
  */
-export function storedTimeFindingsBeforeUpgrade(
-  db: DatabaseSync,
-  readings?: ReadonlyMap<string, string>,
-): ReturnType<typeof storedTimeFindings> {
-  return storedTimeFindings(db, MIGRATION_57_TIME_COLUMNS, readings);
+export function storedTimesPending(db: DatabaseSync): boolean {
+  return !getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimeTriggersCurrent(db);
 }
 
-/** Stops the upgrade (see `storedTimeFindingsBeforeUpgrade`) when any stored time cannot be kept. */
-export function assertStoredTimesReadable(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
-  const findings = storedTimeFindingsBeforeUpgrade(db, context.instantReadings);
-  if (findings.length > 0) throw new StoredTimesNeedReadingError(findings);
+/**
+ * After the migrations: a table rebuilt by a migration, or a trigger dropped by hand, has lost its instant triggers.
+ * They are made again as migration 57 makes them, and a value written while they were missing is respelled, or stops
+ * the upgrade like migration 57 (the preflight has listed such a value before anything was written).
+ */
+export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+  if (!getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimesPending(db)) return;
+  beforeStoredTimes(db, context);
+  db.exec(storedTimesSql(db));
+  afterStoredTimes(db);
+}
+
+/**
+ * The preflight of the stored times, on the database as found, before the pre-migration backup: the values that neither
+ * denote an instant inside UTC years 0000–9999 nor (with readings) have one. It reads only, so a stopped upgrade has
+ * written nothing.
+ */
+export function readStoredTimePreflight(db: DatabaseSync): StoredTimePreflight {
+  return StoredTimePreflight.read(db, MIGRATION_57_TIME_COLUMNS, MIGRATION_57_TIME_JSON_FIELDS);
 }

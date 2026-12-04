@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { ChangedFileChange } from "@work-intelligence/core";
+import { parseInstant, type ChangedFileChange } from "@work-intelligence/core";
 import {
   MAX_BASELINE_FINGERPRINT_PATHS,
   type BaselineFingerprint,
@@ -54,8 +54,10 @@ export function sanitizeBaselineFingerprint(
   allowedIdentities?: Set<string>,
 ): BaselineFingerprint | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { capturedAt, worktree, paths } = value as Record<string, unknown>;
-  if (!isBoundedString(capturedAt) || !isBoundedString(worktree)) return undefined;
+  const { capturedAt: capturedText, worktree, paths } = value as Record<string, unknown>;
+  // Compared with stored instants and stored as the note's occurred_at, so it is read like every stored time.
+  const capturedAt = isBoundedString(capturedText) ? parseInstant(capturedText) : undefined;
+  if (capturedAt === undefined || !isBoundedString(worktree)) return undefined;
   const parsed = parseFingerprintPaths(paths);
   if (!parsed) return undefined;
   const kept = allowedIdentities

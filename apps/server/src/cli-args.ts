@@ -21,6 +21,8 @@ export interface ParsedCliArgs {
   kind: "ok";
   flags: ReadonlySet<string>;
   values: ReadonlyMap<string, readonly string[]>;
+  /** The valued options in the order given, for options that pair with each other (`--read` then its `--as`). */
+  valuedInOrder: ReadonlyArray<{ name: string; value: string }>;
   positionals: readonly string[];
 }
 
@@ -35,6 +37,7 @@ export function parseCliArgs(
   const emptyAllowed = new Set(spec.emptyAllowed ?? []);
   const flags = new Set<string>();
   const values = new Map<string, string[]>();
+  const valuedInOrder: Array<{ name: string; value: string }> = [];
   const positionals: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
@@ -64,13 +67,14 @@ export function parseCliArgs(
       const existing = values.get(name);
       if (existing) existing.push(value);
       else values.set(name, [value]);
+      valuedInOrder.push({ name, value });
     } else if (knownFlags.has(arg)) {
       flags.add(arg);
     } else {
       return { kind: "error", message: `看不懂的選項：${arg}（若這是以 - 開頭的路徑或名稱，請寫成 ./${arg}）` };
     }
   }
-  return { kind: "ok", flags, values, positionals };
+  return { kind: "ok", flags, values, valuedInOrder, positionals };
 }
 
 export function checkCliArgs(args: readonly string[], spec: CliOptionSpec): CliArgsCheck {

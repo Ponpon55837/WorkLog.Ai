@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import {
   DatabaseRedactionError,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -119,8 +121,24 @@ describe("database maintenance CLI", () => {
               upgraded: true,
               rewritten: { "sessions.completed_at": 2, "knowledge_pages.sourced_through": 1 },
               remaining: [],
+              warnings: [
+                {
+                  sessionId: "session-1",
+                  kind: "started_after_completed" as const,
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  startedAt: "2026-01-01T00:00:00.000Z",
+                  completedAt: "0000-01-01T00:00:00.000Z",
+                },
+                {
+                  sessionId: "session-1",
+                  kind: "completed_before_created" as const,
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  startedAt: "2026-01-01T00:00:00.000Z",
+                  completedAt: "0000-01-01T00:00:00.000Z",
+                },
+              ],
             }
-          : { upgraded: false, remaining: [finding, empty] };
+          : { upgraded: false, remaining: [finding, empty], warnings: [] };
       },
       log: (message) => messages.log.push(message),
       error: (message) => messages.error.push(message),
@@ -131,7 +149,7 @@ describe("database maintenance CLI", () => {
     expect(listing).toContain('sessions.completed_at "-000001-12-31T23:00:00.000Z" ×2 — outside:before');
     expect(listing).toContain('knowledge_pages.sourced_through "" ×1 — unreadable: not a time');
     expect(listing).toContain(
-      "db:repair-instants --read='-000001-12-31T23:00:00.000Z' --as=<time> --read='' --as=<time>",
+      'db:repair-instants "--read=-000001-12-31T23:00:00.000Z" "--as=<time>" "--read=" "--as=<time>"',
     );
     expect(
       await runDatabaseCli(
@@ -154,12 +172,56 @@ describe("database maintenance CLI", () => {
     ]);
     expect(messages.log.at(-1)).toContain("升級完成");
     expect(messages.log.join("\n")).toContain("sessions.completed_at 2");
+    // T7: the readings leave Session times out of order; they are applied, and each is named.
+    expect(messages.log.join("\n")).toContain(
+      "警告：Session session-1 的開始時間 2026-01-01T00:00:00.000Z 晚於完成時間 0000-01-01T00:00:00.000Z",
+    );
+    expect(messages.log.join("\n")).toContain(
+      "警告：Session session-1 的完成時間 0000-01-01T00:00:00.000Z 早於建立時間 2026-01-01T00:00:00.000Z",
+    );
+    // Each --read pairs with the --as right after it, never by position in two lists.
+    expect(
+      await runDatabaseCli(["repair-instants", "--read=a", "--read=b", "--as=2026-01-01Z", "--as=2026-01-02Z"], deps),
+    ).toBe(1);
+    expect(messages.error.at(-1)).toContain('--read 的原文 "a" 後面要先接它的 --as');
+    expect(
+      await runDatabaseCli(
+        ["repair-instants", `--read-hex=${Buffer.from('a"b', "utf8").toString("hex")}`, "--as=x"],
+        deps,
+      ),
+    ).toBe(0);
+    expect(calls.at(-1)).toEqual([{ read: 'a"b', as: "x" }]);
+    expect(await runDatabaseCli(["repair-instants", "--read-hex=zz", "--as=x"], deps)).toBe(1);
+    expect(await runDatabaseCli(["repair-instants", "--read-hex=ff", "--as=x"], deps)).toBe(1);
+    expect(messages.error.at(-1)).toContain("不是一段 UTF-8 文字的十六進位寫法");
+    calls.length = 2;
     expect(await runDatabaseCli(["repair-instants", "--read=x"], deps)).toBe(1);
     expect(await runDatabaseCli(["repair-instants", "--as=2026-01-01T00:00:00Z"], deps)).toBe(1);
     expect(await runDatabaseCli(["repair-instants", "sessions"], deps)).toBe(1);
     expect(await runDatabaseCli(["repair-instants", "--read=x", "--as="], deps)).toBe(1);
     expect(messages.error.join("\n")).toContain("db:repair-instants");
     expect(calls).toHaveLength(2);
+  });
+
+  it("prints no command for a value that is not text, and says how to change it (T4)", async () => {
+    const messages = { log: [] as string[], error: [] as string[] };
+    const blob = {
+      kind: "unreadable" as const,
+      table: "projects",
+      column: "updated_at",
+      value: { blobBytes: 4 },
+      count: 1,
+    };
+    const deps: DatabaseCliDependencies = {
+      runStoredTimeRepair: () => ({ upgraded: false, remaining: [blob], warnings: [] }),
+      log: (message) => messages.log.push(message),
+      error: (message) => messages.error.push(message),
+    };
+    expect(await runDatabaseCli(["repair-instants"], deps)).toBe(0);
+    const listing = messages.log.join("\n");
+    expect(listing).toContain("projects.updated_at a BLOB of 4 bytes");
+    expect(listing).not.toContain("db:repair-instants");
+    expect(listing).toContain("no reading can name it: change it to a time with a SQLite tool");
   });
 
   it("runs db:redact as a count-only dry-run unless --apply is explicit", async () => {
@@ -896,5 +958,114 @@ describe("database in-use diagnosis", () => {
     expect(result.error).toContain(busyMessage);
     expect(result.error).not.toContain("probe failed");
     expect(result.error).not.toContain("status failed");
+  });
+});
+
+describe("the printed db:repair-instants command on each shell (T5)", () => {
+  const TEXTS = [
+    "-000001-12-31T23:00:00.000Z",
+    "",
+    "2026-02-30T12:00:00.000Z",
+    "2026-01-01 00:00:00",
+    "it's",
+    'say "x"',
+    "100%",
+    "%PATH%",
+    "$HOME",
+    "`date`",
+    "a\\b",
+    "x!y",
+    "\u201cq\u201d",
+    "\u2018q\u2019",
+    "\uff12\uff10\uff12\uff16年",
+    "line\nbreak",
+    "tab\tx",
+    "a&b|c<d>e^f(g);h,i@j#k{l}",
+    "-x.y",
+  ];
+  const TIME = "2026-01-01T00:00:00Z";
+
+  function command(): string {
+    const findings = TEXTS.map((value) => ({ kind: "unreadable" as const, table: "t", column: "c", value, count: 1 }));
+    return storedTimeRepairCommand(findings, false)!.replaceAll("<time>", TIME);
+  }
+
+  function argumentTokens(text: string): string[] {
+    const tokens: string[] = [];
+    let current = "";
+    let quoted = false;
+    for (const character of text) {
+      if (character === '"') quoted = !quoted;
+      if (!quoted && /\s/.test(character)) {
+        if (current) tokens.push(current);
+        current = "";
+      } else current += character;
+    }
+    if (current) tokens.push(current);
+    return tokens.slice(2);
+  }
+
+  // POSIX: the real shell expands the arguments.
+  function posixArguments(text: string): string[] {
+    const shell = spawnSync("/bin/sh", ["-c", `printf '%s\\0' ${argumentTokens(text).join(" ")}`], {
+      encoding: "utf8",
+    });
+    expect(shell.status).toBe(0);
+    return shell.stdout.split("\0").slice(0, -1);
+  }
+
+  // cmd.exe expands %NAME% everywhere and treats & | < > ^ ( ) as operators outside quotes; the program then splits
+  // its command line by the Microsoft C runtime rules (backslashes only matter before a quote).
+  function cmdArguments(text: string): string[] {
+    expect(text).not.toContain("%");
+    return argumentTokens(text).map((token) => {
+      let value = "";
+      let quoted = false;
+      for (let index = 0; index < token.length; index += 1) {
+        const character = token[index]!;
+        if (character === "\\" || (!quoted && /[&|<>^()]/.test(character))) throw new Error(`cmd: ${token}`);
+        if (character === '"') quoted = !quoted;
+        else value += character;
+      }
+      return value;
+    });
+  }
+
+  // PowerShell: an argument written as one double-quoted string is passed as its text when it holds no `$`, backtick
+  // or quote of any kind (PowerShell also takes typographic quotes as quotes). Unquoted, `-x.y` would be split.
+  function powerShellArguments(text: string): string[] {
+    return argumentTokens(text).map((token) => {
+      const inner = /^"(.*)"$/s.exec(token)?.[1];
+      if (inner === undefined || /[$`"\u2018-\u201f]/.test(inner)) throw new Error(`PowerShell: ${token}`);
+      return inner;
+    });
+  }
+
+  it.each([
+    ["POSIX sh", posixArguments],
+    ["cmd.exe", cmdArguments],
+    ["PowerShell", powerShellArguments],
+  ] as const)("reaches the program unchanged through %s, and the CLI reads every text back", async (_shell, argv) => {
+    const calls: Array<readonly { read: string; as: string }[]> = [];
+    const deps: DatabaseCliDependencies = {
+      runStoredTimeRepair: (readings) => {
+        calls.push(readings);
+        return { upgraded: false, remaining: [], warnings: [] };
+      },
+      log: () => undefined,
+      error: (message) => {
+        throw new Error(message);
+      },
+    };
+    expect(await runDatabaseCli(["repair-instants", ...argv(command())], deps)).toBe(0);
+    expect(calls).toEqual([TEXTS.map((read) => ({ read, as: TIME }))]);
+  });
+
+  it("writes a text every shell keeps as it is in plain view, and any other text in hex", () => {
+    const printed = command();
+    expect(printed).toContain('"--read=-000001-12-31T23:00:00.000Z" "--as=');
+    expect(printed).toContain('"--read=2026-01-01 00:00:00"');
+    expect(printed).toContain(`"--read-hex=${Buffer.from("100%", "utf8").toString("hex")}"`);
+    expect(printed).toContain(`"--read-hex=${Buffer.from("line\nbreak", "utf8").toString("hex")}"`);
   });
 });

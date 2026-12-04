@@ -99,9 +99,10 @@ export {
   type DatabaseMaintenanceErrorCode,
   type DatabaseMaintenanceResult,
   type StoredTimeReadingInput,
+  type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
 } from "./database-maintenance.js";
-export { storedTimeRepairCommand } from "./stored-times.js";
+export { storedTimeRepairGuidance } from "./stored-times.js";
 export {
   extractAgentReadRecords,
   AGENT_READ_AUDIT_MAX_AGE_DAYS,

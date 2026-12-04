@@ -4,11 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
+import type { StoredTimeFinding } from "@work-intelligence/core";
 import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
-import { storedTimeFindingsBeforeUpgrade, storedTimesPending } from "./schema-migrations.js";
-import type { StoredTimeFinding } from "@work-intelligence/core";
-import { storedReading } from "./stored-times.js";
+import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
+import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 export type DatabaseMaintenanceErrorCode =
@@ -19,7 +19,8 @@ export type DatabaseMaintenanceErrorCode =
   | "DATABASE_BACKUP_FAILED"
   | "DATABASE_MAINTENANCE_FAILED"
   | "TIME_READING_NOT_LISTED"
-  | "TIME_READING_INVALID";
+  | "TIME_READING_INVALID"
+  | "TIME_READING_CONFLICT";
 
 export class DatabaseMaintenanceError extends Error {
   public constructor(
@@ -48,6 +49,18 @@ export interface StoredTimeReadingInput {
   as: string;
 }
 
+/**
+ * A Session whose times, after the readings, put its start after its completion or its completion before its creation.
+ * The values are stored as read (r7k decision 6: a start after the completion is no start for any reader).
+ */
+export interface StoredTimeReadingWarning {
+  sessionId: string;
+  kind: "started_after_completed" | "completed_before_created";
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string;
+}
+
 export interface StoredTimeRepairResult {
   /** True when the upgrade ran with the readings and completed. */
   upgraded: boolean;
@@ -55,6 +68,8 @@ export interface StoredTimeRepairResult {
   rewritten?: Readonly<Record<string, number>>;
   /** What the upgrade would still stop on: everything when no reading was given, else what the readings leave. */
   remaining: StoredTimeFinding[];
+  /** Sessions holding a time given by a reading whose times are now out of order; empty when the upgrade did not run. */
+  warnings: StoredTimeReadingWarning[];
 }
 
 function tableExists(database: DatabaseSync, table: string): boolean {
@@ -214,13 +229,93 @@ export function maintainDatabase(options: {
 }
 
 /**
- * Lists, and with readings completes, an upgrade that stopped on stored times (migration 57's preflight). Without
- * readings it lists each (column, value) with its class and count and changes nothing. With readings it runs the same
- * upgrade, with each reading added to the parser: a reading is keyed on the text alone, so every column holding the
- * text gets the same instant and a copy stays equal to its source. It refuses, changing nothing, a reading whose text
- * the upgrade does not list, a reading whose time is not an instant inside UTC years 0000–9999, and readings that leave
- * any value unread. The upgrade writes its own pre-migration backup. On a database that already ran migration 57 there
- * is nothing to repair: its triggers refuse such a value.
+ * The readings as text → stored instant. Refuses, changing nothing, an unlisted text, a time outside the range, and one
+ * text given two different times; the same text given the same time twice (in any spelling) is one reading.
+ */
+function givenReadings(
+  readings: readonly StoredTimeReadingInput[],
+  listed: readonly StoredTimeFinding[],
+): Map<string, string> {
+  const listedTexts = new Set(listed.flatMap((finding) => (typeof finding.value === "string" ? [finding.value] : [])));
+  const given = new Map<string, string>();
+  for (const reading of readings) {
+    if (!listedTexts.has(reading.read)) {
+      throw new DatabaseMaintenanceError(
+        "TIME_READING_NOT_LISTED",
+        `${JSON.stringify(reading.read)} 不在升級停下時列出的文字中；沒有變更檔案。`,
+      );
+    }
+    const stored = storedReading(reading.as);
+    if (stored === undefined) {
+      throw new DatabaseMaintenanceError(
+        "TIME_READING_INVALID",
+        `${reading.as} 不是 UTC 西元 0000–9999 年內、帶時差的 ISO 8601 時間（例如 2026-01-31T09:30:00+08:00）；沒有變更檔案。`,
+      );
+    }
+    const earlier = given.get(reading.read);
+    if (earlier !== undefined && earlier !== stored) {
+      throw new DatabaseMaintenanceError(
+        "TIME_READING_CONFLICT",
+        `${JSON.stringify(reading.read)} 被指定了兩個不同的時間（${earlier}、${stored}）；每段原文只能有一個時間。沒有變更檔案。`,
+      );
+    }
+    given.set(reading.read, stored);
+  }
+  return given;
+}
+
+/** The Sessions that hold a read text in a time the order checks compare, read before the upgrade rewrites them. */
+function sessionsHoldingReadTexts(database: DatabaseSync, texts: readonly string[]): string[] {
+  return (
+    database
+      .prepare(
+        `SELECT id FROM sessions WHERE created_at IN (SELECT value FROM json_each(?1))
+           OR started_at IN (SELECT value FROM json_each(?1)) OR completed_at IN (SELECT value FROM json_each(?1))`,
+      )
+      .all(JSON.stringify(texts)) as Array<{ id: string }>
+  ).map((row) => row.id);
+}
+
+function readingWarnings(database: DatabaseSync, sessionIds: readonly string[]): StoredTimeReadingWarning[] {
+  if (sessionIds.length === 0) return [];
+  const rows = database
+    .prepare(
+      `SELECT id, created_at, started_at, completed_at FROM sessions
+       WHERE id IN (SELECT value FROM json_each(?)) AND (started_at > completed_at OR completed_at < created_at)
+       ORDER BY completed_at, id`,
+    )
+    .all(JSON.stringify(sessionIds)) as Array<{
+    id: string;
+    created_at: string;
+    started_at: string | null;
+    completed_at: string;
+  }>;
+  return rows.flatMap((row) =>
+    (["started_after_completed", "completed_before_created"] as const)
+      .filter((kind) =>
+        kind === "started_after_completed"
+          ? row.started_at !== null && row.started_at > row.completed_at
+          : row.completed_at < row.created_at,
+      )
+      .map((kind) => ({
+        sessionId: row.id,
+        kind,
+        createdAt: row.created_at,
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+      })),
+  );
+}
+
+/**
+ * Lists, and with readings completes, an upgrade that stopped on stored times (the preflight of migration 57). The file
+ * is read once, under the exclusive lock: without readings that read is the listing, and with readings the same read
+ * decides which texts are listed, what the readings leave, and serves the upgrade, which does not read it again. A
+ * reading is keyed on the text alone, so every column holding the text gets the same instant and a copy stays equal to
+ * its source. It refuses, changing nothing, a reading whose text the upgrade does not list, a time that is not an
+ * instant inside UTC years 0000–9999, one text given two different times, and readings that leave any value unread.
+ * The upgrade writes its own pre-migration backup. A Session the readings leave with its start after its completion,
+ * or its completion before its creation, is stored as read and named in `warnings`.
  */
 export function repairStoredTimes(options: {
   databasePath: string;
@@ -234,41 +329,35 @@ export function repairStoredTimes(options: {
   const database = new DatabaseSync(databasePath);
   try {
     acquireExclusiveLock(database);
+    try {
+      assertUtf8(database);
+    } catch (error) {
+      if (error instanceof UnsupportedTextEncodingError)
+        throw new DatabaseInitializationError("DATABASE_TEXT_ENCODING_UNSUPPORTED", error.message, { cause: error });
+      throw error;
+    }
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
       throw new DatabaseMaintenanceError("DATABASE_INVALID", "指定檔案不是 Work Intelligence 資料庫；沒有變更檔案。");
     }
-    if (!storedTimesPending(database)) return { upgraded: false, remaining: [] };
-    const listed = storedTimeFindingsBeforeUpgrade(database);
-    if (readings.length === 0) return { upgraded: false, remaining: listed };
-    const listedTexts = new Set(
-      listed.flatMap((finding) => (typeof finding.value === "string" ? [finding.value] : [])),
-    );
-    const given = new Map<string, string>();
-    for (const reading of readings) {
-      if (!listedTexts.has(reading.read)) {
-        throw new DatabaseMaintenanceError(
-          "TIME_READING_NOT_LISTED",
-          `${JSON.stringify(reading.read)} 不在升級停下時列出的文字中；沒有變更檔案。`,
-        );
-      }
-      const stored = storedReading(reading.as);
-      if (stored === undefined) {
-        throw new DatabaseMaintenanceError(
-          "TIME_READING_INVALID",
-          `${reading.as} 不是 UTC 西元 0000–9999 年內、帶時差的 ISO 8601 時間（例如 2026-01-31T09:30:00+08:00）；沒有變更檔案。`,
-        );
-      }
-      given.set(reading.read, stored);
-    }
-    const remaining = storedTimeFindingsBeforeUpgrade(database, given);
-    if (remaining.length > 0) return { upgraded: false, remaining };
-    initializeWorkIntelligenceDatabase(database, databasePath, options.backup, { instantReadings: given });
+    if (!storedTimesPending(database)) return { upgraded: false, remaining: [], warnings: [] };
+    const preflight = readStoredTimePreflight(database);
+    const listed = preflight.findings();
+    if (readings.length === 0) return { upgraded: false, remaining: listed, warnings: [] };
+    const given = givenReadings(readings, listed);
+    const remaining = preflight.findings(given);
+    if (remaining.length > 0) return { upgraded: false, remaining, warnings: [] };
+    const touched = sessionsHoldingReadTexts(database, [...given.keys()]);
+    initializeWorkIntelligenceDatabase(database, databasePath, options.backup, {
+      instantReadings: given,
+      storedTimePreflight: preflight,
+    });
     const row = database.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as
       { report: string | null } | undefined;
     return {
       upgraded: true,
       rewritten: row?.report ? (JSON.parse(row.report) as Record<string, number>) : {},
       remaining: [],
+      warnings: readingWarnings(database, touched),
     };
   } finally {
     database.close();

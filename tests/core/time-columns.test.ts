@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   readInstant,
+  readStoredJsonTimes,
   readStoredTime,
   StoredTimeFindings,
   storedTimeFinding,
   storedTimeFindingLine,
   TIME_COLUMN_LIST,
+  TIME_JSON_FIELDS,
+  timeJsonFieldColumn,
   type TimeColumn,
 } from "../../packages/core/src/index.js";
 
@@ -94,6 +97,49 @@ describe("findings and their lines", () => {
       ["started_at", BEFORE, 1],
       ["covered_through_completed_at", "noon", 1],
       ["started_at", { blobBytes: 2 }, 2],
+    ]);
+  });
+});
+
+describe("readStoredJsonTimes", () => {
+  const [field] = TIME_JSON_FIELDS;
+
+  it("names the JSON field as its table and a column path", () => {
+    expect(timeJsonFieldColumn(field!)).toEqual({ table: "knowledge_pages", column: "sections_json[].sourcedThrough" });
+  });
+
+  it("returns a text that is not a JSON array unchanged, for its own check to refuse", () => {
+    for (const text of ["{", '{"sourcedThrough":"2026-01-01T00:00:00Z"}', "null"])
+      expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, rewritten: 0, refused: [] });
+  });
+
+  it("reads each element's own key and keeps the text when nothing is respelled", () => {
+    const text = JSON.stringify([
+      { sourcedThrough: "2026-01-01T00:00:00.000Z" },
+      { sourcedThrough: null },
+      { heading: "no key" },
+      null,
+      ["sourcedThrough"],
+      "sourcedThrough",
+    ]);
+    expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, rewritten: 0, refused: [] });
+  });
+
+  it("respells other spellings, takes readings by text and lists what it cannot store", () => {
+    const text = JSON.stringify([
+      { heading: "a", sourcedThrough: "2026-01-01T08:00:00+08:00" },
+      { heading: "b", sourcedThrough: BEFORE },
+      { heading: "c", sourcedThrough: "2026-02-30T00:00:00Z" },
+      { heading: "d", sourcedThrough: 5 },
+    ]);
+    const read = readStoredJsonTimes(field!, text, new Map([[BEFORE, "0000-01-01T00:00:00.000Z"]]));
+    expect(read.rewritten).toBe(2);
+    expect(read.refused).toEqual(["2026-02-30T00:00:00Z", 5]);
+    expect(JSON.parse(read.value)).toEqual([
+      { heading: "a", sourcedThrough: "2026-01-01T00:00:00.000Z" },
+      { heading: "b", sourcedThrough: "0000-01-01T00:00:00.000Z" },
+      { heading: "c", sourcedThrough: "2026-02-30T00:00:00Z" },
+      { heading: "d", sourcedThrough: 5 },
     ]);
   });
 });

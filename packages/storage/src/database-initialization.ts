@@ -5,14 +5,20 @@ import { backupDatabaseBeforeMigration } from "./backup.js";
 import { DATABASE_SCHEMA } from "./database-schema.js";
 import {
   applySchemaMigrations,
-  assertStoredTimesReadable,
   getAppliedSchemaVersions,
   getNextPendingSchemaMigrationVersion,
   LATEST_SCHEMA_VERSION,
+  readStoredTimePreflight,
+  restoreStoredTimeTriggers,
   storedTimesPending,
   type SchemaMigrationContext,
 } from "./schema-migrations.js";
-import { StoredTimesNeedReadingError, UnsupportedTextEncodingError } from "./stored-times.js";
+import {
+  assertUtf8,
+  type StoredTimePreflight,
+  StoredTimesNeedReadingError,
+  UnsupportedTextEncodingError,
+} from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -237,6 +243,16 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
   return row?.journal_mode?.toLowerCase() === "wal";
 }
 
+/**
+ * Switches to WAL once the upgrade is written. A connection joins the WAL index only at its next read, and until then
+ * another process cannot see it holding the database (a restore's in-use check would pass), so it reads once here.
+ */
+function useWriteAheadLog(db: DatabaseSync): void {
+  if (usesWriteAheadLog(db)) return;
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.prepare("SELECT count(*) FROM sqlite_master").get();
+}
+
 function unavailableError(error: unknown): DatabaseInitializationError | undefined {
   const reason = databaseUnavailableReason(error);
   return reason
@@ -276,6 +292,8 @@ function assertSchemaVersionSupported(db: DatabaseSync): void {
 interface MigrationState {
   isFreshDatabase: boolean;
   nextMigrationVersion: number | undefined;
+  /** The stored times must be read before anything is written (migration 57 to run, or its triggers not current). */
+  storedTimesPending: boolean;
   migrationPending: boolean;
 }
 
@@ -283,15 +301,21 @@ function readMigrationState(db: DatabaseSync): MigrationState {
   const isFreshDatabase = !hasUserTables(db);
   const nextMigrationVersion = getNextPendingSchemaMigrationVersion(db);
   const legacyMigrationPending = hasPendingLegacyMigration(db) || nonCanonicalProjectRoots(db).length > 0;
+  const storedTimes = !isFreshDatabase && storedTimesPending(db);
   return {
     isFreshDatabase,
     nextMigrationVersion,
-    migrationPending: nextMigrationVersion !== undefined || legacyMigrationPending,
+    storedTimesPending: storedTimes,
+    migrationPending: nextMigrationVersion !== undefined || legacyMigrationPending || storedTimes,
   };
 }
 
+function schemaCurrent(db: DatabaseSync, state: MigrationState): boolean {
+  return !state.isFreshDatabase && !state.migrationPending && schemaObjectsCurrent(db);
+}
+
 function isCurrent(db: DatabaseSync, state: MigrationState): boolean {
-  return !state.isFreshDatabase && !state.migrationPending && schemaObjectsCurrent(db) && usesWriteAheadLog(db);
+  return schemaCurrent(db, state) && usesWriteAheadLog(db);
 }
 
 function readBusyTimeout(db: DatabaseSync): number {
@@ -353,43 +377,71 @@ function backupBeforeExclusiveMigration(
   }
 }
 
-/** The stored times are checked on the file as found, before any backup, while migration 57 is still to run. */
-function preflightStoredTimes(db: DatabaseSync, state: MigrationState, context: SchemaMigrationContext): void {
-  if (!state.isFreshDatabase && storedTimesPending(db)) assertStoredTimesReadable(db, context);
+/**
+ * The stored times are checked on the file as found, before any backup and any change, once per entry: `read` is the
+ * preflight the caller already read under the same exclusive lock (the repair), else it is read here.
+ */
+function stopOnStoredTimes(
+  db: DatabaseSync,
+  state: MigrationState,
+  context: SchemaMigrationContext,
+  read?: StoredTimePreflight,
+): void {
+  if (!state.storedTimesPending) return;
+  const findings = (read ?? readStoredTimePreflight(db)).findings(context.instantReadings);
+  if (findings.length > 0) throw new StoredTimesNeedReadingError(findings);
 }
 
 function migrateInsideLock(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions,
-  backedUpBeforeLock: boolean,
+  /** The exclusive lock was held from before the transaction, and the preflight and backup ran there. */
+  preparedUnderExclusiveLock: boolean,
   context: SchemaMigrationContext,
 ): void {
   assertSchemaVersionSupported(db);
   const state = readMigrationState(db);
-  if (isCurrent(db, state)) {
+  if (schemaCurrent(db, state)) {
     return;
   }
   assertWritable(db);
-  preflightStoredTimes(db, state, context);
-  if (!backedUpBeforeLock && !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
+  if (!preparedUnderExclusiveLock) stopOnStoredTimes(db, state, context);
+  if (!preparedUnderExclusiveLock && !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
     backupInsideMigrationLock(databasePath, state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION, backupOptions);
   }
   db.exec(DATABASE_SCHEMA);
   migrateLegacySchema(db);
   applySchemaMigrations(db, context);
+  restoreStoredTimeTriggers(db, context);
   canonicalizeProjectRoots(db);
+}
+
+function knownInitializationError(error: unknown): DatabaseInitializationError | undefined {
+  if (error instanceof DatabaseInitializationError) return error;
+  if (error instanceof StoredTimesNeedReadingError)
+    return new DatabaseInitializationError("DATABASE_UNREADABLE_TIMES", error.message, { cause: error });
+  if (error instanceof UnsupportedTextEncodingError)
+    return new DatabaseInitializationError("DATABASE_TEXT_ENCODING_UNSUPPORTED", error.message, { cause: error });
+  return unavailableError(error);
 }
 
 /** How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. */
 export interface DatabaseInitializationOptions extends SchemaMigrationContext {
   lockTimeoutMs?: number;
+  /**
+   * The stored-time preflight the caller read on this connection under its exclusive lock (the repair), so the entry
+   * reads the file once. Refused on a connection without that lock: the file could have changed since.
+   */
+  storedTimePreflight?: StoredTimePreflight;
 }
 
 /*
  * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
- * lost the race finds the database current once it has the lock and writes no second backup.
+ * lost the race finds the database current once it has the lock and writes no second backup. Nothing is written to the
+ * file before the stored-time preflight has passed: the switch to WAL, which rewrites a rollback-journal file's header,
+ * comes after the upgrade commits.
  */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
@@ -397,13 +449,14 @@ export function initializeWorkIntelligenceDatabase(
   backupOptions: BackupRetentionOptions = {},
   options: DatabaseInitializationOptions = {},
 ): void {
-  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, ...context } = options;
+  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, storedTimePreflight, ...context } = options;
   configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;
   let state: MigrationState;
   try {
+    assertUtf8(db);
     assertSchemaVersionSupported(db);
     state = readMigrationState(db);
     if (isCurrent(db, state)) {
@@ -413,7 +466,10 @@ export function initializeWorkIntelligenceDatabase(
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
   } catch (error) {
-    throw unavailableError(error) ?? error;
+    throw knownInitializationError(error) ?? error;
+  }
+  if (storedTimePreflight && !exclusiveLocking) {
+    throw new Error("A stored-time preflight can be reused only on the connection that holds the exclusive lock.");
   }
 
   let previousBusyTimeout: number | undefined;
@@ -428,28 +484,19 @@ export function initializeWorkIntelligenceDatabase(
       previousBusyTimeout = readBusyTimeout(db);
       db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`);
     }
-    db.exec("PRAGMA journal_mode = WAL;");
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.
-      preflightStoredTimes(db, state, context);
+      stopOnStoredTimes(db, state, context, storedTimePreflight);
       backupBeforeExclusiveMigration(db, databasePath, pendingBackupVersion, backupOptions);
     }
     runImmediateTransaction(db, () => {
       restoreBusyTimeout();
       migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context);
     });
+    useWriteAheadLog(db);
   } catch (error) {
-    if (error instanceof DatabaseInitializationError) {
-      throw error;
-    }
-    if (error instanceof StoredTimesNeedReadingError) {
-      throw new DatabaseInitializationError("DATABASE_UNREADABLE_TIMES", error.message, { cause: error });
-    }
-    if (error instanceof UnsupportedTextEncodingError) {
-      throw new DatabaseInitializationError("DATABASE_TEXT_ENCODING_UNSUPPORTED", error.message, { cause: error });
-    }
     throw (
-      unavailableError(error) ??
+      knownInitializationError(error) ??
       new DatabaseInitializationError(
         "DATABASE_MIGRATION_FAILED",
         "Work Intelligence 無法安全完成資料庫升級；migration 前備份已保留（如果已成功建立）。請從備份還原或更新 Work Intelligence。",

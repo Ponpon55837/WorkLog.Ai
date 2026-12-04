@@ -211,11 +211,13 @@ export function summarizeTranscript(text: string, scope?: TranscriptPathScope): 
   let lastEdit = -1;
   let lastFinalize = -1;
   let segmentStartedAt: string | undefined;
+  let segmentStartRead = false;
   let index = 0;
   const editedFiles = new Map<string, number>();
   const closeSegment = (finalizeIndex: number) => {
     lastFinalize = finalizeIndex;
     segmentStartedAt = undefined;
+    segmentStartRead = false;
     for (const [file, editIndex] of editedFiles) {
       if (editIndex < finalizeIndex) editedFiles.delete(file);
     }
@@ -238,12 +240,13 @@ export function summarizeTranscript(text: string, scope?: TranscriptPathScope): 
     } catch {
       continue;
     }
-    // Only a time the server stores is stated as the start: a transcript time outside UTC years 0000–9999 is none.
-    const read =
-      segmentStartedAt === undefined && isHumanMessage(entry) && typeof entry.timestamp === "string"
-        ? readInstant(entry.timestamp)
-        : undefined;
-    if (read?.kind === "instant") segmentStartedAt = read.value;
+    // The segment's first human message is its start. Its time is stated only when the server stores it as written;
+    // otherwise the segment states no start (a later message would state a start that is too late).
+    if (!segmentStartRead && isHumanMessage(entry)) {
+      segmentStartRead = true;
+      const read = typeof entry.timestamp === "string" ? readInstant(entry.timestamp) : undefined;
+      segmentStartedAt = read?.kind === "instant" ? read.value : undefined;
+    }
     if (entry.type === "user" && Array.isArray(entry.message?.content)) {
       for (const item of entry.message.content as unknown[]) {
         const result = item as { type?: string; tool_use_id?: unknown; content?: unknown; is_error?: unknown };

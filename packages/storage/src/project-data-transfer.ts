@@ -4,9 +4,11 @@ import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
   PROJECT_DATA_TABLES,
+  readStoredJsonTimes,
   readStoredTime,
   serializeReportCalendar,
   TIME_COLUMNS,
+  TIME_JSON_FIELDS,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -2007,10 +2009,9 @@ function fillStateChangedAt(
   }
 }
 
-/** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 /**
- * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`) to their stored value: the instant's one spelling, or
- * by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
+ * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`, and `TIME_JSON_FIELDS` inside their JSON) to their
+ * stored value: the instant's one spelling, or by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
  * file and the upgraded database of its source hold equal values, stored keys compare as text, newer-wins and
  * "content differs" compare instants, and importing the same old file again changes nothing. Runs before the plan.
  * Returns how many values it rewrote. The row checker has already refused a value with no stored value.
@@ -2019,7 +2020,8 @@ function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
   let rewritten = 0;
   for (const table of PROJECT_DATA_TABLES) {
     const columns = Object.entries(TIME_COLUMNS[table] ?? {});
-    if (columns.length === 0) continue;
+    const jsonFields = TIME_JSON_FIELDS.filter((field) => field.table === table);
+    if (columns.length === 0 && jsonFields.length === 0) continue;
     for (const row of tables[table]) {
       for (const [column, entry] of columns) {
         const value = row[column];
@@ -2029,11 +2031,19 @@ function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
         row[column] = read.value;
         rewritten += 1;
       }
+      for (const field of jsonFields) {
+        const value = row[field.column];
+        if (typeof value !== "string") continue;
+        const read = readStoredJsonTimes(field, value);
+        row[field.column] = read.value;
+        rewritten += read.rewritten;
+      }
     }
   }
   return rewritten;
 }
 
+/** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
     row.decided_at = row.created_at ?? null;

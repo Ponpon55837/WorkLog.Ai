@@ -112,6 +112,22 @@ export const TIME_COLUMN_LIST: readonly TimeColumn[] = Object.entries(TIME_COLUM
   Object.entries(columns).map(([column, entry]) => ({ table, column, ...entry })),
 );
 
+/**
+ * A stored time inside a JSON column: the column holds an array, and each object element may carry `key`, which is
+ * JSON null or a stored instant (no empty text). The product compares it as text with listed columns, so it follows
+ * the same rule; findings and readings name it as the column `<column>[].<key>`.
+ */
+export interface TimeJsonField {
+  readonly table: string;
+  readonly column: string;
+  readonly key: string;
+}
+
+/** A Knowledge page section's baseline: the save time its sources were checked against (`sourced_through`'s copy). */
+export const TIME_JSON_FIELDS: readonly TimeJsonField[] = [
+  { table: "knowledge_pages", column: "sections_json", key: "sourcedThrough" },
+];
+
 /** What `readStoredTime` answers. */
 export type StoredTimeReading =
   | { kind: "stored"; value: string | null }
@@ -192,6 +208,51 @@ export function storedTimeFindingLine(finding: StoredTimeFinding): string {
       ? `outside:${finding.side}, reads as ${finding.exact}: a valid time an earlier version accepted; 1.8 stores UTC years 0000–9999`
       : "unreadable: not a time";
   return `  ${finding.table}.${finding.column} ${shown} ×${finding.count} — ${meaning}`;
+}
+
+/** The column name a JSON field's findings and readings use. */
+export function timeJsonFieldColumn(field: TimeJsonField): TimeColumn {
+  return { table: field.table, column: `${field.column}[].${field.key}` };
+}
+
+/** What `readStoredJsonTimes` answers: the text to store, how many values it respelled, and the values it cannot store. */
+export interface StoredJsonTimes {
+  value: string;
+  rewritten: number;
+  refused: unknown[];
+}
+
+/**
+ * The JSON text with each element's `field.key` read as a stored time (`readStoredTime`, with the same readings), a
+ * function of the text alone. The text is returned unchanged when no value changes, and when it is not a JSON array
+ * (its own check refuses that).
+ */
+export function readStoredJsonTimes(
+  field: TimeJsonField,
+  text: string,
+  readings?: ReadonlyMap<string, string>,
+): StoredJsonTimes {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { value: text, rewritten: 0, refused: [] };
+  }
+  if (!Array.isArray(parsed)) return { value: text, rewritten: 0, refused: [] };
+  let rewritten = 0;
+  const refused: unknown[] = [];
+  for (const element of parsed as unknown[]) {
+    if (typeof element !== "object" || element === null || Array.isArray(element) || !Object.hasOwn(element, field.key))
+      continue;
+    const record = element as Record<string, unknown>;
+    const read = readStoredTime({}, record[field.key], readings);
+    if (read.kind !== "stored") refused.push(record[field.key]);
+    else if (read.value !== record[field.key]) {
+      record[field.key] = read.value;
+      rewritten += 1;
+    }
+  }
+  return { value: rewritten > 0 ? JSON.stringify(parsed) : text, rewritten, refused };
 }
 
 /** Findings of many rows, one per (column, value), in the order first met. */

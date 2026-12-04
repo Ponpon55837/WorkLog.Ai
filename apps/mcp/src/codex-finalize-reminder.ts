@@ -242,10 +242,11 @@ export function trackUserPrompt(input: CodexHookInput, deps: CodexReminderDeps):
   if (deps.markerExists(markers.segment)) {
     return null;
   }
-  // A start time is stated only when it is a time the server stores; a clock outside UTC years 0000–9999 states none.
-  const startedAt = segmentStart(deps.now().toISOString());
-  if (!startedAt) return null;
-  return deps.writeMarker(markers.segment, startedAt) ? segmentStartNotice(startedAt) : null;
+  // The first prompt starts the segment whatever the clock says; its time is stated only when the server stores it,
+  // so a clock outside UTC years 0000–9999 leaves the segment without a start instead of taking a later prompt's.
+  const clock = deps.now().toISOString();
+  const startedAt = segmentStart(clock);
+  return deps.writeMarker(markers.segment, clock) && startedAt ? segmentStartNotice(startedAt) : null;
 }
 
 function segmentStartNotice(startedAt: string): string {

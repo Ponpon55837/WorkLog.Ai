@@ -8,6 +8,7 @@ import {
   captureBaselineFingerprint,
   type BaselineFingerprint,
 } from "../../packages/storage/src/baseline-fingerprint.js";
+import { sanitizeBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -496,5 +497,20 @@ describe("captureBaselineFingerprint", () => {
       worktree: "absent",
     });
     expect(captured?.paths.find((entry) => entry.path === "src/a.ts")?.index).toMatch(/^100644 [0-9a-f]{40}/);
+  });
+});
+
+describe("sanitizeBaselineFingerprint", () => {
+  const paths = [{ path: "src/a.ts", index: "absent", worktree: "absent" }];
+
+  it("reads capturedAt as an instant, so the compared and stored time is the canonical one", () => {
+    expect(
+      sanitizeBaselineFingerprint({ capturedAt: "2026-01-02T03:04:05+08:00", worktree: "w", paths })?.capturedAt,
+    ).toBe("2026-01-01T19:04:05.000Z");
+  });
+
+  it("keeps no fingerprint whose capturedAt is not an instant of the domain", () => {
+    for (const capturedAt of ["2026-01-02 03:04:05", "2026-02-30T00:00:00Z", "0000-01-01T00:00:00+01:00"])
+      expect(sanitizeBaselineFingerprint({ capturedAt, worktree: "w", paths })).toBeUndefined();
   });
 });

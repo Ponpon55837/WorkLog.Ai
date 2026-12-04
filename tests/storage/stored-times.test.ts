@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -10,11 +10,19 @@ import {
   storedTimeFindingLine,
   TIME_COLUMN_LIST,
   TIME_COLUMNS,
+  TIME_JSON_FIELDS,
   type TimeColumn,
 } from "../../packages/core/src/index.js";
-import { repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
-import { DatabaseInitializationError } from "../../packages/storage/src/database-initialization.js";
-import { applySchemaMigrations, getAppliedSchemaVersions } from "../../packages/storage/src/schema-migrations.js";
+import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
+import {
+  DatabaseInitializationError,
+  initializeWorkIntelligenceDatabase,
+} from "../../packages/storage/src/database-initialization.js";
+import {
+  applySchemaMigrations,
+  getAppliedSchemaVersions,
+  readStoredTimePreflight,
+} from "../../packages/storage/src/schema-migrations.js";
 import { storedTimeRewriteSql, storedTimeTriggersSql } from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -143,7 +151,7 @@ describe("an upgrade meeting stored times it cannot keep (B3b, B3c, B19)", () =>
     expect(stopped.message).toContain(
       'sessions.started_at "-000001-12-31T22:00:00.000Z" ×2 — outside:before, reads as -000001-12-31T22:00:00.000Z: a valid time an earlier version accepted; 1.8 stores UTC years 0000–9999',
     );
-    expect(stopped.message).toMatch(/db:repair-instants --read='-000001-12-31T23:00:00.000Z' --as=<time>/);
+    expect(stopped.message).toContain('db:repair-instants "--read=-000001-12-31T23:00:00.000Z" "--as=<time>"');
     // No line says who wrote the value (r7n C6).
     expect(stopped.message).not.toMatch(/writer|produced|no version/i);
 
@@ -272,7 +280,7 @@ describe("db:repair-instants (B3d)", () => {
     expect(getAppliedSchemaVersions(db)).toContain(57);
     db.close();
     // Nothing is left to repair; the store opens.
-    expect(repairStoredTimes({ databasePath: here.path })).toEqual({ upgraded: false, remaining: [] });
+    expect(repairStoredTimes({ databasePath: here.path })).toEqual({ upgraded: false, remaining: [], warnings: [] });
     open(here.path, here.backups);
   });
 });
@@ -644,5 +652,441 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
       { t: null, i: null },
       { t, i: first },
     ]);
+  });
+});
+
+/** A page saved with two cited sections, at schema 56 again, so 1.7 values can be written without triggers. */
+function seededWithPage() {
+  const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+  here.db.exec("BEGIN IMMEDIATE");
+  applySchemaMigrations(here.db);
+  here.db.exec("COMMIT");
+  here.store.requestKnowledgePageUpdate({ projectRoot: here.root, slug: "architecture" });
+  const read = here.store.getKnowledgePageContext({ projectRoot: here.root, slug: "architecture" }) as {
+    reviewToken: string;
+  };
+  const saved = here.store.saveKnowledgePage({
+    projectRoot: here.root,
+    slug: "architecture",
+    idempotencyKey: "page-1",
+    reviewToken: read.reviewToken,
+    sections: [
+      { heading: "Lamp", content: "The lamp turns.", sourceSessionIds: [here.sessions[0]!] },
+      { heading: "Bell", content: "The bell rings.", sourceSessionIds: [here.sessions[1]!] },
+    ],
+  });
+  expect(saved.outcome).toBe("knowledge_page_saved");
+  undoMigrationsAfter(here.db, 56);
+  return here;
+}
+
+function setBaselines(db: DatabaseSync, baselines: ReadonlyArray<string | null>): void {
+  const { sections_json: json } = db.prepare("SELECT sections_json FROM knowledge_pages WHERE version > 0").get() as {
+    sections_json: string;
+  };
+  const sections = (JSON.parse(json) as Array<Record<string, unknown>>).map((section, index) =>
+    index < baselines.length ? { ...section, sourcedThrough: baselines[index] } : section,
+  );
+  db.prepare("UPDATE knowledge_pages SET sections_json = ? WHERE version > 0").run(JSON.stringify(sections));
+}
+
+function baselines(db: DatabaseSync): unknown[] {
+  const { sections_json: json } = db.prepare("SELECT sections_json FROM knowledge_pages WHERE version > 0").get() as {
+    sections_json: string;
+  };
+  return (JSON.parse(json) as Array<Record<string, unknown>>).map((section) => section.sourcedThrough);
+}
+
+/** Runs `task` counting the preflight's statements: one GROUP BY scan per stored time read. */
+function preflightScans(task: () => unknown): number {
+  const prototype = DatabaseSync.prototype;
+  const prepare = prototype.prepare;
+  let scans = 0;
+  prototype.prepare = function (this: DatabaseSync, sql: string) {
+    if (/GROUP BY/.test(sql) && /typeof\(/.test(sql)) scans += 1;
+    return prepare.call(this, sql);
+  } as typeof prepare;
+  try {
+    task();
+  } finally {
+    prototype.prepare = prepare;
+  }
+  return scans;
+}
+
+const header = (path: string) => [...readFileSync(path).subarray(18, 20)];
+
+describe("a stopped upgrade leaves the file as found (M3, T3)", () => {
+  it("leaves a rollback-journal file byte for byte, header included; a passing one ends in WAL", () => {
+    const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+    storeAsEarlierVersion(here, [["sessions", "completed_at", here.sessions[0]!, YEAR_MINUS_ONE[2]]]);
+    const raw = new DatabaseSync(here.path);
+    raw.exec("PRAGMA journal_mode = DELETE");
+    raw.close();
+    const before = sha(here.path);
+    expect(header(here.path)).toEqual([1, 1]);
+
+    expect(refusal(here.path, here.backups).code).toBe("DATABASE_UNREADABLE_TIMES");
+    expect(sha(here.path)).toBe(before);
+    expect(header(here.path)).toEqual([1, 1]);
+    expect(readdirSync(here.directory).filter((name) => name.startsWith("work-intelligence.sqlite"))).toEqual([
+      "work-intelligence.sqlite",
+    ]);
+    expect(backupCount(here.backups)).toBe(0);
+
+    repairStoredTimes({
+      databasePath: here.path,
+      readings: [{ read: YEAR_MINUS_ONE[2], as: "0000-01-01T00:00:00Z" }],
+      backup: { directory: here.backups },
+    });
+    expect(header(here.path)).toEqual([2, 2]);
+    expect(backupCount(here.backups)).toBe(1);
+  });
+
+  it("refuses a UTF-16 file at open, fresh or not, before anything is written", () => {
+    for (const [encoding, populated] of [
+      ["UTF-16le", false],
+      ["UTF-16be", true],
+    ] as const) {
+      const directory = mkdtempSync(join(tmpdir(), "work-intelligence-utf16-"));
+      directories.push(directory);
+      const path = join(directory, "work-intelligence.sqlite");
+      const raw = new DatabaseSync(path);
+      raw.exec(`PRAGMA encoding = '${encoding}'; PRAGMA journal_mode = DELETE; CREATE TABLE t (a TEXT);`);
+      if (populated) raw.exec("CREATE TABLE projects (id TEXT); CREATE TABLE sessions (id TEXT);");
+      else raw.exec("DROP TABLE t");
+      raw.close();
+      const before = sha(path);
+      const stopped = refusal(path, join(directory, "backups"));
+      expect(stopped.code, encoding).toBe("DATABASE_TEXT_ENCODING_UNSUPPORTED");
+      expect(stopped.message).toContain("not stored as UTF-8");
+      expect(sha(path)).toBe(before);
+      expect(backupCount(join(directory, "backups"))).toBe(0);
+    }
+  });
+});
+
+describe("the preflight reads the file once per entry point (M4)", () => {
+  function copyOf(source: string, name: string): string {
+    const path = join(dirname(source), `${name}.sqlite`);
+    const raw = new DatabaseSync(source);
+    raw.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+    raw.close();
+    return path;
+  }
+
+  it("scans each stored time once: open, exclusive open, repair listing, repair with readings, db:maintain", () => {
+    const here = seededWithPage();
+    close(here.store);
+    const clean = copyOf(here.path, "clean");
+    const raw = new DatabaseSync(here.path);
+    raw.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(YEAR_MINUS_ONE[2], here.sessions[0]!);
+    raw.close();
+    const backup = { directory: here.backups };
+    const perPass = preflightScans(() => {
+      const db = new DatabaseSync(clean, { readOnly: true });
+      readStoredTimePreflight(db);
+      db.close();
+    });
+    expect(perPass).toBe(TIME_COLUMN_LIST.length + TIME_JSON_FIELDS.length);
+
+    const opened = copyOf(clean, "opened");
+    const counts = {
+      open: preflightScans(() => new WorkIntelligenceStore(opened, { backup }).close()),
+      exclusiveOpen: preflightScans(() => {
+        const path = copyOf(here.path, "exclusive");
+        const db = new DatabaseSync(path);
+        db.exec("PRAGMA locking_mode = EXCLUSIVE");
+        try {
+          expect(() => initializeWorkIntelligenceDatabase(db, path, backup)).toThrow(/stopped before changing/);
+        } finally {
+          db.close();
+        }
+      }),
+      repairListing: preflightScans(() => repairStoredTimes({ databasePath: copyOf(here.path, "listing") })),
+      repairWithReadings: preflightScans(() =>
+        expect(
+          repairStoredTimes({
+            databasePath: copyOf(here.path, "readings"),
+            readings: [{ read: YEAR_MINUS_ONE[2], as: "0000-01-01T00:00:00Z" }],
+            backup,
+          }).upgraded,
+        ).toBe(true),
+      ),
+      maintain: preflightScans(() => maintainDatabase({ databasePath: copyOf(clean, "maintain"), backup })),
+      maintainCurrent: preflightScans(() => maintainDatabase({ databasePath: opened, backup })),
+      openCurrent: preflightScans(() => new WorkIntelligenceStore(opened, { backup }).close()),
+    };
+    expect(counts).toEqual({
+      open: perPass,
+      exclusiveOpen: perPass,
+      repairListing: perPass,
+      repairWithReadings: perPass,
+      maintain: perPass,
+      maintainCurrent: 0,
+      openCurrent: 0,
+    });
+  });
+});
+
+describe("readings given to db:repair-instants (M1, T7)", () => {
+  function stopped() {
+    const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+    const [a, b] = here.sessions as [string, string];
+    storeAsEarlierVersion(here, [
+      ["sessions", "started_at", a, YEAR_MINUS_ONE[1]],
+      ["sessions", "completed_at", a, YEAR_MINUS_ONE[2]],
+      ["sessions", "completed_at", b, YEAR_MINUS_ONE[3]],
+    ]);
+    return here;
+  }
+
+  it("refuses one text given two different times, changing nothing; the same time twice is one reading", () => {
+    const here = stopped();
+    const before = sha(here.path);
+    const readings = [
+      { read: YEAR_MINUS_ONE[1], as: "0000-01-01T01:00:00Z" },
+      { read: YEAR_MINUS_ONE[2], as: "0000-01-01T02:00:00Z" },
+      { read: YEAR_MINUS_ONE[3], as: "0000-01-01T03:00:00Z" },
+    ];
+    let refused: unknown;
+    try {
+      repairStoredTimes({
+        databasePath: here.path,
+        readings: [...readings, { read: YEAR_MINUS_ONE[1], as: "1999-09-09T09:09:09Z" }],
+        backup: { directory: here.backups },
+      });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toMatchObject({ code: "TIME_READING_CONFLICT" });
+    expect((refused as Error).message).toContain("0000-01-01T01:00:00.000Z、1999-09-09T09:09:09.000Z");
+    expect(sha(here.path)).toBe(before);
+    expect(backupCount(here.backups)).toBe(0);
+
+    const repaired = repairStoredTimes({
+      databasePath: here.path,
+      readings: [...readings, { read: YEAR_MINUS_ONE[1], as: "0000-01-01T09:00:00+08:00" }],
+      backup: { directory: here.backups },
+    });
+    expect(repaired).toMatchObject({ upgraded: true, remaining: [] });
+    const db = new DatabaseSync(here.path, { readOnly: true });
+    expect(sessionTimes(db).find((row) => row.id === here.sessions[0])).toMatchObject({
+      started_at: "0000-01-01T01:00:00.000Z",
+      completed_at: "0000-01-01T02:00:00.000Z",
+    });
+    db.close();
+  });
+
+  it("applies readings that put a start after its completion or a completion before the creation, and names them", () => {
+    const here = stopped();
+    const [a, b] = here.sessions as [string, string];
+    const repaired = repairStoredTimes({
+      databasePath: here.path,
+      readings: [
+        { read: YEAR_MINUS_ONE[1], as: "0000-01-01T05:00:00Z" },
+        { read: YEAR_MINUS_ONE[2], as: "0000-01-01T02:00:00Z" },
+        { read: YEAR_MINUS_ONE[3], as: "0000-01-01T03:00:00Z" },
+      ],
+      backup: { directory: here.backups },
+    });
+    expect(repaired.upgraded).toBe(true);
+    const created = (id: string) => {
+      const db = new DatabaseSync(here.path, { readOnly: true });
+      const row = db.prepare("SELECT created_at FROM sessions WHERE id = ?").get(id) as { created_at: string };
+      db.close();
+      return row.created_at;
+    };
+    expect(repaired.warnings).toEqual([
+      {
+        sessionId: a,
+        kind: "started_after_completed",
+        createdAt: created(a),
+        startedAt: "0000-01-01T05:00:00.000Z",
+        completedAt: "0000-01-01T02:00:00.000Z",
+      },
+      {
+        sessionId: a,
+        kind: "completed_before_created",
+        createdAt: created(a),
+        startedAt: "0000-01-01T05:00:00.000Z",
+        completedAt: "0000-01-01T02:00:00.000Z",
+      },
+      {
+        sessionId: b,
+        kind: "started_after_completed",
+        createdAt: created(b),
+        startedAt: "2026-01-02T00:00:00.000Z",
+        completedAt: "0000-01-01T03:00:00.000Z",
+      },
+      {
+        sessionId: b,
+        kind: "completed_before_created",
+        createdAt: created(b),
+        startedAt: "2026-01-02T00:00:00.000Z",
+        completedAt: "0000-01-01T03:00:00.000Z",
+      },
+    ]);
+    // Stored as read: the state the owner accepted (r7k decision 6).
+    const db = new DatabaseSync(here.path, { readOnly: true });
+    expect(sessionTimes(db).find((row) => row.id === a)).toMatchObject({
+      started_at: "0000-01-01T05:00:00.000Z",
+      completed_at: "0000-01-01T02:00:00.000Z",
+    });
+    db.close();
+  });
+});
+
+describe("a section's baseline time inside the page JSON (T1)", () => {
+  it("is respelled by the upgrade as a function of its own value, and counted", () => {
+    const here = seededWithPage();
+    setBaselines(here.db, ["2026-01-01T08:00:00+08:00", null]);
+    close(here.store);
+    const store = open(here.path, here.backups);
+    expect(baselines(handle(store))).toEqual(["2026-01-01T00:00:00.000Z", null]);
+    const report = handle(store).prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as {
+      report: string;
+    };
+    expect(JSON.parse(report.report)).toMatchObject({ "knowledge_pages.sections_json[].sourcedThrough": 1 });
+  });
+
+  it("joins the preflight's list when it is not a time or outside the range, and a reading repairs it", () => {
+    const here = seededWithPage();
+    setBaselines(here.db, ["2026-02-30T00:00:00Z", YEAR_MINUS_ONE[0]]);
+    close(here.store);
+    const before = sha(here.path);
+    const message = refusal(here.path, here.backups).message;
+    expect(message).toContain(
+      'knowledge_pages.sections_json[].sourcedThrough "2026-02-30T00:00:00Z" ×1 — unreadable: not a time',
+    );
+    expect(message).toContain(
+      `knowledge_pages.sections_json[].sourcedThrough "${YEAR_MINUS_ONE[0]}" ×1 — outside:before`,
+    );
+    expect(sha(here.path)).toBe(before);
+    expect(backupCount(here.backups)).toBe(0);
+    const repaired = repairStoredTimes({
+      databasePath: here.path,
+      readings: [
+        { read: "2026-02-30T00:00:00Z", as: "2026-03-01T00:00:00Z" },
+        { read: YEAR_MINUS_ONE[0], as: "0000-01-01T00:00:00Z" },
+      ],
+      backup: { directory: here.backups },
+    });
+    expect(repaired).toMatchObject({ upgraded: true, remaining: [] });
+    const db = new DatabaseSync(here.path, { readOnly: true });
+    expect(baselines(db)).toEqual(["2026-03-01T00:00:00.000Z", "0000-01-01T00:00:00.000Z"]);
+    db.close();
+  });
+
+  it("is held by the page's trigger against any writer, and kept stored by the product's section update", () => {
+    const here = seededWithPage();
+    close(here.store);
+    const store = open(here.path, here.backups);
+    const db = handle(store);
+    for (const value of ["2026-01-01T00:00:00Z", "", "x", 5])
+      expect(() => setBaselines(db, [value as string]), JSON.stringify(value)).toThrow(
+        "a stored time must be an instant",
+      );
+    expect(() => setBaselines(db, ["2026-01-01T00:00:00.000Z", null])).not.toThrow();
+    expect(() =>
+      db.prepare("UPDATE knowledge_pages SET sections_json = 'not json' WHERE version > 0").run(),
+    ).not.toThrow();
+  });
+
+  it("is respelled by the write boundary even if a non-stored spelling reached the row", () => {
+    const here = seededWithPage();
+    close(here.store);
+    const store = open(here.path, here.backups);
+    const db = handle(store);
+    db.exec("DROP TRIGGER trg_instant_knowledge_pages_update");
+    setBaselines(db, ["2026-01-01T08:00:00+08:00", "2026-01-02T08:00:00+08:00"]);
+    const read = store.getKnowledgePageContext({ projectRoot: here.root, slug: "architecture" }) as {
+      reviewToken: string;
+    };
+    const saved = store.saveKnowledgePage({
+      projectRoot: here.root,
+      slug: "architecture",
+      idempotencyKey: "section-update",
+      reviewToken: read.reviewToken,
+      upsertSections: [{ heading: "Lamp", content: "The lamp turns twice.", sourceSessionIds: [here.sessions[0]!] }],
+    });
+    expect(saved.outcome).toBe("knowledge_page_saved");
+    expect(baselines(db)[1]).toBe("2026-01-02T00:00:00.000Z");
+  });
+
+  it("is respelled by import and refused with the upgrade's line when it is not a time", () => {
+    const here = seededWithPage();
+    here.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(here.db);
+    here.db.exec("COMMIT");
+    const bundle = here.store.exportProjectData({ type: "all" });
+    const withBaselines = (values: string[]) => {
+      const edited = structuredClone(bundle);
+      const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
+      page.sections_json = JSON.stringify(
+        (JSON.parse(String(page.sections_json)) as Array<Record<string, unknown>>).map((section, index) => ({
+          ...section,
+          sourcedThrough: values[index],
+        })),
+      );
+      return edited;
+    };
+    const refusedTarget = open(join(here.directory, "refused.sqlite"));
+    expect(() =>
+      refusedTarget.importProjectData({ bundle: withBaselines(["2026-02-30T00:00:00Z", "2026-01-01T00:00:00Z"]) }),
+    ).toThrow('knowledge_pages.sections_json[].sourcedThrough "2026-02-30T00:00:00Z" ×1 — unreadable: not a time');
+    const target = open(join(here.directory, "target.sqlite"));
+    target.importProjectData({ bundle: withBaselines(["2026-01-01T08:00:00+08:00", "2026-01-02T00:00:00Z"]) });
+    expect(baselines(handle(target))).toEqual(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+  });
+});
+
+describe("the instant triggers are part of the current schema (T2)", () => {
+  it("rebuilds missing triggers at the next start, respelling what was written meanwhile", () => {
+    const here = seeded(["2026-01-01T00:00:00.000Z"]);
+    close(here.store);
+    open(here.path, here.backups);
+    const store = stores.at(-1)!;
+    const db = handle(store);
+    db.exec("DROP TRIGGER trg_instant_sessions_insert; DROP TRIGGER trg_instant_sessions_update");
+    db.prepare("UPDATE sessions SET updated_at = '2026-01-01T08:00:00+08:00'").run();
+    close(store);
+
+    const reopened = handle(open(here.path, here.backups));
+    expect(
+      reopened.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'trg_instant_sessions_%'").get(),
+    ).toEqual({ n: 2 });
+    expect(reopened.prepare("SELECT updated_at FROM sessions").get()).toEqual({
+      updated_at: "2026-01-01T00:00:00.000Z",
+    });
+    expect(() => reopened.prepare("UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'").run()).toThrow(
+      "a stored time must be an instant",
+    );
+  });
+
+  it("stops before a backup on a value written while a trigger was missing, and db:repair-instants reads it", () => {
+    const here = seeded(["2026-01-01T00:00:00.000Z"]);
+    close(here.store);
+    const store = open(here.path, here.backups);
+    const db = handle(store);
+    db.exec("DROP TRIGGER trg_instant_sessions_update");
+    db.prepare("UPDATE sessions SET updated_at = 'yesterday'").run();
+    close(store);
+    const before = sha(here.path);
+    const backups = backupCount(here.backups);
+    expect(refusal(here.path, here.backups).message).toContain('sessions.updated_at "yesterday" ×1 — unreadable');
+    expect(sha(here.path)).toBe(before);
+    expect(backupCount(here.backups)).toBe(backups);
+    expect(
+      repairStoredTimes({
+        databasePath: here.path,
+        readings: [{ read: "yesterday", as: "2025-12-31T00:00:00Z" }],
+        backup: { directory: here.backups },
+      }),
+    ).toMatchObject({ upgraded: true, remaining: [] });
+    const reopened = handle(open(here.path, here.backups));
+    expect(reopened.prepare("SELECT updated_at FROM sessions").get()).toEqual({
+      updated_at: "2025-12-31T00:00:00.000Z",
+    });
   });
 });

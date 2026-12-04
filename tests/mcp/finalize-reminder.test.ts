@@ -181,6 +181,23 @@ describe("finalize reminder hook", () => {
     expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBe("2026-09-27T01:00:00.000Z");
   });
 
+  it("states no start when the segment's first message has a time without a zone, not a later message's (M2)", () => {
+    const edit = toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") });
+    const d = deps([typed("task", "2026-12-04T09:00:00"), typed("more", "2026-12-04T11:30:00.000Z"), edit]);
+    expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBeUndefined();
+    expect(reminderFor(input, d)).toBe(REMINDER);
+    // The next segment, after a save, starts at its own first message.
+    const next = deps([
+      typed("task", "2026-12-04T09:00:00"),
+      finalizeCall("f1"),
+      finalizeResult("f1", saved),
+      typed("again", "2026-12-04T12:00:00.000Z"),
+      typed("later", "2026-12-04T13:00:00.000Z"),
+      edit,
+    ]);
+    expect(summarizeTranscript(next.readTranscript("")).segmentStartedAt).toBe("2026-12-04T12:00:00.000Z");
+  });
+
   it("reminds once when files changed after the last save in a tracked project", () => {
     const d = deps([
       tool("Read"),

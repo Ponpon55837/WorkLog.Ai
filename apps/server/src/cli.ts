@@ -17,7 +17,7 @@ import {
   maintainDatabase,
   redactDatabase,
   repairStoredTimes,
-  storedTimeRepairCommand,
+  storedTimeRepairGuidance,
   canonicalizeProjectRoot,
   initializeWorkIntelligenceDatabase,
   ProjectDataImportSyntaxError,
@@ -29,6 +29,7 @@ import {
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
   type StoredTimeReadingInput,
+  type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
   type RestorePathRemap,
 } from "@work-intelligence/storage";
@@ -51,11 +52,17 @@ import { runTrackCommand, type TrackCliDependencies } from "./track-cli.js";
 import { defaultUsageScanContext, type UsageScanContext } from "./usage-scan.js";
 import { runUsageCommand } from "./usage-cli.js";
 
-const NO_PARSED_ARGS: ParsedCliArgs = { kind: "ok", flags: new Set(), values: new Map(), positionals: [] };
+const NO_PARSED_ARGS: ParsedCliArgs = {
+  kind: "ok",
+  flags: new Set(),
+  values: new Map(),
+  valuedInOrder: [],
+  positionals: [],
+};
 const COMMAND_SUMMARIES: readonly (readonly [script: string, summary: string])[] = [
   ["db:maintain", "備份後檢查、整理資料庫並重建搜尋索引"],
   [
-    "db:repair-instants [--read=<原文> --as=<時間> ...]",
+    'db:repair-instants ["--read=<原文>" "--as=<時間>" ...]',
     "列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）",
   ],
   ["db:redact [--dry-run]", "唯讀預覽既有資料的敏感資訊遮蔽數量"],
@@ -82,7 +89,11 @@ const IMPORT_OPTIONS_HELP = `import 選項：
   --dry-run                         只顯示預覽，不寫入資料`;
 const RESTORE_OPTIONS_HELP = `restore 選項：
   --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）`;
+const REPAIR_INSTANTS_OPTIONS_HELP = `repair-instants 選項：
+  "--read=<原文>" "--as=<時間>"       為一段列出的原文指定時間（可重複，每個 --read 後緊接它的 --as）
+  "--read-hex=<UTF-8 十六進位>"       同 --read；原文含引號、$、%、\\ 等各種 shell 會改寫的字元時，列出的命令用這個寫法`;
 const OPTIONS_HELP: Readonly<Record<string, string>> = {
+  "repair-instants": REPAIR_INSTANTS_OPTIONS_HELP,
   export: EXPORT_OPTIONS_HELP,
   import: IMPORT_OPTIONS_HELP,
   restore: RESTORE_OPTIONS_HELP,
@@ -90,7 +101,7 @@ const OPTIONS_HELP: Readonly<Record<string, string>> = {
 
 const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   maintain: {},
-  "repair-instants": { valued: ["--read", "--as"], emptyAllowed: ["--read"] },
+  "repair-instants": { valued: ["--read", "--read-hex", "--as"], emptyAllowed: ["--read"] },
   backup: {},
   backups: { valued: ["--delete"] },
   redact: { flags: ["--apply", "--dry-run"] },
@@ -171,6 +182,38 @@ function printBackupList(
 
 function fail(message: string): never {
   throw new Error(message);
+}
+
+function decodeHexText(hex: string): string | undefined {
+  if (!/^(?:[0-9a-fA-F]{2})+$/.test(hex)) return undefined;
+  const text = Buffer.from(hex, "hex").toString("utf8");
+  return Buffer.from(text, "utf8").toString("hex") === hex.toLowerCase() ? text : undefined;
+}
+
+/** Each `--read` (or `--read-hex`) followed by its own `--as`, in the order given. */
+function readingPairs(
+  options: ReadonlyArray<{ name: string; value: string }>,
+): StoredTimeReadingInput[] | { error: string } {
+  const pairs: StoredTimeReadingInput[] = [];
+  let text: string | undefined;
+  for (const { name, value } of options) {
+    if (name === "--as") {
+      if (text === undefined) return { error: `--as=${value} 前面沒有對應的 --read。` };
+      pairs.push({ read: text, as: value });
+      text = undefined;
+      continue;
+    }
+    if (text !== undefined) return { error: `--read 的原文 ${JSON.stringify(text)} 後面要先接它的 --as。` };
+    text = name === "--read-hex" ? decodeHexText(value) : value;
+    if (text === undefined) return { error: `--read-hex=${value} 不是一段 UTF-8 文字的十六進位寫法。` };
+  }
+  return text === undefined ? pairs : { error: `--read 的原文 ${JSON.stringify(text)} 後面要接它的 --as。` };
+}
+
+function storedTimeReadingWarningLine(warning: StoredTimeReadingWarning): string {
+  return warning.kind === "started_after_completed"
+    ? `警告：Session ${warning.sessionId} 的開始時間 ${warning.startedAt} 晚於完成時間 ${warning.completedAt}；已照指定的時間存入，讀取時不把它當成開始時間。`
+    : `警告：Session ${warning.sessionId} 的完成時間 ${warning.completedAt} 早於建立時間 ${warning.createdAt}；已照指定的時間存入。`;
 }
 
 function parseRemap(value: string | undefined): RestorePathRemap {
@@ -432,27 +475,27 @@ export async function runDatabaseCli(
       );
       print("doctor 已記錄最近一次維護結果。");
     } else if (command === "repair-instants") {
-      const reads = parsed.values.get("--read") ?? [];
-      const times = parsed.values.get("--as") ?? [];
-      if (parsed.positionals.length > 0 || reads.length !== times.length) {
-        fail(`用法：${commandText("db:repair-instants")} [--read=<原文> --as=<時間> ...]（每個 --read 後接一個 --as）`);
-      }
-      const result = runStoredTimeRepair(reads.map((read, index) => ({ read, as: times[index]! })));
+      const usage = `用法：${commandText("db:repair-instants")} ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）`;
+      if (parsed.positionals.length > 0) fail(usage);
+      const readings = readingPairs(parsed.valuedInOrder);
+      if ("error" in readings) fail(`${readings.error}\n${usage}`);
+      const result = runStoredTimeRepair(readings);
       if (result.upgraded) {
         const rewritten = Object.entries(result.rewritten ?? {});
         if (rewritten.length > 0) {
           print("升級改寫的時間（欄位與筆數）：");
           for (const [column, count] of rewritten) print(`  ${column} ${count}`);
         }
+        for (const warning of result.warnings) print(storedTimeReadingWarningLine(warning));
         print("升級完成；重新啟動 Work Intelligence 即可使用。");
       } else if (result.remaining.length === 0) {
         print("沒有升級無法保存的時間；重新啟動 Work Intelligence 即可完成升級。");
       } else {
         print(
-          `${reads.length > 0 ? "指定的時間仍未涵蓋全部；" : ""}升級無法保存下列時間（沒有變更檔案）。同一段原文在每個欄位都會存成同一個時間：`,
+          `${readings.length > 0 ? "指定的時間仍未涵蓋全部；" : ""}升級無法保存下列時間（沒有變更檔案）。同一段原文在每個欄位都會存成同一個時間：`,
         );
         for (const finding of result.remaining) print(storedTimeFindingLine(finding));
-        print(`  ${storedTimeRepairCommand(result.remaining)}`);
+        for (const line of storedTimeRepairGuidance(result.remaining, dependencies.standalone)) print(line);
       }
     } else if (command === "redact") {
       if (parsed.positionals.length > 0 || (parsed.flags.has("--apply") && parsed.flags.has("--dry-run"))) {

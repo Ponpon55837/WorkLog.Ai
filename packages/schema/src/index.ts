@@ -61,10 +61,13 @@ import {
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
   readInstant,
+  readStoredJsonTimes,
   storedTimeFinding,
   storedTimeFindingLine,
   StoredTimeFindings,
   TIME_COLUMNS,
+  TIME_JSON_FIELDS,
+  timeJsonFieldColumn,
   ATTENTION_KINDS,
   isTimeZone,
   reportCalendarIssue,
@@ -2445,6 +2448,9 @@ export function createProjectDataRowChecker(
   const timeColumns = new Map(
     Object.entries(TIME_COLUMNS[table] ?? {}).map(([column, entry]) => [column, { table, column, ...entry }] as const),
   );
+  const timeJsonFields = new Map(
+    TIME_JSON_FIELDS.filter((field) => field.table === table).map((field) => [field.column, field] as const),
+  );
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -2603,6 +2609,18 @@ export function createProjectDataRowChecker(
           const finding = storedTimeFinding(timeColumn, value, 1);
           if (finding)
             addIssue({ path: ["tables", table, index, column], message: storedTimeFindingLine(finding).trim() });
+        }
+      }
+      const timeJsonField = typeof value === "string" ? timeJsonFields.get(column) : undefined;
+      if (timeJsonField) {
+        const entry = timeJsonFieldColumn(timeJsonField);
+        for (const refused of readStoredJsonTimes(timeJsonField, value as string).refused) {
+          if (times) times.add(entry, refused);
+          else
+            addIssue({
+              path: ["tables", table, index, column],
+              message: storedTimeFindingLine(storedTimeFinding(entry, refused, 1)!).trim(),
+            });
         }
       }
       if (typeof value === "string" && column.endsWith("_json")) {
