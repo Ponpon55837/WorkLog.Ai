@@ -16,10 +16,13 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { dayBucketsJson } from "./query/calendar-range.js";
 import {
   clampLimit,
+  keyBoundsSql,
   mergeInKeyOrder,
   readDatabaseId,
   readKeysetCursor,
   resumeCursor,
+  type KeyColumnSql,
+  type KeyRange,
   type KeysetFilter,
   type KeysetRefusal,
   type KeysetScope,
@@ -122,18 +125,36 @@ const SOURCE_KEY: Readonly<Record<Source, { at: string; walk: string }>> = {
 };
 const SOURCES = ["s", "r", "f", "c"] as const;
 
+/** A source's part of the stream key: its time, its rank (the same on every row) and its `walk_seq`. */
+function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
+  const { at, walk } = SOURCE_KEY[source];
+  return [
+    { sql: at, direction: "desc" },
+    { constant: SOURCE_RANK[source], direction: "desc" },
+    { sql: walk, direction: "desc" },
+  ];
+}
+
+/**
+ * The range of a source on its time column. A Session overlaps the range when it completed from its start and started
+ * before its end: that end is on another expression, so its time has only the range's start.
+ */
+function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
+  return source === "s" ? { from: range.start } : { from: range.start, before: range.end };
+}
+
 /**
  * Each source of one project, in key order through its own index:
  * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`. After a cursor, the
- * rows strictly after its stream key; a stream row's `sub` is 0, so the row the cursor names is never read again.
- * Parameters: project, range start, range end, then the cursor's three key values when `after`, then the row limit.
+ * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`. `bounds` is the
+ * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
+ * row's `sub` is 0, so the row the cursor names is never read again.
+ * Parameters: project, the range end for Sessions only, the bounds' parameters, then the row limit.
  */
-function sourceSql(source: Source, after: boolean): string {
+function sourceSql(source: Source, bounds: string): string {
   // The rank is a constant inside one source, so ordering by it would only cost a sort.
   const { at, walk } = SOURCE_KEY[source];
   const rank = SOURCE_RANK[source];
-  const afterSql = after ? `AND (${at}, ${rank}, ${walk}) < (?, ?, ?)` : "";
   const orderBySql = `ORDER BY ${at} DESC, ${walk} DESC`;
   switch (source) {
     case "s":
@@ -141,27 +162,27 @@ function sourceSql(source: Source, after: boolean): string {
                 ${STATUS} AS status,
                 ${GAPS} AS gaps
               FROM sessions s
-              WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
-                AND COALESCE(s.started_at, s.completed_at) < ? ${afterSql} ${orderBySql} LIMIT ?`;
+              WHERE s.project_id = ? AND s.voided_at IS NULL
+                AND COALESCE(s.started_at, s.completed_at) < ? ${bounds} ${orderBySql} LIMIT ?`;
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
               FROM knowledge k
-              WHERE k.project_id = ? AND k.created_at >= ? AND k.created_at < ? ${afterSql} ${orderBySql} LIMIT ?`;
+              WHERE k.project_id = ? ${bounds} ${orderBySql} LIMIT ?`;
     case "f":
       return `SELECT 'f' AS source, ${rank} AS source_rank, f.occurred_at AS at, f.id AS key, f.walk_seq, f.project_id, k.title, k.id AS knowledge_id,
                 CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END AS kind, f.session_id,
                 NULL AS superseded_by
               FROM knowledge_feedback f CROSS JOIN knowledge k ON k.id = f.knowledge_id
-              WHERE f.project_id = ? AND f.occurred_at >= ? AND f.occurred_at < ? AND ${LIVE_FEEDBACK_SQL("f")}
-                ${afterSql} ${orderBySql} LIMIT ?`;
+              WHERE f.project_id = ? AND ${LIVE_FEEDBACK_SQL("f")}
+                ${bounds} ${orderBySql} LIMIT ?`;
     case "r":
       return `SELECT 'r' AS source, ${rank} AS source_rank, replacement.created_at AS at, replacement.id AS key,
                 replacement.walk_seq, old.project_id, old.title,
                 old.id AS knowledge_id, 'superseded' AS kind, NULL AS session_id, replacement.id AS superseded_by
               FROM knowledge replacement CROSS JOIN knowledge old ON old.id = replacement.supersedes_id
               WHERE replacement.project_id = ? AND replacement.supersedes_id IS NOT NULL
-                AND replacement.created_at >= ? AND replacement.created_at < ? ${afterSql} ${orderBySql} LIMIT ?`;
+                ${bounds} ${orderBySql} LIMIT ?`;
   }
 }
 
@@ -259,14 +280,17 @@ export class TimelineRepository {
         return this.finish(rows, options, from, filter, scope, last!, cut!);
     }
 
-    const streamFrom = from === undefined ? [] : from.slice(0, 3);
+    const streamFrom = from?.slice(0, 3);
     const fetch = limit - rows.length + 1;
-    const partitions = SOURCES.flatMap((source) =>
-      options.projectIds.map((projectId) => {
-        const parameters: SQLInputValue[] = [projectId, options.range.start, options.range.end, ...streamFrom, fetch];
-        return this.db.prepare(sourceSql(source, from !== undefined)).iterate(...parameters) as Iterator<StreamRow>;
-      }),
-    );
+    const partitions = SOURCES.flatMap((source) => {
+      const bounds = keyBoundsSql(sourceKey(source), sourceRange(source, options.range), streamFrom);
+      const sql = sourceSql(source, bounds.sql);
+      const sessionEnd = source === "s" ? [options.range.end] : [];
+      return options.projectIds.map((projectId) => {
+        const parameters: SQLInputValue[] = [projectId, ...sessionEnd, ...bounds.parameters, fetch];
+        return this.db.prepare(sql).iterate(...parameters) as Iterator<StreamRow>;
+      });
+    });
     for (const row of mergeInKeyOrder(partitions, compareStream, fetch)) {
       if (rows.length >= limit) {
         cut = "page_limit";
