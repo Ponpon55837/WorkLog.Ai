@@ -1,4 +1,5 @@
 import type { CalendarRange, DayBoundaries } from "@work-intelligence/core";
+import { assertKeyValue } from "./cursor-codec.js";
 
 /**
  * `[[date, start, end], ...]` for `json_each`, one entry per day of the range: a per-day count is a range read between
@@ -31,8 +32,8 @@ export function instantClauses(
 
 /**
  * The instants that lie in every one of `bounds`: the latest start and the earliest end. Two bounds on one side of one
- * column would leave SQLite to bound its index by one and test the other on every row it passes. Instants are canonical
- * ASCII text, so the string order is SQLite's order.
+ * column would leave SQLite to bound its index by one and test the other on every row it passes. Each value must be a
+ * canonical instant (`assertKeyValue`): ASCII text, whose string order is SQLite's order.
  */
 export function intersectInstants(...bounds: ReadonlyArray<{ from?: string; before?: string }>): {
   from?: string;
@@ -41,6 +42,7 @@ export function intersectInstants(...bounds: ReadonlyArray<{ from?: string; befo
   let from: string | undefined;
   let before: string | undefined;
   for (const bound of bounds) {
+    for (const end of [bound.from, bound.before]) if (end !== undefined) assertKeyValue(end, "timestamp");
     if (bound.from !== undefined && (from === undefined || bound.from > from)) from = bound.from;
     if (bound.before !== undefined && (before === undefined || bound.before < before)) before = bound.before;
   }

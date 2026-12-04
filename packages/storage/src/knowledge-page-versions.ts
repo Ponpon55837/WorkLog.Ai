@@ -87,7 +87,7 @@ export function completenessAfter(
   const nextCursor = cursorForRow(
     PAGE_VERSIONS_BY_VERSION,
     oldestReturned,
-    { pageId },
+    { filter: { pageId } },
     { databaseId: readDatabaseId(db) },
   );
   return { state: "partial", reason: "page_limit", nextCursor };

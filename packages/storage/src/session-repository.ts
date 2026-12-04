@@ -153,13 +153,19 @@ function zoneEcho(options: SessionListOptions): { timeZone?: string } {
   return range ? { timeZone: range.timeZone } : {};
 }
 
-/** The cursor filter of a list: its options, each range as the instants it reads. */
-export function sessionListFilter(options: object): KeysetFilter {
+/** The completion filters, which a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
+const COMPLETION_FILTERS = ["completedIn", "completedAfter", "completedBefore"] as const;
+
+/** The cursor filter of a list: its options, each range as the instants it reads, without the options in `omit`. */
+export function sessionListFilter(options: object, omit: readonly string[] = []): KeysetFilter {
   const ranges = options as Partial<Record<(typeof RANGE_FILTERS)[number], CalendarRange>>;
-  return keysetFilterOf({
-    ...options,
-    ...Object.fromEntries(RANGE_FILTERS.map((key) => [key, rangeFilterValue(ranges[key])])),
-  });
+  return keysetFilterOf(
+    {
+      ...options,
+      ...Object.fromEntries(RANGE_FILTERS.map((key) => [key, rangeFilterValue(ranges[key])])),
+    },
+    omit,
+  );
 }
 
 export class SessionRepository {
@@ -208,10 +214,11 @@ export class SessionRepository {
     options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
     request: { cursor?: string; limit?: number } = {},
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
-    // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side.
+    // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side and binds
+    // them to the cursor as its range.
     const { clauses, parameters, terms, warnings, completed } = this.buildFilter(options, "range");
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
-    const filter = sessionListFilter(options);
+    const filter = sessionListFilter(options, COMPLETION_FILTERS);
     const read = () =>
       runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter, range: completed }, (plan) => ({
         // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
