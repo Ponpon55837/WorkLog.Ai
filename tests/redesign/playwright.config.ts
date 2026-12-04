@@ -9,8 +9,12 @@ import base from "../../playwright.config.ts";
 const buildRoot = process.env.WI_REPRO_BUILD_ROOT;
 const serverRoot = buildRoot ?? fileURLToPath(new URL("../..", import.meta.url));
 const executablePath = process.env.WI_PLAYWRIGHT_CHROMIUM;
+// A reproduction is judged on one attempt: retries (on in the base config under CI) would run it again against the same
+// server database, where the first attempt's projects make a second set of same-named rows, and the last attempt's
+// error (a strict-mode locator error, not the assertion) would decide the verdict.
 export default defineConfig({
   ...base,
+  retries: 0,
   testDir: ".",
   webServer: (Array.isArray(base.webServer) ? base.webServer : []).map((server) => ({
     ...server,

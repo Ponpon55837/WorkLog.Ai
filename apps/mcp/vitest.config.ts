@@ -66,7 +66,9 @@ export const mcpAliases = [
 
 // Windows CI and coverage runs can find a fresh SQLite file briefly locked (5 s busy_timeout), which hits the default 5 s test timeout;
 // give these tests the same headroom as the storage and server tests.
-export const mcpTestTimeout = 20_000;
+// The timeout only detects a hung test; speed is asserted by work counts and the Ubuntu performance gates. Windows
+// runners take about twice as long for the same files, so the hang limit there is 60 s.
+export const mcpTestTimeout = process.platform === "win32" ? 60_000 : 20_000;
 
 export default defineConfig({
   resolve: { alias: mcpAliases },

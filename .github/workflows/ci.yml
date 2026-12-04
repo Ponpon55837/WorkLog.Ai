@@ -14,14 +14,17 @@ permissions:
   contents: read
 
 jobs:
-  quality:
-    name: Quality (${{ matrix.os }})
+  # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest.
+  # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`.
+  quality-part:
+    name: Quality (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # Cover the primary Windows platform plus the macOS and Linux environments.
         os: [ubuntu-latest, windows-latest, macos-latest]
+        part: [storage, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,49 +42,52 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Production dependency audit
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm audit --prod --audit-level high
 
       # Fails once an audit exception in pnpm-workspace.yaml is stale (docs/security/audit-exceptions.md).
       - name: Audit exceptions still needed
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: node scripts/check-audit-ignores.mjs
 
       # Before pnpm build, as in the release job: the plugin bundle must not depend on the workspace dist folders.
       - name: Plugin bundle from a fresh checkout
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm build:plugin
 
       # Workspace packages resolve each other through dist/, so build before testing.
       - run: pnpm build
 
+      # Static checks do not depend on the OS: lint, unused exports and types run once, on Ubuntu, first, so a broken
+      # push fails within minutes. Formatting also runs on Windows and macOS, where the checkout's line endings differ.
+      - name: Lint and format
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm lint && pnpm format:check && pnpm check:unused-exports
+
+      - name: Format
+        if: matrix.part == 'rest' && matrix.os != 'ubuntu-latest'
+        run: pnpm format:check
+
+      - name: Types
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm typecheck
+
       # Prints the SQLite bundled with this Node.js and fails when it has the WAL-reset corruption bug.
       - name: Check bundled SQLite version
         run: node scripts/check-sqlite-version.mjs
 
-      - name: Verify production backup worker build
-        run: pnpm run verify:backup-worker-build
-
-      # Builds the checkout-free package, unpacks the tarball and runs it with a temporary HOME on a free port.
-      - name: Standalone package smoke test
-        run: pnpm run test:standalone
-
-      # The real `pnpm start` entry (scripts/start.mjs) on a temporary database and free port; E2E no longer covers it.
-      - name: Start entry smoke test
-        run: pnpm run test:start-smoke
-
-      # The coverage run executes the same test files as pnpm test, so each OS runs the suite once:
-      # Ubuntu runs lint + format:check + coverage, Windows and macOS run pnpm test (lint + format:check + tests).
-      - name: Lint and format
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm lint && pnpm format:check && pnpm check:unused-exports
-
+      # The coverage run executes the same test files as the plain run, so each leg runs its files once:
+      # Ubuntu with coverage, Windows and macOS without.
       # Windows also records SQLite call timings (tests/helpers/sqlite-timing.ts; test-only, '' means off) to find lock stalls.
-      - name: Unit and integration tests
+      - name: Unit and integration tests (${{ matrix.part }})
         if: matrix.os != 'ubuntu-latest'
         env:
           WI_SQLITE_TIMING: ${{ matrix.os == 'windows-latest' && '1' || '' }}
-        run: pnpm test
+        run: pnpm run test:${{ matrix.part }}
+
+      - name: Unit and integration tests with coverage (${{ matrix.part }})
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm run test:coverage:${{ matrix.part }}
 
       # The slowest calls and the long BEGIN IMMEDIATE waits with their likely holders, readable from the job log.
       - name: SQLite timing report
@@ -91,16 +97,38 @@ jobs:
       - if: always() && matrix.os == 'windows-latest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sqlite-timing-${{ matrix.os }}
+          name: sqlite-timing-${{ matrix.os }}-${{ matrix.part }}
           path: perf-results/sqlite-timing-*.jsonl
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Performance regression gates
+        if: matrix.part == 'storage' && matrix.os == 'ubuntu-latest'
+        run: pnpm run test:performance
+
+      - name: Retrieval quality regression
+        if: matrix.part == 'storage' && matrix.os == 'ubuntu-latest'
+        run: pnpm run test:retrieval-quality
+
+      - name: Verify production backup worker build
+        if: matrix.part == 'rest'
+        run: pnpm run verify:backup-worker-build
+
+      # Builds the checkout-free package, unpacks the tarball and runs it with a temporary HOME on a free port.
+      - name: Standalone package smoke test
+        if: matrix.part == 'rest'
+        run: pnpm run test:standalone
+
+      # The real `pnpm start` entry (scripts/start.mjs) on a temporary database and free port; E2E no longer covers it.
+      - name: Start entry smoke test
+        if: matrix.part == 'rest'
+        run: pnpm run test:start-smoke
 
       # Windows PowerShell 5.1 under Constrained Language Mode (the machine-level lockdown policy): tier one of the ACL
       # check must report it by exit code and tier two (Get-Acl) must read the descriptors. The variable is removed
       # again even when the test fails.
       - name: Windows ACL check under Constrained Language Mode
-        if: matrix.os == 'windows-latest'
+        if: matrix.part == 'rest' && matrix.os == 'windows-latest'
         shell: pwsh
         working-directory: packages/desktop-core
         env:
@@ -116,29 +144,31 @@ jobs:
           }
           exit $code
 
-      - run: pnpm typecheck
-
-      - name: Unit and integration tests with coverage
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm test:coverage
-
-      - name: Performance regression gates
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm run test:performance
-
-      - name: Retrieval quality regression
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm run test:retrieval-quality
-
       - name: MCP response-size budgets
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm run test:response-size
 
       - name: Recall evaluator synthetic smoke test
+        if: matrix.part == 'rest'
         run: pnpm run test:recall-eval:example
 
       - name: Script unit tests
+        if: matrix.part == 'rest'
         run: pnpm run test:scripts
+
+  # Keeps the required status check names stable for branch protection and the release check: each passes only when
+  # every Quality leg of every OS passed.
+  quality:
+    name: Quality (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    needs: quality-part
+    if: always()
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Require every Quality leg to pass
+        run: test "${{ needs.quality-part.result }}" = "success"
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
   # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()).
@@ -247,13 +277,13 @@ jobs:
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
 
       # Builds production packages, then runs Playwright against an isolated temp SQLite.
-      # A failed browser project is rerun once from scratch (scripts/run-e2e.mjs).
+      # A failing test is retried in place by Playwright; the project is not rerun from scratch (scripts/run-e2e.mjs).
       - run: pnpm test:e2e
         env:
           E2E_PROJECTS: ${{ matrix.browser }}
 
-      # Also keep the first attempt's traces when a rerun made the job pass.
-      - if: failure() || hashFiles('test-results/*-rerun-*/**') != ''
+      # Also keep the traces when an in-place retry made the job pass.
+      - if: failure() || hashFiles('test-results/**/trace.zip') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results-${{ matrix.browser }}

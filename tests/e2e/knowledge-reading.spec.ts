@@ -319,7 +319,9 @@ test.describe("Knowledge reading", () => {
         await expect(archivedRow.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
         await expect(archivedRow.getByTestId("knowledge-staleness-unchecked")).toBeVisible();
 
-        await page.unroute("**/api/knowledge?*");
+        // Wait for a handler still answering an earlier list request: removing the route under it lets the request
+        // continue unmodified, and the handler's fulfill then throws "Route is already handled".
+        await page.unrouteAll({ behavior: "wait" });
         await page.goto(`/knowledge/list?project=${harbor.id}&q=${encodeURIComponent(titles.plain)}`);
         await expect(row(titles.plain)).toBeVisible();
         await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveCount(0);

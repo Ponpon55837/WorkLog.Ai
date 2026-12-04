@@ -29,6 +29,11 @@ concurrency:
 permissions:
   contents: read
 
+# Steps that pipe into tee must fail when the command fails: `shell: bash` runs with pipefail (the default is bash -e).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   scale-m:
     name: Scale tiers S and M

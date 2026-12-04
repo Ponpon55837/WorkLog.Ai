@@ -2,7 +2,7 @@
 
 CI 與 release 的「Production dependency audit」執行 `pnpm audit --prod --audit-level high`，這個指令與門檻不變。例外只寫在 `pnpm-workspace.yaml` 的 `auditConfig.ignoreGhsas`，每次只忽略一個指定的 GHSA，不調整 `--audit-level`，也不使用 overrides。
 
-`node scripts/check-audit-ignores.mjs` 會檢查例外是否仍然需要。CI 的 Quality (ubuntu-latest) 在稽核步驟之後執行它。下列情況會失敗：
+`node scripts/check-audit-ignores.mjs` 會檢查例外是否仍然需要。CI 的 Quality (ubuntu-latest, rest) 在稽核步驟之後執行它。下列情況會失敗：
 
 - 例外清單與腳本中的 `ALLOWED_AUDIT_IGNORES` 不一致，也就是新增或移除例外時沒有同時更新兩處；
 - 在移除例外的暫存副本上執行 `pnpm audit --prod`，已不再回報該 GHSA；

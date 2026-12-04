@@ -51,7 +51,9 @@ export const serverAliases = {
 
 // On Windows CI runners a fresh file can be briefly locked and SQLite waits up to its 5 s busy_timeout, so the
 // default 5 s test timeout fails there.
-export const serverTestTimeout = 20_000;
+// The timeout only detects a hung test; speed is asserted by work counts and the Ubuntu performance gates. Windows
+// runners take about twice as long for the same files, so the hang limit there is 60 s.
+export const serverTestTimeout = process.platform === "win32" ? 60_000 : 20_000;
 
 export default defineConfig({
   resolve: { alias: serverAliases },
