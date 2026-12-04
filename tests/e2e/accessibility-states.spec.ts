@@ -222,10 +222,14 @@ for (const locale of locales) {
     });
 
     test(`has no critical or serious axe violations in open menus ${locale} @accessibility`, async ({ page }) => {
+      // An open menu adds its panel (teleported to <body>) and flips its trigger to aria-expanded; the page behind it
+      // is scanned by the page tests.
+      const actionMenuScope = '.ui-action-menu__panel, .ui-action-menu__trigger[aria-expanded="true"]';
+      const dateMenuScope = '.ui-date-range__panel, .ui-date-range__trigger[aria-expanded="true"]';
       await page.goto("/dashboard");
       await page.getByRole("banner").getByRole("button", { name: LANGUAGE_NAMES[locale] }).click();
       await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} language menu`);
+      await expectNoSeriousViolations(page, `${locale} language menu`, actionMenuScope);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menuitemradio").first()).toBeHidden();
 
@@ -233,19 +237,19 @@ for (const locale of locales) {
       const filters = page.getByRole("main");
       await filterMenu(filters, textIn(locale, "common.project")).click();
       await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Sessions project filter menu`);
+      await expectNoSeriousViolations(page, `${locale} Sessions project filter menu`, actionMenuScope);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menuitemradio").first()).toBeHidden();
 
       await filters.locator('button[aria-haspopup="dialog"]').click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Sessions date range menu`);
+      await expectNoSeriousViolations(page, `${locale} Sessions date range menu`, dateMenuScope);
       await page.keyboard.press("Escape");
 
       await page.goto("/reports");
       await page.getByTestId("report-period-date-control").getByRole("button").click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Reports date menu`);
+      await expectNoSeriousViolations(page, `${locale} Reports date menu`, dateMenuScope);
     });
 
     test(`has no critical or serious axe violations in the mobile sidebar drawer ${locale} @accessibility`, async ({
