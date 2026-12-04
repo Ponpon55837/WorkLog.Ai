@@ -10,6 +10,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
+import { seedProjectDataWorld } from "./project-data-world.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -715,12 +716,12 @@ describe("project deletion", () => {
   it("removes the project's report records, keeps a global group's record naming a removed version, and leaves no project-data row naming removed project data outside the listed tables", () => {
     const { store, directory, databasePath } = createDiskStore();
     const db = (store as unknown as { db: DatabaseSync }).db;
-    const roots = { p: join(directory, "p-root"), q: join(directory, "q-root") };
-    mkdirSync(roots.p);
-    mkdirSync(roots.q);
-    const p = store.addProject("Report Deletion Fixture", roots.p);
-    const q = store.addProject("Report Survivor Fixture", roots.q);
-    for (const project of [p, q]) store.updateProject(project.id, { status: "tracked" });
+    // A row in every project-data table, most of them P's, then the reports below.
+    const world = seedProjectDataWorld(directory, store);
+    const roots = { p: join(directory, "alpha"), q: join(directory, "beta") };
+    const [pId, qId] = world.projectIds;
+    const p = store.getProjectById(pId)!;
+    const q = store.getProjectById(qId)!;
     vi.useFakeTimers({ toFake: ["Date"] });
     const at = (hour: number) => vi.setSystemTime(Date.UTC(2026, 0, 2, hour));
     const finalize = (root: string, key: string) => {
@@ -823,7 +824,15 @@ describe("project deletion", () => {
       );
       for (const id of rowsBefore.get(table)!) if (!present.has(id)) removed.add(id);
     }
-    expect(removed.size).toBeGreaterThan(1);
+    // Every project-data table had at least one row the deletion removed, so the scan below is not vacuous for any of
+    // them, and a new table without such a row fails here.
+    const withoutRemoved = PROJECT_DATA_TABLES.filter((table) => {
+      const present = new Set(
+        (db.prepare(`SELECT id FROM "${table}"`).all() as Array<{ id: unknown }>).map((row) => String(row.id)),
+      );
+      return ![...rowsBefore.get(table)!].some((id) => !present.has(id));
+    });
+    expect(withoutRemoved).toEqual([]);
     for (const id of removed) expect(id.length, id).toBeGreaterThanOrEqual(16);
     const hits = new Map<string, number>();
     for (const table of PROJECT_DATA_TABLES) {

@@ -14,6 +14,10 @@ let requestStatus: string;
 let exportStatus: "success" | "skipped";
 let summaryRows: Array<Record<string, unknown>>;
 let requestRows: () => Array<Record<string, unknown>>;
+let stateSummary: () => Record<string, unknown> | undefined;
+let stateOthers: Array<Record<string, unknown>>;
+
+const VIEWER_KEY = "c1:viewer";
 
 const report = {
   outcome: "report",
@@ -77,8 +81,16 @@ function reportResponder({ url, method }: StoreRequest): unknown {
       },
     };
   }
-  if (url.pathname === "/api/reports/synthesis-requests" && method === "GET") {
-    return { outcome: "report_synthesis_requests", requests: requestRows() };
+  if (url.pathname === "/api/reports/synthesis-state" && method === "GET") {
+    const request = requestRows()[0];
+    const summary = stateSummary();
+    return {
+      outcome: "report_synthesis_state",
+      calendarKey: VIEWER_KEY,
+      ...(summary ? { summary } : {}),
+      ...(request ? { request } : {}),
+      otherSummaries: stateOthers,
+    };
   }
   if (url.pathname === "/api/reports/summaries" && method === "GET") {
     return {
@@ -110,10 +122,12 @@ function reportResponder({ url, method }: StoreRequest): unknown {
 
 beforeEach(() => {
   summaryRows = [
-    { id: "current", title: "Current", isCurrent: true, timeZone: viewerTimeZone() },
-    { id: "old", title: "Older", isCurrent: false, timeZone: viewerTimeZone() },
+    { id: "current", title: "Current", isCurrent: true, timeZone: viewerTimeZone(), calendarKey: VIEWER_KEY },
+    { id: "old", title: "Older", isCurrent: false, timeZone: viewerTimeZone(), calendarKey: VIEWER_KEY },
   ];
   requestRows = () => [synthesisRequest()];
+  stateSummary = () => summaryRows.find((row) => row.isCurrent && row.calendarKey === VIEWER_KEY);
+  stateOthers = [];
   requestStatus = "failed";
   exportStatus = "success";
   harness = createStoreHarness(reportResponder);
@@ -134,7 +148,7 @@ describe("reports store", () => {
     });
     harness.setResponder(async (request) => {
       if (
-        ["/api/reports/summaries", "/api/reports/synthesis-requests"].includes(request.url.pathname) &&
+        ["/api/reports/summaries", "/api/reports/synthesis-state"].includes(request.url.pathname) &&
         request.method === "GET"
       )
         await gate;
@@ -149,7 +163,7 @@ describe("reports store", () => {
     release();
     await vi.waitFor(() => expect(store.reportSynthesisLoaded).toBe(true));
     harness.setResponder((request) =>
-      request.url.pathname === "/api/reports/synthesis-requests" && request.method === "GET"
+      request.url.pathname === "/api/reports/synthesis-state" && request.method === "GET"
         ? new Response(JSON.stringify({ error: "Fictional unavailable status" }), {
             status: 503,
             headers: { "Content-Type": "application/json" },
@@ -185,10 +199,11 @@ describe("reports store", () => {
     expect(customReport?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(customReport?.url.searchParams.get("to")).toBe("2026-09-07");
     expect(customReport?.url.searchParams.get("projectId")).toBe("project-1");
-    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-requests")).toBe(3));
+    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-state")).toBe(3));
     const synthesisRequest = harness.calls
-      .filter(({ url, method }) => url.pathname === "/api/reports/synthesis-requests" && method === "GET")
+      .filter(({ url, method }) => url.pathname === "/api/reports/synthesis-state" && method === "GET")
       .at(-1);
+    expect(synthesisRequest?.url.searchParams.get("timeZone")).toBe(viewerTimeZone());
     expect(synthesisRequest?.url.searchParams.get("period")).toBe("custom");
     expect(synthesisRequest?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(synthesisRequest?.url.searchParams.get("to")).toBe("2026-09-07");
@@ -244,7 +259,7 @@ describe("reports store", () => {
 
     await store.createReportSynthesisRequest();
     expect(harness.count("/api/reports/synthesis-requests", "POST")).toBe(1);
-    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-requests")).toBeGreaterThan(1));
+    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-state")).toBeGreaterThan(1));
     await store.retryReportSynthesisRequest();
     expect(store.reportSynthesisCanRetry).toBe(false);
     expect(store.reportSynthesisIsActive).toBe(true);
@@ -268,8 +283,9 @@ describe("reports store", () => {
     expect(harness.count("/api/reports/summaries/old", "DELETE")).toBe(1);
   });
 
-  it("shows a version whose zone was not recorded as the viewer's, and offers its failed request for a retry", async () => {
+  it("shows the server's not-recorded version when the viewer's group has none, and offers its failed request", async () => {
     summaryRows = [{ id: "legacy", title: "Legacy", isCurrent: true }];
+    stateSummary = () => summaryRows[0];
     requestRows = () => [{ ...synthesisRequest(), id: "request-legacy", timeZone: undefined, status: "failed" }];
     const store = useReportsStore();
     store.loadReport();
@@ -279,10 +295,18 @@ describe("reports store", () => {
     await vi.waitFor(() => expect(store.reportSynthesisRequest?.id).toBe("request-legacy"));
   });
 
-  it("shows by default only a summary written for the viewer's days, and offers another zone's (C2 must-fix 4)", async () => {
+  it("offers another calendar's current version when the viewer's group has none (C2 must-fix 4)", async () => {
     const elsewhere = viewerTimeZone() === "Asia/Taipei" ? "UTC" : "Asia/Taipei";
-    summaryRows = [{ id: "elsewhere", title: "Elsewhere", isCurrent: true, timeZone: elsewhere }];
-    requestRows = () => [{ ...synthesisRequest(), id: "request-elsewhere", timeZone: elsewhere }];
+    const other = {
+      id: "elsewhere",
+      title: "Elsewhere",
+      isCurrent: true,
+      timeZone: elsewhere,
+      calendarKey: "c1:other",
+    };
+    summaryRows = [other];
+    stateOthers = [other];
+    requestRows = () => [];
     const store = useReportsStore();
     store.loadReport();
     await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
@@ -292,6 +316,45 @@ describe("reports store", () => {
     store.selectReportSynthesisVersion(store.reportSynthesisOtherZoneSummary!);
     expect(store.reportSynthesisSummary?.id).toBe("elsewhere");
     expect(store.reportSynthesisForeignZone).toBe(elsewhere);
+  });
+
+  it("shows the server's head of the viewer's group, whatever zone label it or a replaced version carries (F1, P2)", async () => {
+    const otherLabel = viewerTimeZone() === "Europe/Paris" ? "Europe/Berlin" : "Europe/Paris";
+    summaryRows = [
+      { id: "new", title: "New", isCurrent: true, timeZone: otherLabel, calendarKey: VIEWER_KEY },
+      { id: "old", title: "Old", isCurrent: false, timeZone: viewerTimeZone(), calendarKey: VIEWER_KEY },
+    ];
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisSummary?.id).toBe("new"));
+    expect(store.reportSynthesisForeignZone).toBe("");
+    expect(store.reportSynthesisOtherZoneSummary).toBeNull();
+  });
+
+  it("shows the server's head when the versions page does not hold it (F1, a head older than 20 versions)", async () => {
+    summaryRows = Array.from({ length: 20 }, (_, index) => ({
+      id: `elsewhere-${index}`,
+      title: "Elsewhere",
+      isCurrent: index === 0,
+      timeZone: "Asia/Taipei",
+      calendarKey: "c1:other",
+    }));
+    stateSummary = () => ({ id: "head", title: "Head", isCurrent: true, timeZone: "UTC", calendarKey: VIEWER_KEY });
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisSummary?.id).toBe("head"));
+    expect(store.reportSynthesisForeignZone).toBe("");
+  });
+
+  it("compares no zone label to choose a version or a request", () => {
+    const sources = import.meta.glob(
+      ["../../../apps/web/src/stores/reports.ts", "../../../apps/web/src/components/domain/SynthesisCard.vue"],
+      { query: "?raw", import: "default", eager: true },
+    ) as Record<string, string>;
+    expect(Object.keys(sources)).toHaveLength(2);
+    for (const source of Object.values(sources)) {
+      expect(source).not.toMatch(/timeZone\s*[!=]==|[!=]==\s*viewerTimeZone\(\)/);
+    }
   });
 
   it("exports the selected report and presents an API-level skipped response", async () => {

@@ -151,6 +151,7 @@ describe("domain API factories", () => {
     await api.getReport({ period: "week", evidencePageSize: "all", evidenceQuery: "fix" });
     await api.listReportSynthesisRequests({ period: "week", scopeType: "all", limit: 10 });
     await api.listReportSummaries({ period: "week", currentOnly: false });
+    await api.getReportSynthesisState({ period: "day", date: "2026-01-02", projectId: "project/1" });
     await api.createReportSynthesisRequest({ period: "week", idempotencyKey: "create" });
     await api.retryReportSynthesisRequest("request/1");
     await api.cancelReportSynthesisRequest("request/1");
@@ -193,7 +194,10 @@ describe("domain API factories", () => {
     await api.getSystemStatus();
     await api.pickFolder();
 
-    expect(calls).toHaveLength(60);
+    expect(calls).toHaveLength(61);
+    const state = calls.find((call) => call.url.pathname === "/api/reports/synthesis-state");
+    expect(state?.url.searchParams.get("timeZone")).toBeTruthy();
+    expect(state?.url.searchParams.get("projectId")).toBe("project/1");
     expect(
       calls.find((call) => call.url.pathname === "/api/sessions/session%2F1" && call.method === "DELETE"),
     ).toMatchObject({ body: { confirm: true } });

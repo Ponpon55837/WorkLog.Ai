@@ -183,9 +183,10 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/reports?period=week&date=YYYY-MM-DD`       | 日/週/月/季/年工作報告，可加 `projectId`                                               |
 | GET      | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD`     | 自訂期間工作報告（最長 366 天，`period` 為 `custom`）；`/api/reports/export` 同樣接受 |
 | GET/POST | `/api/reports/synthesis-requests`                | 建立或查詢 Agent 報告提煉請求                                                          |
+| GET      | `/api/reports/synthesis-state`                   | 一段日期在檢視者日曆下的報告提煉狀態：`period`、`date` 或 `from`／`to`、`projectId`（省略為全部專案）、`timeZone`（檢視者時區，不帶時為 server 時區）；見下方說明（1.8.0 起） |
 | POST     | `/api/reports/synthesis-requests/:id/cancel`     | 取消 pending／processing 報告提煉請求                                                  |
 | GET      | `/api/reports/synthesis-requests/:id`            | 讀取單一報告提煉請求的狀態（Web 等待 Agent 完成時輪詢）                                 |
-| POST     | `/api/reports/synthesis-requests/:id/retry`      | 將失敗／逾時的提煉請求建立為新的 pending attempt；body `{ "timeZone"?: "<IANA>" }` 只在原請求沒有保存日曆時使用（1.8.0 起） |
+| POST     | `/api/reports/synthesis-requests/:id/retry`      | 將失敗／逾時的提煉請求建立為新的 pending attempt；body `{ "timeZone"?: "<IANA>" }` 只在原請求沒有保存日曆時使用（1.8.0 起）。一個請求只會被重試一次：再次重試（包括兩個連線同時重試）不建立新請求，回 `duplicate: true` 與第一次重試建立的請求 |
 | GET      | `/api/reports/synthesis-requests/:id/context`    | 取得受控、可追溯的提煉 Context                                                         |
 | GET      | `/api/reports/summaries`                         | 查詢目前或歷史 Agent 報告摘要                                                          |
 | POST     | `/api/reports/summaries`                         | Agent 回寫摘要與來源 Session；區塊引用的 Session 不在頂層來源時回 200 `report_summary_sources_incomplete` 且不儲存 |
@@ -202,7 +203,9 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 文字寫入路徑會先移除 `<private>…</private>` 包住的內容（區塊必須有結尾標籤，沒有結尾的 `<private>` 會照原文保存；類型為 `private_block`），再依固定規則遮蔽常見 API token、私鑰、JWT、連線字串密碼及指定變數值。支援的成功寫入回應可能包含 `redactions: { total, byKind }`；欄位只回報數量，不含原始文字或 token 片段。Session detail/list 則會包含 `redactionCount`。可攜式 JSON 匯出會遮蔽既有內容，匯入時也會再次遮蔽；要整理目前資料庫內的歷史內容，請依[安全政策](../SECURITY.md#敏感資料遮蔽)使用 `pnpm db:redact`。
 
-報告提煉請求與摘要查詢可使用 `period`、`date`、`projectId`／`scopeType`；指定自訂區間時傳入 `period=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`，`from` 與 `to` 必須同時提供且最多 366 天。自訂區間以起訖日期共同識別。1.8.0 起，提煉請求建立時保存它的日曆（各日與時段的起點），一份報告的版本群組是相同專案範圍、期間、起訖日與日曆：同一段日期在日曆不同的時區是不同的日子，各有一份目前版本；別名（例如 `Asia/Calcutta` 與 `Asia/Kolkata`）日曆相同，屬於同一群組。每次發布記下它取代了哪些版本；目前版本是沒有被任何仍存在的版本取代的版本中，`createdAt` 最新者（同時間依 ID）。`currentOnly=false` 依這個順序列出所有版本，`isCurrent` 標出目前版本。任一版本都可以刪除；刪除目前版本後，由它沒有取代的最新版本接手，沒有其他版本時這段日期就沒有摘要。每筆摘要帶 `timeZone`，即它的提煉請求建立時的 IANA 時區；1.8.0 之前建立的請求沒有保存日曆，省略 `timeZone`（時區未記錄），升級時尚未完成的這類請求改為 `failed`，可重新提煉。`GET /api/reports/synthesis-requests/:id` 另帶 `summaryCount`（這個請求發布過且仍存在的版本數；兩台電腦各自完成同一個請求時可能大於 1）。已完成的請求不再接受發布：重送同一份摘要回傳原結果，原版本已刪除時回 200 `report_summary_request_not_ready`。建立請求的 JSON 格式例如 `{ "period": "custom", "from": "2026-09-01", "to": "2026-09-14" }`。
+報告提煉請求與摘要查詢可使用 `period`、`date`、`projectId`／`scopeType`；指定自訂區間時傳入 `period=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`，`from` 與 `to` 必須同時提供且最多 366 天。自訂區間以起訖日期共同識別。1.8.0 起，提煉請求建立時保存它的日曆（各日與時段的起點），一份報告的版本群組是相同專案範圍、期間、起訖日與日曆：同一段日期在日曆不同的時區是不同的日子，各有一份目前版本；別名（例如 `Asia/Calcutta` 與 `Asia/Kolkata`）日曆相同，屬於同一群組。每次發布記下它取代了哪些版本；目前版本是沒有被任何仍存在的版本取代的版本中，`createdAt` 最新者（同時間依 ID）。`currentOnly=false` 依這個順序列出所有版本，`isCurrent` 標出目前版本。任一版本都可以刪除；刪除目前版本後，由它沒有取代的最新版本接手，沒有其他版本時這段日期就沒有摘要。每筆摘要與請求帶 `calendarKey`（日曆的識別，群組的最後一欄）與 `timeZone`（請求建立時的 IANA 時區，只是標籤：兩個時區名稱可以是同一個日曆，例如 `Europe/Berlin` 與 `Europe/Paris`，要判斷是不是同一群組請比較 `calendarKey`）；1.8.0 之前建立的請求沒有保存日曆，省略 `timeZone`（時區未記錄），升級時尚未完成的這類請求改為 `failed`，可重新提煉。`GET /api/reports/synthesis-requests/:id` 另帶 `summaryCount`（這個請求發布過且仍存在的版本數；兩台電腦各自完成同一個請求時可能大於 1）。已完成的請求不再接受發布：重送同一份摘要回傳原結果，原版本已刪除時回 200 `report_summary_request_not_ready`。建立請求的 JSON 格式例如 `{ "period": "custom", "from": "2026-09-01", "to": "2026-09-14" }`。
+
+`GET /api/reports/synthesis-state` 回傳 `{ outcome: "report_synthesis_state", calendarKey, summary?, request?, otherSummaries }`。`calendarKey` 是這段日期在 `timeZone` 下的日曆，也就是檢視者的群組；`summary` 是這個群組的目前版本，群組沒有版本時是「時區未記錄」群組（1.8.0 之前的版本）的目前版本；`request` 是這個群組進行中（pending／processing）的請求，沒有時是它最新的請求，群組沒有任何請求時是「時區未記錄」群組最新的請求；`otherSummaries` 是同一段日期其他日曆群組的目前版本，新到舊。每一項都直接以群組欄位查詢，與版本列表的筆數上限無關。Web 以這個回應決定預設顯示的版本與狀態，不比較時區名稱。不合法的區間回 200 `invalid_range`，未追蹤的專案回 `skipped`。
 
 ## 未結項
 

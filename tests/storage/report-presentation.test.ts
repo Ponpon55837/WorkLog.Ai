@@ -245,6 +245,14 @@ describe("report presentation revisions", () => {
       expect(content).not.toContain("Private hidden");
       expect(content).toContain(sourceId);
     }
+    expect(reportPresentationMarkdown({ ...original, timeZone: "Europe/Paris" }, presentation, "en-US")).toContain(
+      `${original.range.from} — ${original.range.to} · Days of Europe/Paris`,
+    );
+    const unrecorded = { ...original };
+    delete unrecorded.timeZone;
+    expect(reportPresentationMarkdown(unrecorded, presentation, "zh-TW")).toContain(
+      `${original.range.from} — ${original.range.to} · 時區未記錄`,
+    );
     expect(reportMarkdownText("a | b\n# heading\n- item")).toContain("a \\| b\n\\# heading\n\\- item");
     store.updateProject(project.id, { name: "<script>Fictional project</script>" });
     const basic = store.exportReport({ period: "week", date: "2026-09-10", projectId: project.id, format: "markdown" });

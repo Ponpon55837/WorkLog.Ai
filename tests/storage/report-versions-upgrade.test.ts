@@ -1,9 +1,10 @@
 // MF4 upgrade (B12, B13 1.7 conversion): a 1.7 database's is_current flags become records, open requests are closed.
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { legacyReportReplacements, LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-versions.js";
 
@@ -31,6 +32,11 @@ function legacyDatabase(versions: Version[], openRequests: Array<{ id: string; s
   copyFileSync(resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"), path);
   const db = new DatabaseSync(path);
   const projectId = (db.prepare("SELECT id FROM projects ORDER BY id LIMIT 1").get() as { id: string }).id;
+  // The sample's roots are POSIX paths; on Windows one resolves to another drive's path and the project reads as
+  // unregistered. A real folder of this host keeps the policy check about the project, not the host.
+  const root = join(directory, "project");
+  mkdirSync(root);
+  db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(canonicalizeProjectRoot(root), projectId);
   const request = db.prepare(
     `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
        status, requested_at) VALUES (?, ?, 'project', ?, 'day', ?, ?, ?, '2026-01-01T00:00:00.000Z')`,

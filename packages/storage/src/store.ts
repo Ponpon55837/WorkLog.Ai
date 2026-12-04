@@ -140,6 +140,8 @@ import type {
   RetryReportSynthesisRequestResult,
   ReportSummaryQuery,
   ReportSummaryQueryResult,
+  ReportSynthesisStateQuery,
+  ReportSynthesisStateQueryResult,
   DeleteReportSummaryResult,
   SaveReportSummaryInput,
   SaveReportSummaryResult,
@@ -1326,6 +1328,10 @@ export class WorkIntelligenceStore {
 
   public listReportSummaries(options: ReportSummaryQuery = {}): ReportSummaryQueryResult {
     return this.reportSynthesis.listReportSummaries(options);
+  }
+
+  public getReportSynthesisState(query: ReportSynthesisStateQuery): ReportSynthesisStateQueryResult {
+    return this.reportSynthesis.getReportSynthesisState(query);
   }
 
   public deleteReportSummary(summaryId: string): DeleteReportSummaryResult {

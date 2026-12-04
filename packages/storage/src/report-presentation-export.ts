@@ -3,6 +3,8 @@ import { projectReportSummary, type ReportPresentation, type ReportSummary } fro
 const labels = {
   "zh-TW": {
     version: "報告版本",
+    calendar: "日期依",
+    zoneNotRecorded: "時區未記錄",
     revision: "呈現修訂",
     hidden: "已隱藏群組（內容未包含）",
     edited: "使用者改稿",
@@ -20,6 +22,8 @@ const labels = {
   },
   "en-US": {
     version: "Report version",
+    calendar: "Days of",
+    zoneNotRecorded: "time zone not recorded",
     revision: "Presentation revision",
     hidden: "Hidden sections (content omitted)",
     edited: "User edited",
@@ -56,7 +60,9 @@ export function reportPresentationMarkdown(
   const lines = [
     `# ${text(summary.title)}`,
     "",
-    `${text(summary.range.from)} — ${text(summary.range.to)}`,
+    `${text(summary.range.from)} — ${text(summary.range.to)} · ${
+      summary.timeZone === undefined ? l.zoneNotRecorded : `${l.calendar} ${text(summary.timeZone)}`
+    }`,
     "",
     `${l.version}: ${text(summary.id)} · ${l.revision}: ${presentation.revision}`,
     "",

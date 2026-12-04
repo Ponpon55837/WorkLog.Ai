@@ -885,6 +885,11 @@ export const mcpCreateReportSynthesisRequestInputSchema = mcpCreateReportSynthes
   checkCreateReportSynthesisRange,
 );
 
+// The viewer's zone names the viewer's group: its calendar over the dates.
+export const reportSynthesisStateQuerySchema = createReportSynthesisRequestInputObjectSchema
+  .omit({ idempotencyKey: true })
+  .superRefine(checkCreateReportSynthesisRange);
+
 export const reportSynthesisRequestQueryObjectSchema = z.object({
   period: z.enum(WORK_REPORT_PERIODS).optional(),
   date: calendarDateSchema.optional(),

@@ -28,7 +28,7 @@ export function sameReportGroupSql(left: string, right: string): string {
 }
 
 /** SQL: the group columns of `alias` equal the bound parameters, in `REPORT_GROUP_COLUMNS` order. */
-function reportGroupParametersSql(alias: string): string {
+export function reportGroupParametersSql(alias: string): string {
   return REPORT_GROUP_COLUMNS.map((column) => `${alias}.${column} IS ?`).join(" AND ");
 }
 

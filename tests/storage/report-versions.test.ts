@@ -559,6 +559,33 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(records(c)).toBe(records(a).replaceAll(a.projectId, c.projectId));
   });
 
+  it("imports a 1.7 file again after its legacy-open request was retried, reporting one content conflict (stated limit)", () => {
+    const root = join(workspace(), "p");
+    const a = machine(root);
+    clock(T0);
+    const open = createRequest(a, { key: "legacy-open" });
+    const bundle = a.store.exportProjectData({ type: "all" });
+    const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
+    tables.report_summary_replacements = [];
+    for (const request of tables.report_synthesis_requests!) {
+      delete request.calendar_json;
+      delete request.calendar_key;
+      delete request.time_zone;
+    }
+    const b = machine(root);
+    merge(b, bundle);
+    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({ request: { status: "failed" } });
+    clock(T0 + 1000);
+    expect(b.store.retryReportSynthesisRequest(open, { timeZone: "UTC" })).toMatchObject({ duplicate: false });
+    const before = JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open));
+    const again = b.store.importProjectData({ bundle });
+    expect(again.outcome).toBe("project_data_imported");
+    if (again.outcome !== "project_data_imported") throw new Error("Expected an import.");
+    expect(again.conflicts.report_synthesis_requests).toBe(1);
+    expect(JSON.stringify(again)).toContain("content");
+    expect(JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open))).toBe(before);
+  });
+
   it("publishes D over every current head after a two-way merge, and reads the same head in both after D is deleted (external review)", () => {
     const root = join(workspace(), "p");
     const one = machine(root);
@@ -794,5 +821,266 @@ describe("groups and calendars (B11, B12, B21, B27)", () => {
       expect(source).not.toMatch(/PARTITION BY[^)]*range_from[^)]*range_to/);
       expect(source).not.toMatch(/GROUP BY[^)]*range_from[^)]*range_to/);
     }
+  });
+});
+
+function state(m: Machine, timeZone: string, options: { date?: string; global?: boolean } = {}) {
+  const result = m.store.getReportSynthesisState({
+    period: "day",
+    date: options.date ?? "2026-01-02",
+    timeZone,
+    ...(options.global ? {} : { projectId: m.projectId }),
+  });
+  if (result.outcome !== "report_synthesis_state") throw new Error(`Expected a state, got ${result.outcome}.`);
+  return result;
+}
+
+describe("the report synthesis state: the viewer's group by its calendar (B15, B22)", () => {
+  it("gives a viewer the head of its group when two zone labels name one calendar (Berlin/Paris, Taipei/Shanghai, Tokyo/Seoul)", () => {
+    for (const [first, second] of [
+      ["Europe/Berlin", "Europe/Paris"],
+      ["Asia/Taipei", "Asia/Shanghai"],
+      ["Asia/Tokyo", "Asia/Seoul"],
+    ] as const) {
+      const m = machine(join(workspace(), "p"));
+      const old = publish(m, T0, { timeZone: first });
+      const replacing = publish(m, T0 + 1000, { timeZone: second });
+      for (const viewer of [first, second]) {
+        const read = state(m, viewer);
+        expect(read.summary).toMatchObject({ id: replacing, isCurrent: true, timeZone: second });
+        expect(read.summary?.calendarKey).toBe(read.calendarKey);
+        expect(read.otherSummaries).toEqual([]);
+      }
+      expect(currentIds(m)).toEqual([replacing]);
+      expect(currentIds(m)).not.toContain(old);
+    }
+  });
+
+  it("reads a head older than 20 later versions of the same dates in other groups", () => {
+    const m = machine(join(workspace(), "p"));
+    const utc = publish(m, T0, { timeZone: "UTC" });
+    for (let index = 1; index <= 21; index += 1) publish(m, T0 + index * 1000, { timeZone: "Asia/Taipei" });
+    const all = m.store.listReportSummaries({ period: "day", date: "2026-01-02", currentOnly: false });
+    if (all.outcome !== "report_summaries") throw new Error("Expected summaries.");
+    expect(all.summaries.map((summary) => summary.id)).not.toContain(utc);
+    expect(state(m, "UTC").summary?.id).toBe(utc);
+    expect(state(m, "Asia/Taipei").otherSummaries.map((summary) => summary.id)).toEqual([utc]);
+  });
+
+  it("gives the viewer's group's open request, else its latest, and never another group's (B15)", () => {
+    const m = machine(join(workspace(), "p"));
+    clock(T0);
+    const utcPending = createRequest(m, { timeZone: "UTC" });
+    for (let index = 1; index <= 21; index += 1) {
+      clock(T0 + index * 1000);
+      createRequest(m, { timeZone: "Asia/Taipei" });
+    }
+    expect(state(m, "UTC").request).toMatchObject({ id: utcPending, status: "pending" });
+    const pendingOnlyElsewhere = machine(join(workspace(), "q"));
+    clock(T0);
+    createRequest(pendingOnlyElsewhere, { timeZone: "Asia/Taipei" });
+    expect(state(pendingOnlyElsewhere, "UTC").request).toBeUndefined();
+    clock(T0 + 50_000);
+    const later = createRequest(m, { timeZone: "UTC" });
+    expect(save(m, later).outcome).toBe("report_summary_saved");
+    expect(state(m, "UTC").request).toMatchObject({ id: utcPending, status: "pending" });
+  });
+
+  it("does not take a version for the viewer's because of its zone label: the key decides, nothing is rewritten (B22)", () => {
+    const m = machine(join(workspace(), "p"));
+    const taipei = publish(m, T0, { timeZone: "Asia/Taipei" });
+    m.db.prepare("UPDATE report_summaries SET calendar_key = 'c1:another' WHERE id = ?").run(taipei);
+    const before = JSON.stringify(m.db.prepare("SELECT * FROM report_summaries").all());
+    const read = state(m, "Asia/Taipei");
+    expect(read.summary).toBeUndefined();
+    expect(read.otherSummaries).toMatchObject([{ id: taipei, timeZone: "Asia/Taipei", calendarKey: "c1:another" }]);
+    expect(JSON.stringify(m.db.prepare("SELECT * FROM report_summaries").all())).toBe(before);
+  });
+
+  it("stands in the not-recorded group's head and request when the viewer's group has none", () => {
+    const m = machine(join(workspace(), "p"));
+    const legacy = publish(m, T0, { timeZone: "UTC" });
+    m.db.exec("PRAGMA ignore_check_constraints = 1");
+    m.db
+      .prepare("UPDATE report_synthesis_requests SET time_zone = NULL, calendar_json = NULL, calendar_key = NULL")
+      .run();
+    m.db.prepare("UPDATE report_summaries SET calendar_key = NULL").run();
+    m.db.exec("PRAGMA ignore_check_constraints = 0");
+    expect(state(m, "Asia/Taipei")).toMatchObject({ summary: { id: legacy }, otherSummaries: [] });
+    expect(state(m, "Asia/Taipei").summary?.calendarKey).toBeUndefined();
+    expect(state(m, "Asia/Taipei").request).toBeDefined();
+    const taipei = publish(m, T0 + 1000, { timeZone: "Asia/Taipei" });
+    expect(state(m, "Asia/Taipei")).toMatchObject({ summary: { id: taipei }, otherSummaries: [{ id: legacy }] });
+  });
+
+  it("lists the other groups' heads newest first", () => {
+    const m = machine(join(workspace(), "p"));
+    const taipei = publish(m, T0, { timeZone: "Asia/Taipei" });
+    const newYork = publish(m, T0 + 2000, { timeZone: "America/New_York" });
+    const tokyo = publish(m, T0 + 1000, { timeZone: "Asia/Tokyo" });
+    expect(state(m, "UTC").otherSummaries.map((summary) => summary.id)).toEqual([newYork, tokyo, taipei]);
+  });
+
+  it("reads the all-projects scope as its own group", () => {
+    const m = machine(join(workspace(), "p"));
+    const global = publish(m, T0, { timeZone: "UTC", global: true });
+    publish(m, T0 + 1, { timeZone: "UTC" });
+    expect(state(m, "UTC", { global: true }).summary?.id).toBe(global);
+  });
+});
+
+describe("the current-only list reads by the page (F2)", () => {
+  function seedGroups(m: Machine, groups: number): void {
+    const request = m.db.prepare(
+      `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+         status, requested_at, source_session_ids_json)
+       VALUES (?, ?, 'project', ?, 'day', ?, ?, 'completed', '2026-01-01T00:00:00.000Z', '[]')`,
+    );
+    const summary = m.db.prepare(
+      `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, title, executive_summary,
+         generated_by_agent, prompt_version, created_at)
+       VALUES (?, ?, 'day', ?, ?, ?, 't', 'e', 'a', 'v', ?)`,
+    );
+    m.db.exec("BEGIN");
+    for (let index = 0; index < groups; index += 1) {
+      const day = new Date(Date.UTC(1990, 0, 1) + index * DAY).toISOString().slice(0, 10);
+      request.run(`r${index}`, `k${index}`, m.projectId, day, day);
+      summary.run(`s${index}`, `r${index}`, day, day, m.projectId, new Date(T0 + index).toISOString());
+    }
+    m.db.exec("COMMIT");
+  }
+
+  function statements(m: Machine, read: () => void): number {
+    let count = 0;
+    const prepare = m.db.prepare.bind(m.db);
+    const spy = vi.spyOn(m.db, "prepare").mockImplementation((sql: string) => {
+      count += 1;
+      return prepare(sql);
+    });
+    try {
+      read();
+    } finally {
+      spy.mockRestore();
+    }
+    return count;
+  }
+
+  it("prepares the same number of statements for 300 and 3,000 groups, and lists the newest heads", () => {
+    const counts = [300, 3000].map((groups) => {
+      const m = machine(join(workspace(), `p${groups}`));
+      seedGroups(m, groups);
+      let listed: string[] = [];
+      const count = statements(m, () => {
+        const result = m.store.listReportSummaries({ projectId: m.projectId, limit: 20 });
+        if (result.outcome !== "report_summaries") throw new Error("Expected summaries.");
+        listed = result.summaries.map((summary) => summary.id);
+      });
+      expect(listed).toEqual(Array.from({ length: 20 }, (_, index) => `s${groups - 1 - index}`));
+      return count;
+    });
+    expect(counts[1]).toBe(counts[0]);
+    expect(counts[1]).toBeLessThanOrEqual(2 * 20 + 10);
+  });
+
+  it("walks past replaced versions and skips a head whose newer versions were replaced by an older one", () => {
+    const m = machine(join(workspace(), "p"));
+    const a1 = publish(m, T0, { date: "2026-01-01" });
+    const b = publish(m, T0 + 10, { date: "2026-01-02" });
+    publish(m, T0 + 20, { date: "2026-01-01" });
+    const a3 = publish(m, T0 + 30, { date: "2026-01-01" });
+    const c = publish(m, T0 + 5, { date: "2026-01-03" });
+    const listed = m.store.listReportSummaries({ projectId: m.projectId, limit: 2 });
+    if (listed.outcome !== "report_summaries") throw new Error("Expected summaries.");
+    expect(listed.summaries.map((summary) => summary.id)).toEqual([a3, b]);
+    const all = m.store.listReportSummaries({ projectId: m.projectId });
+    if (all.outcome !== "report_summaries") throw new Error("Expected summaries.");
+    expect(all.summaries.map((summary) => summary.id)).toEqual([a3, b, c]);
+    expect(all.summaries.map((summary) => summary.id)).not.toContain(a1);
+  });
+
+  it("walks the list's order on an index, without a sort", () => {
+    const m = machine(join(workspace(), "p"));
+    for (const filter of ["s.project_id = ?", "(s.project_id IS NULL OR p.status = 'tracked')"]) {
+      const plan = m.db
+        .prepare(
+          `EXPLAIN QUERY PLAN SELECT s.id FROM report_summaries s
+           JOIN report_synthesis_requests r ON r.id = s.request_id
+           LEFT JOIN projects p ON p.id = s.project_id
+           WHERE (s.project_id IS NULL OR p.status = 'tracked') AND ${filter}
+           ORDER BY s.created_at DESC, s.id DESC`,
+        )
+        .all(...(filter.includes("?") ? [m.projectId] : []))
+        .map((row) => String((row as { detail: string }).detail))
+        .join("\n");
+      expect(plan).not.toContain("TEMP B-TREE");
+    }
+  });
+});
+
+describe("retry is one transition (F4)", () => {
+  function failed(m: Machine): string {
+    clock(T0);
+    const requestId = createRequest(m);
+    m.db
+      .prepare("UPDATE report_synthesis_requests SET status = 'failed', failure_reason = 'x' WHERE id = ?")
+      .run(requestId);
+    return requestId;
+  }
+
+  it("retries a request once: a second retry returns the first retry and creates nothing", () => {
+    const m = machine(join(workspace(), "p"));
+    const requestId = failed(m);
+    const first = m.store.retryReportSynthesisRequest(requestId);
+    clock(T0 + 5);
+    const second = m.store.retryReportSynthesisRequest(requestId);
+    expect(first).toMatchObject({ outcome: "report_synthesis_request_retried", duplicate: false });
+    if (first.outcome !== "report_synthesis_request_retried") throw new Error("Expected a retry.");
+    expect(second).toMatchObject({
+      outcome: "report_synthesis_request_retried",
+      duplicate: true,
+      previousRequestId: requestId,
+      request: { id: first.request.id },
+    });
+    expect(
+      m.db.prepare("SELECT status, COUNT(*) AS n FROM report_synthesis_requests GROUP BY 1 ORDER BY 1").all(),
+    ).toEqual([
+      { status: "cancelled", n: 1 },
+      { status: "pending", n: 1 },
+    ]);
+    const retryOfRetry = m.store.retryReportSynthesisRequest(first.request.id);
+    expect(retryOfRetry).toMatchObject({ outcome: "report_synthesis_retry_rejected", status: "pending" });
+  });
+
+  it("lets one of two connections win a retry; the other gets that retry", () => {
+    const directory = workspace();
+    const root = join(directory, "p");
+    mkdirSync(root, { recursive: true });
+    const path = join(directory, "wi.sqlite");
+    const a = new WorkIntelligenceStore(path);
+    stores.push(a);
+    const project = a.addProject("Report fixture", root);
+    a.updateProject(project.id, { status: "tracked" });
+    const b = new WorkIntelligenceStore(path);
+    stores.push(b);
+    const am: Machine = { store: a, db: (a as unknown as { db: DatabaseSync }).db, projectId: project.id };
+    const requestId = failed(am);
+    let inner: ReturnType<WorkIntelligenceStore["retryReportSynthesisRequest"]> | undefined;
+    const exec = am.db.exec.bind(am.db);
+    const spy = vi.spyOn(am.db, "exec").mockImplementation((sql: string) => {
+      if (inner === undefined && /BEGIN IMMEDIATE/i.test(sql)) inner = b.retryReportSynthesisRequest(requestId);
+      return exec(sql);
+    });
+    let outer: ReturnType<WorkIntelligenceStore["retryReportSynthesisRequest"]>;
+    try {
+      outer = a.retryReportSynthesisRequest(requestId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(inner).toMatchObject({ outcome: "report_synthesis_request_retried", duplicate: false });
+    if (inner?.outcome !== "report_synthesis_request_retried") throw new Error("Expected a retry.");
+    expect(outer).toMatchObject({ duplicate: true, request: { id: inner.request.id } });
+    expect(am.db.prepare("SELECT COUNT(*) AS n FROM report_synthesis_requests WHERE status = 'pending'").get()).toEqual(
+      { n: 1 },
+    );
   });
 });

@@ -70,3 +70,37 @@ describe("report summary save REST boundary", () => {
     expect(await saved.json()).toMatchObject({ outcome: "report_summary_saved", duplicate: false });
   });
 });
+
+describe("report synthesis state REST boundary", () => {
+  it("reads the viewer's group by the zone it names and refuses an unknown zone", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wi-synthesis-state-api-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const server = createServer(createApiHandler(store));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    resources.push({ root, store, server });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture address");
+    const project = store.addProject("Fictional REST state project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const created = store.createReportSynthesisRequest({
+      period: "day",
+      date: "2026-09-10",
+      timeZone: "Europe/Paris",
+      projectId: project.id,
+    });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Missing request");
+    const read = (zone: string) =>
+      fetch(
+        `http://127.0.0.1:${address.port}/api/reports/synthesis-state?period=day&date=2026-09-10&projectId=${project.id}&timeZone=${encodeURIComponent(zone)}`,
+      );
+    const berlin = await read("Europe/Berlin");
+    expect(berlin.status).toBe(200);
+    expect(await berlin.json()).toMatchObject({
+      outcome: "report_synthesis_state",
+      calendarKey: created.request.calendarKey,
+      request: { id: created.request.id, timeZone: "Europe/Paris" },
+      otherSummaries: [],
+    });
+    expect((await read("Not/AZone")).status).toBe(400);
+  });
+});

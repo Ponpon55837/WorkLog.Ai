@@ -9,6 +9,7 @@ import type {
   ReportSynthesisScopeType,
   ReportSummaryQueryResult,
   ReportSynthesisRequestListQueryResult,
+  ReportSynthesisStateQueryResult,
   RetryReportSynthesisRequestResult,
 } from "@work-intelligence/core";
 import type { ReportRequest } from "./types";
@@ -29,6 +30,10 @@ export interface ReportsApi {
     },
     signal?: AbortSignal,
   ): Promise<ReportSynthesisRequestListQueryResult>;
+  getReportSynthesisState(
+    options: { period: WorkReportPeriod; date?: string; from?: string; to?: string; projectId?: string },
+    signal?: AbortSignal,
+  ): Promise<ReportSynthesisStateQueryResult>;
   listReportSummaries(
     options?: {
       period?: WorkReportPeriod;
@@ -102,6 +107,23 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           projectId: options.projectId,
           scopeType: options.scopeType,
           limit: options.limit,
+        }),
+        { signal },
+      );
+    },
+
+    getReportSynthesisState(
+      options: { period: WorkReportPeriod; date?: string; from?: string; to?: string; projectId?: string },
+      signal?: AbortSignal,
+    ): Promise<ReportSynthesisStateQueryResult> {
+      return client.request<ReportSynthesisStateQueryResult>(
+        appendQuery("/api/reports/synthesis-state", {
+          period: options.period,
+          date: options.date,
+          from: options.from,
+          to: options.to,
+          timeZone: viewerTimeZone(),
+          projectId: options.projectId,
         }),
         { signal },
       );

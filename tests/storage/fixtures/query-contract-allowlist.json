@@ -153,8 +153,8 @@
   },
   "packages/storage/src/report-synthesis-service.ts": {
     "selectStar": {
-      "count": 11,
-      "reason": "report request and summary rows by id or one page"
+      "count": 12,
+      "reason": "report request and summary rows by id, by idempotency key, the latest of one group (LIMIT 1) or one page"
     }
   },
   "packages/storage/src/schema-migrations.ts": {

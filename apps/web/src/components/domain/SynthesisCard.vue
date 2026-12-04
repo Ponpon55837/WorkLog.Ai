@@ -36,6 +36,7 @@ const {
   reportSynthesisSummary: summary,
   reportSynthesisOtherZoneSummary: otherZoneSummary,
   reportSynthesisForeignZone: foreignZone,
+  reportSynthesisCalendarKey: calendarKey,
   reportSynthesisHistory: history,
   reportSynthesisLoaded,
   reportSynthesisLoading,
@@ -106,13 +107,14 @@ function openSources(sessionIds: string[]): void {
   void openSessionDetail(sessionIds[0]);
 }
 
+/** A version of the viewer's group needs no zone; another calendar's version is named by its label. */
 function versionMeta(version: ReportSummary): string {
   const zone =
-    version.timeZone === undefined
+    version.calendarKey === undefined
       ? ` · ${t("reports.timeZoneNotRecorded")}`
-      : version.timeZone === viewerTimeZone()
+      : version.calendarKey === calendarKey.value
         ? ""
-        : ` · ${version.timeZone}`;
+        : ` · ${version.timeZone ?? ""}`;
   return `${formatRelative(version.createdAt)} · ${version.generatedByAgent}${zone}${version.isCurrent ? t("reports.currentVersion") : ""}`;
 }
 </script>

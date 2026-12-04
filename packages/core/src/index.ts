@@ -1456,6 +1456,11 @@ export interface ReportSynthesisRequest {
    * calendar, never this zone's rules. Absent when not recorded (a request from before stored calendars).
    */
   timeZone?: string;
+  /**
+   * The identity of the request's calendar: its group is (project, period, dates, calendarKey). Absent when not
+   * recorded. Compare it, never the zone label: two labels can name one calendar.
+   */
+  calendarKey?: string;
   status: ReportSynthesisStatus;
   requestedAt: string;
   startedAt?: string;
@@ -1496,9 +1501,40 @@ export interface ReportSummary {
    * period, dates, calendar) of its request, and at most one version of a group is current.
    */
   timeZone?: string;
+  /** The key of its request's calendar, the last column of its group; absent when not recorded. */
+  calendarKey?: string;
   /** No later version of the group replaces it, and it is the newest such version. */
   isCurrent: boolean;
 }
+
+export interface ReportSynthesisStateQuery {
+  period: WorkReportPeriod;
+  date?: string;
+  from?: string;
+  to?: string;
+  /** Absent: the all-projects scope. */
+  projectId?: string;
+  /** The viewer's zone, whose calendar over the dates names the viewer's group; the server's zone when absent. */
+  timeZone?: string;
+}
+
+/** What the report shows for one scope and dates, read for the viewer's group before any list limit. */
+export interface ReportSynthesisState {
+  outcome: "report_synthesis_state";
+  /** The key of the viewer's calendar over these dates: the viewer's group. */
+  calendarKey: string;
+  /** The current version of the viewer's group; when it has none, the current version of the not-recorded group. */
+  summary?: ReportSummary;
+  /**
+   * The open request of the viewer's group, else its latest request; when the group has no request, the latest
+   * request of the not-recorded group.
+   */
+  request?: ReportSynthesisRequest;
+  /** The current versions of every other group of these dates, newest first. */
+  otherSummaries: ReportSummary[];
+}
+
+export type ReportSynthesisStateQueryResult = ReportSynthesisState | SkippedReportResult | CalendarRangeIssue;
 
 export interface CreateReportSynthesisRequestInput {
   period: WorkReportPeriod;
@@ -1565,6 +1601,8 @@ export type ReportSynthesisRequestLookupResult =
 
 export interface ReportSynthesisRequestRetriedResult {
   outcome: "report_synthesis_request_retried";
+  /** True when the request had already been retried: `request` is that earlier retry, and nothing was created. */
+  duplicate: boolean;
   previousRequestId: string;
   request: ReportSynthesisRequest;
 }

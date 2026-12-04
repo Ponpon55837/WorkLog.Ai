@@ -1774,7 +1774,8 @@ const MIGRATIONS: SchemaMigration[] = [
     // copies its request's key. `is_current` becomes records of which version replaced which
     // (`report_summary_replacements`, `legacyReportReplacements` per group); the current version is read from the
     // records and the group index. Records have no foreign key and no trigger besides the data revision: they outlive
-    // the versions they name, and a delete rewrites nothing.
+    // the versions they name, and a delete rewrites nothing. The current-only list walks versions in the list's order
+    // on the project or the global (created_at, id) index and stops when its page is full.
     before: (db) => {
       db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN calendar_json TEXT;");
       const update = db.prepare(
@@ -1807,6 +1808,8 @@ const MIGRATIONS: SchemaMigration[] = [
       );
       CREATE INDEX idx_report_summary_replacements_group
         ON report_summary_replacements(project_id, period, range_from, range_to, calendar_key);
+      CREATE INDEX idx_report_summaries_project_created ON report_summaries(project_id, created_at DESC, id DESC);
+      CREATE INDEX idx_report_summaries_created ON report_summaries(created_at DESC, id DESC);
       ${projectDataRevisionTriggersSql(["report_summary_replacements"])}`,
     after: (db) => {
       const versions = db

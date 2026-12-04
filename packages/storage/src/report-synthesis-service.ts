@@ -32,6 +32,8 @@ import type {
   ReportSynthesisRequestListQueryResult,
   ReportSynthesisRequestLookupResult,
   ReportSynthesisRequestQuery,
+  ReportSynthesisStateQuery,
+  ReportSynthesisStateQueryResult,
   ReportSummaryIncompleteSource,
   RetryReportSynthesisRequestResult,
   SaveReportSummaryInput,
@@ -49,7 +51,14 @@ import { ReportSynthesisRequestRepository } from "./report-synthesis-request-rep
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactValue } from "./secret-redaction.js";
 import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
-import { REPORT_GROUP_COLUMNS, reportCalendarKey, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
+import {
+  REPORT_GROUP_COLUMNS,
+  reportCalendarKey,
+  reportGroupParameters,
+  reportGroupParametersSql,
+  reportGroupUnreplaced,
+  type ReportGroup,
+} from "./report-versions.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -183,6 +192,11 @@ function storedCalendar(row: ReportSynthesisRequestRow): StoredReportCalendar | 
   };
 }
 
+/** The idempotency key of the one retry of a request: a function of the retried request alone. */
+function retryIdempotencyKey(requestId: string): string {
+  return `retry:${requestId}`;
+}
+
 /** The group a request or a summary row belongs to. */
 function groupOf(row: Record<(typeof REPORT_GROUP_COLUMNS)[number], string | null>): ReportGroup {
   return Object.fromEntries(REPORT_GROUP_COLUMNS.map((column) => [column, row[column]])) as ReportGroup;
@@ -214,6 +228,14 @@ function addSynthesisRangeFilter(
   }
 }
 
+/** The list's order, `created_at DESC, id DESC`, as SQL compares text (UTF-8 bytes). */
+function compareNewestFirst(left: ReportSummaryRow, right: ReportSummaryRow): number {
+  return (
+    Buffer.compare(Buffer.from(right.created_at), Buffer.from(left.created_at)) ||
+    Buffer.compare(Buffer.from(right.id), Buffer.from(left.id))
+  );
+}
+
 function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthesisRequest {
   return {
     id: row.id,
@@ -224,6 +246,7 @@ function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthes
     period: row.period,
     range: { from: row.range_from, to: row.range_to },
     ...(row.time_zone ? { timeZone: row.time_zone } : {}),
+    ...(row.calendar_key ? { calendarKey: row.calendar_key } : {}),
     status: row.status,
     requestedAt: row.requested_at,
     ...(row.started_at ? { startedAt: row.started_at } : {}),
@@ -256,6 +279,7 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     promptVersion: row.prompt_version,
     createdAt: row.created_at,
     ...(row.time_zone ? { timeZone: row.time_zone } : {}),
+    ...(row.calendar_key ? { calendarKey: row.calendar_key } : {}),
     isCurrent,
   };
 }
@@ -280,6 +304,17 @@ export class ReportSynthesisService {
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
+  }
+
+  private readRequestByKey(idempotencyKey: string): ReportSynthesisRequestRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT r.*, p.name AS project_name
+         FROM report_synthesis_requests r
+         LEFT JOIN projects p ON p.id = r.project_id
+         WHERE r.idempotency_key = ?`,
+      )
+      .get(idempotencyKey) as ReportSynthesisRequestRow | undefined;
   }
 
   /**
@@ -353,6 +388,24 @@ export class ReportSynthesisService {
       to: existing.range_to,
     });
     return reportCalendarKey(serializeReportCalendar(instants)) === existing.calendar_key;
+  }
+
+  private readSummary(summaryId: string): ReportSummaryRow | undefined {
+    return this.db.prepare(`${SUMMARY_SELECT} WHERE s.id = ?`).get(summaryId) as ReportSummaryRow | undefined;
+  }
+
+  /** A group's open request (pending or processing), else its latest, by (requested_at, id). */
+  private latestRequestOf(group: ReportGroup): ReportSynthesisRequestRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT r.*, p.name AS project_name
+         FROM report_synthesis_requests r
+         LEFT JOIN projects p ON p.id = r.project_id
+         WHERE ${reportGroupParametersSql("r")}
+         ORDER BY r.status IN ('pending', 'processing') DESC, r.requested_at DESC, r.id DESC
+         LIMIT 1`,
+      )
+      .get(...reportGroupParameters(group)) as ReportSynthesisRequestRow | undefined;
   }
 
   /** The current version of each group, keyed by the group's columns. */
@@ -441,14 +494,7 @@ export class ReportSynthesisService {
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
     return runImmediateSqlTransaction(this.db, () => {
-      const existingRow = this.db
-        .prepare(
-          `SELECT r.*, p.name AS project_name
-           FROM report_synthesis_requests r
-           LEFT JOIN projects p ON p.id = r.project_id
-           WHERE r.idempotency_key = ?`,
-        )
-        .get(idempotencyKey) as ReportSynthesisRequestRow | undefined;
+      const existingRow = this.readRequestByKey(idempotencyKey);
       if (existingRow) {
         // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
         if (existingRow.project_id !== (project?.id ?? null) || !this.sameStatedRequest(existingRow, input, resolved)) {
@@ -534,6 +580,65 @@ export class ReportSynthesisService {
     return {
       outcome: "report_synthesis_requests",
       requests: rows.map(toReportSynthesisRequest),
+    };
+  }
+
+  /**
+   * What the report shows for one scope and dates: the viewer's group is the one whose calendar the viewer's zone gives
+   * these dates (the key create stores), and every read below seeks a group by its columns, so no list limit or zone
+   * label decides it. Not-recorded (calendar-less) versions and requests stand in when the viewer's group has none.
+   */
+  public getReportSynthesisState(query: ReportSynthesisStateQuery): ReportSynthesisStateQueryResult {
+    this.recoverStaleReportSynthesisRequests();
+    if (query.projectId) {
+      const decision = this.store.checkProjectById(query.projectId);
+      if (!decision.allowed || !decision.project) {
+        return {
+          outcome: "skipped",
+          projectId: query.projectId,
+          projectStatus: decision.projectStatus,
+          reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
+        };
+      }
+    }
+    const resolved = resolveSynthesisRange(query, readingZone(query.timeZone));
+    if (isCalendarRangeIssue(resolved)) return resolved;
+    const calendarKey = reportCalendarKey(serializeReportCalendar(resolved.instants));
+    const dates: Omit<ReportGroup, "calendar_key"> = {
+      project_id: query.projectId ?? null,
+      period: resolved.period,
+      range_from: resolved.range.from,
+      range_to: resolved.range.to,
+    };
+    const viewer: ReportGroup = { ...dates, calendar_key: calendarKey };
+    const legacy: ReportGroup = { ...dates, calendar_key: null };
+    const keys = (
+      this.db
+        .prepare(
+          `SELECT DISTINCT s.calendar_key FROM report_summaries s
+           WHERE s.project_id IS ? AND s.period = ? AND s.range_from = ? AND s.range_to = ?`,
+        )
+        .all(dates.project_id, dates.period, dates.range_from, dates.range_to) as Array<{ calendar_key: string | null }>
+    ).map((row) => row.calendar_key);
+    const heads = new Map<string | null, ReportSummaryRow>();
+    for (const key of keys) {
+      const head = reportGroupUnreplaced(this.db, { ...dates, calendar_key: key })[0];
+      const row = head === undefined ? undefined : this.readSummary(head);
+      if (row) heads.set(key, row);
+    }
+    const shownKey = heads.has(calendarKey) ? calendarKey : heads.has(null) ? null : undefined;
+    const shown = shownKey === undefined ? undefined : heads.get(shownKey);
+    const request = this.latestRequestOf(viewer) ?? this.latestRequestOf(legacy);
+    return {
+      outcome: "report_synthesis_state",
+      calendarKey,
+      ...(shown ? { summary: toReportSummary(shown, true) } : {}),
+      ...(request ? { request: toReportSynthesisRequest(request) } : {}),
+      otherSummaries: [...heads.entries()]
+        .filter(([key]) => key !== shownKey)
+        .map(([, row]) => row)
+        .sort((left, right) => compareNewestFirst(left, right))
+        .map((row) => toReportSummary(row, true)),
     };
   }
 
@@ -625,15 +730,31 @@ export class ReportSynthesisService {
     const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
     const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
     const nextId = randomUUID();
+    const retryKey = retryIdempotencyKey(row.id);
     return runImmediateSqlTransaction(this.db, (): RetryReportSynthesisRequestResult => {
+      // A request is retried once: the retry's key is a function of the retried request, so the transition below
+      // changes a row only while no retry of it exists, and the key's UNIQUE constraint backs that up.
       const superseded = this.db
         .prepare(
           `UPDATE report_synthesis_requests
            SET status = 'cancelled', failure_reason = ?
-           WHERE id = ? AND status IN ('failed', 'cancelled')`,
+           WHERE id = ? AND status IN ('failed', 'cancelled')
+             AND NOT EXISTS (SELECT 1 FROM report_synthesis_requests WHERE idempotency_key = ?)`,
         )
-        .run(`Superseded by retry request ${nextId}.`, row.id);
+        .run(`Superseded by retry request ${nextId}.`, row.id, retryKey);
       if (Number(superseded.changes) === 0) {
+        const earlier = this.readRequestByKey(retryKey);
+        if (
+          earlier &&
+          REPORT_GROUP_COLUMNS.every((column) => column === "calendar_key" || earlier[column] === row[column])
+        ) {
+          return {
+            outcome: "report_synthesis_request_retried",
+            duplicate: true,
+            previousRequestId: row.id,
+            request: toReportSynthesisRequest(earlier),
+          };
+        }
         const now = this.readRequest(row.id);
         return {
           outcome: "report_synthesis_retry_rejected",
@@ -644,7 +765,7 @@ export class ReportSynthesisService {
       }
       const nextRow = this.insertRequest({
         id: nextId,
-        idempotencyKey: `${row.idempotency_key}:retry:${nextId}`,
+        idempotencyKey: retryKey,
         projectId: row.project_id,
         period: row.period,
         range,
@@ -653,6 +774,7 @@ export class ReportSynthesisService {
       });
       return {
         outcome: "report_synthesis_request_retried",
+        duplicate: false,
         previousRequestId: row.id,
         request: toReportSynthesisRequest(nextRow),
       };
@@ -1115,25 +1237,34 @@ export class ReportSynthesisService {
     let current: Set<string>;
     let rows: ReportSummaryRow[];
     if (options.currentOnly !== false) {
-      // One head read per group the filter reaches, then the heads in the list's order.
-      const groups = this.db
+      // The heads in the list's order: walk the matching versions newest first and keep a version when it is the head
+      // of its group. A group's head is read once, when its newest matching version is reached; the walk stops when
+      // the page is full, so it reads the versions down to the last head listed, not every group the filter reaches.
+      const heads = new Map<string, string | undefined>();
+      current = new Set<string>();
+      const walk = this.db
         .prepare(
-          `SELECT DISTINCT ${REPORT_GROUP_COLUMNS.map((column) => `s.${column}`).join(", ")}
+          `SELECT s.id, ${REPORT_GROUP_COLUMNS.map((column) => `s.${column}`).join(", ")}
            FROM report_summaries s
            JOIN report_synthesis_requests r ON r.id = s.request_id
            LEFT JOIN projects p ON p.id = s.project_id
-           WHERE ${clauses.join(" AND ")}`,
+           WHERE ${clauses.join(" AND ")}
+           ORDER BY s.created_at DESC, s.id DESC`,
         )
-        .all(...parameters) as ReportGroup[];
-      current = new Set(groups.flatMap((group) => reportGroupUnreplaced(this.db, group).slice(0, 1)));
+        .iterate(...parameters) as IterableIterator<ReportGroup & { id: string }>;
+      for (const version of walk) {
+        const group = groupOf(version);
+        const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => group[column]));
+        if (!heads.has(key)) heads.set(key, reportGroupUnreplaced(this.db, group)[0]);
+        if (heads.get(key) !== version.id) continue;
+        current.add(version.id);
+        if (current.size === limit) break;
+      }
       rows = this.db
         .prepare(
-          `${SUMMARY_SELECT}
-           WHERE ${clauses.join(" AND ")} AND s.id IN (SELECT value FROM json_each(?))
-           ORDER BY s.created_at DESC, s.id DESC
-           LIMIT ?`,
+          `${SUMMARY_SELECT} WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.created_at DESC, s.id DESC`,
         )
-        .all(...parameters, JSON.stringify([...current]), limit) as ReportSummaryRow[];
+        .all(JSON.stringify([...current])) as ReportSummaryRow[];
     } else {
       rows = this.db
         .prepare(

@@ -5,6 +5,7 @@ import {
   reportQuerySchema,
   reportSynthesisContextQuerySchema,
   reportSynthesisRequestQuerySchema,
+  reportSynthesisStateQuerySchema,
   retryReportSynthesisRequestInputSchema,
   saveReportSummaryInputSchema,
 } from "@work-intelligence/schema";
@@ -84,6 +85,23 @@ export const reportRoutes: Route[] = [
       "Invalid report synthesis request query.",
       ({ url }) => ({ ...synthesisQuery(url), status: url.searchParams.get("status") ?? undefined }),
       ({ store }, data) => store.listReportSynthesisRequests(data),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/reports/synthesis-state",
+    handler: validatedRoute(
+      reportSynthesisStateQuerySchema,
+      "Invalid report synthesis state query.",
+      ({ url }) => ({
+        period: url.searchParams.get("period") ?? undefined,
+        date: url.searchParams.get("date") ?? undefined,
+        from: url.searchParams.get("from") ?? undefined,
+        to: url.searchParams.get("to") ?? undefined,
+        timeZone: textParam(url, "timeZone"),
+        projectId: textParam(url, "projectId"),
+      }),
+      ({ store }, data) => store.getReportSynthesisState(data),
     ),
   },
   {

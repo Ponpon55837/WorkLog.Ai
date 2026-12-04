@@ -84,6 +84,7 @@ const EXPECTED_ROUTES = [
   "GET /api/reports/summaries",
   "POST /api/reports/summaries",
   "DELETE /api/reports/summaries/:summaryId",
+  "GET /api/reports/synthesis-state",
   "GET /api/reports/synthesis-requests",
   "POST /api/reports/synthesis-requests",
   "GET /api/reports/synthesis-requests/:requestId",

@@ -9,6 +9,7 @@ import type {
   ReportQueryResult,
   ReportSummary,
   ReportSynthesisRequest,
+  ReportSynthesisState,
   SessionListResult,
   WorkReport,
   WorkReportPeriod,
@@ -19,7 +20,6 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { errorMessage, toDateInputValue } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
-import { viewerTimeZone } from "../utils/time-zone";
 import { emptyPageInfo } from "./sessions";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -156,11 +156,11 @@ export const useReportsStore = defineStore("reports", () => {
     enabled: computed(() => reportsActive.value && Boolean(baseReport.value)),
     query: async ({ signal }) => {
       const scope = synthesisScope();
-      const [requests, summaries] = await Promise.all([
-        useApi().client.listReportSynthesisRequests({ ...scope, limit: 10 }, signal),
+      const [state, summaries] = await Promise.all([
+        useApi().client.getReportSynthesisState(synthesisRequestScope(), signal),
         useApi().client.listReportSummaries({ ...scope, currentOnly: false }, signal),
       ]);
-      return { requests, summaries };
+      return { state, summaries };
     },
   });
 
@@ -241,50 +241,42 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSessionLoading = computed(
     () => reportSessionsQuery.isLoading.value || reportSessionsQuery.isPlaceholderData.value,
   );
-  const reportSynthesisRequest = computed<ReportSynthesisRequest | null>(() => {
+  /** The server's reading for the viewer's group (its calendar over these dates); the Web compares no zone label. */
+  const reportSynthesisState = computed<ReportSynthesisState | null>(() => {
     if (!report.value) return null;
-    const result = synthesisQuery.data.value?.requests;
-    if (result?.outcome !== "report_synthesis_requests") return null;
-    // The same dates in another zone are other days: only a request for the viewer's days is this report's. A request
-    // whose zone was not recorded (made before calendars were stored) is offered after them, for a retry.
-    const zone = viewerTimeZone();
-    return (
-      result.requests.find((request) => request.timeZone === zone) ??
-      result.requests.find((request) => request.timeZone === undefined) ??
-      null
-    );
+    const result = synthesisQuery.data.value?.state;
+    return result?.outcome === "report_synthesis_state" ? result : null;
   });
+  const reportSynthesisRequest = computed<ReportSynthesisRequest | null>(
+    () => reportSynthesisState.value?.request ?? null,
+  );
   const reportSynthesisHistory = computed<ReportSummary[]>(() => {
     if (!report.value) return [];
     const result = synthesisQuery.data.value?.summaries;
     return result?.outcome === "report_summaries" ? result.summaries : [];
   });
-  /**
-   * Shown by default only when written for the viewer's days, or when its zone was not recorded (a version from before
-   * calendars were stored); a version of another zone is shown when picked.
-   */
+  /** The key of the viewer's calendar over these dates: a version with this key is of the viewer's group. */
+  const reportSynthesisCalendarKey = computed(() => reportSynthesisState.value?.calendarKey ?? "");
+  /** A picked version, else the server's current version of the viewer's group (or of the not-recorded group). */
   const reportSynthesisSummary = computed<ReportSummary | null>(() => {
-    const summaries = reportSynthesisHistory.value;
-    const zone = viewerTimeZone();
-    const ofViewer = [
-      ...summaries.filter((summary) => summary.timeZone === zone),
-      ...summaries.filter((summary) => summary.timeZone === undefined),
-    ];
-    return (
-      summaries.find((summary) => summary.id === selectedSummaryId.value) ??
-      ofViewer.find((summary) => summary.isCurrent) ??
-      ofViewer[0] ??
-      null
-    );
+    const state = reportSynthesisState.value;
+    const picked = selectedSummaryId.value;
+    if (picked) {
+      const known = [...reportSynthesisHistory.value, ...(state?.otherSummaries ?? [])];
+      const found = known.find((summary) => summary.id === picked);
+      if (found) return found;
+    }
+    return state?.summary ?? null;
   });
-  /** The current summary of these dates written for another zone, offered when none was written for the viewer's. */
+  /** The current version of another calendar's group, offered when the viewer's group has none. */
   const reportSynthesisOtherZoneSummary = computed<ReportSummary | null>(() =>
-    reportSynthesisSummary.value ? null : (reportSynthesisHistory.value.find((summary) => summary.isCurrent) ?? null),
+    reportSynthesisSummary.value ? null : (reportSynthesisState.value?.otherSummaries[0] ?? null),
   );
-  /** The zone the shown summary was written for, when it is not the viewer's; empty otherwise. */
+  /** The zone label of the shown version when it belongs to another calendar's group; empty otherwise. */
   const reportSynthesisForeignZone = computed(() => {
     const summary = reportSynthesisSummary.value;
-    return summary?.timeZone !== undefined && summary.timeZone !== viewerTimeZone() ? summary.timeZone : "";
+    if (summary?.calendarKey === undefined || summary.calendarKey === reportSynthesisCalendarKey.value) return "";
+    return summary.timeZone ?? "";
   });
   const reportSynthesisLoaded = computed(() => synthesisQuery.data.value !== undefined);
   const reportSynthesisLoading = computed(() => reportSynthesisLoadingState.value || synthesisQuery.isLoading.value);
@@ -295,8 +287,8 @@ export const useReportsStore = defineStore("reports", () => {
     }
     if (synthesisQuery.error.value)
       return errorMessage(synthesisQuery.error.value, t("reports.couldNotLoadTheReportSynthesisStatus"));
-    const requests = synthesisQuery.data.value?.requests;
-    if (requests?.outcome === "skipped") return requests.reason;
+    const state = synthesisQuery.data.value?.state;
+    if (state?.outcome === "skipped" || state?.outcome === "invalid_range") return state.reason;
     const summaries = synthesisQuery.data.value?.summaries;
     return summaries?.outcome === "skipped" ? summaries.reason : "";
   });
@@ -583,6 +575,7 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisSummary,
     reportSynthesisOtherZoneSummary,
     reportSynthesisForeignZone,
+    reportSynthesisCalendarKey,
     reportSynthesisHistory,
     reportSynthesisLoaded,
     reportSynthesisLoading,
