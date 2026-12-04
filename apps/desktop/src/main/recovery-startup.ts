@@ -60,12 +60,15 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     let dbIdentity: DatabaseIdentityRecord | null = null;
     let dbSchemaVersion: number | null = null;
     let upgradeTargetInSettings: boolean | undefined;
-    if (settings !== null && needsDatabase(record)) {
+    // The file an upgrade ran on is the one its run recorded (S-2): for a database switch, not the settings' database;
+    // for a first run cut off before its settings were written, the database it staged (B32 round 4, S-a). The run is
+    // revoked and that file read whether or not settings exist.
+    const run = awaitsUpgradeEnding(record) ? record.upgradeRun : null;
+    const path =
+      run?.databasePath ?? (settings !== null && needsDatabase(record) ? settings.desired.databasePath : undefined);
+    if (path !== undefined) {
       await options.prepareRuntime();
-      // The file an upgrade ran on is the one its run recorded (S-2): for a database switch, not the settings' database.
-      const run = awaitsUpgradeEnding(record) ? record.upgradeRun : null;
-      const path = run?.databasePath ?? settings.desired.databasePath;
-      if (run) upgradeTargetInSettings = samePath(run.databasePath, settings.desired.databasePath);
+      if (run && settings !== null) upgradeTargetInSettings = samePath(run.databasePath, settings.desired.databasePath);
       // The read-only child opens the file without writing; `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
       const read = async (previewOptions: { quickCheck?: boolean; settled?: boolean }) => {
         const preview = await supervisor.preview(path, previewOptions);
