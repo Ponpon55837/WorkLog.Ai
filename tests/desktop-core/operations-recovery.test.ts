@@ -3,6 +3,7 @@ import {
   OperationJournal,
   InMemoryOperationJournalStore,
   ORPHAN_UPGRADE_WAIT_MS,
+  awaitsUpgradeEnding,
   recover,
   settledSchemaVersion,
   type NewOperationInput,
@@ -364,6 +365,13 @@ describe("settledSchemaVersion (M-1)", () => {
       },
     };
   }
+
+  it("is asked only for the start step of an upgrade that recorded the version it found", async () => {
+    expect(awaitsUpgradeEnding(await upgrading(4242))).toBe(true);
+    expect(awaitsUpgradeEnding({ ...(await upgrading(4242)), schemaVersionAtStart: null })).toBe(false);
+    expect(awaitsUpgradeEnding({ ...(await upgrading(4242)), phase: "MANAGED" })).toBe(false);
+    expect(awaitsUpgradeEnding(await recordAt("STARTING"))).toBe(false);
+  });
 
   it("records the child's pid with the version it found", async () => {
     expect(await upgrading(4242)).toMatchObject({ schemaVersionAtStart: 46, childPid: 4242, migrationStarted: true });
