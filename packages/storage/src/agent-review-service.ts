@@ -491,7 +491,7 @@ export class AgentReviewService {
       )
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
-    for (const { row } of this.knowledgeInDoubt()) {
+    for (const { row } of this.knowledgeInDoubt().rows) {
       knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
     }
     return {
@@ -816,7 +816,10 @@ export class AgentReviewService {
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason: "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。",
+          reason:
+            snapshot.omitted > 0
+              ? `這個專案目前沒有能放進快照的項目；另有 ${snapshot.omitted} 筆 Knowledge 的過期比對超過預算沒有算出來，無法判斷是否需要複查。`
+              : "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。",
         };
       }
       const id = randomUUID();
@@ -868,7 +871,7 @@ export class AgentReviewService {
          WHERE ${candidateFilter} ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
       )
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
-    const knowledge = this.knowledgeInDoubt(projectId);
+    const { rows: knowledge, unchecked } = this.knowledgeInDoubt(projectId);
     const items = [
       ...decisions.map((row) => ({
         kind: "decision" as const,
@@ -889,12 +892,13 @@ export class AgentReviewService {
         fingerprint: knowledgeFingerprint(trusted.row, trusted.sessionCount),
       })),
     ];
-    return { items, omitted: decisionTotal + candidateTotal + knowledge.length - items.length };
+    // Knowledge whose staleness could not be computed may be in doubt too: it is left out of the snapshot, so it counts.
+    return { items, omitted: decisionTotal + candidateTotal + knowledge.length + unchecked - items.length };
   }
 
-  private knowledgeInDoubt(projectId?: string): KnowledgeInDoubt[] {
-    const { items } = this.dependencies.knowledgeInDoubt(projectId);
-    if (items.length === 0) return [];
+  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeInDoubt[]; unchecked: number } {
+    const { items, unchecked } = this.dependencies.knowledgeInDoubt(projectId);
+    if (items.length === 0) return { rows: [], unchecked };
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
@@ -903,7 +907,7 @@ export class AgentReviewService {
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(JSON.stringify([...sessionCounts.keys()])) as KnowledgeRow[];
-    return rows.map((row) => ({ row, sessionCount: sessionCounts.get(row.id)! }));
+    return { rows: rows.map((row) => ({ row, sessionCount: sessionCounts.get(row.id)! })), unchecked };
   }
 
   private trusted(rows: readonly KnowledgeRow[]): TrustedKnowledge[] {

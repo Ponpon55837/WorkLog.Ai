@@ -135,6 +135,10 @@ MCP 清單 regression test（`tests/mcp/tools-list-budget.test.ts`）以 MCP SDK
 - 來源核對壓力情境（20 個已引用 Session 全部更正）另有測試：無 task 15,638、有 task 9,517 字元，同樣守住上限並保留核對旗標。
 - 檢索品質門檻獨立執行，避免靠移除正確結果縮小回應。
 
+完整度（#659）：`tests/storage/completeness-agreement.test.ts` 對每個會截斷的視窗各讀「剛好到上限」與「多一筆」兩次，確認 `windowCut` 找到的截斷與上限一致，被取代的舊旗標（`appliesToScanTruncated`、`truncated`）不再出現；上限太大或太慢、不適合在這裡建資料的視窗，指向另一個以視窗 ID 命名它的測試檔。`tests/mcp/completeness-contract.test.ts` 確認 MCP 的讀取與 finalize 回條都不帶 `state: "complete"`、`not_found` 帶 `idRule`、`work-intelligence://agent/completeness` 涵蓋 `WINDOW_REGISTRY` 中訊號為 `completeness` 的每個視窗且不超過 3,000 字元，並禁止 operation 說明重新加回已集中到索引的完整度句子。`tests/storage/window-registry.test.ts` 的 `MAX_SILENT_WINDOWS` 為 0。
+
+Agent 固定閱讀量（`tests/mcp/agent-reading-budget.test.ts`：instructions、tools/list、核心 skill、操作索引、`work_get_context` 與 `work_finalize_session` 契約）的上限是量測值無條件進位到百位；量測值比上限少 100 以上時測試失敗，要求一起調低。#659 之後為 32,366（上限 32,400，之前 32,794）。
+
 ## MCP runtime 更新偵測
 
 `tests/shared/mcp-runtime.test.ts` 與 `tests/mcp/server.test.ts` 以暫存 runtime installation 模擬 MCP dist、workspace dependency dist 在連線啟動後更新，並檢查 incomplete build、缺少 dist、多個 heartbeat、過期／損毀 lease、正常退出只清自己的 lease，以及 build finalizer 注入 fingerprint 後再讀取 identity 一致。`tests/server/doctor.test.ts` 與 `tests/server/server.test.ts` 以暫存 repository、HOME、Codex／Claude config roots 和 lease 驗證 Doctor/API 共用唯讀 Agent 診斷；涵蓋 registered／missing／unknown、skill hash drift、malformed JSON、malformed Codex TOML（MCP 表內外與 EOF comment）及不可讀 hook 設定，並比對設定檔檢查前後位元組相同。兩者的「無法確認 lease 目錄」案例把 registry 目錄換成同名空檔案、結束時還原，不依賴權限位元，所以 Windows 與以 root 執行的環境也會跑到。`tests/server/user-service.test.ts` 只在 OS 暫存目錄比對 macOS、Windows、Linux 服務設定內容，使用假服務管理器確認先預覽再確認、取消時沒有寫入、移除時保留資料與未支援平台不執行服務命令；CI 不安裝或操作實際服務。E2E 以隔離 Agent home 驗證系統狀態頁（含服務狀態）、重新整理、首次使用四步與零 API 寫入。這些測試不讀寫實際資料庫或 Agent 設定。

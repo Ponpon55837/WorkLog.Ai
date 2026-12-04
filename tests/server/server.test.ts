@@ -1954,7 +1954,6 @@ describe("Work Intelligence REST API", () => {
       timeZone: "UTC",
       sessions: [{ title: "Timeline fixture" }],
       completeness: { state: "partial" },
-      truncated: true,
       totals: {
         days: [
           { date: "2026-09-03", sessions: 1, failed: 1 },
@@ -1964,7 +1963,11 @@ describe("Work Intelligence REST API", () => {
     });
     const cursor = encodeURIComponent(first.body.completeness.nextCursor ?? "");
     const second = await requestJson(baseUrl, `/api/insights/timeline?${range}&limit=1&cursor=${cursor}`);
-    expect(second.body).toMatchObject({ sessions: [{ title: "Earlier timeline fixture" }], truncated: false });
+    expect(second.body).toMatchObject({
+      sessions: [{ title: "Earlier timeline fixture" }],
+      completeness: { state: "complete" },
+    });
+    expect(first.body).not.toHaveProperty("truncated");
     expect(second.body).not.toHaveProperty("totals");
     const otherRange = await requestJson(
       baseUrl,

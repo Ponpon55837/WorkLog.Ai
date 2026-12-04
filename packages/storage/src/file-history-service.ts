@@ -237,7 +237,6 @@ export class FileHistoryService {
       files: histories.map((history) => this.entry(history, level, texts, pending, scope)),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
-      ...(knowledge.scan.state === "partial" ? { appliesToScanTruncated: true as const } : {}),
       completeness: combineCompleteness(COMPLETE, [knowledge.scan]),
       readWith: "work_get_session",
       readArguments: { view: "handoff" },

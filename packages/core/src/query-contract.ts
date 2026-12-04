@@ -58,6 +58,14 @@ function windowsOf(value: Completeness | ScanCompleteness): UnresumableWindow[] 
   return [value.unresumable, ...(value.alsoUnresumable ?? [])];
 }
 
+/** The cut of one window in this completeness, or undefined when that window did not cut the read. */
+export function windowCut(
+  value: Completeness | ScanCompleteness | undefined,
+  window: WindowId,
+): UnresumableWindow | undefined {
+  return value === undefined ? undefined : windowsOf(value).find((cut) => cut.window === window);
+}
+
 /** The page's own completeness plus every scan window hit on the way; at most one cursor exists, so this never throws. */
 export function combineCompleteness(paged: Completeness, scans: readonly ScanCompleteness[]): Completeness {
   if (paged.state === "pending") return paged;

@@ -133,12 +133,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
     limit: 2000,
     also: [{ constant: "WEIGHTED_PATH_LIMIT", limit: 100 }],
-    signal: "none",
+    signal: "completeness",
     resumable: false,
     removedIn: 2,
     markerIn: 1,
     reason:
-      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped without a flag.",
+      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped; one extra row is read and the cut is merged into the context's `completeness`.",
   },
   {
     id: "search.continuation",

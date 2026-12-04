@@ -15,7 +15,6 @@ function timeline(overrides: Partial<Extract<TimelineResult, { outcome: "timelin
     knowledgeEvents: [],
     links: [],
     completeness: { state: "complete" },
-    truncated: false,
     ...overrides,
   };
 }
@@ -36,7 +35,6 @@ describe("session day insights", () => {
       // A page of one row: the totals still cover the whole range.
       sessions: [{ id: "a", projectId: "p", title: "A", completedAt: at(10, 8, 9), verificationStatus: "passed" }],
       completeness: { state: "partial", reason: "page_limit", nextCursor: "next" },
-      truncated: true,
       totals: {
         days: [
           { date: "2030-10-07", sessions: 1, passed: 0, failed: 0, partial: 0 },

@@ -358,10 +358,10 @@ describe("stored appliesTo above the write-time limits", () => {
     });
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [],
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "src/a.ts zzyzx" })).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
   });
 
@@ -403,7 +403,7 @@ describe("stored appliesTo above the write-time limits", () => {
     });
     expect(destination.getFileHistory({ projectRoot: imported.rootPath, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [{ id: recorded.knowledge.id }],
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
   });
 
@@ -451,7 +451,7 @@ describe("stored appliesTo above the write-time limits", () => {
     });
     expect(destination.getFileHistory({ projectRoot: imported.rootPath, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [],
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
     const budget = createAppliesToBudget();
     expect(appliesToEntries(JSON.stringify(atBound), [], budget)).toEqual([]);

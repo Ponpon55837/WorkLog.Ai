@@ -43,7 +43,7 @@ import {
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { rangeClauses } from "./query/calendar-range.js";
-import { windowHit } from "./query/scan-window.js";
+import { windowHit, windowScan } from "./query/scan-window.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -269,8 +269,7 @@ export interface RecallComputation {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
-  /** Set when the appliesTo scan was cut, by its window or its match budget; `completeness` then says how. */
-  appliesToScanTruncated?: true;
+  /** Partial when the appliesTo scan (window or match budget) or the path comparison left records unread. */
   completeness: Completeness;
 }
 
@@ -294,8 +293,7 @@ export interface KnowledgeRanking {
   hits: KnowledgeRankHit[];
   termHits: RecallTermHits[];
   termHitsTruncated?: true;
-  appliesToScanTruncated?: true;
-  /** Partial when the appliesTo scan or the path comparison skipped records; agrees with `appliesToScanTruncated`. */
+  /** Partial when the appliesTo scan or the path comparison skipped records. */
   completeness: Completeness;
   queryTruncated?: true;
 }
@@ -471,7 +469,7 @@ export class SearchRepository {
   public recall(options: RecallOptions): RecallComputation {
     this.syncIndexForRead();
     const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(options);
-    const appliesToScanTruncated = appliesToScan.state === "partial";
+    const appliesToScanCut = appliesToScan.state === "partial";
     const excerptTerms = terms
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
@@ -504,15 +502,14 @@ export class SearchRepository {
       knowledgeConfidence,
       ...(termHits.some((entry) => entry.count === 0) ? { termHits } : {}),
       ...(termsTruncated ? { termHitsTruncated: true as const } : {}),
-      ...(pathScanSkipped > 0 || appliesToScanTruncated
+      ...(pathScanSkipped > 0 || appliesToScanCut
         ? {
             warnings: [
               ...(pathScanSkipped > 0 ? [PATH_SCAN_TRUNCATED_WARNING] : []),
-              ...(appliesToScanTruncated ? [appliesToWarning(appliesToScan)] : []),
+              ...(appliesToScanCut ? [appliesToWarning(appliesToScan)] : []),
             ],
           }
         : {}),
-      ...(appliesToScanTruncated ? { appliesToScanTruncated: true as const } : {}),
       completeness: scanCompleteness(appliesToScan, pathScanSkipped),
     };
   }
@@ -561,7 +558,6 @@ export class SearchRepository {
           matchedTerms: terms.filter((_, index) => doc.terms.has(index)).slice(0, MAX_MATCHED_TERMS),
           ...(doc.matchedPaths.size > 0 ? { matchedPaths: [...doc.matchedPaths].slice(0, MAX_MATCHED_PATHS) } : {}),
         })),
-      ...(appliesToScan.state === "partial" || pathScanSkipped > 0 ? { appliesToScanTruncated: true as const } : {}),
       completeness: scanCompleteness(appliesToScan, pathScanSkipped),
       ...(queryTruncated ? { queryTruncated: true as const } : {}),
     };
@@ -637,14 +633,15 @@ export class SearchRepository {
     return { chunks, fts, paths, dirty };
   }
 
+  /** Ranked Knowledge for weighted paths, with the scans behind the ranking (appliesTo window, newest path references). */
   public knowledgeForWeightedPaths(
     weights: ReadonlyMap<string, number>,
     projectId: string,
     count: number,
     matched?: Set<string>,
-    scan?: AppliesToScanWindow,
-  ): WeightedPathKnowledge[] {
-    if (weights.size === 0 || count <= 0) return [];
+  ): { items: WeightedPathKnowledge[]; scans: ScanCompleteness[] } {
+    const none = { items: [], scans: [] };
+    if (weights.size === 0 || count <= 0) return none;
     const contexts = this.pathContexts(projectId);
     const merged = new Map<string, { weight: number; sources: string[] }>();
     for (const [path, weight] of weights) {
@@ -659,7 +656,7 @@ export class SearchRepository {
       .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || (leftPath < rightPath ? -1 : 1))
       .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
-    if (files.length === 0) return [];
+    if (files.length === 0) return none;
 
     const scored = new Map<string, { score: number; best: number; matchedPath: string; files: Set<string> }>();
     const add = (id: string, contribution: number, file: string): void => {
@@ -692,7 +689,8 @@ export class SearchRepository {
     const budget = createAppliesToBudget();
     const index = new AppliesToFileIndex(files.map(([file]) => file));
     const strengths = new Float64Array(files.length);
-    for (const row of (scan ?? new AppliesToScanWindow()).rows(rows)) {
+    const scan = new AppliesToScanWindow();
+    for (const row of scan.rows(rows)) {
       const rowContexts = [{ name: row.name, rootPath: row.root_path }];
       const entries = appliesToEntries(row.applies_to_json, rowContexts, budget).map(
         (pattern) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const,
@@ -734,10 +732,15 @@ export class SearchRepository {
       .all(
         JSON.stringify([...filesByBasename.keys()]),
         ...referenceScope.parameters,
-        WEIGHTED_REFERENCE_ROW_LIMIT,
+        WEIGHTED_REFERENCE_ROW_LIMIT + 1,
       ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
+    // The row past the window only tells that older references were left unread.
+    const scans = [
+      scan.completeness(budget),
+      windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
+    ];
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
-    for (const row of references) {
+    for (const row of references.slice(0, WEIGHTED_REFERENCE_ROW_LIMIT)) {
       for (const [file, weight] of filesByBasename.get(pathBasename(row.path)) ?? []) {
         const contribution = weight * pathMatchStrength(row.path, file) * row.weight;
         const key = `${row.doc_id}\u0000${file}`;
@@ -752,10 +755,10 @@ export class SearchRepository {
     const winners = [...scored]
       .sort(([leftId, left], [rightId, right]) => right.score - left.score || (leftId < rightId ? -1 : 1))
       .slice(0, count);
-    if (winners.length === 0) return [];
+    if (winners.length === 0) return { items: [], scans };
     const titles = this.knowledgeTitles(winners.map(([id]) => id));
     const original = (file: string): string => merged.get(file)?.sources[0] ?? file;
-    return winners.flatMap(([id, entry]) => {
+    const items = winners.flatMap(([id, entry]) => {
       const title = titles.get(id);
       return title === undefined
         ? []
@@ -769,6 +772,7 @@ export class SearchRepository {
             },
           ];
     });
+    return { items, scans };
   }
 
   private knowledgeTitles(ids: string[]): Map<string, string> {

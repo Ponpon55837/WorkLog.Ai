@@ -133,15 +133,20 @@ describe("MCP retrieval trust fields", () => {
     expect(unnamed.hits[0]).not.toHaveProperty("matchedIn");
   });
 
-  it("passes appliesToScanTruncated, termHits and termHitsTruncated through a scoped work_search_knowledge", async () => {
+  it("passes a partial completeness, termHits and termHitsTruncated through a scoped work_search_knowledge", async () => {
     const { client, store, root } = await connect();
+    const CUT = {
+      state: "partial" as const,
+      reason: "scan_window" as const,
+      unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
+    };
     const real = store.searchKnowledgeForAgent.bind(store);
     vi.spyOn(store, "searchKnowledgeForAgent").mockImplementation((input) => {
       const result = real(input);
       if (result.outcome !== "knowledge") return result;
       return {
         ...result,
-        appliesToScanTruncated: true,
+        completeness: CUT,
         termHits: [{ term: "zzyzx", count: 0 }],
         termHitsTruncated: true,
       };
@@ -149,12 +154,12 @@ describe("MCP retrieval trust fields", () => {
 
     const scoped = await read(client, "work_search_knowledge", { projectRoot: root, q: "zzyzx" });
     expect(scoped).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: CUT,
       termHits: [{ term: "zzyzx", count: 0 }],
       termHitsTruncated: true,
     });
     const unscoped = await read(client, "work_search_knowledge", { q: "zzyzx" });
-    expect(unscoped).toMatchObject({ appliesToScanTruncated: true, termHitsTruncated: true });
+    expect(unscoped).toMatchObject({ completeness: CUT, termHitsTruncated: true });
   });
 
   it("passes termHits for a zero-hit scoped Knowledge search and says no record contains the words", async () => {

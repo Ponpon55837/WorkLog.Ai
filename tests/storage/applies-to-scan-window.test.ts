@@ -26,12 +26,12 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
     const found = result.hits.some((hit) => hit.id === "rk-0");
     if (cut) {
       expect(result.completeness).toEqual(CUT);
-      expect(result.appliesToScanTruncated).toBe(true);
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
       expect(result.warnings?.join(" ")).toContain("newest 2,000");
       expect(found).toBe(false);
     } else {
       expect(result.completeness).toEqual({ state: "complete" });
-      expect(result.appliesToScanTruncated).toBeUndefined();
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
       expect(found).toBe(true);
     }
     // A "none" answer over a cut scan always carries the marker.
@@ -47,11 +47,11 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
     if (context.outcome !== "context") throw new Error("Expected context");
     if (cut) {
       expect(context.completeness).toEqual(CUT);
-      expect(context.relevant?.appliesToScanTruncated).toBe(true);
+      expect(context.relevant).not.toHaveProperty("appliesToScanTruncated");
     } else {
       // Storage always says; MCP leaves a complete one out (D3).
       expect(context.completeness).toEqual({ state: "complete" });
-      expect(context.relevant?.appliesToScanTruncated).toBeUndefined();
+      expect(context.relevant).not.toHaveProperty("appliesToScanTruncated");
       expect(JSON.stringify(context)).toContain("rk-0");
     }
   });
@@ -66,10 +66,10 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
     expect(result.match).not.toBe("strict");
     if (cut) {
       expect(result.completeness).toEqual(CUT);
-      expect(result.appliesToScanTruncated).toBe(true);
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
     } else {
       expect(result.completeness).toEqual({ state: "complete" });
-      expect(result.appliesToScanTruncated).toBeUndefined();
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
       expect(result.relaxedMatches?.some((match) => match.id === "rk-0")).toBe(true);
     }
   });
@@ -84,11 +84,11 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
     const found = result.knowledge.some((item) => item.id === "rk-0");
     if (cut) {
       expect(result.completeness).toEqual(CUT);
-      expect(result.appliesToScanTruncated).toBe(true);
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
       expect(found).toBe(false);
     } else {
       expect(result.completeness).toEqual({ state: "complete" });
-      expect(result.appliesToScanTruncated).toBeUndefined();
+      expect(result).not.toHaveProperty("appliesToScanTruncated");
       expect(found).toBe(true);
     }
   });

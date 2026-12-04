@@ -95,7 +95,8 @@ describe("timeline", () => {
         ["New hive rule", "created"],
       ]),
     );
-    expect(result.truncated).toBe(false);
+    expect(result.completeness).toEqual({ state: "complete" });
+    expect(result).not.toHaveProperty("truncated");
   });
 
   it("defaults to the last 30 days and skips projects that are not tracked", () => {

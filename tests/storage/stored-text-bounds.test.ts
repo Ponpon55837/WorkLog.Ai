@@ -463,7 +463,7 @@ describe("stored appliesTo above the load bound", () => {
     db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(huge, id);
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({
       knowledge: [],
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
     expect(
@@ -476,7 +476,7 @@ describe("stored appliesTo above the load bound", () => {
       }),
     ).toEqual({ hints: [], truncated: true });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "unrelated src/lease.ts" })).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
   });
 });

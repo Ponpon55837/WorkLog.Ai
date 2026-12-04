@@ -18,10 +18,12 @@ import type {
   ResolveOutstandingItemsResult,
   OutstandingItemStatus,
   PolicyDecision,
+  ScanCompleteness,
   UpdateOutstandingItemStatusResult,
 } from "@work-intelligence/core";
 import {
   CALENDAR_RANGE_RULES,
+  COMPLETE,
   isCalendarRangeIssue,
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
   OUTSTANDING_ITEM_STATUSES,
@@ -49,6 +51,7 @@ import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeyset } from "./query/keyset.js";
 import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { windowHit, windowScan } from "./query/scan-window.js";
 
 export interface OutstandingItemFocus {
   projectId?: string;
@@ -118,6 +121,7 @@ const RELATED_PENDING_LIMIT = 5;
 const MAX_LEADING_DUPLICATES = 3;
 /** About 45 times the largest real project's pending items. */
 const RELATED_PENDING_CANDIDATE_LIMIT = 2_000;
+const RELATED_PENDING_WINDOW_ID = "outstanding.relatedPending";
 
 /** Web edits record the Session as actor but are a person's decision, so only source = 'agent' counts as the Session. A nextSteps removal by the source Session is always not_needed; its own later completion is a resolve like any other Session's. */
 const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
@@ -364,10 +368,14 @@ export class OutstandingItemService {
     );
   }
 
-  public relatedPending(input: OutstandingItemFocus): { items: RelatedPendingItem[]; total: number; truncated?: true } {
+  public relatedPending(input: OutstandingItemFocus): {
+    items: RelatedPendingItem[];
+    total: number;
+    completeness: ScanCompleteness;
+  } {
     if (input.projectId) {
       const policy = this.dependencies.checkProjectById(input.projectId);
-      if (!policy.allowed || !policy.project) return { items: [], total: 0 };
+      if (!policy.allowed || !policy.project) return { items: [], total: 0, completeness: COMPLETE };
     }
     const terms = [...new Set(parseQueryWords((input.task ?? "").slice(0, 2_000)).flatMap((word) => word.terms))].slice(
       0,
@@ -395,7 +403,7 @@ export class OutstandingItemService {
       identifiers.size === 0 &&
       !nextStepSpans.some((spans) => spans.length)
     )
-      return { items: [], total: 0 };
+      return { items: [], total: 0, completeness: COMPLETE };
     const candidates = this.db
       .prepare(
         `${baseSelect(
@@ -443,7 +451,10 @@ export class OutstandingItemService {
       { terms, paths, sources },
       RELATED_PENDING_UNIT_LIMIT,
     );
-    const truncated = overLimit || exhausted || overBound;
+    const completeness =
+      exhausted || overBound
+        ? windowHit(RELATED_PENDING_WINDOW_ID, read.length, RELATED_PENDING_CANDIDATE_LIMIT, "work_budget")
+        : windowScan(RELATED_PENDING_WINDOW_ID, candidates.length, RELATED_PENDING_CANDIDATE_LIMIT);
     const rankedIds = new Set(ranked.map((row) => row.id));
     const possiblyDone = new Set(read.filter((row) => sharesIdentifier(row.text, identifiers)).map((row) => row.id));
     const possibleDuplicateOf = new Map<string, number>();
@@ -473,7 +484,7 @@ export class OutstandingItemService {
         ...(possibleDuplicateOf.has(row.id) ? { possibleDuplicateOf: possibleDuplicateOf.get(row.id) } : {}),
       })),
       total: ordered.length,
-      ...(truncated ? { truncated: true as const } : {}),
+      completeness,
     };
   }
 

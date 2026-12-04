@@ -12,6 +12,7 @@ import type {
   OverturnAgentReviewResult,
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
+import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
@@ -19,6 +20,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  setStalenessUnitLimits(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
@@ -201,6 +203,32 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     ]);
     expect(fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" })).toMatchObject({
       outcome: "agent_review_not_needed",
+    });
+  });
+
+  it("counts Knowledge whose staleness was not computed as left out of the snapshot, never as nothing to review", () => {
+    const fixture = setup();
+    for (const key of ["first", "second", "third"]) staleKnowledge(fixture, key);
+    setStalenessUnitLimits({ history: 1 });
+    const empty = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
+    expect(empty).toMatchObject({ outcome: "agent_review_not_needed" });
+    expect(empty.outcome === "agent_review_not_needed" ? empty.reason : "").toContain("3 筆 Knowledge");
+
+    fixture.finalize("decided", [], {
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: "Fictional autonomous choice.", origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    fixture.tick();
+    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-2" });
+    expect(opened).toMatchObject({
+      outcome: "agent_review_request",
+      request: { itemCount: 1, decisionCount: 1, knowledgeCount: 0, omittedCount: 3 },
+      remaining: 3,
     });
   });
 

@@ -12,6 +12,7 @@ import {
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import type { WeightedPathKnowledge } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import type { ScanCompleteness } from "../../packages/core/src/index.js";
 
 interface SearchInternals {
   syncIndex: () => void;
@@ -20,7 +21,7 @@ interface SearchInternals {
     projectId: string,
     count: number,
     matched?: Set<string>,
-  ) => WeightedPathKnowledge[];
+  ) => { items: WeightedPathKnowledge[]; scans: ScanCompleteness[] };
 }
 
 const stores: WorkIntelligenceStore[] = [];
@@ -51,9 +52,13 @@ function setup() {
     .searchIndex;
   const rank = (weights: Array<[string, number]>, count = 5, projectId = project.id, matched?: Set<string>) => {
     search.syncIndex();
-    return search.knowledgeForWeightedPaths(new Map(weights), projectId, count, matched);
+    return search.knowledgeForWeightedPaths(new Map(weights), projectId, count, matched).items;
   };
-  return { store, root, project, record, rank };
+  const scans = (weights: Array<[string, number]>, count = 5) => {
+    search.syncIndex();
+    return search.knowledgeForWeightedPaths(new Map(weights), project.id, count).scans;
+  };
+  return { store, root, project, record, rank, scans };
 }
 
 afterEach(() => {
@@ -98,6 +103,39 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
         files: ["src/heddle/frame.ts"],
       },
     ]);
+  });
+
+  it.each([
+    [2000, false],
+    [2001, true],
+  ])("says when %i path references pass the newest-reference window (search.weightedReferences)", (rows, cut) => {
+    const { store, record, rank, scans } = setup();
+    const oldest = record("Oldest heddle note", [], ["src/heddle/frame.ts"]);
+    const newest = record("Newest heddle note", [], ["src/heddle/frame.ts"]);
+    rank([["src/heddle/frame.ts", 1]]);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    db.prepare("UPDATE search_paths SET doc_date = '2000-01-01T00:00:00.000Z' WHERE doc_id = ?").run(oldest.id);
+    // Copies of the newest note's reference fill the window between them, newer than the oldest note's.
+    db.prepare(
+      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+       INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
+       SELECT doc_type, doc_id, project_id, path, basename, weight, '2010-01-01T00:00:00.000Z'
+       FROM search_paths CROSS JOIN n WHERE doc_id = ?`,
+    ).run(rows - 2, newest.id);
+
+    const ids = rank([["src/heddle/frame.ts", 1]]).map((item) => item.id);
+    const window = scans([["src/heddle/frame.ts", 1]]).find((scan) => scan.state === "partial");
+    if (cut) {
+      expect(ids).toEqual([newest.id]);
+      expect(window).toEqual({
+        state: "partial",
+        reason: "scan_window",
+        unresumable: { window: "search.weightedReferences", examined: 2000, limit: 2000 },
+      });
+    } else {
+      expect(new Set(ids)).toEqual(new Set([newest.id, oldest.id]));
+      expect(window).toBeUndefined();
+    }
   });
 
   it("reports the score and every contributing file, breaks ties by id, and lists every scored id in `matched`", () => {

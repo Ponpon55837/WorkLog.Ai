@@ -755,11 +755,7 @@ export const sessionDetailQuerySchemaBase = z.object({
     .describe(
       "The revision of this Session's body that you still hold in full in this context. If it still matches, the result is session_unchanged without the body. Never pass it for content you no longer hold.",
     ),
-  linksCursor: cursorSchema
-    .optional()
-    .describe(
-      "links.completeness.nextCursor of an earlier read: returns the next page of this Session's links alone. A page can hold fewer links than asked, or none, and still have a cursor: read on until there is none.",
-    ),
+  linksCursor: cursorSchema.optional().describe("links.completeness.nextCursor of an earlier read."),
 });
 export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine((input, context) => {
   if (input.view && input.select)

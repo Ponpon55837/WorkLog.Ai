@@ -1,7 +1,7 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page } from "./query-contract.js";
+import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
 
 export * from "./applies-to.js";
 export * from "./calendar-range.js";
@@ -868,8 +868,9 @@ export interface KnowledgeAppliesToBreadth {
 }
 
 export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
-  truncated: boolean;
   broad: boolean;
+  /** Partial (window knowledge.breadth) when the project has more such Sessions than the newest ones compared. */
+  completeness: ScanCompleteness;
 }
 
 export interface KnowledgeStaleness {
@@ -1085,11 +1086,10 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
   otherStatusFullMatches?: Partial<Record<KnowledgeStatus, number>>;
   effectiveQuery?: string;
   queryTruncated?: true;
-  appliesToScanTruncated?: true;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   hint?: string;
-  /** Set on a relaxed search: partial when its appliesTo scan left records unread (agrees with `appliesToScanTruncated`). */
+  /** Set on a relaxed search: partial when its appliesTo scan or path comparison left records unread. */
   completeness?: Completeness;
 }
 
@@ -1388,10 +1388,13 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
+  /** Legacy for the Web: `currentPeriod` is derived from `completeness`; `previousPeriod` compares the count only. */
   sessionTruncation: {
     currentPeriod: boolean;
     previousPeriod: boolean;
   };
+  /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
+  completeness: ScanCompleteness;
   completedWork: WorkSessionRecord[];
   projects: ReportProjectSummary[];
   totals: {
@@ -3175,8 +3178,6 @@ export interface RecallResult {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
-  /** The newest 2,000 Knowledge with appliesTo were all read, or their match budget ran out; `completeness` says which. */
-  appliesToScanTruncated?: true;
   /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
   completeness: Completeness;
 }
@@ -3728,7 +3729,8 @@ export interface RelatedOutstandingItems {
   }>;
   total: number;
   omitted: number;
-  truncated?: true;
+  /** Partial when the related-pending scan stopped at its window or work budget: `total` counts what was read. */
+  completeness: Completeness;
   hint?: string;
 }
 
@@ -3754,8 +3756,6 @@ export interface RelevantContext {
   termHitsTruncated?: true;
   hotspots?: HotspotHint[];
   fileHistoryReadWith?: "work_get_file_history";
-  /** The path Knowledge scan stopped at its window or budget; `completeness` on the context says how. */
-  appliesToScanTruncated?: true;
 }
 
 export interface TimelineQuery extends DateRange {
@@ -3845,8 +3845,6 @@ export type TimelineResult =
       completeness: Completeness;
       /** Only on the first page (no cursor); later pages carry only their rows. */
       totals?: TimelineTotals;
-      /** Legacy: `completeness.state === "partial"`. */
-      truncated: boolean;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedContextResult

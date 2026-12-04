@@ -346,10 +346,10 @@ describe("appliesTo match budget", () => {
     for (const [index, patterns] of HEAVY_RECORDS.entries()) recordScoped(store, root, `heavy-${index}`, patterns);
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
     const history = store.getFileHistory({ projectRoot: root, paths: [HEAVY_PATH] });
-    expect(history).toMatchObject({ outcome: "file_history", appliesToScanTruncated: true });
+    expect(history).toMatchObject({ outcome: "file_history", completeness: { state: "partial" } });
     expect(history.outcome === "file_history" ? history.knowledge.length : -1).toBeLessThan(HEAVY_RECORDS.length);
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: `a/${HEAVY_PATH} zzyzx` })).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
     const finalized = store.finalizeSession({
       projectRoot: root,
@@ -376,9 +376,9 @@ describe("appliesTo match budget", () => {
     const ordinary = recordScoped(store, otherRoot, "ordinary", ["src/**/*.ts"]);
     const history = store.getFileHistory({ projectRoot: otherRoot, paths: ["src/a.ts"] });
     expect(history).toMatchObject({ knowledge: [{ id: ordinary }] });
-    expect(history).not.toHaveProperty("appliesToScanTruncated");
+    expect(history).toMatchObject({ completeness: { state: "complete" } });
     const search = store.searchKnowledgeForAgent({ projectRoot: otherRoot, q: "src/a.ts zzyzx" });
-    expect(search).not.toHaveProperty("appliesToScanTruncated");
+    expect(search).toMatchObject({ completeness: { state: "complete" } });
   });
 });
 
