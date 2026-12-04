@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   OperationJournal,
   InMemoryOperationJournalStore,
+  ORPHAN_UPGRADE_WAIT_MS,
   recover,
+  settledSchemaVersion,
   type NewOperationInput,
   type OperationRecord,
   type ServiceOwnerState,
@@ -335,5 +337,68 @@ describe("recover with a different or unverifiable database", () => {
       probe({ dbIdentity: DB_A }),
     );
     expect(decision.action).toBe("none");
+  });
+});
+
+describe("settledSchemaVersion (M-1)", () => {
+  async function upgrading(childPid: number | null): Promise<OperationRecord> {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin(newInput({ schemaVersionAtStart: null }));
+    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+    await journal.markMigrationStarted("op-1", 46, childPid ?? undefined);
+    return (await journal.get("op-1")) as OperationRecord;
+  }
+
+  function world(versions: Array<number | null>, aliveFor: number) {
+    let clock = 0;
+    let reads = 0;
+    return {
+      reads: () => reads,
+      deps: {
+        read: async () => versions[Math.min(reads++, versions.length - 1)] ?? null,
+        processAlive: () => clock < aliveFor,
+        now: () => clock,
+        sleep: async (ms: number) => {
+          clock += ms;
+        },
+      },
+    };
+  }
+
+  it("records the child's pid with the version it found", async () => {
+    expect(await upgrading(4242)).toMatchObject({ schemaVersionAtStart: 46, childPid: 4242, migrationStarted: true });
+  });
+
+  it("returns at once a version that moved past the recorded one, or none", async () => {
+    for (const versions of [[57], [null]]) {
+      const { deps, reads } = world(versions, Number.POSITIVE_INFINITY);
+      expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(versions[0]);
+      expect(reads()).toBe(1);
+    }
+  });
+
+  it("keeps reading while the child lives and takes the version it commits", async () => {
+    const { deps, reads } = world([46, 46, 46, 57], Number.POSITIVE_INFINITY);
+    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(57);
+    expect(reads()).toBe(4);
+  });
+
+  it("settles on the recorded version once the child is gone", async () => {
+    const { deps, reads } = world([46], 600);
+    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(46);
+    expect(reads()).toBe(4);
+  });
+
+  it("does not wait on a pid for longer than a queued child could wait for the lock (pid reuse)", async () => {
+    const { deps } = world([46], Number.POSITIVE_INFINITY);
+    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(46);
+    expect(deps.now()).toBeGreaterThanOrEqual(ORPHAN_UPGRADE_WAIT_MS);
+    expect(deps.now()).toBeLessThan(ORPHAN_UPGRADE_WAIT_MS + 1_000);
+  });
+
+  it("reads once when no pid was recorded", async () => {
+    const { deps, reads } = world([46, 57], Number.POSITIVE_INFINITY);
+    expect(await settledSchemaVersion(await upgrading(null), deps)).toBe(46);
+    expect(reads()).toBe(1);
   });
 });

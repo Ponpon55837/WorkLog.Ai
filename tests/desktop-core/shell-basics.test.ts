@@ -120,6 +120,13 @@ describe("buildTrayMenu", () => {
     expect(dashboard).toMatchObject({ enabled: false, label: `開啟 Dashboard（${reason}）` });
   });
 
+  it("says, first and disabled, while start-up recovery waits for the last update to end (M-1)", () => {
+    const menu = buildTrayMenu({ messages: zh, owner: "STARTING", backendRunning: false, upgradeSettling: true });
+    expect(menu[0]).toEqual({ id: "upgrade-settling", label: zh.trayUpgradeSettling, enabled: false });
+    expect(menu.at(-1)?.id).toBe("quit");
+    expect(buildTrayMenu({ messages: zh, owner: "STARTING", backendRunning: false })[0]?.id).toBe("open-dashboard");
+  });
+
   it("uses the platform's own name for the tray area", () => {
     expect(trayLocationName("darwin", zh)).toBe("選單列");
     expect(trayLocationName("win32", zh)).toBe("通知區");

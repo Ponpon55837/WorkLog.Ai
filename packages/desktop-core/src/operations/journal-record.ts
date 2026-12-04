@@ -66,6 +66,11 @@ export const operationRecordSchema = z.strictObject({
   recoveryPolicy: z.enum(["restore-previous", "repair-only"]),
   schemaVersionAtStart: z.number().int().nonnegative().nullable(),
   /**
+   * The child process the upgrade runs in, recorded with `migrationStarted` (M-1). Recovery waits for it to be gone
+   * before it trusts the file's version. Defaults to null so journals written before this field still load (version 1).
+   */
+  childPid: z.number().int().positive().nullable().default(null),
+  /**
    * `interrupted`: recovery found the real state consistent and closed the operation without finishing its steps.
    * `in-progress` + `cancelRequested`: a cancel arrived after side effects, so only recovery may close it.
    */
@@ -119,6 +124,7 @@ export function createOperationRecord(input: NewOperationInput, now: string): Op
     migrationStarted,
     recoveryPolicy: migrationStarted ? "repair-only" : "restore-previous",
     schemaVersionAtStart: input.schemaVersionAtStart ?? null,
+    childPid: null,
     status: "in-progress",
     details: (input.details as Record<string, JournalJson> | null | undefined) ?? null,
     recoveryNotice: null,
@@ -140,21 +146,32 @@ export function withPhase(record: OperationRecord, to: ServiceOwnerState, now: s
 /**
  * Monotonic: once true the policy is forced to repair-only, because the old program must never reopen a possibly upgraded
  * DB (ADR-22). `schemaVersion` is the version found before the upgrade, kept once, so recovery can tell an upgrade that
- * never committed (the file still holds it) from one that did.
+ * never committed (the file still holds it) from one that did. `childPid` is the process about to run it; a later start
+ * of the same operation (a retry) records its own child.
  */
 export function withMigrationStarted(
   record: OperationRecord,
   now: string,
   schemaVersion: number | null = null,
+  childPid: number | null = null,
 ): OperationRecord {
   const schemaVersionAtStart = record.schemaVersionAtStart ?? schemaVersion;
+  const pid = childPid ?? record.childPid;
   if (
     record.migrationStarted &&
     record.recoveryPolicy === "repair-only" &&
-    record.schemaVersionAtStart === schemaVersionAtStart
+    record.schemaVersionAtStart === schemaVersionAtStart &&
+    record.childPid === pid
   )
     return record;
-  return { ...record, migrationStarted: true, recoveryPolicy: "repair-only", schemaVersionAtStart, updatedAt: now };
+  return {
+    ...record,
+    migrationStarted: true,
+    recoveryPolicy: "repair-only",
+    schemaVersionAtStart,
+    childPid: pid,
+    updatedAt: now,
+  };
 }
 
 export function withRepairOnly(record: OperationRecord, now: string): OperationRecord {

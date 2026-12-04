@@ -45,6 +45,10 @@ export interface DatabasePreflightResult {
 export interface PreflightOptions {
   supportedSchemaVersion?: number;
   quickCheck?: boolean;
+  /** Read while holding the write lock, waiting for it without a limit (`waitForWriteLock`). */
+  settled?: boolean;
+  /** How long one attempt at the write lock waits before the event loop runs again (tests shorten it). */
+  lockAttemptMs?: number;
 }
 
 export interface VerifiedDatabaseConfig {
@@ -237,12 +241,84 @@ function preflightSync(path: string, supportedSchemaVersion: number, quickCheck:
   }
 }
 
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
+const LOCK_ATTEMPT_MS = 200;
+
+function isBusy(error: unknown): boolean {
+  const errcode = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof errcode === "number" && ((errcode & 0xff) === SQLITE_BUSY || (errcode & 0xff) === SQLITE_LOCKED);
+}
+
+/**
+ * Takes the database's write lock and holds it until `release`, writing nothing. A busy lock means another writer is
+ * still in its transaction (an upgrade left running by an App that died, an MCP write): that is "not known yet", never
+ * "broken", so the wait has no limit. Each attempt waits `attemptMs` and then lets the event loop run, so the parent's
+ * stop or a disconnect ends the wait. A read-only connection is opened first and closed last, so the writable one is
+ * never the last connection to close and never checkpoints the file on its way out. `undefined` when the file cannot be
+ * opened for writing: then no writer of this user can be in a transaction on it either, and the plain read stands.
+ */
+async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
+  let anchor: ReadOnlySqliteDatabase | undefined;
+  let writer: DatabaseSync | undefined;
+  const close = () => {
+    for (const database of [writer, anchor]) {
+      try {
+        database?.close();
+      } catch {
+        // Nothing was written; a close failure changes no answer.
+      }
+    }
+  };
+  try {
+    anchor = openReadOnly(path);
+    anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
+    writer = new DatabaseSync(path);
+    writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(attemptMs))}`);
+  } catch {
+    close();
+    return undefined;
+  }
+  for (;;) {
+    try {
+      writer.exec("BEGIN IMMEDIATE");
+      break;
+    } catch (error) {
+      if (!isBusy(error)) {
+        close();
+        return undefined;
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  const held = writer;
+  return {
+    release: () => {
+      try {
+        held.exec("ROLLBACK");
+      } finally {
+        close();
+      }
+    },
+  };
+}
+
 // Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
 export async function preflightDatabase(
   path: string,
   options: PreflightOptions = {},
 ): Promise<DatabasePreflightResult> {
-  return preflightSync(path, options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION, options.quickCheck === true);
+  const read = () =>
+    preflightSync(path, options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION, options.quickCheck === true);
+  if (!options.settled) return read();
+  const located = readFileIdentity(path);
+  if (!located.ok) return read();
+  const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
+  try {
+    return read();
+  } finally {
+    lock?.release();
+  }
 }
 
 function sameKnownFile(expected: DatabaseIdentity, actual: FileIdentity): boolean {

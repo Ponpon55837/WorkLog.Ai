@@ -41,7 +41,7 @@ function copyButton(ctx: ViewContext, candidateId: string | undefined, forMigrat
     forMigration ? ctx.messages.actionCopyAndMigrate : setupMessages(ctx.state.locale).storageCopyToLocal,
     candidateId === undefined ? "copy-to-local" : `copy-to-local:${candidateId}`,
     !ctx.busy,
-    () => ctx.act.copyToLocal(candidateId),
+    () => ctx.act.copyToLocal(candidateId, forMigration),
     forMigration,
   );
 }

@@ -1,6 +1,8 @@
 import { dirname } from "node:path";
 import {
+  awaitsUpgradeEnding,
   runStartupRecovery,
+  settledSchemaVersion,
   settleOrphanCopy,
   type BackendSupervisor,
   type DatabaseIdentityRecord,
@@ -23,6 +25,18 @@ export interface StartupRecoveryOptions {
   readonly platform: NodeJS.Platform;
   readonly settingsLoad: SettingsLoad;
   readonly log: Logger;
+  /** Tests replace the process check; by default a signal-0 probe (`EPERM` means the process exists). */
+  readonly processAlive?: (pid: number) => boolean;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code === "EPERM";
+  }
 }
 
 function needsDatabase(record: OperationRecord): boolean {
@@ -47,15 +61,33 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     let dbSchemaVersion: number | null = null;
     if (settings !== null && needsDatabase(record)) {
       await options.prepareRuntime();
+      const path = settings.desired.databasePath;
       // The read-only child opens the file without writing; `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
-      const preview = await supervisor.preview(
-        settings.desired.databasePath,
-        record.kind === "legacy-disable" ? { quickCheck: true } : {},
-      );
-      if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
-      if (preview.preflight.status === "ok") {
-        dbIdentity = preview.preflight.identity ?? null;
-        dbSchemaVersion = preview.preflight.schemaVersion ?? null;
+      const read = async (previewOptions: { quickCheck?: boolean; settled?: boolean }) => {
+        const preview = await supervisor.preview(path, previewOptions);
+        if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
+        dbIdentity = preview.preflight.status === "ok" ? (preview.preflight.identity ?? null) : null;
+        dbSchemaVersion = preview.preflight.status === "ok" ? (preview.preflight.schemaVersion ?? null) : null;
+        return dbSchemaVersion;
+      };
+      if (awaitsUpgradeEnding(record)) {
+        // An upgrade's ending is read under the write lock once its child is gone (M-1): a busy lock is a writer still
+        // in its transaction, so the App waits, says so in the tray, and quitting is the way out.
+        state.upgradeSettling = true;
+        state.touch();
+        try {
+          await settledSchemaVersion(record, {
+            read: () => read({ settled: true }),
+            processAlive: options.processAlive ?? processAlive,
+            now: () => Date.now(),
+            sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+          });
+        } finally {
+          state.upgradeSettling = false;
+          state.touch();
+        }
+      } else {
+        await read(record.kind === "legacy-disable" ? { quickCheck: true } : {});
       }
     }
     return {

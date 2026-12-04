@@ -35,6 +35,8 @@ export class ShellState {
   busyAction: RepairBusyWhat | null = null;
   recovered: RepairRecovered | null = null;
   startupFallback: StartupFallbackNote | null = null;
+  /** Start-up recovery is waiting for an upgrade an earlier App left running (M-1); the tray says so. */
+  upgradeSettling = false;
   readonly retryIds = new RetryIdIssuer(() => randomUUID());
   readonly candidates = new CandidateRegistry(() => randomUUID(), MAX_CANDIDATES);
   readonly recentErrors = new RecentErrors();

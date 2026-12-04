@@ -12,6 +12,7 @@ import {
   isOwnCopyPath,
   runStartupRecovery,
   settleOrphanCopy,
+  shellMessages,
   type CopySettlement,
   type OperationJournalFile,
   type OperationJournalStore,
@@ -527,5 +528,55 @@ describe("start-up recovery after an upgrade the App was quit in (M2)", () => {
       closed: 1,
       holdStart: true,
     });
+  });
+});
+
+describe("the M2 ending is classified the same for every operation (B32 S-2)", () => {
+  const UPGRADING_KINDS = ["takeover", "restart", "change-db", "restore", "maintenance"] as const;
+  const OWNERS = ["UNCONFIGURED", "MANAGED", "EXTERNAL"] as const;
+  const SETTINGS = ["absent", "active", "no-active"] as const;
+  const ENDINGS = [
+    ["rolled-back", 46],
+    ["committed", 57],
+  ] as const;
+  const cases = UPGRADING_KINDS.flatMap((kind) =>
+    OWNERS.flatMap((previousOwner) =>
+      SETTINGS.flatMap((settingsState) =>
+        ENDINGS.map(([ending, version]) => ({ kind, previousOwner, settingsState, ending, version })),
+      ),
+    ),
+  );
+
+  // An upgrade that never committed is as if its start never ran: the App owns the service and offers the update again
+  // from the Status tab, whoever owned the service before. A committed one goes on to the start it was in.
+  const NOTICE = { "rolled-back": "upgrade-interrupted", committed: "upgrade-finished" } as const;
+
+  it.each(cases)(
+    "$kind from $previousOwner with settings $settingsState, $ending: no repair, one consistent notice",
+    async ({ kind, previousOwner, settingsState, ending, version }) => {
+      const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+      await journal.begin(newInput({ kind, previousOwner, schemaVersionAtStart: null }));
+      for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+      await journal.markMigrationStarted("op-1", 46);
+      const report = probe({
+        desktopChild: { running: false, identityVerified: false },
+        dbSchemaVersion: version,
+        oldServiceRunning: false,
+        oldServiceRegistered: previousOwner === "EXTERNAL",
+        settingsState,
+      })();
+
+      expect(await run(journal, report).result).toEqual({ closed: 1, holdStart: false });
+      const closed = await journal.get("op-1");
+      expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
+      expect(closed?.recoveryNotice).toMatchObject({ kind: NOTICE[ending], operation: kind });
+    },
+  );
+
+  it("points to the update button, which the App shows because it now owns the service", () => {
+    for (const locale of ["zh-TW", "en"] as const) {
+      const messages = shellMessages(locale);
+      expect(messages.recoveryNextSteps["upgrade-interrupted"]).toContain(messages.actionApproveMigration);
+    }
   });
 });

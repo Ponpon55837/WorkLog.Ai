@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
+import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
-import { backupDatabaseBeforeMigration } from "./backup.js";
+import { backupDatabaseBeforeMigration, defaultBackupDirectory } from "./backup.js";
 import { DATABASE_SCHEMA } from "./database-schema.js";
 import {
   applySchemaMigrations,
@@ -22,6 +23,7 @@ import {
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { type FreeBytes, upgradeSpaceShortfall } from "./upgrade-space.js";
 
 export type DatabaseInitializationErrorCode =
   | "DATABASE_SCHEMA_VERSION_TOO_NEW"
@@ -62,9 +64,6 @@ const SCHEMA_DROPPED_OBJECTS = [...DATABASE_SCHEMA.matchAll(/DROP (?:TABLE|INDEX
 const DEFAULT_CACHE_SIZE_KIB = 16_000;
 const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
-
-/** The migration holds the write lock through its backup, so a process that waits for it outlasts the usual 5 seconds. */
-const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
 /** The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one. */
 export function configureWorkIntelligenceDatabaseConnection(
@@ -434,6 +433,26 @@ export interface DatabaseInitializationOptions extends SchemaMigrationContext {
    * reads the file once. Refused on a connection without that lock: the file could have changed since.
    */
   storedTimePreflight?: StoredTimePreflight;
+  /** Free bytes of a folder's volume (tests stand in for the disk). */
+  freeBytes?: FreeBytes;
+}
+
+function gibibytes(bytes: number): string {
+  return (bytes / 1024 ** 3).toFixed(2);
+}
+
+/** Refused before the lock and the backup, so a disk the upgrade would fill is not filled first and then rolled back. */
+function assertUpgradeSpace(databasePath: string, backupOptions: BackupRetentionOptions, freeBytes?: FreeBytes): void {
+  const shortfall = upgradeSpaceShortfall(
+    databasePath,
+    backupOptions.directory ?? defaultBackupDirectory(databasePath),
+    freeBytes,
+  );
+  if (!shortfall) return;
+  throw new DatabaseInitializationError(
+    "DATABASE_DISK_FULL",
+    `磁碟空間不足，無法安全更新資料庫：更新需要約 ${gibibytes(shortfall.neededBytes)} GiB 可用空間（備份加上更新過程的暫存），目前只有 ${gibibytes(shortfall.freeBytes)} GiB。Work Intelligence 尚未修改資料庫；請釋放空間後再試。`,
+  );
 }
 
 /*
@@ -449,7 +468,7 @@ export function initializeWorkIntelligenceDatabase(
   backupOptions: BackupRetentionOptions = {},
   options: DatabaseInitializationOptions = {},
 ): void {
-  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, storedTimePreflight, ...context } = options;
+  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, storedTimePreflight, freeBytes, ...context } = options;
   configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
@@ -465,6 +484,7 @@ export function initializeWorkIntelligenceDatabase(
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
+    if (waitsForMigrationLock) assertUpgradeSpace(databasePath, backupOptions, freeBytes);
   } catch (error) {
     throw knownInitializationError(error) ?? error;
   }

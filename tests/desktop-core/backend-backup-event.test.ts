@@ -129,6 +129,16 @@ describe("preview of a candidate database", () => {
     });
   });
 
+  it("sends settled for the read start-up recovery makes under the write lock (M-1)", async () => {
+    const harness = makeHarness();
+    await harness.supervisor.preview("/synthetic/other/candidate.sqlite", { settled: true });
+    expect(harness.children[0]?.sent.find((message) => message.type === "preflight")).toEqual({
+      type: "preflight",
+      path: "/synthetic/other/candidate.sqlite",
+      settled: true,
+    });
+  });
+
   it("asks only hello and preflight, never start, and shuts the child down without a port", async () => {
     const harness = makeHarness();
     const result = await harness.supervisor.preview("/synthetic/other/candidate.sqlite");

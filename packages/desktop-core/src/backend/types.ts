@@ -64,4 +64,6 @@ export interface BackendPreflightSummary {
   readonly identity: DesktopDatabaseIdentity;
   readonly schemaVersion: number | undefined;
   readonly willMigrate: boolean;
+  /** The child that will open (and may upgrade) the file, verified at `hello`. */
+  readonly pid: number;
 }

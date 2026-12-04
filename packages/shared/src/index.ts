@@ -3,6 +3,13 @@ export { boundedEditDistance } from "./edit-distance.js";
 export { portFailureCode, type PortFailureCode } from "./port-failure.js";
 export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 
+/**
+ * How long an upgrade waits for the database's write lock before it gives up. It holds the lock through its backup, so
+ * a process waiting for it outlasts the usual 5 seconds. The desktop recovery also reads it: an upgrade child still
+ * queued for the lock when its App died gives up after this long (M-1).
+ */
+export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
+
 /** 22.13-22.15 and every 23.x ship SQLite without FTS5, so migrations cannot create the search index. */
 export const MINIMUM_NODE_VERSION = "22.16.0";
 export const SUPPORTED_NODE_RANGE = ">=22.16.0 <23 || >=24.0.0";

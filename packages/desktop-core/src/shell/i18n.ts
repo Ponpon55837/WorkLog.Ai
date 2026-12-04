@@ -27,6 +27,7 @@ export interface ShellMessages {
   readonly trayQuit: string;
   readonly trayDisabledTemplate: string;
   readonly trayReasonStarting: string;
+  readonly trayUpgradeSettling: string;
   readonly trayReasonNeedsRepair: string;
   readonly trayReasonStopped: string;
   readonly trayTooltipManaged: string;
@@ -123,6 +124,7 @@ const zhTW: ShellMessages = {
   trayQuit: "退出（退出後不會每日備份）",
   trayDisabledTemplate: "{label}（{reason}）",
   trayReasonStarting: "服務啟動中",
+  trayUpgradeSettling: "上次的資料庫更新還在收尾，App 正在等它結束…",
   trayReasonNeedsRepair: "服務需要修復",
   trayReasonStopped: "服務未執行",
   trayTooltipManaged: "Work Intelligence：服務執行中",
@@ -234,7 +236,7 @@ const zhTW: ShellMessages = {
   actionApproveMigration: "先備份再更新資料庫",
   actionCopyAndMigrate: "複製到本機資料夾後更新",
   migrationWorking:
-    "正在備份並更新資料庫。資料多時可能要幾分鐘，請讓 App 繼續執行。結束 App 會中止更新，資料庫維持更新前的狀態，下次開啟可以再更新。",
+    "正在備份並更新資料庫。資料多時可能要幾分鐘，請讓 App 繼續執行。更新在最後一步一次存入：存入之前結束 App，資料庫維持更新前的版本，下次開啟可以再更新；存入之後結束 App，資料庫保留新版本，不需要再更新一次。",
   migrationDone: "資料庫已更新，更新前的備份放在備份資料夾。",
   repairCandidateNotUsable: "這個資料庫目前不能使用。",
   quitStopIncompleteTitle: "背景服務可能仍在執行",
@@ -295,6 +297,10 @@ const zhTW: ShellMessages = {
     },
     DB_OFFLINE: { title: "資料庫所在的儲存位置離線", hint: "請接上外接硬碟或網路磁碟後重試。" },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
+    DB_DISK_FULL: {
+      title: "磁碟空間不夠更新資料庫",
+      hint: "你的資料沒有被改動。更新需要的可用空間約是資料庫檔案的兩倍（備份加上更新過程的暫存）。請釋放資料庫所在磁碟的空間後，在「狀態」分頁按「先備份再更新資料庫」。",
+    },
     DB_IDENTITY_CHANGED: { title: "資料庫已不是先前確認的那一份", hint: "檔案可能被取代。請重新選擇並確認資料庫。" },
     DB_INTEGRITY_CHECK_FAILED: {
       title: "資料庫檢查沒有通過",
@@ -398,6 +404,7 @@ const en: ShellMessages = {
   trayQuit: "Quit (no daily backup after quitting)",
   trayDisabledTemplate: "{label} ({reason})",
   trayReasonStarting: "service is starting",
+  trayUpgradeSettling: "The last database update is still finishing; the App is waiting for it…",
   trayReasonNeedsRepair: "service needs repair",
   trayReasonStopped: "service is not running",
   trayTooltipManaged: "Work Intelligence: service running",
@@ -530,7 +537,7 @@ const en: ShellMessages = {
   actionApproveMigration: "Back up and update database",
   actionCopyAndMigrate: "Copy to a local folder and update",
   migrationWorking:
-    "Backing up and updating the database. With a lot of data this can take several minutes; keep the App running. Quitting the App stops the update and leaves the database as it was, and you can update it next time.",
+    "Backing up and updating the database. With a lot of data this can take several minutes; keep the App running. The update is saved in one final step: if you quit before it is saved, the database stays at the version from before the update and you can update it next time; if you quit after it is saved, the new version is kept and does not need another update.",
   migrationDone: "The database was updated. The backup made before the update is in the backups folder.",
   repairCandidateNotUsable: "This database cannot be used right now.",
   quitStopIncompleteTitle: "The background service may still be running",
@@ -595,6 +602,10 @@ const en: ShellMessages = {
       hint: "Reconnect the external or network drive and retry.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
+    DB_DISK_FULL: {
+      title: "Not enough disk space to update the database",
+      hint: "Your data was not changed. The update needs free space of about twice the database file (the backup plus the update's temporary data). Free some space on the database's disk, then choose “Back up and update database” on the Status tab.",
+    },
     DB_IDENTITY_CHANGED: {
       title: "The database is no longer the one you confirmed",
       hint: "The file may have been replaced. Choose and confirm the database again.",

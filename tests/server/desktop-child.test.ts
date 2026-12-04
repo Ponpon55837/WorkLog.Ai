@@ -288,6 +288,19 @@ describe("DesktopChild", () => {
     });
   });
 
+  it("passes settled to the preflight, so start-up recovery reads under the write lock (M-1)", async () => {
+    const preflight = vi.fn(async (_path: string, _options?: { settled?: boolean }) => ({
+      status: "ok" as const,
+      identity: IDENTITY,
+      schemaVersion: 33,
+    }));
+    const { child } = setup({ preflight });
+
+    await child.handle({ type: "preflight", path: "/synthetic/work.sqlite", settled: true });
+
+    expect(preflight).toHaveBeenCalledWith("/synthetic/work.sqlite", { settled: true });
+  });
+
   it("does not ask for a quick_check unless the message does", async () => {
     const preflight = vi.fn(async (_path: string, _options?: { quickCheck?: boolean }) => ({
       status: "ok" as const,
@@ -389,6 +402,7 @@ describe("DesktopChild", () => {
     ["DATABASE_TEXT_ENCODING_UNSUPPORTED", "SCHEMA_MIGRATION_BLOCKED"],
     ["DATABASE_FILE_MISSING", "DB_MISSING"],
     ["DATABASE_READ_ONLY", "DB_PERMISSION"],
+    ["DATABASE_DISK_FULL", "DB_DISK_FULL"],
     ["DATABASE_BUSY", "REPAIR_REQUIRED"],
   ] as const)("maps the store error %s to %s", async (storeCode, code) => {
     const storeError = new DatabaseInitializationError(storeCode, "synthetic");

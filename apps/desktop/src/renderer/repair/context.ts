@@ -5,7 +5,7 @@ export interface ViewActions {
   readonly api: RepairApi;
   perform(id: RepairActionId): void;
   confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): void;
-  copyToLocal(candidateId?: string): void;
+  copyToLocal(candidateId?: string, migrates?: boolean): void;
   openTab(tab: AppTab): void;
   openAgents(): void;
   dismissFinished(): void;

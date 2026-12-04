@@ -42,7 +42,7 @@ export interface DesktopChildHost {
 }
 
 export interface DesktopChildDependencies {
-  preflight: (path: string, options?: { quickCheck?: boolean }) => Promise<DatabasePreflightResult>;
+  preflight: (path: string, options?: { quickCheck?: boolean; settled?: boolean }) => Promise<DatabasePreflightResult>;
   createDatabase?: (path: string) => DatabasePreflightResult | undefined;
   copyDatabase?: (source: string, target: string) => Promise<DatabaseCopyResult>;
   inspectBackups?: typeof inspectBackups;
@@ -93,6 +93,7 @@ const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
   ],
   ["DATABASE_FILE_MISSING", { code: "DB_MISSING", detail: "the database file is missing" }],
   ["DATABASE_READ_ONLY", { code: "DB_PERMISSION", detail: "the database is read-only" }],
+  ["DATABASE_DISK_FULL", { code: "DB_DISK_FULL", detail: "the disk lacks the free space the update needs" }],
 ]);
 
 const PORT_ERRNO_CODES = new Set(["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"]);
@@ -222,7 +223,10 @@ export class DesktopChild {
     } else if (message.type === "activity-query") {
       this.reportActivity(message.requestId);
     } else if (message.type === "preflight") {
-      await this.preflight(message.path, message.createIfMissing === true, message.quickCheck === true);
+      await this.preflight(message.path, message.createIfMissing === true, {
+        ...(message.quickCheck ? { quickCheck: true } : {}),
+        ...(message.settled ? { settled: true } : {}),
+      });
     } else {
       await this.start(message);
     }
@@ -352,7 +356,11 @@ export class DesktopChild {
     this.host.send({ type: "restore-result", ...result }, () => undefined);
   }
 
-  private async preflight(path: string, createIfMissing: boolean, quickCheck: boolean): Promise<void> {
+  private async preflight(
+    path: string,
+    createIfMissing: boolean,
+    options: { quickCheck?: true; settled?: true },
+  ): Promise<void> {
     if (this.phase !== "idle") {
       this.host.log("[desktop-child] dropped a preflight request: already started");
       return;
@@ -360,7 +368,8 @@ export class DesktopChild {
     let result: DatabasePreflightResult;
     try {
       const creation = createIfMissing ? this.dependencies.createDatabase?.(path) : undefined;
-      result = creation ?? (await this.dependencies.preflight(path, quickCheck ? { quickCheck } : undefined));
+      result =
+        creation ?? (await this.dependencies.preflight(path, Object.keys(options).length > 0 ? options : undefined));
     } catch {
       result = { status: "unreadable" };
     }

@@ -13,6 +13,7 @@ import { legacyBlock } from "./legacy-block.js";
 import { legacyDisableControls, legacyDisableOutcome, type LegacyDisableHost } from "./legacy-disable-view.js";
 import { createSetupMemory } from "./setup-memory.js";
 import { storageRiskNote } from "./storage-risk-card.js";
+import { workingText } from "./view-model.js";
 
 const FAST_REFRESH_MS = 400;
 const REFRESH_MS = 4000;
@@ -28,6 +29,7 @@ export function mountSetup(
   let current: SetupState | undefined;
   let working = false;
   let heldBack: Retry | undefined;
+  let heldBackSaying: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Only the newest read schedules the next poll, so polls never double up.
   let generation = 0;
@@ -38,11 +40,11 @@ export function mountSetup(
     return isChecked(app, LOGIN_ID);
   }
 
-  async function act(task: () => Promise<SetupActionResult>, retry?: Retry): Promise<void> {
+  async function act(task: () => Promise<SetupActionResult>, retry?: Retry, saying?: string): Promise<void> {
     if (!current || working) return;
     const text = setupMessages(current.locale);
     working = true;
-    say(text.setupStarting);
+    say(saying ?? text.setupStarting);
     render(current);
     try {
       const result = await task();
@@ -52,6 +54,7 @@ export function mountSetup(
         say("");
       } else if (result.reason === "legacy-service") {
         heldBack = retry;
+        heldBackSaying = saying;
         if (result.state) current = result.state;
         say(text.legacyBlocked);
       } else if (result.reason === "cancelled") {
@@ -83,6 +86,12 @@ export function mountSetup(
     const login = launchAtLogin();
     const allowMigration = source.needsMigration ? isChecked(app, `migrate:${source.id}`) : undefined;
     const acknowledgeStorageRisk = source.storageRisk?.consent ? isChecked(app, `risk:${source.id}`) : undefined;
+    const shell = shellMessages(current?.locale ?? "en");
+    const saying = workingText(
+      shell,
+      { starting: setupMessages(current?.locale ?? "en").setupStarting },
+      allowMigration === true,
+    );
     const run: Retry = (startAnyway) =>
       api.setupUseSource({
         sourceId: source.id,
@@ -91,18 +100,24 @@ export function mountSetup(
         ...(acknowledgeStorageRisk === undefined ? {} : { acknowledgeStorageRisk }),
         ...(startAnyway ? { startAnyway } : {}),
       });
-    void act(() => run(false), run);
+    void act(() => run(false), run, saying);
   }
 
   function startAnyway(text: SetupMessages): void {
     const retry = heldBack;
     if (!retry || !window.confirm(text.legacyStartAnywayConfirm)) return;
-    void act(() => retry(true), retry);
+    void act(() => retry(true), retry, heldBackSaying);
   }
 
   function copyToLocal(source: SetupSourceView): void {
     const login = launchAtLogin();
-    void act(() => api.setupCopyToLocal(source.id, login));
+    const locale = current?.locale ?? "en";
+    const saying = workingText(
+      shellMessages(locale),
+      { copying: setupMessages(locale).copyWorking },
+      source.needsMigration,
+    );
+    void act(() => api.setupCopyToLocal(source.id, login), undefined, saying);
   }
 
   function sourceCard(

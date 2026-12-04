@@ -345,7 +345,20 @@ export class BackendSupervisor {
     return ended;
   }
 
-  preview(databasePath: string, options: { quickCheck?: boolean } = {}): Promise<DatabasePreviewResult> {
+  /**
+   * `settled`: the child reads the file while holding its write lock, waiting with no deadline for any writer still in
+   * its transaction; only stopping the supervisor (quitting the App) ends that wait.
+   */
+  preview(
+    databasePath: string,
+    options: { quickCheck?: boolean; settled?: boolean } = {},
+  ): Promise<DatabasePreviewResult> {
+    if (options.settled) {
+      const generation = this.previewGeneration;
+      return this.enqueuePreview(() => this.runPreview([databasePath], generation, false, false, true)).then(
+        (results) => results[0] as DatabasePreviewResult,
+      );
+    }
     return this.previewMany([databasePath], options).then((results) => results[0] as DatabasePreviewResult);
   }
 
@@ -618,6 +631,7 @@ export class BackendSupervisor {
     generation: number,
     createIfMissing: boolean,
     quickCheck: boolean,
+    settled = false,
   ): Promise<DatabasePreviewResult[]> {
     const results: DatabasePreviewResult[] = [];
     let child: ActiveChild | undefined;
@@ -635,10 +649,11 @@ export class BackendSupervisor {
           path: databasePath,
           ...(createIfMissing ? { createIfMissing: true as const } : {}),
           ...(quickCheck ? { quickCheck: true as const } : {}),
+          ...(settled ? { settled: true as const } : {}),
         });
         const preflight = await child.channel.expect(
           "preflight-result",
-          quickCheck ? this.timeouts.quickCheckMs : this.timeouts.preflightMs,
+          settled ? null : quickCheck ? this.timeouts.quickCheckMs : this.timeouts.preflightMs,
         );
         // An `ok` verdict without the database's identity is not a verdict; it fails this path only.
         if (preflight.status === "ok") {
@@ -751,7 +766,7 @@ export class BackendSupervisor {
     const identity = this.verifyPreflight(preflight, request);
     this.maskPath(active.masker, identity.realPath);
     active.databaseIdentity = identity;
-    const migrates = await this.runBeforeStart(request, preflight, identity);
+    const migrates = await this.runBeforeStart(request, preflight, identity, hello.pid);
 
     await channel.send({
       type: "start",
@@ -934,13 +949,14 @@ export class BackendSupervisor {
     request: BackendStartRequest,
     result: DesktopPreflightResultMessage,
     identity: DatabaseIdentity,
+    pid: number,
   ): Promise<boolean> {
     const migrates = willMigrate(result);
     if (migrates && !request.allowSchemaMigration) {
       throw new BackendFailure("SCHEMA_MIGRATION_BLOCKED", "the database needs a schema update that was not approved");
     }
     try {
-      await request.beforeStart?.({ identity, schemaVersion: result.schemaVersion, willMigrate: migrates });
+      await request.beforeStart?.({ identity, schemaVersion: result.schemaVersion, willMigrate: migrates, pid });
     } catch (error) {
       throw new BackendFailure(backendErrorCode(error), "the step before starting the backend failed", {
         cause: error,

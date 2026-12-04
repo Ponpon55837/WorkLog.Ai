@@ -6,6 +6,7 @@ import {
   InMemoryOperationJournalStore,
   OperationJournal,
   runStartupRecovery,
+  settledSchemaVersion,
   type DatabaseIdentityRecord,
   type ProbeReport,
 } from "../../packages/desktop-core/src/index.js";
@@ -91,14 +92,67 @@ async function waitForFile(path: string): Promise<void> {
 }
 
 /** The journal as the App leaves it when it is ended mid-start: in progress, STARTING, the upgrade marked. */
-async function journalOfKilledApp(identity: DatabaseIdentityRecord): Promise<OperationJournal> {
+async function journalOfKilledApp(identity: DatabaseIdentityRecord, childPid?: number): Promise<OperationJournal> {
   const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
   await journal.begin(
     newInput({ kind: "restart", previousOwner: "MANAGED", selectedDb: identity, schemaVersionAtStart: null }),
   );
   for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", phase);
-  await journal.markMigrationStarted("op-1", OLD_VERSION);
+  await journal.markMigrationStarted("op-1", OLD_VERSION, childPid);
   return journal;
+}
+
+/** The settled read start-up recovery makes (M-1): the version read while holding the write lock, with nothing written. */
+async function settledPreflight(child: Waiter, path: string): Promise<Preflight> {
+  child.send({ type: "preflight", path, settled: true });
+  return child.waitFor<Preflight & { type: string }>("preflight-result");
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Start-up recovery as `recoverAtStartup` runs it for a record that awaits the upgrade's ending: the settled read,
+ * repeated while the recorded child lives, then the decision on the version it settled on.
+ */
+async function settledRecovery(sandbox: BarrierSandbox, journal: OperationJournal) {
+  const child = sandbox.spawnIpc(ENTRY);
+  await child.waitFor("hello");
+  const record = (await journal.get("op-1"))!;
+  let seen: Preflight = { status: "unread" };
+  const version = await settledSchemaVersion(record, {
+    read: async () => {
+      seen = await settledPreflight(child, sandbox.databasePath);
+      return seen.status === "ok" ? (seen.schemaVersion ?? null) : null;
+    },
+    processAlive,
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
+  });
+  const report: ProbeReport = {
+    oldServiceRegistered: false,
+    oldServiceEnabled: false,
+    oldServiceRunning: false,
+    desktopChild: { running: false, identityVerified: false },
+    dbSchemaVersion: version,
+    dbIdentity: seen.status === "ok" ? (seen.identity ?? null) : null,
+    migrationEvidence: false,
+    settingsPort: 43_219,
+    settingsState: "active",
+  };
+  const recovery = await runStartupRecovery({
+    journal,
+    probe: () => report,
+    settleCopy: async () => "absent",
+    log: () => undefined,
+  });
+  return { child, seen, version, recovery, record: await journal.get("op-1") };
 }
 
 /** Start-up recovery with the file read by a fresh child's read-only preflight; that child then serves the next start. */
@@ -196,4 +250,74 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     expect(readFileState(sandbox.databasePath).migrations).toEqual(committed.migrations);
     expect(migrationBackups()).toHaveLength(1);
   });
+});
+
+describe("start-up recovery while another process still writes (M-1)", () => {
+  // With the pid, recovery waits while the child lives; without it (or past ORPHAN_UPGRADE_WAIT_MS, as an upgrade longer
+  // than that would be) the read under the write lock alone waits for the child's transaction to end.
+  it.each([
+    ["the child's pid recorded", true],
+    ["no pid to wait on", false],
+  ] as const)(
+    "the App dies, its child goes on to COMMIT (%s): recovery waits for it and ends on the committed branch",
+    async (_label, withPid) => {
+      const { sandbox, backupDirectory, migrationBackups } = setup();
+      const marker = join(sandbox.root, "held-then-continued");
+      const held = sandbox.spawnIpc(HOLD_ENTRY, [], {
+        WI_TEST_UPGRADE_HOLD_MARKER: marker,
+        WI_TEST_UPGRADE_HOLD_MS: "3000",
+      });
+      const first = await preflight(held, sandbox.databasePath);
+      await sendStart(held, sandbox.databasePath, first.identity!, backupDirectory);
+      await waitForFile(marker);
+      // The App dies: its end of the channel goes away and the child is not killed. It is still inside the transaction.
+      held.markKilled();
+      held.child.disconnect();
+      const journal = await journalOfKilledApp(first.identity!, withPid ? held.child.pid : undefined);
+
+      const { child, version, recovery, record } = await settledRecovery(sandbox, journal);
+      // The settled read could only take the lock once the child's transaction ended, which was its COMMIT.
+      expect(existsSync(`${marker}.continued`)).toBe(true);
+      expect(version).toBe(LATEST_SCHEMA_VERSION);
+      expect(recovery).toEqual({ closed: 1, holdStart: false });
+      expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
+      expect(record?.recoveryNotice?.kind).toBe("upgrade-finished");
+      expect(readFileState(sandbox.databasePath)).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
+      expect(migrationBackups()).toHaveLength(1);
+      child.send({ type: "shutdown" });
+    },
+    120_000,
+  );
+
+  it("a writer holding the lock for a moment (an MCP write): recovery waits for it and goes on, without repair", async () => {
+    const { sandbox, backupDirectory } = setup();
+    const held = sandbox.spawnIpc(HOLD_ENTRY, [], { WI_TEST_UPGRADE_HOLD_MARKER: join(sandbox.root, "held") });
+    const first = await preflight(held, sandbox.databasePath);
+    await sendStart(held, sandbox.databasePath, first.identity!, backupDirectory);
+    await waitForFile(join(sandbox.root, "held"));
+    await kill(held);
+    const before = readFileState(sandbox.databasePath);
+
+    // Another process takes the write lock and keeps it for a moment, as an MCP server's write transaction does.
+    const writer = new DatabaseSync(sandbox.databasePath);
+    writer.exec("BEGIN IMMEDIATE");
+    let released = 0;
+    const release = setTimeout(() => {
+      writer.exec("ROLLBACK");
+      writer.close();
+      released = Date.now();
+    }, 1_500);
+
+    const journal = await journalOfKilledApp(first.identity!, held.child.pid);
+    const { seen, version, recovery, record } = await settledRecovery(sandbox, journal);
+    clearTimeout(release);
+    expect(released).toBeGreaterThan(0);
+    expect(seen).toMatchObject({ status: "ok", schemaVersion: OLD_VERSION });
+    expect(version).toBe(OLD_VERSION);
+    expect(recovery).toEqual({ closed: 1, holdStart: false });
+    expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED" });
+    expect(record?.recoveryNotice?.kind).toBe("upgrade-interrupted");
+    // The settled read took the lock and gave it back without writing anything.
+    expect(readFileState(sandbox.databasePath)).toEqual(before);
+  }, 120_000);
 });

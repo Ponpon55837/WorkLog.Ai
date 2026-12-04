@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createActions, type ActionHost } from "../../apps/desktop/src/renderer/repair/actions.js";
 import { databaseTone } from "../../apps/desktop/src/renderer/repair/badge.js";
-import { migrationOffer, retryIsPrimary } from "../../apps/desktop/src/renderer/repair/view-model.js";
+import { migrationOffer, retryIsPrimary, workingText } from "../../apps/desktop/src/renderer/repair/view-model.js";
 import {
   allowMigrationFor,
   buildRepairState,
   buildStorageRiskView,
   databaseStatusFor,
+  setupMessages,
   shellMessages,
   type RepairActionResult,
   type RepairApi,
@@ -129,6 +130,7 @@ describe("the App window while the update runs (G1)", () => {
     const api = {
       approveMigration: () => pending,
       confirmDatabase: () => pending,
+      copyToLocal: () => pending,
     } as unknown as RepairApi;
     let working = false;
     const actionHost: ActionHost = {
@@ -167,10 +169,44 @@ describe("the App window while the update runs (G1)", () => {
     },
   );
 
+  it.each(["en", "zh-TW"] as const)(
+    "says the same while a copy to a local folder is updated after it, and only the copy text otherwise (S-3, %s)",
+    async (locale) => {
+      const messages = shellMessages(locale);
+      const copying = setupMessages(locale).copyWorking;
+      const migrating = host(locale);
+      const copied = migrating.actions.copyToLocal("candidate", true);
+      await Promise.resolve();
+      expect(migrating.said.at(-1)).toBe(`${copying} ${messages.migrationWorking}`);
+      migrating.finish({ ok: true } as RepairActionResult);
+      await copied;
+
+      const plain = host(locale);
+      const plainCopy = plain.actions.copyToLocal("candidate");
+      await Promise.resolve();
+      expect(plain.said.at(-1)).toBe(copying);
+      plain.finish({ ok: true } as RepairActionResult);
+      await plainCopy;
+    },
+  );
+
+  it.each(["en", "zh-TW"] as const)("first-run setup with the update ticked says it too (S-3, %s)", (locale) => {
+    const messages = shellMessages(locale);
+    const starting = setupMessages(locale).setupStarting;
+    expect(workingText(messages, { starting }, true)).toBe(messages.migrationWorking);
+    expect(workingText(messages, { starting }, false)).toBe(starting);
+  });
+
   it("names the length and the quit in both languages", () => {
     expect(shellMessages("zh-TW").migrationWorking).toContain("幾分鐘");
-    expect(shellMessages("zh-TW").migrationWorking).toContain("結束 App 會中止更新");
+    expect(shellMessages("zh-TW").migrationWorking).toContain("存入之前結束 App，資料庫維持更新前的版本");
+    expect(shellMessages("zh-TW").migrationWorking).toContain("存入之後結束 App，資料庫保留新版本");
+    expect(shellMessages("zh-TW").migrationWorking).not.toContain("中止更新");
     expect(shellMessages("en").migrationWorking).toContain("several minutes");
-    expect(shellMessages("en").migrationWorking).toContain("Quitting the App stops the update");
+    expect(shellMessages("en").migrationWorking).toContain(
+      "if you quit before it is saved, the database stays at the version from before the update",
+    );
+    expect(shellMessages("en").migrationWorking).toContain("if you quit after it is saved, the new version is kept");
+    expect(shellMessages("en").migrationWorking).not.toContain("stops the update");
   });
 });

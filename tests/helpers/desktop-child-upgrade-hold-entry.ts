@@ -4,16 +4,24 @@ import { runDesktopChild } from "../../apps/server/src/desktop-child.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 
 // The real desktop child, held inside the upgrade's transaction: right after the last migration is recorded and before
-// COMMIT. The marker file names the pid once the hold is reached, so a test can kill the child exactly there.
+// COMMIT. The marker file names the pid once the hold is reached, so a test can kill the child exactly there. With
+// WI_TEST_UPGRADE_HOLD_MS the hold ends after that long and the upgrade goes on to COMMIT, standing for a long
+// synchronous upgrade the App dies during; `<marker>.continued` is written when it does.
 const MAX_HOLD_MS = 120_000;
 const marker = process.env.WI_TEST_UPGRADE_HOLD_MARKER;
 if (!marker) throw new Error("WI_TEST_UPGRADE_HOLD_MARKER must name the marker file.");
+const holdMs = process.env.WI_TEST_UPGRADE_HOLD_MS === undefined ? null : Number(process.env.WI_TEST_UPGRADE_HOLD_MS);
 
-function hold(path: string): never {
+function hold(path: string): void {
   writeFileSync(`${path}.tmp`, String(process.pid));
   renameSync(`${path}.tmp`, path);
   const cell = new Int32Array(new SharedArrayBuffer(4));
   const started = Date.now();
+  if (holdMs !== null) {
+    Atomics.wait(cell, 0, 0, holdMs);
+    writeFileSync(`${path}.continued`, String(Date.now()));
+    return;
+  }
   // A test that dies without killing the child must not leave it behind.
   while (Date.now() - started < MAX_HOLD_MS) Atomics.wait(cell, 0, 0, 1000);
   process.exit(3);

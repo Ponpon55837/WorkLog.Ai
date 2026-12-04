@@ -520,6 +520,42 @@ describe("sidecar side effects of the read-only probe", () => {
   });
 });
 
+describe("the settled preflight (M-1)", () => {
+  it("waits for a writer's transaction without a limit, reads what it committed, and writes nothing", async () => {
+    const directory = tempDir();
+    const path = join(directory, "busy.sqlite");
+    createDatabase(path, { wal: true, versions: [46], projects: 1 }).close();
+    const writer = new DatabaseSync(path);
+    writer.exec("BEGIN IMMEDIATE");
+    writer.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(57, "m57", "x");
+    let committedAt = 0;
+    setTimeout(() => {
+      writer.exec("COMMIT");
+      writer.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      committedAt = Date.now();
+    }, 400);
+
+    const unsettled = await preflightDatabase(path, { supportedSchemaVersion: 57 });
+    expect(unsettled).toMatchObject({ status: "ok", schemaVersion: 46 });
+    const settled = await preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 20 });
+    expect(committedAt).toBeGreaterThan(0);
+    expect(settled).toMatchObject({ status: "ok", schemaVersion: 57 });
+
+    const before = { hash: sha256(path), mtime: statSync(path).mtimeMs, wal: sha256(`${path}-wal`) };
+    expect(await preflightDatabase(path, { supportedSchemaVersion: 57, settled: true })).toMatchObject({
+      schemaVersion: 57,
+    });
+    expect({ hash: sha256(path), mtime: statSync(path).mtimeMs, wal: sha256(`${path}-wal`) }).toEqual(before);
+    writer.close();
+  });
+
+  it("does not create a missing file and answers as the ordinary preflight does", async () => {
+    const path = join(tempDir(), "absent.sqlite");
+    expect(await preflightDatabase(path, { settled: true })).toMatchObject({ status: "missing" });
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
 describe("startApi with an injected database", () => {
   async function verified(path: string): Promise<{ path: string; identity: DatabaseIdentity }> {
     return { path, identity: requireIdentity(await preflightDatabase(path)) };

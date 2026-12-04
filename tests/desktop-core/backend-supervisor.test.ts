@@ -435,7 +435,7 @@ describe("schema migration consent", () => {
     const beforeStart = vi.fn(async () => undefined);
     await makeHarness().supervisor.start(startRequest({ beforeStart }));
 
-    expect(beforeStart).toHaveBeenCalledWith({ identity: IDENTITY, schemaVersion: 33, willMigrate: false });
+    expect(beforeStart).toHaveBeenCalledWith({ identity: IDENTITY, schemaVersion: 33, willMigrate: false, pid: 4242 });
   });
 
   it("fails, and stops the child, when beforeStart throws", async () => {

@@ -8,6 +8,7 @@ export const DESKTOP_BACKEND_ERROR_CODES = [
   "DB_MISSING",
   "DB_OFFLINE",
   "DB_PERMISSION",
+  "DB_DISK_FULL",
   "DB_IDENTITY_CHANGED",
   "SCHEMA_TOO_NEW",
   "SCHEMA_MIGRATION_BLOCKED",
@@ -65,11 +66,14 @@ export const desktopPreflightResultSchema = z.strictObject({
 export const DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL = "the database failed its integrity check";
 
 // `createIfMissing` creates only when nothing at all exists at the path; without it the preflight stays read-only.
+// `settled` reads the file while holding its write lock (taken and given back with nothing written), waiting for as long
+// as another writer holds it, so the version it reports is final for every writer that had begun (M-1, B32).
 const preflightRequestSchema = z.strictObject({
   type: z.literal("preflight"),
   path: pathSchema,
   createIfMissing: z.literal(true).optional(),
   quickCheck: z.literal(true).optional(),
+  settled: z.literal(true).optional(),
 });
 
 export const SHELL_LANGUAGE_PREFERENCES = ["system", "zh-TW", "en"] as const;

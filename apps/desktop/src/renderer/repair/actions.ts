@@ -8,6 +8,7 @@ import {
 import { diagnosticsMessages } from "@work-intelligence/desktop-core/shell/diagnostics-i18n";
 import { setupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
 import { requestDiagnosticsPreview } from "./diagnostics-view.js";
+import { workingText } from "./view-model.js";
 
 export interface ActionHost {
   readonly api: RepairApi;
@@ -25,7 +26,7 @@ export interface ActionHost {
 export interface Actions {
   perform(id: RepairActionId): Promise<void>;
   confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): Promise<void>;
-  copyToLocal(candidateId: string | undefined): Promise<void>;
+  copyToLocal(candidateId: string | undefined, migrates?: boolean): Promise<void>;
 }
 
 function failureText(messages: ShellMessages, errorCode: string | undefined): string {
@@ -72,10 +73,10 @@ export function createActions(host: ActionHost): Actions {
     });
   }
 
-  async function copyToLocal(candidateId: string | undefined): Promise<void> {
+  async function copyToLocal(candidateId: string | undefined, migrates = false): Promise<void> {
     await guarded(async (messages, state) => {
       const text = setupMessages(state.locale);
-      host.say(text.copyWorking);
+      host.say(workingText(messages, { copying: text.copyWorking }, migrates));
       const result = await host.api.copyToLocal(candidateId);
       if (result.ok) host.say(text.copyDone);
       else host.say(result.reason === "cancelled" ? "" : (result.message ?? failedAnswer(messages, result)));

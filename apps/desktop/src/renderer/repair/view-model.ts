@@ -8,6 +8,19 @@ export interface RecoveryBannerText {
   readonly openTabLabel: string;
 }
 
+/**
+ * What the window says while a step runs (G1, S-3): every entry point that may upgrade the database says the update is
+ * in progress, with the same words; a copy says it copies first.
+ */
+export function workingText(
+  messages: Pick<ShellMessages, "migrationWorking">,
+  step: { readonly copying: string } | { readonly starting: string },
+  migrates: boolean,
+): string {
+  if ("copying" in step) return migrates ? `${step.copying} ${messages.migrationWorking}` : step.copying;
+  return migrates ? messages.migrationWorking : step.starting;
+}
+
 export function recoveryBannerText(notice: RepairRecoveryNotice, messages: ShellMessages): RecoveryBannerText {
   const values = {
     port: String(notice.port ?? ""),
