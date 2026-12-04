@@ -156,20 +156,6 @@
       "note": "Page freshness derived per page on read"
     }
   ],
-  "knowledgePage.versions": [
-    {
-      "gate": "growth",
-      "phase": 1,
-      "issue": "#655",
-      "note": "Reads version bodies for the list (P1-6)"
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#655",
-      "note": "Reads version bodies for the list (P1-6)"
-    }
-  ],
   "knowledgePage.context": [
     {
       "gate": "growth",

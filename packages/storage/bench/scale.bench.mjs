@@ -87,7 +87,7 @@ const NON_EMPTY = {
   attention: (result) => result.items.length > 0,
   "dashboard.summary": (result) => result.finalizedSessions > 0,
   "knowledgePages.list": (result) => result.items.length > 0,
-  "knowledgePage.versions": (result) => result.versions.items.length > 0,
+  "knowledgePage.versions": (result) => result.versions.length > 0,
   "knowledgePage.context": (result) => result.sessions.length > 0,
   "getContext (task)": (result) => result.relevant.knowledge.length > 0 && result.pendingOutstandingItemsTotal > 0,
   recall: (result) => result.hits.length > 0,
@@ -231,7 +231,12 @@ function buildCases(context) {
     { name: "attention", items: PAGE, run: () => store.getAttention({}) },
     { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
     { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
-    { name: "knowledgePage.versions", items: 50, run: () => store.listKnowledgePageVersions(refs.page0) },
+    {
+      name: "knowledgePage.versions",
+      items: 50,
+      budget: "knowledgePage.versions",
+      run: () => store.listKnowledgePageVersions(refs.page0),
+    },
     {
       name: "knowledgePage.context",
       items: 1,

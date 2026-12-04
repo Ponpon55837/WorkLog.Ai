@@ -1636,11 +1636,30 @@ describe("Work Intelligence REST API", () => {
       `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}`,
     );
     expect(listed.body.items).toEqual([expect.objectContaining({ slug: "architecture", version: 1 })]);
-    const versions = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions`);
-    expect(versions.body).toMatchObject({
-      outcome: "knowledge_page_versions",
-      versions: { items: [{ version: 1, author: "web" }], completeness: { state: "complete" } },
+    const versions = await requestJson<{ versions: Array<{ id: string }> }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/versions`,
+    );
+    expect(versions.body).toEqual({
+      outcome: "knowledge_page_version_list",
+      pageId,
+      versionCount: 1,
+      versions: [
+        { id: expect.any(String), version: 1, title: expect.any(String), author: "web", createdAt: expect.any(String) },
+      ],
+      completeness: { state: "complete" },
     });
+    // The summary switch of 1.7 is gone; a caller that still sends it gets the same list.
+    const legacy = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions?view=summary&limit=1`);
+    expect(legacy.body).toEqual(versions.body);
+    const one = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${versions.body.versions[0]!.id}`);
+    expect(one.body).toMatchObject({
+      outcome: "knowledge_page_version",
+      isCurrent: true,
+      version: { version: 1, author: "web", sections: [expect.objectContaining({ heading: expect.any(String) })] },
+    });
+    const badCursor = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions?cursor=not-a-cursor`);
+    expect(badCursor.body).toMatchObject({ outcome: "invalid_cursor" });
     const missing = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/versions");
     expect(missing.body).toMatchObject({ outcome: "not_found" });
   });
@@ -1697,13 +1716,19 @@ describe("Work Intelligence REST API", () => {
       "Declare before use.",
     ]);
     for (const section of page?.sections ?? []) expect(section).not.toHaveProperty("sourcedThrough");
-    const versions = await requestJson<{ versions: { items: Array<{ sections: Array<Record<string, unknown>> }> } }>(
+    const versions = await requestJson<{ versions: Array<{ id: string }> }>(
       baseUrl,
       `/api/knowledge-pages/${page?.id}/versions`,
     );
-    expect(versions.body.versions.items.length).toBeGreaterThan(0);
-    for (const version of versions.body.versions.items) {
-      for (const section of version.sections) expect(section).not.toHaveProperty("sourcedThrough");
+    expect(versions.body.versions.length).toBeGreaterThan(0);
+    // The list carries no sections; each version's sections come from its by-ID read.
+    for (const summary of versions.body.versions) {
+      const version = await requestJson<{ version: { sections: Array<Record<string, unknown>> } }>(
+        baseUrl,
+        `/api/knowledge-pages/${page?.id}/versions/${summary.id}`,
+      );
+      expect(version.body.version.sections.length).toBeGreaterThan(0);
+      for (const section of version.body.version.sections) expect(section).not.toHaveProperty("sourcedThrough");
     }
   });
 

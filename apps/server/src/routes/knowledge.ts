@@ -222,13 +222,10 @@ export const knowledgeRoutes: Route[] = [
       sendJson(
         response,
         200,
-        url.searchParams.get("view") === "summary"
-          ? store.listVersionSummaries({
-              pageId: params.pageId!,
-              cursor: textParam(url, "cursor"),
-              limit: numberParam(url, "limit"),
-            })
-          : store.listKnowledgePageVersions(params.pageId!),
+        store.listKnowledgePageVersions(params.pageId!, {
+          cursor: textParam(url, "cursor"),
+          limit: numberParam(url, "limit"),
+        }),
       ),
   },
   {

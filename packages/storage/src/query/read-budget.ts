@@ -65,6 +65,16 @@ export const READ_BUDGETS = {
   // for 10 items and 20 partitions at 40 and 400 Sessions with no links (57 rows with a page per partition); times 1.5
   // on the fixed part. `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // A first page of one Knowledge page's version summaries, read from the version list's covering index: no page
+  // record, so no freshness derivation and no Session row. Per item one index entry (about 78 bytes). Fixed: the page's
+  // project and version, the two project-row reads of the scope check, the database id, the look-ahead row and (first
+  // page only) the exact version count. Measured 16 rows and 1,376 bytes for 10 items at 40 Sessions and 20 versions,
+  // 16 rows and 1,387 bytes at 400 Sessions and 200 versions; times 1.5. A version's sections never count here.
+  "knowledgePage.versions": { rowsPerItem: 1, rowsFixed: 9, bytesPerItem: 120, bytesFixed: 900 },
+  // One version by ID. Items are the Sessions it cites (id and title each). Fixed: the page's project and version, the
+  // two project-row reads of the scope check and the version row with its sections, so the fixed bytes follow the size
+  // of that one version. Measured 5 rows and 789 bytes for one cited Session at 40 and 400 Sessions; times 1.5.
+  "knowledgePage.version": { rowsPerItem: 1, rowsFixed: 6, bytesPerItem: 80, bytesFixed: 1200 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 
@@ -104,5 +114,11 @@ export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegEx
     sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
+  },
+  {
+    step: "USE TEMP B-TREE FOR ORDER BY",
+    sql: /^SELECT id, title FROM sessions\s+WHERE id IN \(SELECT value FROM json_each\(\?\)\) AND voided_at IS NULL ORDER BY completed_at DESC$/,
+    reason:
+      "The Sessions one Knowledge page version cites, each sought by its primary key, are sorted by time; bounded by that version's citations (the read's items, at most the section limit times the per-section source limit).",
   },
 ];

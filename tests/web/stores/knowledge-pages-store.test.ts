@@ -25,6 +25,14 @@ const page = {
 
 let harness: ReturnType<typeof createStoreHarness>;
 
+function summary(version: number) {
+  return { id: `v${version}`, version, title: `${page.title} ${version}`, author: "web", createdAt: page.createdAt };
+}
+
+function sectionsOf(version: number) {
+  return [{ heading: "Build", content: `Version ${version} text.`, sourceSessionIds: ["session-1"] }];
+}
+
 function responder({ url, method }: StoreRequest): unknown {
   if (url.pathname === "/api/knowledge-pages" && method === "GET") {
     return url.searchParams.get("projectRoot") === "/paused"
@@ -32,15 +40,32 @@ function responder({ url, method }: StoreRequest): unknown {
       : { outcome: "knowledge_pages", items: [page] };
   }
   if (url.pathname === "/api/knowledge-pages/page-1/versions") {
+    // The first page lists version 2 and a cursor; the cursor page lists version 1.
+    return url.searchParams.get("cursor") === "older"
+      ? {
+          outcome: "knowledge_page_version_list",
+          pageId: "page-1",
+          versions: [summary(1)],
+          completeness: { state: "complete" },
+        }
+      : {
+          outcome: "knowledge_page_version_list",
+          pageId: "page-1",
+          versionCount: 2,
+          versions: [summary(2)],
+          completeness: { state: "partial", reason: "page_limit", nextCursor: "older" },
+        };
+  }
+  const versionRead = /^\/api\/knowledge-pages\/page-1\/versions\/(v\d)$/.exec(url.pathname);
+  if (versionRead) {
+    const number = Number(versionRead[1]!.slice(1));
+    if (number === 9)
+      return { outcome: "not_found", pageId: "page-1", reason: "Knowledge page version does not exist." };
     return {
-      outcome: "knowledge_page_versions",
-      page,
-      versions: {
-        items: [{ id: "v2", pageId: "page-1", version: 2, author: "web" }],
-        completeness: { state: "complete" },
-      },
-      versionCount: 2,
-      sources: [{ id: "session-1", title: "Source Session" }],
+      outcome: "knowledge_page_version",
+      version: { ...summary(number), pageId: "page-1", question: page.question, sections: sectionsOf(number) },
+      isCurrent: number === page.version,
+      sources: [{ id: "session-1", title: `Source of version ${number}` }],
     };
   }
   if (url.pathname === "/api/knowledge-pages/update-requests") {
@@ -82,7 +107,9 @@ describe("Knowledge pages store", () => {
     store.showPage("page-1");
     await vi.waitFor(() => expect(store.versions).toHaveLength(1));
     expect(store.openPage?.id).toBe("page-1");
-    expect(store.sources).toEqual([{ id: "session-1", title: "Source Session" }]);
+    // The current version's sources come from its own read by ID.
+    await vi.waitFor(() => expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 2" }]));
+    expect(harness.calls.some((call) => call.url.pathname.endsWith("/versions/v2"))).toBe(true);
 
     const listCalls = harness.count("/api/knowledge-pages");
     await expect(store.updatePage({ pageId: "page-1", sections: page.sections })).resolves.toMatchObject({
@@ -97,6 +124,45 @@ describe("Knowledge pages store", () => {
     store.closePage();
     expect(store.openPage).toBeNull();
   });
+  it("reads older versions by cursor, shows one by ID, compares with its predecessor and reports an unreadable one", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.hasOlderVersions).toBe(true));
+    await store.loadOlderVersions();
+    expect(store.versions.map((version) => version.id)).toEqual(["v2", "v1"]);
+    expect(store.hasOlderVersions).toBe(false);
+    expect(harness.calls.find((call) => call.url.searchParams.get("cursor") === "older")).toBeDefined();
+
+    store.showVersion("v1");
+    await vi.waitFor(() => expect(store.shownVersion?.sections[0]?.content).toBe("Version 1 text."));
+    expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 1" }]);
+    expect(store.previousSummary).toBeUndefined();
+
+    store.showVersion(null);
+    store.comparing = true;
+    await vi.waitFor(() => expect(store.previousVersion?.version).toBe(1));
+    expect(store.shownVersion).toBeUndefined();
+
+    // Picking the current version shows the current page, not a historical copy of it.
+    store.showVersion("v2");
+    expect(store.shownVersionId).toBeNull();
+
+    store.showVersion("v9");
+    await vi.waitFor(() => expect(store.shownVersionUnavailable).toBe(true));
+    expect(store.shownVersion).toBeUndefined();
+  });
+
+  it("loads the newest stored version in full for the editor's merge", async () => {
+    const store = useKnowledgePagesStore();
+    await expect(store.loadLatestPage("page-1")).resolves.toMatchObject({
+      id: "v2",
+      version: 2,
+      title: `${page.title} 2`,
+      sections: sectionsOf(2),
+    });
+  });
+
   it("keeps a committed edit successful when a background refresh is superseded", async () => {
     const store = useKnowledgePagesStore();
     const refresh = vi
@@ -138,6 +204,8 @@ describe("Knowledge pages store", () => {
 
   it("keeps the page open and explains a refused deletion", async () => {
     const store = useKnowledgePagesStore();
+    // The page record comes from the page list only.
+    store.setListActive(true);
     store.showPage("page-1");
     await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
     harness.setResponder((request) =>

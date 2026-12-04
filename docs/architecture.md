@@ -28,7 +28,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 - Knowledge 維護：可編輯內容、標籤、references、類型，並可封存／恢復；封存不刪除資料，只從預設搜尋與 Graph 隱藏
 - Graph UI：以關係圖、節點分布與關係類型呈現 tracked-only graph，並可從 Session／Knowledge 節點回到來源
 - `idempotencyKey` 保證 finalize retry 不會重複建立 session
-- 常駐知識頁（`knowledge-page-service.ts`）：每頁的每段引用來源 Session，保存為版本；新 Session 顯示為有新資料，可用不建立新版本的已檢查游標標記已評估內容；引用來源在儲存後修改、作廢或還原時以批次查詢獨立標示需要核對。檢查游標只保存同專案 Session id，隨知識頁匯出／匯入並在來源 Session 刪除時設為空；完成時間早於游標、但晚於頁面審查才進到本機的 Session（匯入、補登）以本機專用的收到修訂（`sessions.receipt_revision`）對照頁面的已審查修訂（`knowledge_pages.reviewed_through_revision`）找出，兩者都不匯出；它不是可搜尋文字，不納入 FTS 索引
+- 常駐知識頁（`knowledge-page-service.ts`）：每頁的每段引用來源 Session，保存為版本；新 Session 顯示為有新資料，可用不建立新版本的已檢查游標標記已評估內容；引用來源在儲存後修改、作廢或還原時以批次查詢獨立標示需要核對。檢查游標只保存同專案 Session id，隨知識頁匯出／匯入並在來源 Session 刪除時設為空；完成時間早於游標、但晚於頁面審查才進到本機的 Session（匯入、補登）以本機專用的收到修訂（`sessions.receipt_revision`）對照頁面的已審查修訂（`knowledge_pages.reviewed_through_revision`）找出，兩者都不匯出；它不是可搜尋文字，不納入 FTS 索引。版本清單（`knowledge-page-versions.ts`）只回這一頁的版本摘要（ID、版號、標題、作者、時間），以 `(version, walk_seq)` 游標分頁，全部走覆蓋索引 `idx_knowledge_page_versions_list`（migration 58），不讀任何版本的段落，也不推導頁面的新鮮度；頁面紀錄與新 Session 數只來自知識頁清單。單一版本的段落與它引用的來源由依 ID 的讀取（`getVersion`）提供，Web 顯示的每個版本（含目前版本）都走這個讀取
 - Knowledge 證據強度：`knowledge_feedback` 保存 Session 確認、推翻與手動確認，檢索排序會納入
 - 洞察讀取路徑：熱點（`hotspot-repository.ts`）、檔案歷史（`file-history-service.ts`，以 `search_paths` 的檔名索引查出記錄過該路徑的 Session）、時間軸（`timeline-repository.ts`），以及推導的「一起修改」邊與最短關聯路徑（`graph-derivation.ts`，BFS）；推導結果只在讀取時計算，不寫回資料庫
 - Session 圖表（`diagram-service.ts`）：Mermaid 原始碼寫入前遮蔽敏感資料，可作廢、不可刪除。Web 以 strict 模式延遲載入 Mermaid，渲染到 Shadow DOM 並套用 constructable stylesheet，所以不必放寬 CSP
@@ -93,7 +93,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
-| `page.versions` | `knowledge-page-service.ts` `VERSION_HISTORY_LIMIT` | 50 | completeness | 是 | 階段 1 |
 | `knowledge.appliesTo.scan` | `applies-to-match.ts` `APPLIES_TO_SCAN_LIMIT` | 2,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |

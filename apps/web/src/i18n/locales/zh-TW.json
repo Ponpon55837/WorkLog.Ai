@@ -393,6 +393,8 @@
     "archivingDeletesNothingItOnly": "封存不會刪除記錄，只會從預設搜尋與 Graph 隱藏。",
     "askAgentToUpdate": "要求 Agent 更新",
     "backToCurrentVersion": "回到目前版本",
+    "loadOlderVersions": "載入更早的版本",
+    "versionUnavailable": "無法載入這個版本。",
     "before": "變更前",
     "candidateNotFound": "找不到這筆候選。",
     "candidateRejected": "已拒絕這筆候選。",

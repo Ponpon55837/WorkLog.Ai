@@ -1858,6 +1858,15 @@ const MIGRATIONS: SchemaMigration[] = [
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
   },
+  {
+    version: 58,
+    name: "page-version-list-index",
+    // A Knowledge page's version list, newest first, read from the index alone: the columns it returns are stored in
+    // the table row behind `sections_json`, so a read through the row walks every version's section text to reach
+    // them. `idx_knowledge_page_versions_page_version` stays: it holds the (page_id, version) uniqueness.
+    sql: `CREATE INDEX idx_knowledge_page_versions_list
+      ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

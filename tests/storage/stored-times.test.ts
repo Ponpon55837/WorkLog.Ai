@@ -398,7 +398,10 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       schema: db
         .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'trg_instant_%' ORDER BY type, name")
         .all()
-        .filter((row) => (row as { name: string }).name !== "schema_migrations"),
+        // Migration 58's list index is added by the same call and is not migration 57's.
+        .filter(
+          (row) => !["schema_migrations", "idx_knowledge_page_versions_list"].includes((row as { name: string }).name),
+        ),
       rows: Object.keys(TIME_COLUMNS).map(
         (table) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number },
       ),

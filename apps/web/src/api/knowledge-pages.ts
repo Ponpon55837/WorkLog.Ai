@@ -1,7 +1,8 @@
 import type {
   DeleteKnowledgePageResult,
   KnowledgePageListResult,
-  KnowledgePageVersionsResult,
+  KnowledgePageVersionListResult,
+  KnowledgePageVersionResult,
   RequestKnowledgePageUpdateInput,
   RequestKnowledgePageUpdateResult,
   UpdateKnowledgePageInput,
@@ -16,7 +17,12 @@ export interface KnowledgePagesApi {
     signal?: AbortSignal,
   ): Promise<RequestKnowledgePageUpdateResult>;
   updateKnowledgePage(input: UpdateKnowledgePageInput, signal?: AbortSignal): Promise<UpdateKnowledgePageResult>;
-  listKnowledgePageVersions(pageId: string, signal?: AbortSignal): Promise<KnowledgePageVersionsResult>;
+  listKnowledgePageVersions(
+    pageId: string,
+    page?: { cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<KnowledgePageVersionListResult>;
+  getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal): Promise<KnowledgePageVersionResult>;
   deleteKnowledgePage(pageId: string, signal?: AbortSignal): Promise<DeleteKnowledgePageResult>;
 }
 
@@ -45,9 +51,16 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
       );
     },
 
-    listKnowledgePageVersions(pageId: string, signal?: AbortSignal) {
-      return client.request<KnowledgePageVersionsResult>(
-        `/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`,
+    listKnowledgePageVersions(pageId: string, page: { cursor?: string } = {}, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionListResult>(
+        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, { cursor: page.cursor }),
+        { signal },
+      );
+    },
+
+    getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionResult>(
+        `/api/knowledge-pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}`,
         { signal },
       );
     },

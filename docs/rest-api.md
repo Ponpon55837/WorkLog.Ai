@@ -157,8 +157,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/knowledge-pages`                           | 列出 tracked projects 的常駐知識頁（狀態、版本、新 Session 數與引用來源核對提示）；可用 `projectRoot` 篩選 |
 | POST     | `/api/knowledge-pages/update-requests`           | 要求 Agent 更新知識頁（`projectRoot`、`slug`；自訂頁另帶 `title`、`question`），不存在時建立 |
 | PATCH    | `/api/knowledge-pages/:id`                       | Web 手動編輯（`sections`，可帶 `title`）；每段須列來源 Session 或內容為「資料不足」，儲存為新版本。可帶 `baseVersion`（開始編輯時的版本），頁面之後已被儲存時回 200 與 `outcome: "version_conflict"`（`baseVersion`、`currentVersion`），不寫入 |
-| GET      | `/api/knowledge-pages/:id/versions`              | 頁面 `page`、`versions`（`{ items, completeness }`：最近 50 個版本，新到舊；還有更早的版本時 `completeness` 為 `partial` 並帶 `nextCursor`，以版本摘要清單接續）、全部版本數 `versionCount` 與引用 Session 的標題 |
-| GET      | `/api/knowledge-pages/:id/versions?view=summary`  | 版本摘要清單（不含段落內容，含 `sectionCount`、`contentChars`），用 `cursor` 讀完全部版本；全部版本數 `versionCount` 只在第一頁 |
+| GET      | `/api/knowledge-pages/:id/versions`              | 版本摘要清單 `versions`（每筆 `id`、`version`、`title`、`author`、`createdAt`，新到舊，不含段落與問題）與 `completeness`；可帶 `limit`（1–100，預設 50）與上一頁的 `cursor`，還有更早的版本時 `completeness` 為 `partial` 並帶 `nextCursor`。全部版本數 `versionCount` 只在第一頁。不含頁面紀錄與新 Session 數，這些由 `GET /api/knowledge-pages` 提供；1.7 的 `view=summary` 已不需要，帶了也回同一份清單 |
 | GET      | `/api/knowledge-pages/:id/versions/:versionId`   | 單一版本的完整內容與它引用的 Session；版本不屬於該頁時 `not_found` |
 | DELETE   | `/api/knowledge-pages/:id`                       | 刪除自訂知識頁（body `{ "confirm": true }`）：在單一交易刪除頁面、全部歷史版本、待處理的更新請求與注意事項偏好，回傳 `deletedCounts`（`knowledgePageVersions`、`attentionPreferences`），只留不含內容的刪除紀錄。預設頁回 409 `knowledge_page_default`，找不到回 404 `knowledge_page_not_found`，專案未追蹤時回 200 `skipped`。MCP 沒有對應工具 |
 | GET      | `/api/graph`                                     | 讀取 tracked-only deterministic work graph                                             |

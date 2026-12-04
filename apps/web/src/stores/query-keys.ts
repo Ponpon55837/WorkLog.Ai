@@ -34,6 +34,8 @@ export const queryKeys = {
     candidatesPendingTotal: ["knowledge", "candidates", "pending-total"] as const,
     pages: ["knowledge", "pages"] as const,
     pageVersions: ["knowledge", "page-versions"] as const,
+    /** One version by ID: version rows are never rewritten, so nothing invalidates it. */
+    pageVersion: ["knowledge", "page-version"] as const,
   },
   sessionDecisions: {
     list: ["session-decisions", "list"] as const,

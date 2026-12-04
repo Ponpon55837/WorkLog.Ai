@@ -47,16 +47,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
   },
   {
-    id: "page.versions",
-    file: "packages/storage/src/knowledge-page-service.ts",
-    constant: "VERSION_HISTORY_LIMIT",
-    limit: 50,
-    signal: "completeness",
-    resumable: true,
-    removedIn: 1,
-    reason: "The first read is the newest 50; the summary list resumes from its cursor.",
-  },
-  {
     id: "knowledge.appliesTo.scan",
     file: "packages/storage/src/applies-to-match.ts",
     constant: "APPLIES_TO_SCAN_LIMIT",

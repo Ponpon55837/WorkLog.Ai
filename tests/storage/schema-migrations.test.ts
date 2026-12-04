@@ -166,6 +166,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (56, 'report-summary-versions', 'fixture')",
   ).run();
+  // Migration 58 indexes the `walk_seq` column migration 55 adds; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (58, 'page-version-list-index', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 
@@ -1700,6 +1704,63 @@ describe("agent review knowledge items migration", () => {
         .prepare("SELECT sql FROM sqlite_master WHERE name = 'trg_outstanding_cleanup_event_scope'")
         .get() as { sql: string };
       expect(trigger.sql).toContain("NEW.source NOT IN ('web', 'agent')");
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("knowledge page version list index migration", () => {
+  it("adds the covering list index on upgrade from schema 57 and keeps every version row", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initializeWorkIntelligenceDatabase(db, ":memory:");
+      undoMigrationsAfter(db, 57);
+      const listIndex = () =>
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_knowledge_page_versions_list'")
+          .get();
+      expect(listIndex()).toBeUndefined();
+      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
+        VALUES ('project-1', 'Orchard', '/fictional/orchard', 'tracked', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      db.exec(`INSERT INTO knowledge_pages (id, project_id, slug, title, question, sections_json, version, created_at, updated_at)
+        VALUES ('page-1', 'project-1', 'overview', 'Overview', 'What is it?', '[]', 2, '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      for (const version of [1, 2]) {
+        db.prepare(
+          `INSERT INTO knowledge_page_versions (id, page_id, project_id, version, title, question, sections_json, author, created_at)
+           VALUES (?, 'page-1', 'project-1', ?, 'Overview', 'What is it?', '[]', 'agent', '2030-01-01T00:00:00.000Z')`,
+        ).run(`version-${version}`, version);
+      }
+
+      applyRuntimeMigrations(db);
+
+      expect(listIndex()).toEqual({ name: "idx_knowledge_page_versions_list" });
+      expect(
+        (
+          db.prepare("PRAGMA index_xinfo(idx_knowledge_page_versions_list)").all() as Array<{
+            name: string | null;
+            desc: number;
+            key: number;
+          }>
+        )
+          .filter((column) => column.key === 1)
+          .map((column) => [column.name, column.desc]),
+      ).toEqual([
+        ["page_id", 0],
+        ["version", 1],
+        ["walk_seq", 1],
+        ["id", 0],
+        ["title", 0],
+        ["author", 0],
+        ["created_at", 0],
+      ]);
+      expect(db.prepare("SELECT id FROM knowledge_page_versions ORDER BY version").all()).toEqual([
+        { id: "version-1" },
+        { id: "version-2" },
+      ]);
+      expect(db.prepare("SELECT max(version) AS version FROM schema_migrations").get()).toEqual({
+        version: LATEST_SCHEMA_VERSION,
+      });
     } finally {
       db.close();
     }

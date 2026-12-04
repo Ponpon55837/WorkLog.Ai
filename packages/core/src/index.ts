@@ -2889,30 +2889,16 @@ export type UpdateKnowledgePageResult =
   | KnowledgePageVersionConflictResult
   | KnowledgePageSkippedResult;
 
-export type KnowledgePageVersionsResult =
-  | {
-      outcome: "knowledge_page_versions";
-      page: KnowledgePageRecord;
-      /** At most the newest 50, newest first; partial with a cursor while older versions remain, continued by the version summary list. */
-      versions: Page<KnowledgePageVersionRecord>;
-      /** Every stored version of the page. */
-      versionCount: number;
-      sources: Array<{ id: string; title: string }>;
-    }
-  | { outcome: "not_found"; pageId: string; reason: string }
-  | KnowledgePageSkippedResult;
-
-/** One version without its sections: sizes are counted in the database. */
+/** One version without its sections or question; `getKnowledgePageVersion` reads one version in full by its ID. */
 export interface KnowledgePageVersionSummary {
   id: string;
   version: number;
   title: string;
   author: KnowledgePageAuthor;
   createdAt: string;
-  sectionCount: number;
-  contentChars: number;
 }
 
+/** A page of version summaries. It carries no page record: the page and its freshness come from the page list. */
 export type KnowledgePageVersionListResult =
   | {
       outcome: "knowledge_page_version_list";

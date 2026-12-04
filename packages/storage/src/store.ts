@@ -179,7 +179,6 @@ import type {
   KnowledgePageListResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
-  KnowledgePageVersionsResult,
   MarkKnowledgePageCheckedInput,
   MarkKnowledgePageCheckedResult,
   RequestKnowledgePageUpdateInput,
@@ -1626,16 +1625,11 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.updatePage(input);
   }
 
-  public listKnowledgePageVersions(pageId: string): KnowledgePageVersionsResult {
-    return this.knowledgePages.listVersions(pageId);
-  }
-
-  public listVersionSummaries(input: {
-    pageId: string;
-    cursor?: string;
-    limit?: number;
-  }): KnowledgePageVersionListResult {
-    return this.knowledgePages.listVersionSummaries(input);
+  public listKnowledgePageVersions(
+    pageId: string,
+    options?: { cursor?: string; limit?: number },
+  ): KnowledgePageVersionListResult {
+    return this.knowledgePages.listVersions(pageId, options);
   }
 
   public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {

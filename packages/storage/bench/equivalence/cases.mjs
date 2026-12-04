@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   GRAPH_EDGE_KINDS,
   GRAPH_NODE_KINDS,
@@ -281,17 +282,28 @@ const knowledgeCases = [
     },
     (store, input) => {
       const first = rows(store.listKnowledgePageVersions(input.pageId));
-      // The base lists the versions as an array; the branch embeds them as a page `{ items, completeness }`.
-      const page = Array.isArray(first.versions) ? { items: first.versions } : first.versions;
-      const ids = page.items.map((version) => version.id);
-      // A client reads on while the read says it is partial; the base has no cursor, so it stops after the newest 50.
-      let state = page.completeness;
-      while (state?.state === "partial" && typeof store.listVersionSummaries === "function") {
-        const next = rows(store.listVersionSummaries({ pageId: input.pageId, cursor: state.nextCursor }));
+      // The base answers with an array of full versions and no cursor, so it stops after the newest 50. The branch
+      // answers with summaries and reads on by cursor while the list says it is partial.
+      const ids = first.versions.map((version) => version.id);
+      let state = first.completeness;
+      while (state?.state === "partial") {
+        const next = rows(store.listKnowledgePageVersions(input.pageId, { cursor: state.nextCursor }));
         ids.push(...next.versions.map((version) => version.id));
         state = next.completeness;
       }
-      return { ids, facts: { versionCount: first.versionCount } };
+      // The text of the newest 50: from the base's list, and from the branch's read of each version by ID.
+      const newest = first.versions
+        .slice(0, 50)
+        .map((version) =>
+          version.sections !== undefined
+            ? version.sections
+            : rows(store.getKnowledgePageVersion({ pageId: input.pageId, versionId: version.id })).version.sections,
+        );
+      const digest = createHash("sha256").update(JSON.stringify(newest)).digest("hex");
+      return {
+        ids,
+        facts: { versionCount: first.versionCount, newestSections: Number.parseInt(digest.slice(0, 12), 16) },
+      };
     },
   ),
   both(

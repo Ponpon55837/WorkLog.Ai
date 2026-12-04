@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { ExternalLink, FolderGit2, GitCompare, History, Pencil, Sparkles, Trash2 } from "lucide-vue-next";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
@@ -27,29 +27,41 @@ const props = defineProps<{ projects: readonly ProjectRecord[] }>();
 const authorLabels = { agent: "Agent", web: t("knowledge.editedByHand") } as const;
 
 const pagesStore = useKnowledgePagesStore();
-const { openPage, versions, versionsLoading, versionsError, sources } = storeToRefs(pagesStore);
+const {
+  openPage,
+  versions,
+  versionsLoading,
+  versionsError,
+  sources,
+  shownVersionId,
+  shownVersion,
+  shownVersionLoading,
+  shownVersionUnavailable,
+  previousSummary,
+  previousVersion,
+  previousVersionLoading,
+  comparing,
+  hasOlderVersions,
+  olderVersionsLoading,
+  olderVersionsError,
+} = storeToRefs(pagesStore);
 const sessionsStore = useSessionsStore();
 const { showToast } = useToast();
 
-const shownVersion = ref<number | null>(null);
 const editorOpen = ref(false);
-const comparing = ref(false);
 const requesting = ref(false);
 const deleting = ref(false);
 
 const project = computed(() => props.projects.find((item) => item.id === openPage.value?.projectId));
 const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePageSlug(openPage.value.slug)));
-const shown = computed(() => {
-  const version = versions.value.find((item) => item.version === shownVersion.value);
-  return version ?? openPage.value;
-});
-const previousVersion = computed(() => {
-  const current = shownVersion.value ?? openPage.value?.version ?? 0;
-  const earlier = versions.value.filter((item) => item.version < current);
-  return earlier.sort((a, b) => b.version - a.version)[0];
-});
+const viewingOlder = computed(() => shownVersionId.value !== null);
+// The current version shows the listed page record; an older one shows its by-ID read, never the current text.
+const shown = computed(() => (viewingOlder.value ? shownVersion.value : (openPage.value ?? undefined)));
+const shownNumber = computed(
+  () => versions.value.find((version) => version.id === shownVersionId.value)?.version ?? shownVersion.value?.version,
+);
 const visibleSections = computed(() =>
-  comparing.value && previousVersion.value
+  comparing.value && previousSummary.value
     ? []
     : (shown.value?.sections ?? []).map((section) => ({ section, blocks: pageTextBlocks(section.content) })),
 );
@@ -62,7 +74,7 @@ const sourceTitles = computed(() => {
 });
 
 function reviewSourcesForHeading(heading: string) {
-  if (shownVersion.value !== null) return [];
+  if (viewingOlder.value) return [];
   return openPage.value?.reviewSections?.find((section) => section.heading === heading)?.sources ?? [];
 }
 
@@ -103,17 +115,6 @@ async function deletePage(): Promise<void> {
     deleting.value = false;
   }
 }
-
-watch(
-  () => openPage.value?.id,
-  () => {
-    shownVersion.value = null;
-  },
-);
-
-watch([() => openPage.value?.id, shownVersion], () => {
-  comparing.value = false;
-});
 </script>
 
 <template>
@@ -149,11 +150,11 @@ watch([() => openPage.value?.id, shownVersion], () => {
               openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate")
             }}</UiButton
           >
-          <UiButton size="sm" :icon="Pencil" :disabled="shownVersion !== null" @click="editorOpen = true">{{
+          <UiButton size="sm" :icon="Pencil" :disabled="viewingOlder" @click="editorOpen = true">{{
             t("knowledge.editedByHand")
           }}</UiButton>
           <UiButton
-            v-if="previousVersion"
+            v-if="previousSummary && shown"
             size="sm"
             :icon="GitCompare"
             :aria-pressed="comparing"
@@ -174,14 +175,22 @@ watch([() => openPage.value?.id, shownVersion], () => {
       </UiSidePanelHeader>
     </template>
 
-    <UiFlash v-if="shownVersion !== null" tone="accent">
-      {{ t("knowledge.viewingVersion", { shownVersion }) }}
+    <UiFlash v-if="viewingOlder" :tone="shownVersionUnavailable ? 'danger' : 'accent'">
+      {{
+        shownVersionUnavailable
+          ? t("knowledge.versionUnavailable")
+          : t("knowledge.viewingVersion", { shownVersion: shownNumber })
+      }}
       <template #actions
-        ><UiButton size="sm" @click="shownVersion = null">{{ t("knowledge.backToCurrentVersion") }}</UiButton></template
+        ><UiButton size="sm" @click="pagesStore.showVersion(null)">{{
+          t("knowledge.backToCurrentVersion")
+        }}</UiButton></template
       >
     </UiFlash>
 
-    <KnowledgePageLimitNotice v-if="shownVersion === null && openPage" :sections="openPage.sections" />
+    <KnowledgePageLimitNotice v-if="!viewingOlder && openPage" :sections="openPage.sections" />
+
+    <UiSkeleton v-if="shownVersionLoading || previousVersionLoading" variant="text" :count="4" />
 
     <KnowledgePageDiff
       v-if="comparing && previousVersion && shown"
@@ -243,8 +252,12 @@ watch([() => openPage.value?.id, shownVersion], () => {
           <button
             type="button"
             class="page-panel__version"
-            :aria-current="(shownVersion ?? openPage?.version) === version.version ? 'true' : undefined"
-            @click="shownVersion = version.version === openPage?.version ? null : version.version"
+            :aria-current="
+              (shownVersionId ?? undefined) === version.id || (!viewingOlder && version.version === openPage?.version)
+                ? 'true'
+                : undefined
+            "
+            @click="pagesStore.showVersion(version.id)"
           >
             <strong>{{ t("knowledge.version", { version: version.version }) }}</strong>
             <span>{{ authorLabels[version.author] }}</span>
@@ -254,6 +267,14 @@ watch([() => openPage.value?.id, shownVersion], () => {
           </button>
         </li>
       </ol>
+      <UiFlash v-if="olderVersionsError" tone="danger">{{ olderVersionsError }}</UiFlash>
+      <UiButton
+        v-if="hasOlderVersions && !versionsLoading"
+        size="sm"
+        :loading="olderVersionsLoading"
+        @click="pagesStore.loadOlderVersions()"
+        >{{ t("knowledge.loadOlderVersions") }}</UiButton
+      >
     </section>
 
     <KnowledgePageEditorDialog :open="editorOpen" :page="openPage" @close="editorOpen = false" />

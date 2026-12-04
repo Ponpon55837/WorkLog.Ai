@@ -1,12 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import {
-  COMPLETE,
-  KEYSET_CURSOR_SHAPES,
-  type Completeness,
-  type KnowledgePageVersionSummary,
-} from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES, type Completeness, type KnowledgePageVersionSummary } from "@work-intelligence/core";
 import { decodeCursor } from "./query/cursor-codec.js";
-import { cursorForRow, readDatabaseId, runKeyset, type KeysetSpec } from "./query/keyset.js";
+import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 
 const VERSION_PAGE_DEFAULT = 50;
 const VERSION_PAGE_MAX = 100;
@@ -17,8 +12,6 @@ interface SummaryRow {
   title: string;
   author: KnowledgePageVersionSummary["author"];
   created_at: string;
-  section_count: number;
-  content_chars: number;
   walk_seq: number;
 }
 
@@ -39,7 +32,10 @@ export type VersionSummaryPage =
   | { versions: KnowledgePageVersionSummary[]; completeness: Completeness }
   | { outcome: "invalid_cursor"; reason: string };
 
-/** Summaries carry sizes computed in SQL, so no section text crosses into Node. */
+/**
+ * Every column this reads is in `idx_knowledge_page_versions_list`, so the statement never touches the table rows and
+ * so never a version's sections, whose overflow pages lie in front of `author`, `created_at` and `walk_seq`.
+ */
 export function readVersionSummaries(
   db: DatabaseSync,
   pageId: string,
@@ -57,8 +53,7 @@ export function readVersionSummaries(
     }
   }
   const page = runKeyset<SummaryRow>(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
-    sql: `SELECT v.id, v.version, v.walk_seq, v.title, v.author, v.created_at,
-                   json_array_length(v.sections_json) AS section_count, length(v.sections_json) AS content_chars
+    sql: `SELECT v.id, v.version, v.walk_seq, v.title, v.author, v.created_at
             FROM knowledge_page_versions v WHERE v.page_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
     parameters: [pageId, ...plan.whereParameters],
   }));
@@ -70,25 +65,7 @@ export function readVersionSummaries(
       title: row.title,
       author: row.author,
       createdAt: row.created_at,
-      sectionCount: row.section_count,
-      contentChars: row.content_chars,
     })),
     completeness: page.completeness,
   };
-}
-
-/** Partial with a cursor after the oldest version a read returned while older ones remain; otherwise complete. */
-export function completenessAfter(
-  db: DatabaseSync,
-  pageId: string,
-  oldestReturned: { version: number; walk_seq: number } | undefined,
-): Completeness {
-  if (oldestReturned === undefined || oldestReturned.version <= 1) return COMPLETE;
-  const nextCursor = cursorForRow(
-    PAGE_VERSIONS_BY_VERSION,
-    oldestReturned,
-    { pageId },
-    { databaseId: readDatabaseId(db) },
-  );
-  return { state: "partial", reason: "page_limit", nextCursor };
 }

@@ -106,7 +106,7 @@ describe("deleting a custom Knowledge page", () => {
     const pageId = writtenCustomPage(fixture);
     expect(attentionPage(store, project.id, pageId, "suppressed")).toBeDefined();
     const versions = store.listKnowledgePageVersions(pageId);
-    expect(versions.outcome === "knowledge_page_versions" && versions.versionCount).toBe(2);
+    expect(versions.outcome === "knowledge_page_version_list" && versions.versionCount).toBe(2);
     const before = store.getChangeToken();
 
     const deleted = store.deleteKnowledgePage(pageId);

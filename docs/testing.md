@@ -319,6 +319,8 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 
 既有的 `test:performance` 門檻與上限沒有改動。
 
+`knowledgePage.versions`（1.8.0 起，Gate A3／A4）在每一級都以 `READ_BUDGETS["knowledgePage.versions"]` 判定，不再套用第 3 條的列數成長公式；它的探針呼叫與資料（S、M、L 每頁 10、50、200 版）都沒有改。`tests/storage/knowledge-page-versions.test.ts` 另外證明工作量不躲在回傳列數後面：專案有 40 與 400 筆 Session 時執行次數與列數相同、沒有語句讀 `sessions`；12 與 200 版、`limit` 10 時清單語句都回 11 列；每版 7,900 字時仍在預算內；第一頁與續頁的查詢計畫都是 `SEARCH v USING COVERING INDEX idx_knowledge_page_versions_list`、沒有暫存 B-tree，語句文字不含 `sections_json`。同一檔的「VM steps」測試在 Node 26.8 以上用 `StatementSync` 的 `stat("vmStep")` 量清單語句：第一頁在 12 與 200 版、續頁在游標靠近最新與最舊時，較大者不得多於較小者加一列的步數（一列的步數由 `limit` 10 與 9 相減量得）；較舊的 Node 沒有這個計數器，測試以「VM steps unavailable」略過，CI 的 `Storage (Node 26)` job 會執行它。第一頁的精確版本總數 `COUNT(*)` 在索引內計數，隨該頁版本數成長（每版約 3 步），不納入這項判定。單版讀取另有 `READ_BUDGETS["knowledgePage.version"]`，項目數是該版引用的 Session。
+
 `scale.bench.mjs` 結束時也把完整 JSON 報告印在 stdout，前後以 `=====BEGIN SCALE REPORT JSON=====` 與 `=====END SCALE REPORT JSON=====` 標記，所以不能下載 artifact 時仍可從工作記錄取得。比較兩次執行（E1）：
 
 ```bash
@@ -412,7 +414,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 讀表時注意三件事：
 
 - 「已知違規」欄列出的案例就是後續階段要消除的成長：L／S 比值大、列數隨資料量成長，都是從 SQLite 讀回整批資料再於 Node.js 過濾的結果。比值小於 3 且沒有列入名單的案例，在 L 級仍然有界。
-- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 、`knowledge.history`（1.8.0 起兩份清單各自以游標分頁）、`candidates.list`、`agentReview.reviewedKnowledge` 與 `timeline`（1.8.0 起以游標分頁）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
+- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 、`knowledge.history`（1.8.0 起兩份清單各自以游標分頁）、`candidates.list`、`agentReview.reviewedKnowledge`、`timeline`（1.8.0 起以游標分頁）與 `knowledgePage.versions`（1.8.0 起只讀版本摘要，見「門檻」）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
 - `getContext (task)`、`knowledgePages.list`、`hotspots (all time)` 在 L 級分別需要約 10 秒、27 秒與 11 秒，是階段 2 與階段 3 的主要對象。
 
 ## 等價性與有效性證據（1.8.0 分支）

@@ -393,6 +393,8 @@
     "archivingDeletesNothingItOnly": "Archiving deletes nothing; it only hides the record from default search and the Graph.",
     "askAgentToUpdate": "Ask Agent to update",
     "backToCurrentVersion": "Back to current version",
+    "loadOlderVersions": "Load older versions",
+    "versionUnavailable": "This version could not be loaded.",
     "before": "Before",
     "candidateNotFound": "Candidate not found.",
     "candidateRejected": "Candidate rejected.",

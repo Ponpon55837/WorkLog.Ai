@@ -168,9 +168,14 @@ function pageOf(store: WorkIntelligenceStore, projectRoot: string): KnowledgePag
 }
 
 function historyOf(store: WorkIntelligenceStore, pageId: string) {
-  const result = store.listKnowledgePageVersions(pageId);
-  if (result.outcome !== "knowledge_page_versions") throw new Error("Expected page versions.");
-  return [...result.versions.items].sort((left, right) => left.version - right.version);
+  const result = store.listKnowledgePageVersions(pageId, { limit: 100 });
+  if (result.outcome !== "knowledge_page_version_list") throw new Error("Expected page versions.");
+  const versions = result.versions.map((summary) => {
+    const read = store.getKnowledgePageVersion({ pageId, versionId: summary.id });
+    if (read.outcome !== "knowledge_page_version") throw new Error("Expected a page version.");
+    return read.version;
+  });
+  return versions.sort((left, right) => left.version - right.version);
 }
 
 function publicSections(sections: readonly KnowledgePageSection[]) {
