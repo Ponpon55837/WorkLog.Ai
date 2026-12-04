@@ -65,6 +65,7 @@
     "evidence:real": "node packages/storage/bench/equivalence/run.mjs --check --real-copy",
     "verify:repros": "node scripts/verify-issue-repros.mjs",
     "test:equivalence": "node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M",
+    "test:work": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --check",
     "test:performance:scale": "pnpm exec node packages/storage/bench/scale.bench.mjs --check",
     "test:sqlite-stress": "pnpm exec vitest run --root . --config tests/stress/vitest.config.ts --disableConsoleIntercept",
     "test:scripts": "pnpm exec vitest run --root . --config tests/scripts/vitest.config.ts",

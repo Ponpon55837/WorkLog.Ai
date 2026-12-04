@@ -234,6 +234,19 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+      # The read work of every read-paths case against packages/storage/bench/work-baseline.json (docs/testing.md,
+      # "讀取工作量"). VM steps follow the SQLite bundled with Node, so this step runs on the exact Node the baseline was
+      # measured with (its measuredWith); `node-version: 26` above resolves to the newest 26.x and is not pinned. A
+      # baseline moved to another Node without this pin moving too fails loudly on the version check.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.14.0
+
+      - name: Read work against the committed baseline
+        run: pnpm run test:work
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from
   # the TypeScript sources (a build step below still runs for the shared workspace packages). Only correctness is

@@ -22,11 +22,37 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { templateRow } from "./lib/synthetic-scale.mjs";
+import {
+  checkAgainstBaseline,
+  measureCaseWork,
+  pinClock,
+  printWork,
+  readBaseline,
+  seedRandomUuids,
+  updateBaseline,
+  writeBaseline,
+} from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const sessionCountArgument = args.find((argument) => !argument.startsWith("--"));
 const sessionCount = Number(sessionCountArgument ?? 5000);
 const checkMode = args.includes("--check");
+// --work measures each case's SQL work once instead of timing it, against bench/work-baseline.json (--check) or into it
+// (--update-baseline [--reason="..." --issue=#n]). docs/testing.md, "讀取工作量".
+const workMode = args.includes("--work");
+const updateMode = args.includes("--update-baseline");
+const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+const benchRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const baselinePath = resolve(
+  valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
+);
+if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
+// Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
+// the clock starts at the same instant, so reads relative to now see the same dates on any day.
+if (workMode) {
+  seedRandomUuids();
+  pinClock();
+}
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
 const caseFilter = caseArgument?.slice("--case=".length);
@@ -2139,14 +2165,64 @@ try {
   // Twice the 44.83 ms maximum event-loop block p90 Ubuntu CI observed, rounded up.
   const eventLoopBlockLimitMs = 100;
 
+  if (workMode) {
+    // The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older
+    // one has no VM steps), and the probe hooks node:sqlite for the whole process either way.
+    const { withProcessReadProbe } = await import(
+      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
+    );
+    const measured = {};
+    for (const [name, run] of Object.entries(cases)) {
+      if (benchmarkCaseFilter && name !== benchmarkCaseFilter) continue;
+      measured[name] = await measureCaseWork({
+        run,
+        before: beforeEachRun[name],
+        probe: withProcessReadProbe,
+        setAppliesToBudgetProbe,
+      });
+    }
+    const baseline = existsSync(baselinePath)
+      ? readBaseline(baselinePath)
+      : {
+          fixture: { bench: "read-paths", sessions: sessionCount },
+          measuredWith: { node: process.version, sqlite: process.versions.sqlite },
+          cases: {},
+        };
+    if (baseline.fixture.sessions !== sessionCount)
+      throw new Error(`The baseline is for ${baseline.fixture.sessions} Sessions; this run seeded ${sessionCount}.`);
+    printWork(measured, baseline);
+    if (updateMode) {
+      const updated = updateBaseline(baseline, measured, { reason: valueOf("reason"), issue: valueOf("issue") });
+      if (updated.refusals.length > 0) {
+        for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);
+        process.exitCode = 1;
+      } else {
+        writeBaseline(baselinePath, updated.baseline);
+        console.log(`Wrote ${Object.keys(measured).length} cases to ${baselinePath}.`);
+      }
+    } else if (checkMode) {
+      const failures = checkAgainstBaseline(
+        benchmarkCaseFilter
+          ? { ...baseline, cases: { [benchmarkCaseFilter]: baseline.cases[benchmarkCaseFilter] } }
+          : baseline,
+        measured,
+      );
+      for (const failure of failures) console.error(`FAIL ${failure}`);
+      if (failures.length > 0) process.exitCode = 1;
+      else console.log(`Work baseline check passed (${Object.keys(measured).length} cases, Node ${process.version}).`);
+    }
+  }
+
   const results = [];
   // Heavy cases run first: run last, they were measured while the OS still wrote out the earlier cases' files.
   const benchmarkCases = backupWorkerOnly ? heavyCases : { ...heavyCases, ...cases };
   const selectedCases = Object.entries(benchmarkCases).filter(
     ([name]) =>
-      (backupWorkerOnly || !checkMode || name in limitsMs) && (!benchmarkCaseFilter || name === benchmarkCaseFilter),
+      !workMode &&
+      (backupWorkerOnly || !checkMode || name in limitsMs) &&
+      (!benchmarkCaseFilter || name === benchmarkCaseFilter),
   );
-  if (benchmarkCaseFilter && selectedCases.length === 0) {
+  if (benchmarkCaseFilter && selectedCases.length === 0 && !workMode) {
     throw new Error(`No benchmark case matched --case=${caseFilter}.`);
   }
   // Shared CI runners occasionally stall a whole case, so a failing case is measured once more before the gate fails.
@@ -2274,7 +2350,7 @@ try {
   for (const [name, run] of selectedCases) {
     results.push(await measureCase(name, run));
   }
-  if (checkMode) {
+  if (checkMode && !workMode) {
     for (const [index, result] of results.entries()) {
       if (result.passed) continue;
       const remeasured = await measureCase(result.case, benchmarkCases[result.case]);
@@ -2284,7 +2360,7 @@ try {
       results[index] = { ...remeasured, remeasured: true, firstPassP90Ms: result.operationP90Ms ?? result.p90Ms };
     }
   }
-  if (backgroundStore) {
+  if (backgroundStore && !workMode) {
     const processRssBeforeAutoBackupMb = Number((process.memoryUsage.rss() / 1024 / 1024).toFixed(1));
     const automaticBackup = await measureProcessResources(() => backgroundStore.backupIfDue());
     await new Promise((resolve) => setTimeout(resolve, backupWorkerIdleTimeoutMs + 250));
@@ -2298,11 +2374,13 @@ try {
       workerIdleTimeoutMs: backupWorkerIdleTimeoutMs,
     });
   }
-  console.log(
-    "Heavy cases: operationMedianMs/P90Ms (gated) end at the response's last byte; verifiedOperationMedianMs/P90Ms also include the client's concat, toString, JSON.parse and shape checks (the pre-1.6.45 metric).",
-  );
-  console.table(results);
-  if (checkMode) {
+  if (!workMode) {
+    console.log(
+      "Heavy cases: operationMedianMs/P90Ms (gated) end at the response's last byte; verifiedOperationMedianMs/P90Ms also include the client's concat, toString, JSON.parse and shape checks (the pre-1.6.45 metric).",
+    );
+    console.table(results);
+  }
+  if (checkMode && !workMode) {
     const failures = results.filter((result) => !result.passed);
     if (failures.length > 0) {
       console.error(
