@@ -153,17 +153,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A re-ranking window; ranked rows after it are returned unchanged, so nothing is dropped.",
   },
   {
-    id: "graph.sessionsPerProject",
-    file: "packages/storage/src/graph-builder.ts",
-    constant: "graph Sessions per project",
-    expression: "options.limit ?? 50, 1), 200",
-    limit: 50,
-    signal: "legacy-flag",
-    resumable: true,
-    removedIn: 2,
-    reason: "Default page of 50, maximum 200; `truncation.*` reports the cut and cursor mode resumes it.",
-  },
-  {
     id: "graph.pathSearch",
     file: "packages/storage/src/graph-path-search.ts",
     constant: "PATH_SEARCH_BUDGET",
@@ -198,7 +187,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "With includeDerived the path search runs over the bounded graph (200 Sessions per project, 500 nodes, 1,000 edges), because derived co-change edges are computed over the loaded files only; a cut graph makes a no-path answer `completeness` partial. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
+      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes a no-path answer `completeness` partial. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
   },
   {
     id: "context.supplementLinks",

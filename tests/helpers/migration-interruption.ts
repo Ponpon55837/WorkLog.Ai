@@ -2,12 +2,12 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { PREVIOUS_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "./schema-migration-fixture.js";
 
 export type HoldPoint = "migration" | "backup" | "restore";
 
-export const DEFAULT_OLD_SCHEMA_VERSION = LATEST_SCHEMA_VERSION - 1;
+export const DEFAULT_OLD_SCHEMA_VERSION = PREVIOUS_SCHEMA_VERSION;
 
 export function createOldSchemaDatabase(
   databasePath: string,

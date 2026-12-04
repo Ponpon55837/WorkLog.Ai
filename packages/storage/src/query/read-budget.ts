@@ -67,6 +67,20 @@ export const READ_BUDGETS = {
   // after the anchored read (57 rows with a page per partition); the three heads fit the fixed part.
   // `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // A later page of one project's graph walk, inside its Sessions: per item (Session) its key row and its body row, and
+  // one row per Knowledge, Evidence and link candidate it has (the fixture's Sessions have none: `graph-walk.test.ts`
+  // measures those). Fixed: the project and scope checks, the database id, the cursor's Session and the look-ahead
+  // key. Measured 2n + 5 rows and about 211n + 780 bytes for n = 5, 10, 20 at 40 and 400 Sessions; times 1.5.
+  "graph.page": { rowsPerItem: 2, rowsFixed: 8, bytesPerItem: 320, bytesFixed: 1200 },
+  // The same page of every tracked project's walk: per partition (project) at most one head key row. Measured 2n + 11
+  // rows and about 181n + 1,650 bytes for n = 5, 10, 20 and five projects; times 1.5.
+  "graph.page (all projects)": {
+    rowsPerItem: 2,
+    rowsPerPartition: 1,
+    rowsFixed: 9,
+    bytesPerItem: 320,
+    bytesFixed: 2500,
+  },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

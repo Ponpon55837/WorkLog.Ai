@@ -1858,9 +1858,30 @@ const MIGRATIONS: SchemaMigration[] = [
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
   },
+  {
+    version: 59,
+    name: "graph-walk",
+    // The graph is walked by key (graph cursor version 3): a Session's active Knowledge newest first and its live
+    // Evidence oldest first, each read from a partial index that holds only the rows the graph lists, so every index
+    // entry visited is a row on the page. Evidence becomes a stamped table: its `walk_seq` is the unique tail of its
+    // key, where the rowid an in-place VACUUM may renumber is not. Existing rows are numbered in rowid order, the order
+    // the Session detail already breaks a tie in `captured_at` by. `idx_knowledge_session_updated` and
+    // `idx_evidence_session_captured` stay: the Session detail, the path search and the Knowledge counts per Session
+    // read every status through them.
+    sql: (db) => `${stampedTableSql(db, { table: "evidence", stamps: ["walk_seq"], previous: [], order: "rowid" })}
+      CREATE INDEX idx_knowledge_session_active ON knowledge(session_id, updated_at DESC, walk_seq DESC)
+        WHERE status = 'active';
+      CREATE INDEX idx_evidence_session_live ON evidence(session_id, captured_at, walk_seq) WHERE voided_at IS NULL;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+/**
+ * @internal test-only: the schema version an upgrade to the latest starts from, the newest defined migration before
+ * it. Parallel work can leave a gap in the numbers, so it is not always `LATEST_SCHEMA_VERSION - 1`.
+ */
+export const PREVIOUS_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 2]?.version ?? 0;
 
 /** @internal test-only: a migration's SQL as it would run on `db` (a generated migration reads the database). */
 export function schemaMigrationSql(version: number, db: DatabaseSync): string | undefined {

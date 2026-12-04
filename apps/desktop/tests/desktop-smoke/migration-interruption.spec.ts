@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { PREVIOUS_SCHEMA_VERSION } from "../../../../packages/storage/src/schema-migrations.js";
 import {
   attachLog,
   closeQuietly,
@@ -68,7 +69,7 @@ test("a backend killed while it is held at the start of an approved update ends 
   const box = await createSandbox({ withDatabase: true });
   sandbox = box;
   makeSchemaOlder(box.databasePath);
-  const olderVersion = LATEST_SCHEMA_VERSION - 1;
+  const olderVersion = PREVIOUS_SCHEMA_VERSION;
   expect(schemaVersion(box.databasePath)).toBe(olderVersion);
   const release = join(box.root, "release-migration");
   app = await launchApp(box, { WORK_INTELLIGENCE_DESKTOP_TEST_HOLD_MIGRATION_FILE: release });

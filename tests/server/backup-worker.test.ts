@@ -20,6 +20,7 @@ import {
   ProjectDataTransferError,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { PREVIOUS_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "../../apps/server/src/backup-worker-errors.js";
 import {
   BackupWorkerClient,
@@ -80,7 +81,7 @@ describe("backup worker", () => {
     const initialStore = new WorkIntelligenceStore(databasePath);
     initialStore.close();
     const oldDatabase = new DatabaseSync(databasePath);
-    undoMigrationsAfter(oldDatabase, LATEST_SCHEMA_VERSION - 1);
+    undoMigrationsAfter(oldDatabase, PREVIOUS_SCHEMA_VERSION);
     oldDatabase.close();
 
     const backupDirectory = join(root, "backups");
@@ -94,7 +95,7 @@ describe("backup worker", () => {
     const current = new DatabaseSync(databasePath, { readOnly: true });
     try {
       expect(current.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: LATEST_SCHEMA_VERSION - 1,
+        version: PREVIOUS_SCHEMA_VERSION,
       });
     } finally {
       current.close();

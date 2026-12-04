@@ -156,6 +156,21 @@ describe("importing project data with cross-project references", () => {
     expect(preview.conflictDetails.map((detail) => detail.reason)).toContain("上層資料屬於另一個專案。");
   });
 
+  it("refuses Knowledge whose Session belongs to another project (the graph walk lists Knowledge under its Session)", () => {
+    const { store, sessionIds } = seedWorld();
+    const bundle = store.exportProjectData({ type: "all" });
+    const alphaKnowledge = bundle.tables.knowledge.find((item) => item.session_id === sessionIds[0][0]);
+    if (!alphaKnowledge) throw new Error("The fixture has Knowledge cited from an Alpha Session.");
+    alphaKnowledge.session_id = sessionIds[1][0];
+    const preview = openStore(":memory:").previewProjectDataImport({ bundle });
+    expect(preview.conflicts.knowledge).toBeGreaterThan(0);
+    expect(
+      preview.conflictDetails.some(
+        (detail) => detail.table === "knowledge" && detail.reason === "上層資料屬於另一個專案。",
+      ),
+    ).toBe(true);
+  });
+
   it("does not let a same-ID link move to another owning Session", () => {
     const { store, sessionIds } = seedWorld();
     const bundle = store.exportProjectData({ type: "all" });

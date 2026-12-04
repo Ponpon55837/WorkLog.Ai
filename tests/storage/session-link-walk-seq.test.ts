@@ -293,7 +293,8 @@ describe("the stamp invariant", () => {
       stepped += 1;
       expectStampInvariant(db, `after migration ${pending[0]}`);
     }
-    expect(stepped).toBeGreaterThanOrEqual(LATEST_SCHEMA_VERSION - 51);
+    // Every defined migration after 51 (the numbers can have a gap while parallel work holds one).
+    expect(stepped).toBe(versions.filter((version) => version > 51).length);
   });
 
   it("gives a link an import adds a value above every existing one, and leaves no row without one", () => {

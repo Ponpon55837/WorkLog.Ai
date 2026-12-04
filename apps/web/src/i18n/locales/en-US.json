@@ -340,6 +340,7 @@
     "thisNodeHasNoOther": "This node has no other saved relationships.",
     "thisPeriodHasMoreThan": "This period has more records than are shown; the latest are shown first.",
     "loadOlderTimeline": "Load older records",
+    "graphChangedReload": "This graph can no longer continue loading (the database may have been restored or upgraded). Reload the graph.",
     "timelineChangedReload": "This timeline changed while it was open. Refresh it to load the rest.",
     "time": "Time",
     "timeline": "Timeline",

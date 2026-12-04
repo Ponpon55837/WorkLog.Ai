@@ -33,12 +33,6 @@
       "phase": 2,
       "issue": "#649",
       "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
     }
   ],
   "graph (path search)": [
@@ -270,20 +264,6 @@
       "issue": "#659",
       "onlyAt": "L",
       "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only. The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Shows only above M."
-    }
-  ],
-  "graph (next page)": [
-    {
-      "gate": "growth",
-      "phase": 2,
-      "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [

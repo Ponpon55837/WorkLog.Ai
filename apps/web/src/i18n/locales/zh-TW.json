@@ -340,6 +340,7 @@
     "thisNodeHasNoOther": "這個節點目前沒有其他已保存的關係。",
     "thisPeriodHasMoreThan": "這段期間的紀錄比目前顯示的多，先顯示最新的部分。",
     "loadOlderTimeline": "載入較早的紀錄",
+    "graphChangedReload": "這份圖譜已無法接著載入（資料庫可能已還原或升級），請重新載入圖譜。",
     "timelineChangedReload": "時間軸在開啟期間有變動，請重新整理後再載入其餘部分。",
     "time": "時間",
     "timeline": "時間軸",

@@ -35,6 +35,12 @@ export interface KeysetSpec<Row> {
   readonly columns: readonly [KeysetColumn<Row>, ...KeysetColumn<Row>[]];
   readonly defaultLimit: number;
   readonly maxLimit: number;
+  /**
+   * The list's order on two keys, negative when `left` comes first, for a list whose order is not one direction per
+   * column (the graph walk: the direction of its last two columns depends on the stage). Without it, the columns' own
+   * directions in order.
+   */
+  readonly compare?: (left: readonly CursorValue[], right: readonly CursorValue[]) => number;
 }
 
 export type KeysetFilter = Readonly<Record<string, CursorFilterValue>>;
@@ -356,7 +362,7 @@ export function resumeCursor<Row>(
   filter: KeysetFilter,
   scope: KeysetScope,
 ): string {
-  if (from !== undefined && compareValues(spec, keyOf(spec, row), from) <= 0)
+  if (from !== undefined && (spec.compare ?? ((a, b) => compareValues(spec, a, b)))(keyOf(spec, row), from) <= 0)
     throw new Error(`A page of ${spec.name} did not move past the position it was asked to resume from.`);
   return encodeFor(spec, row, filter, scope);
 }

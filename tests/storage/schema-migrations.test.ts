@@ -166,6 +166,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (56, 'report-summary-versions', 'fixture')",
   ).run();
+  // Migration 59 stamps Evidence from that counter and indexes `walk_seq` columns these partial fixtures lack.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (59, 'graph-walk', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 

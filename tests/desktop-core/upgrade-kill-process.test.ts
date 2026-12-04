@@ -217,7 +217,8 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     expect(after).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
     expect(after.migrations.map((row) => row.version)).toEqual([
       ...before.migrations.map((row) => row.version),
-      ...Array.from({ length: LATEST_SCHEMA_VERSION - OLD_VERSION }, (_, index) => OLD_VERSION + index + 1),
+      // OLD_VERSION is the migration before the latest, so the retry ran exactly one.
+      LATEST_SCHEMA_VERSION,
     ]);
     // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
     expect(migrationBackups()).toHaveLength(2);

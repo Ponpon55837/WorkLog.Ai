@@ -103,7 +103,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 / 100 | 無 | 否 | 階段 2，階段 1 加標記 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
-| `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
 | `graph.pathSearch.scan` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 20,000 | completeness | 否 | 階段 2 |
 | `graph.pathDerived` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 / 200 | completeness | 否 | 階段 2 |
@@ -129,7 +128,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 - 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/query-contract-allowlist.json` 標明並附理由；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
-- 圖譜在每一頁讀入全部 Knowledge、Evidence 與 Session 連結，沒有視窗，是整表讀取，在階段 1 改為游標頁（#649）。
 
 ### 讀取計量（meter）：三種形式
 
@@ -137,7 +135,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 | 讀取種類 | 計量 | 用完時 | 存續 |
 | --- | --- | --- | --- |
-| 游標清單的一頁（Session 關聯頁、時間軸的關聯列） | 這一頁的列數上限（`limit`） | `partial`、`work_budget`，帶 cursor；頁面可能很短或是空的 | 到階段 2 的有效鄰接投影 |
+| 游標清單的一頁（Session 關聯頁、時間軸的關聯列、圖譜的關聯與專案層 Knowledge） | 這一頁的列數上限（`limit`；圖譜是節點上限 `pageSize`） | `partial`、`work_budget`，帶 cursor；頁面可能很短或是空的 | 到階段 2 的有效鄰接投影 |
 | 自帶列數上限的單次讀取（context 補充的 parent／related） | 該上限，加上呼叫端讀取前就能指名的列：每個 Session 區段裡的 Session ID（已顯示或已省略，fit 之後可能改變是否排除），以及同一次 context 中先前讀取取得的候選，每個索引範圍一次。這些候選照樣保留，但不計入上限：只有 id 不在這個集合裡的列才算一筆，算過後加入集合，所以同一鄰居的第二列不占名額；選擇與計數只在 fit 之後的單一挑選迴圈進行；Knowledge ID 不是關聯端點，不計 | `partial`、不可續讀，獨立視窗 `context.supplementLinks` | 同上 |
 | 證明搜尋（最短路徑） | 登錄表中的預算，數值經實測 | `partial`、不可續讀，列出每個用完的預算 | 保留 |
 
@@ -146,6 +144,8 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 時間軸是 live paging：每一頁讀資料庫當下的內容，不保留快照（SQLite 不能在 HTTP 請求之間保留快照，唯一的變更訊號是全域資料版本，用它拒絕 cursor 等於任何無關寫入都讓時間軸重讀）。契約：一列關聯的兩個 Session 是讀這一頁時串流中的 Session，兩者都排在這一列之前；讀者邊分頁邊遇到寫入時，可能沒拿到較新的一端（新增、恢復作廢或更正完成時間後，進入讀者已經過的位置），這表示副本已過期。Web 的時間軸 store 把 server 的 `changed` 事件當成「已累積的頁過期」：第一頁的 query 被 invalidate，新的第一頁讓 `useCursorPages` 從頭開始。
 
 Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 候選、Agent 審核過的候選與 Knowledge）一個動作只送一個請求：server 已限定一個請求的工作量（最多列出 `limit` 列、檢查 `limit` 個候選，並回傳原因與 cursor），client 不再迴圈。cursor 只在回應到達時前進，所以進行中被中止的請求不改變 cursor，下一次動作重送同一個 cursor；沒有取消鈕、次數上限或 `examined` 欄位。一頁沒有列但有 cursor 時（第一頁也一樣），列表顯示「這次檢查的資料列沒有可列出的項目」並提供同一個「載入更多」，不會自動再送請求。時間軸一頁的列是 Session、Knowledge 事件與關聯列，store 把它們攤成一列一個項目，所以只有關聯列的一頁也算有進度。代價：階段 2 之前，一個有 20,000 個不合格鄰居的 hub 要按 40 次才能經過；階段 2 的鄰接範圍會移除這些空頁。
+
+圖譜（`work_get_graph`、`GET /api/graph`、`graph-builder.ts`）是一條 keyset 走訪（`graph.walk` 游標，版本 3）：位置是 `[階段, 專案序位, at, seq, 段, 子 at, 子 seq]`。階段依序是專案節點、Session（各專案依 `(completed_at, walk_seq)` 由新到舊，以 `mergedInKeyOrder` 惰性合併）、沒有範圍內有效 Session 的 Knowledge（掛在專案下，依 `(updated_at, walk_seq)` 由新到舊）。一個 Session 內依序是變更檔案、有效 Knowledge（`idx_knowledge_session_active`，由新到舊）、未作廢 Evidence（`idx_evidence_session_live`，`(captured_at, walk_seq)` 由舊到新；Evidence 的 `walk_seq` 由 migration 59 加上）與 Session 連結（時間軸共用的 `anchoredLinkCandidates`）。四條規則：Session 只在放得下它的專案節點的那一頁開始（所以每個 Session 的 `contains` 邊、每個專案層 Knowledge 的 `has_knowledge` 邊都會送到）；只有送出東西或決定了一個連結候選之後，cursor 才移進 Session 內；節點上限至少 3、邊上限至少 2，所以頁面永遠有進度；連結邊不算在邊上限內，連結候選與專案層 Knowledge 共用一個計量（節點上限），用完時 `partial`、`work_budget`。Session 的本體、Knowledge、Evidence 與連結以批次讀取（第一批 4 個 Session，之後每批加倍），每批每種一次讀取，所以一頁的執行次數隨頁面 Session 數對數成長，不隨歷史成長。沒有 cursor 就是走訪的第一頁；totals 只在第一頁計算（首頁的不重複檔案數仍掃描每個 Session 的變更檔案，階段 2 的 `session_paths` 取代）。`truncation` 的兩個旗標最多一個為真，且恰好在 `completeness` 為 partial 時有一個為真。`includeDerived` 的「一起修改」邊只由這一頁的 Session 推導，不另外讀取。
 
 檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。列出的每個 Session 的待處理未結項只讀它顯示得到的列：每個 Session 一次 `ORDER BY position, id LIMIT n` 的索引查找（n 是文字層級表裡最多顯示的項目數，目前 2），加上同一批 Session 一次 `GROUP BY source_session_id` 的 `COUNT(*)`，只用 `idx_outstanding_items_project_status` 回答（不讀資料表）；`pendingItemsOmitted` 是計數減去顯示數，路徑的 `totals.pendingItems` 也讀同一個計數。回傳的列數最多是「Session 數 × n」加上每個 Session 一列計數；計數的工作量是這些 Session 的索引項目數（和時間軸的 totals 一樣），若 C4 顯示它超過門檻，改存計數是階段 2 的事，不在這裡設上限。
 

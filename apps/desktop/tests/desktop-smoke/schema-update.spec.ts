@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { PREVIOUS_SCHEMA_VERSION } from "../../../../packages/storage/src/schema-migrations.js";
 import {
   attachLog,
   closeQuietly,
@@ -91,7 +92,7 @@ test("a database one schema behind is updated by one press of 先備份再更新
   const box = await createSandbox({ withDatabase: true });
   sandbox = box;
   makeSchemaOlder(box.databasePath);
-  expect(schemaVersion(box.databasePath)).toBe(LATEST_SCHEMA_VERSION - 1);
+  expect(schemaVersion(box.databasePath)).toBe(PREVIOUS_SCHEMA_VERSION);
   app = await launchApp(box);
 
   const window = await app.firstWindow({ timeout: 45_000 });

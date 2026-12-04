@@ -2175,10 +2175,12 @@ Result: PASSED
     if (graph.outcome !== "graph") {
       throw new Error("Expected a graph result");
     }
-    expect(graph.nodes.length).toBeLessThanOrEqual(2);
-    expect(graph.edges.length).toBeLessThanOrEqual(1);
-    expect(graph.truncation.nodesTruncated).toBe(true);
-    expect(graph.truncation.edgesTruncated).toBe(true);
+    // A page holds at least three nodes and two edges (a project, a Session and one relation), so the walk moves.
+    expect(graph.truncation).toMatchObject({ nodeLimit: 3, edgeLimit: 2 });
+    expect(graph.nodes.length).toBeLessThanOrEqual(3);
+    expect(graph.edges.length).toBeLessThanOrEqual(2);
+    expect(graph.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
+    expect(graph.truncation.nodesTruncated || graph.truncation.edgesTruncated).toBe(true);
   });
 
   it("streams large graphs through bounded server-side session cursors", () => {
@@ -2200,7 +2202,7 @@ Result: PASSED
     let cursor: string | undefined;
     let pageCount = 0;
     const nodeIds = new Set<string>();
-    let totalNodes: number;
+    let totalNodes: number | undefined;
     do {
       const page = store.getGraph({
         projectId: project.id,
@@ -2214,8 +2216,10 @@ Result: PASSED
       if (page.outcome !== "graph") {
         throw new Error("Expected a graph cursor page");
       }
+      // Totals come with the first page only.
+      expect(page.totalNodes === undefined).toBe(pageCount > 0);
       pageCount += 1;
-      totalNodes = page.totalNodes;
+      totalNodes ??= page.totalNodes;
       expect(page.nodes.length).toBeLessThanOrEqual(500);
       expect(page.pageInfo).toMatchObject({ unit: "sessions", pageSize: 200 });
       page.nodes.forEach((node) => nodeIds.add(node.id));
@@ -2271,8 +2275,8 @@ Result: PASSED
       if (page.outcome !== "graph") {
         throw new Error("Expected a graph cursor page for one large session");
       }
+      expect(page.totalNodes).toBe(pageCount === 0 ? 504 : undefined);
       pageCount += 1;
-      expect(page.totalNodes).toBe(504);
       expect(page.nodes.length).toBeLessThanOrEqual(500);
       page.nodes.forEach((node) => nodeIds.add(node.id));
       cursor = page.nextCursor;

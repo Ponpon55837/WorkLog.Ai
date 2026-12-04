@@ -22,6 +22,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   knowledge_page_versions: ["walk_seq"],
   outstanding_items: ["walk_seq"],
   session_links: ["walk_seq"],
+  evidence: ["walk_seq"],
 };
 /** The search and related-work marks an update of a row leaves, by table, and how many (one per marking trigger). */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {

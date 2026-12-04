@@ -74,9 +74,9 @@ const NON_EMPTY = {
   "outstanding.list": (result) => result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
+  // The walk resumes where the first page stopped, so the next page lists nodes the first page did not.
   "graph (next page)": (result, context) =>
-    result.nodes.some((node) => node.kind === "session" && !context.firstGraphSessionIds.has(node.id)) &&
-    result.pageInfo?.offset > 0,
+    result.cursor !== undefined && result.nodes.some((node) => !context.firstGraphNodeIds.has(node.id)),
   "graph (path search)": (result) => result.found === true && result.steps.length > 0,
   "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
   "fileHistory (cold file)": (result) => result.files.length > 0,
@@ -112,9 +112,7 @@ function buildCases(context) {
   const bigSession = store.getSessionById(refs.newestSessionIds[0]);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
-  context.firstGraphSessionIds = new Set(
-    graphFirst.nodes.filter((node) => node.kind === "session").map((node) => node.id),
-  );
+  context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
   const cases = [
     {
       name: "sessions.list",

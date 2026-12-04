@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import { schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 
 type Captured = { sql: string; parameters: unknown[] };
@@ -141,8 +142,27 @@ describe("Sessions list query plans", () => {
       [...readFileSync(path, "utf8").matchAll(/INDEXED BY (\w+)/g)].map((match) => match[1] as string),
     );
     expect(hinted.length).toBeGreaterThan(0);
+    // The graph walk's two partial indexes are on columns the base schema does not have (`evidence.walk_seq`,
+    // `voided_at`); migration 59 creates them, so every database at the latest schema has them. A squash of the
+    // migrations must carry them into the base schema.
+    const migrationIndexes = new Map([
+      ["idx_knowledge_session_active", 59],
+      ["idx_evidence_session_live", 59],
+    ]);
+    const { f } = seeded();
+    const present = new Set(
+      (f.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map(
+        (row) => row.name,
+      ),
+    );
     for (const name of new Set(hinted)) {
-      expect(DATABASE_SCHEMA, name).toMatch(new RegExp(`CREATE (UNIQUE )?INDEX IF NOT EXISTS ${name} ON`));
+      const version = migrationIndexes.get(name);
+      if (version === undefined) {
+        expect(DATABASE_SCHEMA, name).toMatch(new RegExp(`CREATE (UNIQUE )?INDEX IF NOT EXISTS ${name} ON`));
+        continue;
+      }
+      expect(schemaMigrationSql(version, f.db), name).toMatch(new RegExp(`CREATE INDEX ${name} ON`));
+      expect(present.has(name), name).toBe(true);
     }
   });
 

@@ -16,6 +16,7 @@ import {
   computeInstanceProof,
 } from "@work-intelligence/shared/instance-proof";
 
+import { PREVIOUS_SCHEMA_VERSION } from "../../../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../../../../tests/helpers/schema-migration-fixture.js";
 import {
   freePort,
@@ -107,10 +108,7 @@ export async function createSandbox(options: { withDatabase: boolean; withSettin
 export function makeSchemaOlder(databasePath: string): void {
   const database = new DatabaseSync(databasePath);
   try {
-    const latest = (
-      database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number }
-    ).version;
-    undoMigrationsAfter(database, latest - 1);
+    undoMigrationsAfter(database, PREVIOUS_SCHEMA_VERSION);
   } finally {
     database.close();
   }

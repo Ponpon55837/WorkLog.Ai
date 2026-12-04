@@ -39,8 +39,9 @@ describe("MCP tool documentation", () => {
   });
 
   it("names no operation or dispatcher that does not exist", () => {
-    // A column such as `sessions.work_summary_json` is qualified by its table, so it is not taken for a name here.
-    const known = new Set([...operations, ...dispatchers]);
+    // A column such as `sessions.work_summary_json` is qualified by its table, so it is not taken for a name here. A
+    // `completeness.reason` value the docs explain is named on its own.
+    const known = new Set([...operations, ...dispatchers, "work_budget"]);
     const named = new Set([...MCP_DOC.matchAll(/(?<![.\w])(work_[a-z_]+)\b/g)].map((match) => match[1]!));
     expect([...named].filter((name) => !known.has(name)).sort()).toEqual([]);
   });

@@ -412,7 +412,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 讀表時注意三件事：
 
 - 「已知違規」欄列出的案例就是後續階段要消除的成長：L／S 比值大、列數隨資料量成長，都是從 SQLite 讀回整批資料再於 Node.js 過濾的結果。比值小於 3 且沒有列入名單的案例，在 L 級仍然有界。
-- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 、`knowledge.history`（1.8.0 起兩份清單各自以游標分頁）、`candidates.list`、`agentReview.reviewedKnowledge` 與 `timeline`（1.8.0 起以游標分頁）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
+- `sessions.list`、`session.detail`、`agentReads.list`、`outstanding.list` 、`knowledge.history`（1.8.0 起兩份清單各自以游標分頁）、`candidates.list`、`agentReview.reviewedKnowledge` 、`timeline`（1.8.0 起以游標分頁）與圖譜的後續頁（1.8.0 起是一條 keyset 走訪，`graph.page`、`graph.page (all projects)`）的列數不隨歷史成長，有 `READ_BUDGETS` 項目；上表的 `graph (next page)` 是走訪之前的量測，`graph (first page)` 只剩首頁 totals 的不重複檔案數成長（階段 2）；`outstanding.list` 在 L 級的 p90 成長（頁面總數要計算全部待處理項目）已列入已知違規，階段 1 處理。
 - `getContext (task)`、`knowledgePages.list`、`hotspots (all time)` 在 L 級分別需要約 10 秒、27 秒與 11 秒，是階段 2 與階段 3 的主要對象。
 
 ## 等價性與有效性證據（1.8.0 分支）
@@ -523,6 +523,7 @@ Unit／integration 測試涵蓋：
 - Knowledge audit history 的 immutable before／after snapshots、changed fields、REST／MCP／UI 與 policy skip
 - metadata backfill 的明確 replace／merge 模式、多 stage 路徑 union、provenance dedupe 與 legacy provenance 保留
 - tracked-only deterministic graph 的節點／邊、Knowledge／Evidence／changed-file 關聯與 project policy skip
+- 圖譜走訪（#649 P1-4）：`tests/storage/graph-walk-equivalence.test.ts` 在隨機合成世界上把整條走訪與逐列讀取的對照模型比較（第一次出現順序的節點、非關聯邊、關聯集合、每頁 cursor 與 partial 一致、上限、totals 只在第一頁），CI 跑 40 個世界各 4 次走訪，本機以 `GRAPH_WORLDS=300` 跑完整 300 個世界；`tests/storage/graph-walk.test.ts` 涵蓋 `pageSize` 1／2、所有專案小頁仍送出每條 `contains` 與專案層 `has_knowledge`、舊版與其他範圍的 cursor 回 `invalid_cursor`、頁內推導邊不多讀、較舊歷史與不合格列（作廢 Session、封存 Knowledge、作廢 Evidence、移除的關聯）不增加列數與執行次數、新語句走新索引而 Session 詳細資料與路徑搜尋仍走保留的舊索引，以及 migration 59 的回填
 - Graph UI 的 scope filter、節點類型切換、畫面預覽量、資料載入上限、節點／關係統計、可讀預覽與 Session／Knowledge source navigation
 - Agent report synthesis request 的建立、bounded context、sourceSessionIds 驗證、摘要回寫、重試 idempotency 與歷史版本保留
 - Agent report synthesis request 的逾時回收、舊 Agent 寫入隔離、失敗請求 retry 與 UI 恢復流程

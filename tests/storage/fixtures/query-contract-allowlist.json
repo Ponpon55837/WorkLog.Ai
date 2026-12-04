@@ -38,16 +38,6 @@
       "reason": "diagrams of one Session or by id"
     }
   },
-  "packages/storage/src/graph-builder.ts": {
-    "offset": {
-      "count": 1,
-      "reason": "graph Sessions window by offset (class A); converted in Phase 1 (P1-4)"
-    },
-    "selectStar": {
-      "count": 2,
-      "reason": "graph reads of Knowledge and Evidence; replaced by keyset pages in Phase 1 (P1-4)"
-    }
-  },
   "packages/storage/src/hotspot-repository.ts": {
     "selectStar": {
       "count": 1,

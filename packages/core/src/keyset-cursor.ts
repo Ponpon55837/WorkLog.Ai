@@ -31,6 +31,11 @@ export const KEYSET_CURSOR_SHAPES = {
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },
   timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },
   fileHistory: { name: "fileHistory.sessions", version: 1, kinds: ["timestamp", "integer"] },
+  graph: {
+    name: "graph.walk",
+    version: 3,
+    kinds: ["integer", "integer", "timestamp", "integer", "integer", "timestamp", "integer"],
+  },
 } as const satisfies Record<string, KeysetCursorShape>;
 
 export const CURSOR_FORMAT = 1;
