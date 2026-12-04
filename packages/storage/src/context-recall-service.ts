@@ -2045,14 +2045,16 @@ export class ContextRecallService {
       }),
       total: result.total,
       omitted: Math.max(0, result.total - result.items.length),
-      completeness: result.completeness,
+      ...(result.completeness.state === "partial" ? { completeness: result.completeness } : {}),
       ...(result.total > 0 ? { hint: RELATED_OUTSTANDING_HINT } : {}),
     };
   }
 
   private contextContinuedDigest(digest: RelatedOutstandingItems): ContextRelatedOutstandingItems {
+    const { completeness, ...rest } = digest;
     return {
-      ...digest,
+      ...rest,
+      ...(completeness.state === "partial" ? { completeness } : {}),
       items: digest.items.map((item) => {
         const text = truncateAtSentenceBoundary(item.text, CONTEXT_EXCERPT_CHARS);
         return {

@@ -3734,8 +3734,10 @@ export interface RelatedOutstandingItems {
   hint?: string;
 }
 
-export interface ContextRelatedOutstandingItems extends Omit<RelatedOutstandingItems, "items"> {
+export interface ContextRelatedOutstandingItems extends Omit<RelatedOutstandingItems, "items" | "completeness"> {
   items: Array<{ id: string; sourceSessionId: string; text: string; textTruncated?: boolean }>;
+  /** Only when partial, like `ContextResult.completeness`, so a complete context keeps its budget. */
+  completeness?: Completeness;
 }
 
 export interface RelevantContext {
