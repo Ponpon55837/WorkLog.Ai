@@ -349,7 +349,8 @@ test("synthesis first load and read error never expose an empty creation state @
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/api/reports/synthesis-requests?**", async (route) => {
+  // The synthesis status is read with the current version through the state route.
+  await page.route("**/api/reports/synthesis-state?**", async (route) => {
     await gate;
     await route.fulfill({
       status: 503,
@@ -380,10 +381,17 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     page,
   }) => {
     const original = "Fictional original evidence, preserved with its qualifications. ".repeat(30);
+    // The shown version comes from the state route; the versions list carries the same summaries.
     await page.route("**/api/reports/summaries?**", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const summary of body.summaries) summary.executiveSummary = original;
+      await route.fulfill({ response, json: body });
+    });
+    await page.route("**/api/reports/synthesis-state?**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const summary of [body.summary, ...body.otherSummaries]) if (summary) summary.executiveSummary = original;
       await route.fulfill({ response, json: body });
     });
     await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
