@@ -20,11 +20,25 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
+import { SearchRepository } from "./search-repository.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
   /** Text → stored instant, from `db:repair-instants --read=<text> --as=<instant>`. */
   instantReadings?: ReadonlyMap<string, string>;
+  /**
+   * The stored hashes over time text that the respelling keeps current (`stored-time-hashes.ts`). Passed in by the
+   * entries that upgrade a user's file (the store, `db:maintain`, `db:repair-instants`), so the migrations do not import
+   * the services that compute them.
+   */
+  timeHashes?: StoredTimeHashCarrier;
+}
+
+export interface StoredTimeHashCarrier {
+  /** Before the respelling: which stored hashes are current. */
+  current(db: DatabaseSync): unknown;
+  /** After it: those set to the value their respelled sources give. */
+  carry(db: DatabaseSync, current: unknown): void;
 }
 
 /** What a migration recorded about its own run, stored on its `schema_migrations` row (`report`, from migration 57). */
@@ -317,6 +331,7 @@ const STORED_TIMES_MIGRATION_VERSION = 57;
 /** Business triggers taken off the listed tables while their values change, by connection, put back after. */
 const heldTriggers = new WeakMap<DatabaseSync, Array<{ sql: string }>>();
 const storedTimeRewrites = new WeakMap<DatabaseSync, Map<string, number>>();
+const timeHashes = new WeakMap<DatabaseSync, { carrier: StoredTimeHashCarrier; current: unknown }>();
 
 let generatedStoredTimeTriggers: Map<string, string> | undefined;
 
@@ -327,6 +342,7 @@ let generatedStoredTimeTriggers: Map<string, string> | undefined;
  * too. `stored_instant` is registered with the given readings.
  */
 function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
+  if (context.timeHashes) timeHashes.set(db, { carrier: context.timeHashes, current: context.timeHashes.current(db) });
   const tables = [
     ...new Set([...MIGRATION_57_TIME_COLUMNS, ...MIGRATION_57_TIME_JSON_FIELDS].map((entry) => entry.table)),
   ];
@@ -373,8 +389,24 @@ function storedTimesSql(db: DatabaseSync): string {
   ].join("\n");
 }
 
+/** The Sessions whose row order the respelling changed (`storedTimeOrderMarks`), rebuilt by the indexer, then the list dropped. */
+function reindexReorderedSessions(db: DatabaseSync): void {
+  const listed = db.prepare("SELECT 1 FROM sqlite_temp_master WHERE name = 'stored_time_reordered'").get();
+  if (!listed) return;
+  const sessions = db.prepare("SELECT session_id FROM temp.stored_time_reordered").all() as Array<{
+    session_id: string;
+  }>;
+  new SearchRepository(db).reindexSessions(sessions.map((row) => row.session_id));
+  db.exec("DROP TABLE temp.stored_time_reordered");
+}
+
 /** Migration 57's step after its SQL: the saved triggers back, unchanged; the report is the rewrites per column. */
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
+  // Before the held triggers are back, so neither step stamps a revision.
+  const hashes = timeHashes.get(db);
+  hashes?.carrier.carry(db, hashes.current);
+  timeHashes.delete(db);
+  reindexReorderedSessions(db);
   for (const trigger of heldTriggers.get(db) ?? []) db.exec(trigger.sql);
   heldTriggers.delete(db);
   const rewritten = storedTimeRewrites.get(db) ?? new Map<string, number>();

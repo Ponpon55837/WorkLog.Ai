@@ -1411,7 +1411,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect({ search: searchIndexDigest(db), related: relatedWorkRows(db) }).toEqual(upgraded);
   });
 
-  it("matches a full rebuild on the index 1.7 built, and marks only the Sessions whose event order changes (T1, F-1)", () => {
+  it("matches a full rebuild on the index 1.7 built, rebuilding in the upgrade only the Sessions whose event order changes (T1, F-1)", () => {
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-copies-"));
     directories.push(directory);
     const path = join(directory, "work-intelligence.sqlite");
@@ -1470,12 +1470,13 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
 
     const store = open(path, backups);
     const db = handle(store);
-    expect(dirtyDocuments(db).search).toEqual([`session:${swapped}`]);
+    // Rebuilt in the upgrade's transaction: nothing is left for the first read (B32 round 3).
+    expect(dirtyDocuments(db).search).toEqual([]);
+    expect(db.prepare("SELECT name FROM sqlite_temp_master WHERE name LIKE 'stored_time%'").all()).toEqual([]);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     expect(db.prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(k1)).toEqual({
       occurred_at: "2026-01-01T02:00:00.000Z",
     });
-    new SearchRepository(db).syncIndex();
     const event = db.prepare("SELECT content FROM search_chunks WHERE doc_id = ? AND field = 'event'").get(swapped) as {
       content: string;
     };
@@ -1502,12 +1503,14 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       UPDATE raw_snapshots SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', captured_at);`);
     db.exec(marks.after);
     // `snapshot-tie`: 1.7 put r4 (`.000Z`) before r3 (`Z`); equal instants then fall back to rowid, r3 first.
-    expect(db.prepare("SELECT doc_id FROM search_dirty ORDER BY doc_id").all()).toEqual([
-      { doc_id: "event-swap" },
-      { doc_id: "snapshot-swap" },
-      { doc_id: "snapshot-tie" },
+    expect(db.prepare("SELECT session_id FROM temp.stored_time_reordered ORDER BY session_id").all()).toEqual([
+      { session_id: "event-swap" },
+      { session_id: "snapshot-swap" },
+      { session_id: "snapshot-tie" },
     ]);
-    expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
+    // The list is the caller's to rebuild and drop; nothing is marked for a read.
+    expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([{ name: "stored_time_reordered" }]);
+    expect(db.prepare("SELECT count(*) AS n FROM search_dirty").get()).toEqual({ n: 0 });
     db.close();
   });
 

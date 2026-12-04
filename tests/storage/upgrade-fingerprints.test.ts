@@ -1,0 +1,187 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+
+/*
+ * Migration 57 respells stored times without changing the instants (B32). Three stored hashes are taken over time text:
+ * an Attention preference's `source_revision` (it applies only while equal to the item's current revision), a cleanup
+ * snapshot's `source_fingerprint` and an Agent review item's `fingerprint` (the item is stale once it differs). A
+ * respelled source must keep all three current (B32 round 3, item 8).
+ */
+
+const directories: string[] = [];
+const stores: WorkIntelligenceStore[] = [];
+const OFFSET_SPELLING = "2026-01-01T08:00:00+08:00";
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function open(path: string, backups: string): WorkIntelligenceStore {
+  const store = new WorkIntelligenceStore(path, { backup: { directory: backups } });
+  stores.push(store);
+  return store;
+}
+
+function close(store: WorkIntelligenceStore): void {
+  stores.splice(stores.indexOf(store), 1);
+  store.close();
+}
+
+const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
+
+/** A tracked project whose one Session leaves an open item, a pending decision and missing metadata. */
+function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), "wi-upgrade-fingerprints-"));
+  directories.push(directory);
+  const root = join(directory, "orchard");
+  mkdirSync(root);
+  const path = join(directory, "work.sqlite");
+  const backups = join(directory, "backups");
+  const store = open(path, backups);
+  const project = store.addProject("Orchard", root);
+  store.updateProject(project.id, { status: "tracked" });
+  const result = store.finalizeSession({
+    projectRoot: root,
+    idempotencyKey: "fingerprint-source",
+    title: "Fictional source",
+    summary: "Fictional work with an open item.",
+    completedAt: "2026-01-01T00:00:00.000Z",
+    workSummary: {
+      outcomes: [],
+      scope: [],
+      decisions: [{ text: "Fictional autonomous decision", origin: "agent_autonomous" }],
+      verification: [],
+      nextSteps: ["Fictional open item"],
+    },
+  });
+  if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+  return { path, backups, store, projectId: project.id, sessionId: result.session.id };
+}
+
+/** As a 1.7 writer could have stored it: the same instant with an offset, before the hashes are taken. */
+function respellAsSeventeen(store: WorkIntelligenceStore, sessionId: string): void {
+  const db = handle(store);
+  // 1.7 had no instant triggers: the snapshot it takes copies the offset spelling too.
+  const triggers = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
+    .all() as Array<{ name: string }>;
+  for (const { name } of triggers) db.exec(`DROP TRIGGER ${name}`);
+  db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(OFFSET_SPELLING, sessionId);
+}
+
+function upgradeFrom56(here: ReturnType<typeof fixture>, store: WorkIntelligenceStore): WorkIntelligenceStore {
+  undoMigrationsAfter(handle(store), 56);
+  close(store);
+  const upgraded = open(here.path, here.backups);
+  expect(handle(upgraded).prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessionId)).toEqual({
+    completed_at: "2026-01-01T00:00:00.000Z",
+  });
+  return upgraded;
+}
+
+describe("hashes over stored time text across migration 57 (B32 round 3, item 8)", () => {
+  it("keeps a hidden or snoozed Attention item hidden when its source time was respelled", () => {
+    const here = fixture();
+    respellAsSeventeen(here.store, here.sessionId);
+    const before = here.store.getAttention();
+    if (before.outcome !== "attention") throw new Error("Expected Attention.");
+    const kinds = ["decision", "outstanding", "metadata"] as const;
+    for (const kind of kinds) {
+      const item = before.items.find((candidate) => candidate.kind === kind);
+      if (!item) throw new Error(`Expected a ${kind} item.`);
+      const hidden = here.store.updateAttentionPreference({
+        projectId: here.projectId,
+        kind,
+        sourceId: item.sourceId,
+        sourceRevision: item.sourceRevision,
+        expectedRevision: 0,
+        action: kind === "metadata" ? "snooze" : "hide",
+      });
+      expect(hidden.outcome).toBe("attention_preference");
+    }
+    expect(before.items.filter((item) => (kinds as readonly string[]).includes(item.kind))).toHaveLength(3);
+    // A preference already out of date before the upgrade stays so: only a current hash is carried.
+    const db = handle(here.store);
+    db.prepare(
+      `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, snoozed_until, revision, updated_at)
+       VALUES ('outdated', ?, 'cleanup', 'gone', 'outdated-revision', 'hidden', NULL, 1, '2026-01-01T00:00:00.000Z')`,
+    ).run(here.projectId);
+
+    const upgraded = upgradeFrom56(here, here.store);
+    const after = upgraded.getAttention();
+    if (after.outcome !== "attention") throw new Error("Expected Attention.");
+    expect(after.items.filter((item) => (kinds as readonly string[]).includes(item.kind))).toEqual([]);
+    expect(after.suppressedCount).toBe(3);
+    expect(
+      handle(upgraded).prepare("SELECT source_revision FROM attention_preferences WHERE id = 'outdated'").get(),
+    ).toEqual({ source_revision: "outdated-revision" });
+  });
+
+  it("keeps an open cleanup snapshot current when its source Session's time was respelled", () => {
+    const here = fixture();
+    respellAsSeventeen(here.store, here.sessionId);
+    const created = here.store.createOutstandingCleanupRequest({
+      projectId: here.projectId,
+      idempotencyKey: "cleanup",
+    });
+    if (created.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
+    const read = (store: WorkIntelligenceStore) => {
+      const context = store.getOutstandingCleanupContext({ requestId: created.request.id });
+      if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected the snapshot.");
+      return context.items.map((item) => ({ text: item.text, stale: item.stale }));
+    };
+    expect(read(here.store)).toEqual([{ text: "Fictional open item", stale: false }]);
+
+    const upgraded = upgradeFrom56(here, here.store);
+    expect(read(upgraded)).toEqual([{ text: "Fictional open item", stale: false }]);
+  });
+
+  it("keeps an open Agent review item open when its Knowledge's confirmation time was respelled", () => {
+    const here = fixture();
+    const root = (
+      handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
+        root_path: string;
+      }
+    ).root_path;
+    const recorded = here.store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "rule",
+      kind: "gotcha",
+      title: "Fictional rule",
+      body: "Fictional rule body.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const contradicting = here.store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "contradicting",
+      title: "Fictional contradiction",
+      summary: "Fictional work that contradicts the rule.",
+      contradictedKnowledgeIds: [recorded.knowledge.id],
+    });
+    if (contradicting.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    respellAsSeventeen(here.store, here.sessionId);
+    handle(here.store)
+      .prepare("UPDATE knowledge SET last_confirmed_at = ? WHERE id = ?")
+      .run(OFFSET_SPELLING, recorded.knowledge.id);
+    const requested = here.store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
+    if (requested.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${requested.outcome}.`);
+    const states = (store: WorkIntelligenceStore) => {
+      const context = store.getAgentReviewContext({ requestId: requested.request.id });
+      if (context.outcome !== "agent_review_context") throw new Error("Expected the context.");
+      return context.items.filter((item) => item.itemKind === "knowledge").map((item) => item.state);
+    };
+    expect(states(here.store)).toEqual(["open"]);
+
+    const upgraded = upgradeFrom56(here, here.store);
+    expect(
+      handle(upgraded).prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
+    ).toEqual({ last_confirmed_at: "2026-01-01T00:00:00.000Z" });
+    expect(states(upgraded)).toEqual(["open"]);
+  });
+});

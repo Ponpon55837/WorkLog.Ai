@@ -10,6 +10,7 @@ import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
+import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 
 export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
@@ -150,7 +151,7 @@ export function maintainDatabase(options: {
     }
     assertDatabaseIntegrity(database);
 
-    initializeWorkIntelligenceDatabase(database, databasePath, options.backup);
+    initializeWorkIntelligenceDatabase(database, databasePath, options.backup, { timeHashes: STORED_TIME_HASHES });
 
     let backupFileName: string;
     try {
@@ -350,6 +351,7 @@ export function repairStoredTimes(options: {
     initializeWorkIntelligenceDatabase(database, databasePath, options.backup, {
       instantReadings: given,
       storedTimePreflight: preflight,
+      timeHashes: STORED_TIME_HASHES,
     });
     const row = database.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as
       { report: string | null } | undefined;

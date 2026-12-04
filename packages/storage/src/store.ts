@@ -376,6 +376,7 @@ import {
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
+import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -594,6 +595,7 @@ export class WorkIntelligenceStore {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
           ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
           ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
+          timeHashes: STORED_TIME_HASHES,
         });
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
