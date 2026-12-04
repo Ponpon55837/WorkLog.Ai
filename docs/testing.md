@@ -332,14 +332,24 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 `packages/storage/bench/upgrade-scale.bench.mjs` 量 1.8 打開一份舊資料庫要多久。它用 `prepare-base.mjs` 的基準建置（schema 46）和同一個產生器寫出一份合成資料庫，再複製成兩種寫法：T 每 67 個時間值有 1 個改寫成同一時刻的 `+00:00` 寫法，W 全部改寫。每種在新的子行程、新的複本上用這個分支的 `WorkIntelligenceStore` 打開，走真正的升級（預檢、備份、migration 47 到 57、提交），`--runs=<N>` 次（預設 1，兩種量法輪流先跑），能清除系統的頁面快取時先清除：
 
 - **plain**：只量整體時間，和 `readyMs`（`packages/desktop-core/src/backend/types.ts`）的一半比較。
-- **staged**：在 `node:sqlite` 上掛探針，記錄每個語句的階段、時間與查詢計畫，報告每一段的時間、持鎖時間（`BEGIN IMMEDIATE` 到 `COMMIT`）、提交後的 WAL 大小，以及每一段整表掃描了哪些表幾次（計畫中的 `SCAN`、建索引、刪欄重寫、備份的複製與檢查；觸發器內的語句不在計畫中，不計）。
+- **staged**：在 `node:sqlite` 上掛探針，記錄每個語句的階段、時間與查詢計畫，報告每一段的時間、持鎖時間（`BEGIN IMMEDIATE` 到 `COMMIT`）、提交後的 WAL 大小、每個 migration 記錄完成時的 WAL 大小（`walBytesAfterMigration`；還在頁面快取、沒寫進 WAL 的頁不算），以及每一段整表掃描了哪些表幾次（計畫中的 `SCAN`、建索引、刪欄重寫、備份的複製與檢查；觸發器內的語句不在計畫中，不計）。
+- **desktop**：每種寫法再用新的冷複本跑一次，方式和 App 相同：以 IPC 啟動這個建置的真正桌面子行程（`apps/server/dist/desktop-child.js`），預檢、`start`，等 `database-opened` 與 `ready`，再經 HTTP 做第一次一般搜尋（`/api/search`）。報告行程啟動到 `ready`（升級成本）、第一次搜尋與緊接的第二次搜尋（兩者的差是第一次讀取付的重建成本）、行程啟動到第一次搜尋結束（使用者的總等待），以及 `ready` 時和搜尋後 `search_dirty`、`related_work_dirty` 的筆數；有標記的相關工作時，再量第一次相關工作讀取（它只重建該專案）。最後把同一個檔案的搜尋索引整個重建，再做同一個搜尋，結果必須和第一次搜尋相同，不同就失敗。
+
+搜尋索引與相關工作索引複製文件的時間（`doc_date`，不在 `TIME_COLUMNS`，見 `NOT_TIME_COLUMNS`）。產生變體時這些複本跟著來源的新寫法（`indexCopiesRespelled`，1.7 的索引在下一次讀取時就是這樣），所以升級會標記改寫過的文件，plain 量法升級後接著量第一次搜尋（`firstSearchMs`）與標記筆數（`dirtyAfterUpgrade`）。
 
 ```bash
 pnpm build
 pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 本機約 7 分鐘、暫存約 10 GiB
 ```
 
-CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻。
+CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；唯一會讓它失敗的檢查是第一次搜尋與完整重建的結果不同。
+
+升級的正確性由下列測試把關（合成資料）：
+
+- `tests/storage/stored-times.test.ts`「derived index copies of stored times across the upgrade (B32 R1)」：79 個欄位、40 張表、80 個 instant 觸發器，索引表上沒有；schema 46 樣本升級後標記的文件正好是改寫過的那些（`related_work_dirty` 的 `project_id` 跟著 Session 更新），同步後沒有過時的複本，結果和完整重建相同；觸發器被刪掉時（T2 路徑）也一樣；舊分支留下的觸發器收斂到 80 個。標記放在改寫之後、只放在 migration 57、少標一種文件，或用 `INSERT OR IGNORE` 寫相關工作，都會被這些測試抓到。
+- `tests/desktop-core/upgrade-kill-process.test.ts`：以 SIGKILL 結束真正的桌面子行程，一次在升級交易提交前（檔案仍是完整的舊版本，`user_version` 不變；啟動復原不進入修復，再次核准時升級跑一次），一次在提交後、App 讀到 `ready` 前（檔案是完整的新版本；啟動復原接受它，不再升級，也不再備份）。
+- `tests/desktop-core/backend-supervisor.test.ts`「while an approved upgrade runs (G1)」：升級進行時不計時；`database-opened` 之後，到 `ready` 的步驟又受 `readyMs` 限制，卡住時以 `CHILD_START_TIMEOUT` 結束並停止子行程。
+- `tests/desktop-core/startup-recovery.test.ts`（M2）、`tests/storage/backup.test.ts` 與 `tests/storage/migration-interruption.test.ts`（升級備份自己的保留數 `MIGRATION_BACKUP_KEEP`）。
 
 ### 問題重現（E4）
 

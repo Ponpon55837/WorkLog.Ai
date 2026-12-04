@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import console from "node:console";
 import {
   copyFileSync,
@@ -10,6 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -23,6 +25,12 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
  * 57, commit). Two spellings of the same data: T (1 stored time in 67 respelled) and W (every stored time respelled).
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
+ * The search and related-work indexes copy their document's time (`doc_date`, R1): each copy follows its source's text,
+ * so the upgrade marks what it respells and the plain run then times the first search, which rebuilds those documents.
+ * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
+ * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
+ * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
+ * result must equal the same search after a full rebuild of the index.
  */
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -92,6 +100,7 @@ function installStageProbe({ firstPending, versions }) {
   let stage = "open";
   let lock = {};
   let walAfterCommit;
+  const walAfterMigration = {};
   const enter = (next) => {
     if (next === stage) return;
     stage = next;
@@ -118,6 +127,7 @@ function installStageProbe({ firstPending, versions }) {
   };
   const after = (db, sql, parameters) => {
     if (db === main && /^\s*INSERT INTO schema_migrations\b/.test(sql)) {
+      walAfterMigration[Number(parameters[0])] = walBytes();
       const index = versions.indexOf(Number(parameters[0]));
       enter(index >= 0 && index + 1 < versions.length ? `migration ${versions[index + 1]}` : "after the migrations");
     } else if (db === main && /^\s*COMMIT\b/i.test(sql) && lock.begin !== undefined && lock.end === undefined) {
@@ -183,7 +193,7 @@ function installStageProbe({ firstPending, versions }) {
   return {
     finish(totalMs) {
       marks.push({ stage: "end", at: totalMs });
-      return { events, marks, lock, walAfterCommit };
+      return { events, marks, lock, walAfterCommit, walAfterMigration };
     },
   };
 }
@@ -220,6 +230,18 @@ async function runChild() {
   const migrated = db
     .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
     .get(LATEST_SCHEMA_VERSION);
+  const dirty = {
+    search: db.prepare("SELECT count(*) AS n FROM search_dirty").get().n,
+    relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
+  };
+  let firstSearchMs;
+  if (mode === "plain") {
+    const searchStarted = performance.now();
+    store.search("zzqxnomatchterm");
+    firstSearchMs = performance.now() - searchStarted;
+    if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
+      throw new Error("The first search must rebuild every marked document.");
+  }
   db.close();
   store.close();
   writeFileSync(
@@ -233,6 +255,8 @@ async function runChild() {
       versions,
       migratedTo: migrated?.version,
       report: migrated?.report ? JSON.parse(migrated.report) : undefined,
+      dirtyAfterUpgrade: dirty,
+      firstSearchMs,
       staged,
     }),
   );
@@ -244,6 +268,22 @@ function presentTimeColumns(db, columns) {
   return columns.filter((entry) =>
     db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ?`).get(entry.table, entry.column),
   );
+}
+
+/** Sets every index copy of a time to its source's text, as 1.7's indexer left it after its last read. */
+function followSources(db) {
+  const source = `CASE doc_type WHEN 'session' THEN (SELECT completed_at FROM sessions WHERE id = doc_id)
+    ELSE (SELECT updated_at FROM knowledge WHERE id = doc_id) END`;
+  let changed = 0;
+  for (const table of ["search_chunks", "search_paths"])
+    changed += Number(
+      db.prepare(`UPDATE ${table} SET doc_date = ${source} WHERE doc_date IS NOT ${source}`).run().changes,
+    );
+  const session = "(SELECT completed_at FROM sessions WHERE id = doc_id)";
+  changed += Number(
+    db.prepare(`UPDATE related_work_paths SET doc_date = ${session} WHERE doc_date IS NOT ${session}`).run().changes,
+  );
+  return changed;
 }
 
 /** Respells stored times in place, as a 1.7 writer could have stored them (`+00:00` for `Z`: the same instant). */
@@ -274,6 +314,7 @@ function respell(path, columns, every) {
       }
       for (const trigger of triggers) db.exec(trigger.sql);
     }
+    counts.indexCopies = { respelled: followSources(db) };
     db.exec("COMMIT");
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return counts;
@@ -314,6 +355,170 @@ function runUpgrade(source, workspace, mode) {
     if (result.status !== 0) throw new Error(`The ${mode} upgrade failed.`);
     return { coldCache, ...JSON.parse(readFileSync(outputPath, "utf8")) };
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function freePort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.once("error", rejectPort);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolvePort(port));
+    });
+  });
+}
+
+/** A word of the newest session's title: a search a user could type, with results among the respelled documents. */
+function searchTermOf(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { title } = db
+      .prepare("SELECT title FROM sessions WHERE voided_at IS NULL ORDER BY completed_at DESC, id LIMIT 1")
+      .get();
+    const word = title.split(/[^\p{L}\p{N}]+/u).find((part) => part.length >= 4);
+    if (!word) throw new Error(`No search word in "${title}".`);
+    return word;
+  } finally {
+    db.close();
+  }
+}
+
+function countDirty(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return {
+      search: db.prepare("SELECT count(*) AS n FROM search_dirty").get().n,
+      relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
+      relatedSession: db.prepare("SELECT session_id AS id FROM related_work_dirty LIMIT 1").get()?.id,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+/** The real desktop child (this build's server dist) as the App starts it, through `ready` and the first searches. */
+async function runDesktop(source, workspace, term) {
+  const directory = mkdtempSync(join(workspace, "desktop-"));
+  const databasePath = join(directory, "upgrade.sqlite");
+  const backupDirectory = join(directory, "backups");
+  const home = join(directory, "home");
+  mkdirSync(home);
+  copyFileSync(source, databasePath);
+  const entry = join(directory, "desktop-child.mjs");
+  const childModule = pathToFileURL(join(repositoryRoot, "apps", "server", "dist", "desktop-child.js")).href;
+  writeFileSync(
+    entry,
+    `import { runDesktopChild } from ${JSON.stringify(childModule)};\nprocess.exitCode = await runDesktopChild();\n`,
+  );
+  const environment = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/^WORK_INTELLIGENCE_/i.test(name)),
+  );
+  const port = await freePort();
+  const coldCache = dropPageCache();
+  const startedAt = performance.now();
+  const child = spawn(process.execPath, [entry], {
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    env: {
+      ...environment,
+      HOME: home,
+      USERPROFILE: home,
+      WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
+      NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+    },
+  });
+  const received = [];
+  const waiting = [];
+  const exited = new Promise((resolveExit) => child.once("exit", (code) => resolveExit(code)));
+  child.on("message", (message) => {
+    const index = waiting.findIndex((waiter) => waiter.type === message.type || message.type === "failed");
+    if (index >= 0) waiting.splice(index, 1)[0].resolve(message);
+    else received.push(message);
+  });
+  const next = (type) => {
+    const index = received.findIndex((message) => message.type === type || message.type === "failed");
+    const arrived =
+      index >= 0
+        ? Promise.resolve(received.splice(index, 1)[0])
+        : new Promise((resolveMessage) => waiting.push({ type, resolve: resolveMessage }));
+    return Promise.race([
+      arrived,
+      exited.then((code) => ({ type: "failed", detail: `the child exited (${code}) before ${type}` })),
+    ]).then((message) => {
+      if (message.type === "failed") throw new Error(`Desktop child: ${message.code ?? ""} ${message.detail}`);
+      return { message, at: performance.now() - startedAt };
+    });
+  };
+  const fetchText = async (path) => {
+    const begun = performance.now();
+    const response = await globalThis.fetch(`http://127.0.0.1:${port}${path}`);
+    const text = await response.text();
+    if (!response.ok) throw new Error(`GET ${path} answered ${response.status}: ${text.slice(0, 200)}`);
+    return { text, ms: performance.now() - begun, at: performance.now() - startedAt };
+  };
+  try {
+    await next("hello");
+    child.send({ type: "preflight", path: databasePath });
+    const { message: preflight } = await next("preflight-result");
+    child.send({
+      type: "start",
+      runId: `bench-upgrade-${randomUUID()}`,
+      port,
+      database: { path: databasePath, identity: preflight.identity },
+      backupDirectory,
+    });
+    const opened = await next("database-opened");
+    const ready = await next("ready");
+    const dirtyAtReady = countDirty(databasePath);
+    const searchPath = `/api/search?q=${encodeURIComponent(term)}`;
+    const first = await fetchText(searchPath);
+    const dirtyAfterSearch = countDirty(databasePath);
+    const warm = await fetchText(searchPath);
+    const related = dirtyAfterSearch.relatedSession
+      ? await fetchText(`/api/sessions/${encodeURIComponent(dirtyAfterSearch.relatedSession)}/related`)
+      : undefined;
+    const dirtyAfterRelated = countDirty(databasePath);
+    child.send({ type: "shutdown" });
+    await next("stopped");
+    await exited;
+
+    // The baseline: the same file with its whole search index rebuilt from the source rows, then the same search.
+    const { WorkIntelligenceStore } = await storageModule();
+    const { SearchRepository } = await import(
+      pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "search-repository.js")).href
+    );
+    const rebuildStarted = performance.now();
+    const db = new DatabaseSync(databasePath);
+    new SearchRepository(db).rebuildIndex();
+    db.close();
+    const fullRebuildMs = performance.now() - rebuildStarted;
+    const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
+    const baseline = JSON.stringify(store.search(term));
+    store.close();
+    const firstResult = JSON.stringify(JSON.parse(first.text));
+    const results = JSON.parse(first.text);
+    return {
+      coldCache,
+      term,
+      processStartToOpenedMs: round(opened.at),
+      processStartToReadyMs: round(ready.at),
+      firstSearchEndMs: round(first.at),
+      upgradeCostMs: round(ready.at),
+      firstSearchMs: round(first.ms),
+      warmSearchMs: round(warm.ms),
+      rebuildOnFirstSearchMs: round(first.ms - warm.ms),
+      firstRelatedReadMs: related ? round(related.ms) : undefined,
+      totalWaitMs: round(first.at),
+      dirtyAtReady: { search: dirtyAtReady.search, relatedWork: dirtyAtReady.relatedWork },
+      dirtyAfterFirstSearch: { search: dirtyAfterSearch.search, relatedWork: dirtyAfterSearch.relatedWork },
+      relatedWorkDirtyAfterFirstRelatedRead: dirtyAfterRelated.relatedWork,
+      resultCount: Array.isArray(results) ? results.length : undefined,
+      fullRebuildMs: round(fullRebuildMs),
+      matchesFullRebuild: firstResult === baseline,
+    };
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     rmSync(directory, { recursive: true, force: true });
   }
 }
@@ -372,6 +577,7 @@ function summarizeStaged(staged) {
     stages,
     lockHeldMs: round(staged.lock.end - staged.lock.begin),
     walBytesAfterCommit: staged.walAfterCommit,
+    walBytesAfterMigration: staged.walAfterMigration,
     preflight: statementsOf("preflight").filter((event) => event.ms >= 1 || event.scans.length > 0),
     migration57: statementsOf("migration 57").filter((event) => event.ms >= 1 || event.scans.length > 0),
     backup: statementsOf("backup"),
@@ -436,9 +642,12 @@ async function runParent() {
       const file = join(workspace, `variant-${variant}.sqlite`);
       copyFileSync(generated.databasePath, file);
       const counts = respell(file, columns, every);
-      const values = Object.values(counts).reduce((sum, entry) => sum + entry.values, 0);
-      const respelled = Object.values(counts).reduce((sum, entry) => sum + entry.respelled, 0);
-      console.error(`variant ${variant}: ${respelled} of ${values} stored times respelled`);
+      const { indexCopies, ...stored } = counts;
+      const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
+      const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
+      console.error(
+        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow`,
+      );
       const plainRuns = [];
       const stagedRuns = [];
       for (let run = 0; run < runs; run += 1) {
@@ -448,13 +657,23 @@ async function runParent() {
           (mode === "plain" ? plainRuns : stagedRuns).push(result);
         }
       }
+      const desktop = await runDesktop(file, workspace, searchTermOf(file));
+      console.error(
+        `variant ${variant}: desktop ready ${desktop.processStartToReadyMs} ms, first search ${desktop.firstSearchMs} ms, ` +
+          `whole wait ${desktop.totalWaitMs} ms, matches a full rebuild: ${desktop.matchesFullRebuild}`,
+      );
+      if (!desktop.matchesFullRebuild)
+        throw new Error(`variant ${variant}: the first search after the upgrade differs from a full rebuild.`);
       rmSync(file, { force: true });
       const plain = plainRuns[0];
       report.variants[variant] = {
         respellEvery: every,
         values,
         respelled,
+        indexCopiesRespelled: indexCopies.respelled,
         rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
+        dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
+        firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),
         plain: {
           totalMs: plainRuns.map((result) => round(result.totalMs)),
           coldCache: plainRuns.map((result) => result.coldCache),
@@ -469,6 +688,7 @@ async function runParent() {
           ...summarizeStaged(result.staged),
         })),
         migration57Report: plain.report,
+        desktop,
       };
     }
     const text = JSON.stringify(report, null, 2);

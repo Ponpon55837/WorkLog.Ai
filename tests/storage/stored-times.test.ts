@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   NOT_TIME_COLUMNS,
+  readInstant,
   readStoredTime,
   storedTimeFindingLine,
   TIME_COLUMN_LIST,
@@ -23,7 +24,13 @@ import {
   getAppliedSchemaVersions,
   readStoredTimePreflight,
 } from "../../packages/storage/src/schema-migrations.js";
-import { storedTimeRewriteSql, storedTimeTriggersSql } from "../../packages/storage/src/stored-times.js";
+import { SearchRepository } from "../../packages/storage/src/search-repository.js";
+import {
+  storedTimeIndexMarksSql,
+  storedTimeRewriteSql,
+  storedTimeTriggers,
+  storedTimeTriggersSql,
+} from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
@@ -129,6 +136,71 @@ const YEAR_MINUS_ONE = [
   "-000001-12-31T23:59:00.000Z",
 ] as const;
 
+// R1 (#659 B32): a derived index's copy of a stored time is not a stored time. The upgrade and the trigger rebuild mark
+// the documents whose source time they rewrite, so a copy outside the dirty tables always equals its source.
+const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
+const DERIVED_TIME_TABLES = ["search_chunks", "search_paths", "related_work_paths"] as const;
+
+const SOURCE_TIME_SQL = (alias: string) => `CASE ${alias}.doc_type
+    WHEN 'session' THEN (SELECT completed_at FROM sessions WHERE id = ${alias}.doc_id)
+    ELSE (SELECT updated_at FROM knowledge WHERE id = ${alias}.doc_id) END`;
+
+/** Index rows whose copy differs from its source although their document is not marked for rebuilding. */
+function staleCopies(db: DatabaseSync): Record<string, number> {
+  const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+  const search = (table: string) =>
+    count(`SELECT count(*) AS n FROM ${table} c WHERE c.doc_date IS NOT (${SOURCE_TIME_SQL("c")})
+      AND NOT EXISTS (SELECT 1 FROM search_dirty d WHERE d.doc_type = c.doc_type AND d.doc_id = c.doc_id)`);
+  return {
+    search_chunks: search("search_chunks"),
+    search_paths: search("search_paths"),
+    related_work_paths: count(`SELECT count(*) AS n FROM related_work_paths r
+      WHERE r.doc_date IS NOT (SELECT completed_at FROM sessions WHERE id = r.doc_id)
+      AND NOT EXISTS (SELECT 1 FROM related_work_dirty d WHERE d.session_id = r.doc_id)`),
+  };
+}
+
+const NO_STALE_COPY = { search_chunks: 0, search_paths: 0, related_work_paths: 0 };
+
+const dirtyDocuments = (db: DatabaseSync) => ({
+  search: (
+    db.prepare("SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type, doc_id").all() as Array<{
+      doc_type: string;
+      doc_id: string;
+    }>
+  ).map((row) => `${row.doc_type}:${row.doc_id}`),
+  related: (
+    db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all() as Array<{
+      session_id: string;
+      project_id: string;
+    }>
+  ).map((row) => `${row.session_id}:${row.project_id}`),
+});
+
+/** Every copy is a stored instant and equals its source, as a rebuild from the facts writes it. */
+function indexCopies(db: DatabaseSync): unknown[] {
+  const copies = (
+    db
+      .prepare(
+        `SELECT doc_date FROM search_chunks UNION SELECT doc_date FROM search_paths
+         UNION SELECT doc_date FROM related_work_paths
+           WHERE doc_id NOT IN (SELECT session_id FROM related_work_dirty)`,
+      )
+      .all() as Array<{ doc_date: string }>
+  ).map((row) => row.doc_date);
+  for (const copy of copies) expect(readInstant(copy), copy).toEqual({ kind: "instant", value: copy });
+  return [
+    db
+      .prepare("SELECT doc_type, doc_id, field, heading, content, doc_date FROM search_chunks ORDER BY 1, 2, 3, 4, 5")
+      .all(),
+    db.prepare("SELECT doc_type, doc_id, path, weight, doc_date FROM search_paths ORDER BY 1, 2, 3").all(),
+    db.prepare("SELECT doc_id, project_id, path, doc_date FROM related_work_paths ORDER BY 1, 3").all(),
+  ];
+}
+
+/** `iso` respelled with a +08:00 offset: the same instant, as a 1.7 writer could have stored it. */
+const plusEight = (iso: string) => `${new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
+
 describe("an upgrade meeting stored times it cannot keep (B3b, B3c, B19)", () => {
   it("stops in the preflight with no backup and no byte changed, listing each text by class", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]);
@@ -141,9 +213,17 @@ describe("an upgrade meeting stored times it cannot keep (B3b, B3c, B19)", () =>
       ["sessions", "started_at", c, YEAR_MINUS_ONE[0]],
       ["sessions", "completed_at", c, YEAR_MINUS_ONE[3]],
     ]);
+    // 1.7's index copies of those times are no stored times: the list names the Sessions' columns only (A4).
+    const raw = new DatabaseSync(here.path);
+    raw.exec(`INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
+        SELECT 'session', id, project_id, 'src/x.ts', 'x.ts', 1, completed_at FROM sessions;
+      INSERT INTO related_work_paths (doc_id, project_id, path, doc_date)
+        SELECT id, project_id, 'src/x.ts', completed_at FROM sessions;`);
+    raw.close();
     const before = sha(here.path);
 
     const stopped = refusal(here.path, here.backups);
+    expect(stopped.message).not.toMatch(/search_|related_work_paths/);
     expect(stopped.code).toBe("DATABASE_UNREADABLE_TIMES");
     expect(backupCount(here.backups)).toBe(0);
     expect(sha(here.path)).toBe(before);
@@ -159,6 +239,7 @@ describe("an upgrade meeting stored times it cannot keep (B3b, B3c, B19)", () =>
     expect(listed.upgraded).toBe(false);
     expect(new Set(listed.remaining.map((finding) => finding.value))).toEqual(new Set(YEAR_MINUS_ONE));
     expect(listed.remaining.every((finding) => finding.kind === "outside" && finding.side === "before")).toBe(true);
+    expect(new Set(listed.remaining.map((finding) => finding.table))).toEqual(new Set(["sessions"]));
     expect(sha(here.path)).toBe(before);
   });
 
@@ -269,19 +350,22 @@ describe("db:repair-instants (B3d)", () => {
         )
         .get(),
     ).toEqual({ differ: 0 });
-    expect(
-      db
-        .prepare(
-          `SELECT count(*) AS differ FROM search_chunks c JOIN sessions s ON s.id = c.doc_id
-           WHERE c.doc_type = 'session' AND c.doc_date <> s.completed_at`,
-        )
-        .get(),
-    ).toEqual({ differ: 0 });
+    // An index copy is rebuilt from its Session: the repaired Sessions are marked, and the next read rebuilds them (A5).
+    expect(dirtyDocuments(db).search).toEqual(expect.arrayContaining([`session:${a}`, `session:${b}`]));
     expect(getAppliedSchemaVersions(db)).toContain(57);
     db.close();
     // Nothing is left to repair; the store opens.
     expect(repairStoredTimes({ databasePath: here.path })).toEqual({ upgraded: false, remaining: [], warnings: [] });
-    open(here.path, here.backups);
+    const reopened = handle(open(here.path, here.backups));
+    new SearchRepository(reopened).syncIndex();
+    const copies = reopened
+      .prepare(
+        `SELECT count(*) AS indexed, sum(c.doc_date <> s.completed_at) AS differ FROM search_chunks c
+         JOIN sessions s ON s.id = c.doc_id WHERE c.doc_type = 'session'`,
+      )
+      .get() as { indexed: number; differ: number };
+    expect(copies.indexed).toBeGreaterThan(0);
+    expect(copies.differ).toBe(0);
   });
 });
 
@@ -353,6 +437,14 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
     });
     here.db.exec(storedTimeRewriteSql(TIME_COLUMN_LIST));
     expect(sessionTimes(here.db)).toEqual(after);
+    // Nor is an index document marked again (A6).
+    here.db.exec("DELETE FROM search_dirty; DELETE FROM related_work_dirty");
+    here.db.exec(storedTimeIndexMarksSql(TIME_COLUMN_LIST));
+    expect(
+      here.db
+        .prepare("SELECT (SELECT count(*) FROM search_dirty) + (SELECT count(*) FROM related_work_dirty) AS n")
+        .get(),
+    ).toEqual({ n: 0 });
   });
 });
 
@@ -409,7 +501,7 @@ describe("the definition of the stored times (B18)", () => {
     );
     expect([...listed, ...excluded].sort()).toEqual(found.sort());
     expect(new Set(listed).size).toBe(listed.length);
-    expect(listed).toHaveLength(82);
+    expect(listed).toHaveLength(79);
   });
 
   it('quotes every identifier: columns named order, to, ended at and a"b compile and refuse', () => {
@@ -1088,5 +1180,173 @@ describe("the instant triggers are part of the current schema (T2)", () => {
     expect(reopened.prepare("SELECT updated_at FROM sessions").get()).toEqual({
       updated_at: "2025-12-31T00:00:00.000Z",
     });
+  });
+});
+
+describe("derived index copies of stored times across the upgrade (B32 R1)", () => {
+  it("lists 79 stored times and no index copy, with no instant trigger on an index table (A1)", () => {
+    expect(TIME_COLUMN_LIST).toHaveLength(79);
+    expect(new Set(TIME_COLUMN_LIST.map((entry) => entry.table)).size).toBe(40);
+    for (const table of DERIVED_TIME_TABLES) {
+      expect(TIME_COLUMNS[table], table).toBeUndefined();
+      expect(NOT_TIME_COLUMNS[table]?.doc_date, table).toMatch(/derived index copy/);
+    }
+    const fresh = new WorkIntelligenceStore(":memory:");
+    stores.push(fresh);
+    const instantTriggers = handle(fresh)
+      .prepare("SELECT tbl_name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
+      .all() as Array<{ tbl_name: string }>;
+    expect(instantTriggers).toHaveLength(80);
+    expect(instantTriggers.filter((row) => (DERIVED_TIME_TABLES as readonly string[]).includes(row.tbl_name))).toEqual(
+      [],
+    );
+  });
+
+  it("marks exactly the documents whose source time it rewrites, and a read rebuilds their copies (A2)", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-copies-"));
+    directories.push(directory);
+    const path = join(directory, "work-intelligence.sqlite");
+    const backups = join(directory, "backups");
+    copyFileSync(SAMPLE_46, path);
+    const raw = new DatabaseSync(path);
+    const sessions = raw
+      .prepare(
+        "SELECT s.id, s.project_id, p.name FROM sessions s JOIN projects p ON p.id = s.project_id ORDER BY s.rowid",
+      )
+      .all() as Array<{ id: string; project_id: string; name: string }>;
+    const [alpha1, alpha2, alpha3, beta1, beta2] = sessions as [
+      (typeof sessions)[0],
+      (typeof sessions)[0],
+      (typeof sessions)[0],
+      (typeof sessions)[0],
+      (typeof sessions)[0],
+    ];
+    expect(new Set([alpha1, alpha2, alpha3].map((row) => row.project_id)).size).toBe(1);
+    expect(new Set([beta1, beta2].map((row) => row.project_id)).size).toBe(1);
+    expect(alpha1.project_id).not.toBe(beta1.project_id);
+    const knowledge1 = (raw.prepare("SELECT id FROM knowledge ORDER BY rowid LIMIT 1").get() as { id: string }).id;
+    const respell = raw.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?");
+    const completedAt = (id: string) =>
+      (raw.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(id) as { completed_at: string }).completed_at;
+    for (const session of [alpha1, alpha3, beta1, beta2]) respell.run(plusEight(completedAt(session.id)), session.id);
+    raw.prepare("UPDATE sessions SET voided_at = completed_at WHERE id = ?").run(beta1.id);
+    const knowledgeAt = (
+      raw.prepare("SELECT updated_at FROM knowledge WHERE id = ?").get(knowledge1) as {
+        updated_at: string;
+      }
+    ).updated_at;
+    raw.prepare("UPDATE knowledge SET updated_at = ? WHERE id = ?").run(plusEight(knowledgeAt), knowledge1!);
+    raw.prepare("UPDATE projects SET status = 'paused' WHERE id = ?").run(beta1.project_id);
+    // The index as 1.7 left it after its last read: every copy is its source's text, nothing is dirty.
+    raw.exec(`UPDATE search_chunks SET doc_date = ${SOURCE_TIME_SQL("search_chunks")};
+      UPDATE search_paths SET doc_date = ${SOURCE_TIME_SQL("search_paths")};
+      INSERT INTO related_work_paths (doc_id, project_id, path, doc_date)
+        SELECT s.id, s.project_id, j.value, s.completed_at FROM sessions s, json_each(s.changed_files_json) j
+        WHERE s.project_id IS NOT NULL;
+      DELETE FROM search_dirty; DELETE FROM related_work_dirty;`);
+    // Already dirty before the upgrade: one document with a stored time, one whose dirty row names another project.
+    raw.prepare("INSERT INTO search_dirty (doc_type, doc_id) VALUES ('session', ?)").run(alpha2.id);
+    raw
+      .prepare("INSERT INTO related_work_dirty (session_id, project_id) VALUES (?, ?)")
+      .run(alpha3.id, beta1.project_id);
+    raw.close();
+
+    const store = open(path, backups);
+    const db = handle(store);
+    expect(getAppliedSchemaVersions(db)).toContain(57);
+    expect(dirtyDocuments(db)).toEqual({
+      search: [
+        `knowledge:${knowledge1}`,
+        ...[alpha1, alpha2, alpha3, beta1, beta2].map((row) => `session:${row.id}`).sort(),
+      ],
+      related: [alpha1, alpha3, beta1, beta2].map((row) => `${row.id}:${row.project_id}`).sort(),
+    });
+    expect(staleCopies(db)).toEqual(NO_STALE_COPY);
+
+    new SearchRepository(db).syncIndex();
+    expect(store.getRelatedWork(alpha2.id).outcome).toBe("related_work");
+    expect(dirtyDocuments(db)).toEqual({
+      search: [],
+      related: [beta1, beta2].map((row) => `${row.id}:${row.project_id}`).sort(),
+    });
+    expect(staleCopies(db)).toEqual(NO_STALE_COPY);
+    const afterSync = indexCopies(db);
+    new SearchRepository(db).rebuildIndex();
+    expect(indexCopies(db)).toEqual(afterSync);
+  });
+
+  it("marks the documents whose source the trigger rebuild respells at the next start (T2, A2)", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-copies-"));
+    directories.push(directory);
+    const root = join(directory, "workspace");
+    mkdirSync(root);
+    const path = join(directory, "work-intelligence.sqlite");
+    const backups = join(directory, "backups");
+    const store = open(path, backups);
+    const project = store.addProject("Copies", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const ids = ["a", "b"].map((key) => {
+      const result = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: key,
+        title: `Session ${key}`,
+        summary: `Fictional summary ${key}.`,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt: "2026-01-01T00:00:00.000Z",
+        changedFiles: ["src/shared.ts"],
+        verification: { status: "passed" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+      return result.session.id;
+    }) as [string, string];
+    const db = handle(store);
+    db.exec("DROP TRIGGER trg_instant_sessions_update");
+    db.prepare("UPDATE sessions SET completed_at = '2026-01-01T08:00:00+08:00' WHERE id = ?").run(ids[0]);
+    new SearchRepository(db).syncIndex();
+    expect(store.getRelatedWork(ids[1]).outcome).toBe("related_work");
+    expect(db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(ids[0])).toEqual([
+      { doc_date: "2026-01-01T08:00:00+08:00" },
+    ]);
+    expect(dirtyDocuments(db)).toEqual({ search: [], related: [] });
+    close(store);
+
+    const reopenedStore = open(path, backups);
+    const reopened = handle(reopenedStore);
+    expect(reopened.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(ids[0])).toEqual({
+      completed_at: "2026-01-01T00:00:00.000Z",
+    });
+    expect(dirtyDocuments(reopened)).toEqual({ search: [`session:${ids[0]}`], related: [`${ids[0]}:${project.id}`] });
+    expect(staleCopies(reopened)).toEqual(NO_STALE_COPY);
+    new SearchRepository(reopened).syncIndex();
+    expect(reopenedStore.getRelatedWork(ids[1]).outcome).toBe("related_work");
+    expect(dirtyDocuments(reopened)).toEqual({ search: [], related: [] });
+    expect(staleCopies(reopened)).toEqual(NO_STALE_COPY);
+    indexCopies(reopened);
+  });
+
+  it("converges a file the unreleased branch upgraded with instant triggers on the index tables (A7, N2)", () => {
+    const here = seeded(["2026-01-01T00:00:00.000Z"]);
+    close(here.store);
+    const first = open(here.path, here.backups);
+    const db = handle(first);
+    const derived: TimeColumn[] = DERIVED_TIME_TABLES.map((table) => ({ table, column: "doc_date" }));
+    db.exec(storedTimeTriggersSql(derived));
+    expect(storedTimeTriggers(derived)).toHaveLength(6);
+    close(first);
+    const backups = backupCount(here.backups);
+
+    // A file at 57 with another trigger set is not one any release writes (only this branch before R1, or a hand edit).
+    // The store checks and backs it up like an upgrade; the desktop preflight compares versions only and calls it current.
+    const converge = preflightScans(() => open(here.path, here.backups));
+    expect(converge).toBe(TIME_COLUMN_LIST.length + TIME_JSON_FIELDS.length);
+    const reopened = handle(stores.at(-1)!);
+    expect(
+      reopened
+        .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
+        .get(),
+    ).toEqual({ n: 80 });
+    expect(backupCount(here.backups)).toBe(backups + 1);
+    close(stores.at(-1)!);
+    expect(preflightScans(() => open(here.path, here.backups))).toBe(0);
   });
 });

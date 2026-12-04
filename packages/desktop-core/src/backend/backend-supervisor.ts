@@ -751,7 +751,7 @@ export class BackendSupervisor {
     const identity = this.verifyPreflight(preflight, request);
     this.maskPath(active.masker, identity.realPath);
     active.databaseIdentity = identity;
-    await this.runBeforeStart(request, preflight, identity);
+    const migrates = await this.runBeforeStart(request, preflight, identity);
 
     await channel.send({
       type: "start",
@@ -761,6 +761,11 @@ export class BackendSupervisor {
       ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
       ...(request.desktop ? { desktop: request.desktop } : {}),
     });
+    // An upgrade runs while the store opens the file and grows with the data, so no timer ends that wait: only the
+    // child's word that the file is open, its end (its failure, an exit, the user quitting, which stops it) or a lost
+    // channel does. What follows the open is the same work as any start and gets the same bound. A start without an
+    // upgrade keeps its one bound from `start`, and the open message it also sends is left unread.
+    if (migrates) await channel.expect("database-opened", null);
     const ready = await channel.expect("ready", this.timeouts.readyMs);
     this.verifyReady(ready, { runId, port: request.port, identity }, active);
     await this.verifyHttp(request.port, runId, challenge, channel);
@@ -929,7 +934,7 @@ export class BackendSupervisor {
     request: BackendStartRequest,
     result: DesktopPreflightResultMessage,
     identity: DatabaseIdentity,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const migrates = willMigrate(result);
     if (migrates && !request.allowSchemaMigration) {
       throw new BackendFailure("SCHEMA_MIGRATION_BLOCKED", "the database needs a schema update that was not approved");
@@ -941,6 +946,7 @@ export class BackendSupervisor {
         cause: error,
       });
     }
+    return migrates;
   }
 
   private verifyReady(

@@ -39,6 +39,8 @@ export interface StartApiOptions {
   instanceRunId?: string;
   onBackupCompleted?: (at: string) => void;
   onBackupsChanged?: () => void;
+  /** Called once the store has opened the file, so after any upgrade committed and before the API listens. */
+  onDatabaseOpened?: () => void;
   desktop?: DesktopHandlerOptions;
 }
 
@@ -150,6 +152,8 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     process.exitCode = 1;
     return failedStart(new StartApiError("file-replaced", "the database file was replaced while opening"));
   }
+
+  options.onDatabaseOpened?.();
 
   // The store may have just migrated the file: report the identity as it is now, not as it was before opening.
   const openedIdentity = committedIdentity

@@ -1,11 +1,13 @@
 import { readInstant } from "./instant.js";
 
 /**
- * The stored times: every column the product compares, orders or computes with as an instant. Each holds NULL or a
- * stored instant (`INSTANT_LAYOUT`, `readInstant`); a trigger generated from this list refuses any other value, the
- * upgrade (migration 57) rewrites other spellings of the same instant and stops on a text that denotes none, and import
- * refuses a file holding one. Each column is named once here, so the triggers, the upgrade, the repair and the import
- * check cover the same columns.
+ * The stored times: every column that stores an instant of its own, which the product compares, orders or computes
+ * with. Each holds NULL or a stored instant (`INSTANT_LAYOUT`, `readInstant`); a trigger generated from this list
+ * refuses any other value, the upgrade (migration 57) rewrites other spellings of the same instant and stops on a text
+ * that denotes none, and import refuses a file holding one. Each column is named once here, so the triggers, the
+ * upgrade, the repair and the import check cover the same columns. A derived index's copy of a stored time is not
+ * listed (`NOT_TIME_COLUMNS`): it is rebuilt from its source, and the upgrade marks its document for rebuilding when it
+ * rewrites the source.
  *
  * `empty` names the meaning the empty text had in 1.7 where it had one:
  * - `"kept"`: the empty text is a stored value of the column, below every instant. Only a Knowledge page's coverage time
@@ -50,12 +52,9 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
   project_location_audit: { changed_at: {} },
   projects: { created_at: {}, updated_at: {}, last_ingested_at: {} },
   raw_snapshots: { captured_at: {} },
-  related_work_paths: { doc_date: {} },
   report_presentations: { created_at: {} },
   report_summaries: { created_at: {} },
   report_synthesis_requests: { requested_at: {}, started_at: {}, completed_at: {} },
-  search_chunks: { doc_date: {} },
-  search_paths: { doc_date: {} },
   session_decisions: { reviewed_at: {}, retired_at: {} },
   session_deletion_audit: { deleted_at: {} },
   session_diagrams: { created_at: {}, voided_at: {}, state_changed_at: {} },
@@ -76,10 +75,21 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
 };
 
 /**
- * Columns whose name reads like a time and that are not stored times, each with its reason. A test keeps every such
- * column of the schema in one of the two lists.
+ * Columns whose name reads like a time and that are not stored times, each with its reason: not an instant, a
+ * file-level contract, or a derived index's copy of a stored time, written only by the indexer from its source column
+ * and rebuilt from it (the copy is right when it equals the source, which the index's dirty marks keep). A test keeps
+ * every such column of the schema in one of the two lists.
  */
 export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  search_chunks: {
+    doc_date: "derived index copy of sessions.completed_at or knowledge.updated_at, rebuilt from it (search_dirty)",
+  },
+  search_paths: {
+    doc_date: "derived index copy of sessions.completed_at or knowledge.updated_at, rebuilt from it (search_dirty)",
+  },
+  related_work_paths: {
+    doc_date: "derived index copy of sessions.completed_at, rebuilt from it (related_work_dirty)",
+  },
   schema_migrations: {
     applied_at: "file-level contract: read by builds that hold no migrated store, and its shape never changes",
   },

@@ -61,6 +61,7 @@ export function createActions(host: ActionHost): Actions {
 
   async function confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): Promise<void> {
     await guarded(async (messages) => {
+      if (allowMigration) host.say(messages.migrationWorking);
       const result = await host.api.confirmDatabase(
         candidateId,
         allowMigration,
@@ -90,6 +91,7 @@ export function createActions(host: ActionHost): Actions {
         const result = await host.api.startAnyway(retryId);
         host.say(result.ok ? messages.repairDone : failedAnswer(messages, result));
       } else if (id === "approve-migration") {
+        host.say(messages.migrationWorking);
         const result = await host.api.approveMigration(retryId);
         host.say(result.ok ? messages.migrationDone : (result.message ?? failedAnswer(messages, result)));
       } else if (id === "retry-start") {

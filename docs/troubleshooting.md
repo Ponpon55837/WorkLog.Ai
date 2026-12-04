@@ -19,6 +19,12 @@
 
 按「先備份再更新資料庫」。App 會重新檢查檔案、在備份資料夾建立更新前備份、更新資料庫，然後啟動，不需要自己找檔案。這時「重試啟動」是次要按鈕，因為只重試不會更新資料庫。
 
+更新進行時，App 視窗會寫「正在備份並更新資料庫」。資料多時可能要幾分鐘，App 會一直等到更新完成，不會因為等太久就放棄。請讓 App 繼續執行：結束 App 會中止更新，資料庫維持更新前的版本，下次開啟時可以再更新一次。
+
+- **下次開啟時顯示「上次更新資料庫時 App 被結束或中斷，更新沒有完成」**：資料庫仍是更新前的版本，資料沒有被改動。準備好時在「狀態」分頁再按一次「先備份再更新資料庫」。
+- **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
+- **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
+
 - **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
 - **顯示「資料庫需要更新但沒有完成」**：沒有任何資料被改動。再按一次「先備份再更新資料庫」。
 - **想回到舊版 App**：到「資料」分頁按「從備份還原」，選更新前備份。
@@ -29,6 +35,8 @@
 
 - If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
 - If the card says the update did not finish, nothing was changed. Press "Back up and update database" again.
+- While the update runs, the App window says "Backing up and updating the database". With a lot of data this can take several minutes, and the App waits until it finishes. Quitting the App stops the update and leaves the database as it was; the next start says the update did not finish and offers it again. If the App was ended after the update finished but before the service started, the next start says so and opens the updated database without updating again.
+- Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
 - "Unsupported version" means the database was made by a newer App. Update the App.
 

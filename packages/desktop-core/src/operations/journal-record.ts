@@ -36,6 +36,8 @@ export const RECOVERY_NOTICE_KINDS = [
   "legacy-present",
   "legacy-disabled",
   "agent-interrupted",
+  "upgrade-interrupted",
+  "upgrade-finished",
   "needs-repair",
   "journal-unreadable",
 ] as const;
@@ -135,10 +137,24 @@ export function withPhase(record: OperationRecord, to: ServiceOwnerState, now: s
   return { ...record, phase: to, updatedAt: now };
 }
 
-/** Monotonic: once true the policy is forced to repair-only, because the old program must never reopen a possibly upgraded DB (ADR-22). */
-export function withMigrationStarted(record: OperationRecord, now: string): OperationRecord {
-  if (record.migrationStarted && record.recoveryPolicy === "repair-only") return record;
-  return { ...record, migrationStarted: true, recoveryPolicy: "repair-only", updatedAt: now };
+/**
+ * Monotonic: once true the policy is forced to repair-only, because the old program must never reopen a possibly upgraded
+ * DB (ADR-22). `schemaVersion` is the version found before the upgrade, kept once, so recovery can tell an upgrade that
+ * never committed (the file still holds it) from one that did.
+ */
+export function withMigrationStarted(
+  record: OperationRecord,
+  now: string,
+  schemaVersion: number | null = null,
+): OperationRecord {
+  const schemaVersionAtStart = record.schemaVersionAtStart ?? schemaVersion;
+  if (
+    record.migrationStarted &&
+    record.recoveryPolicy === "repair-only" &&
+    record.schemaVersionAtStart === schemaVersionAtStart
+  )
+    return record;
+  return { ...record, migrationStarted: true, recoveryPolicy: "repair-only", schemaVersionAtStart, updatedAt: now };
 }
 
 export function withRepairOnly(record: OperationRecord, now: string): OperationRecord {

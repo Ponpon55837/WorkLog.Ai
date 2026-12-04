@@ -137,6 +137,42 @@ export function storedTimeRewriteSql(
     .join("\n");
 }
 
+/**
+ * The stored times the search and related-work indexes copy (`doc_date`), with the mark that has a document rebuilt
+ * from its source. The related-work mark refreshes the project like the business trigger does, so a mark naming an
+ * old project cannot keep the Session out of its project's rebuild.
+ */
+const INDEX_COPY_MARKS: ReadonlyArray<{ table: string; column: string; marks: (where: string) => string[] }> = [
+  {
+    table: "sessions",
+    column: "completed_at",
+    marks: (where) => [
+      `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions WHERE ${where};`,
+      `INSERT INTO related_work_dirty (session_id, project_id) SELECT id, project_id FROM sessions
+        WHERE project_id IS NOT NULL AND ${where}
+        ON CONFLICT(session_id) DO UPDATE SET project_id = excluded.project_id;`,
+    ],
+  },
+  {
+    table: "knowledge",
+    column: "updated_at",
+    marks: (where) => [
+      `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge WHERE ${where};`,
+    ],
+  },
+];
+
+/**
+ * The documents whose indexed copy of a stored time `storedTimeRewriteSql` is about to respell, marked for rebuilding.
+ * It runs before the rewrite and selects with the rewrite's own condition, so the marked set is the respelled set.
+ */
+export function storedTimeIndexMarksSql(columns: readonly TimeColumn[]): string {
+  return INDEX_COPY_MARKS.flatMap((copy) => {
+    const entry = columns.find((column) => column.table === copy.table && column.column === copy.column);
+    return entry ? copy.marks(`NOT ${storedTimeSql(quoteIdentifier(entry.column), entry)}`) : [];
+  }).join("\n");
+}
+
 function jsonFieldKey(field: TimeJsonField): string {
   const column = timeJsonFieldColumn(field);
   return `${column.table}.${column.column}`;

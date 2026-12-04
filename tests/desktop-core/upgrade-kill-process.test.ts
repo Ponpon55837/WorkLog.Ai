@@ -1,0 +1,199 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  InMemoryOperationJournalStore,
+  OperationJournal,
+  runStartupRecovery,
+  type DatabaseIdentityRecord,
+  type ProbeReport,
+} from "../../packages/desktop-core/src/index.js";
+import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
+import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
+import { makeClock, newInput } from "./operations-helpers.js";
+
+// G1/M2 at the COMMIT boundary, with the real desktop child killed by SIGKILL (TerminateProcess on Windows) at two
+// points of an approved upgrade: inside its transaction before COMMIT, and after COMMIT before the App reads `ready`.
+// The App's start-up recovery then reads the file through a real child's preflight, as `recoverAtStartup` does, and the
+// next start runs on the same file. Fictional data only.
+const ENTRY = join(REPOSITORY_ROOT, "tests/helpers/desktop-child-entry.ts");
+const HOLD_ENTRY = join(REPOSITORY_ROOT, "tests/helpers/desktop-child-upgrade-hold-entry.ts");
+const RUN_ID = "synthetic-run-id-0123456789abcdef-upgrade";
+const OLD_VERSION = DEFAULT_OLD_SCHEMA_VERSION;
+const sandboxes: BarrierSandbox[] = [];
+
+interface Preflight {
+  status: string;
+  identity?: DatabaseIdentityRecord;
+  schemaVersion?: number;
+  compatibility?: string;
+}
+
+interface FileState {
+  version: number;
+  userVersion: number;
+  migrations: Array<{ version: number; applied_at: string }>;
+  integrity: string;
+}
+
+function readFileState(path: string): FileState {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return {
+      version: (db.prepare("SELECT max(version) AS v FROM schema_migrations").get() as { v: number }).v,
+      userVersion: (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version,
+      migrations: db.prepare("SELECT version, applied_at FROM schema_migrations ORDER BY version").all() as Array<{
+        version: number;
+        applied_at: string;
+      }>,
+      integrity: (db.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function setup() {
+  const sandbox = new BarrierSandbox();
+  sandboxes.push(sandbox);
+  createOldSchemaDatabase(sandbox.databasePath, sandbox.projectRoot);
+  const backupDirectory = join(sandbox.root, "backups");
+  const migrationBackups = () =>
+    listDatabaseBackups(sandbox.databasePath, backupDirectory).filter((backup) => backup.kind === "migration");
+  return { sandbox, backupDirectory, migrationBackups };
+}
+
+async function preflight(child: Waiter, path: string): Promise<Preflight> {
+  await child.waitFor("hello");
+  child.send({ type: "preflight", path });
+  return child.waitFor<Preflight & { type: string }>("preflight-result");
+}
+
+async function sendStart(child: Waiter, path: string, identity: DatabaseIdentityRecord, backupDirectory: string) {
+  child.send({ type: "start", runId: RUN_ID, port: await freePort(), database: { path, identity }, backupDirectory });
+}
+
+async function kill(child: Waiter): Promise<void> {
+  child.markKilled();
+  child.child.kill("SIGKILL");
+  await child.exited;
+}
+
+async function waitForFile(path: string): Promise<void> {
+  const started = Date.now();
+  while (!existsSync(path)) {
+    if (Date.now() - started > 60_000) throw new Error(`no ${path} within 60 s`);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+  }
+}
+
+/** The journal as the App leaves it when it is ended mid-start: in progress, STARTING, the upgrade marked. */
+async function journalOfKilledApp(identity: DatabaseIdentityRecord): Promise<OperationJournal> {
+  const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+  await journal.begin(
+    newInput({ kind: "restart", previousOwner: "MANAGED", selectedDb: identity, schemaVersionAtStart: null }),
+  );
+  for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", phase);
+  await journal.markMigrationStarted("op-1", OLD_VERSION);
+  return journal;
+}
+
+/** Start-up recovery with the file read by a fresh child's read-only preflight; that child then serves the next start. */
+async function recoverAndRestart(sandbox: BarrierSandbox, journal: OperationJournal) {
+  const child = sandbox.spawnIpc(ENTRY);
+  const seen = await preflight(child, sandbox.databasePath);
+  const report: ProbeReport = {
+    oldServiceRegistered: false,
+    oldServiceEnabled: false,
+    oldServiceRunning: false,
+    desktopChild: { running: false, identityVerified: false },
+    dbSchemaVersion: seen.status === "ok" ? (seen.schemaVersion ?? null) : null,
+    dbIdentity: seen.status === "ok" ? (seen.identity ?? null) : null,
+    migrationEvidence: false,
+    settingsPort: 43_219,
+    settingsState: "active",
+  };
+  const recovery = await runStartupRecovery({
+    journal,
+    probe: () => report,
+    settleCopy: async () => "absent",
+    log: () => undefined,
+  });
+  return { child, seen, recovery, record: await journal.get("op-1") };
+}
+
+afterEach(async () => {
+  await Promise.all(sandboxes.splice(0).map((sandbox) => sandbox.stopAll()));
+});
+
+describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", () => {
+  it("before COMMIT: the file is the whole old version, recovery offers the upgrade again and it runs once", async () => {
+    const { sandbox, backupDirectory, migrationBackups } = setup();
+    const before = readFileState(sandbox.databasePath);
+    expect(before.version).toBe(OLD_VERSION);
+    const marker = join(sandbox.root, "held-before-commit");
+
+    const held = sandbox.spawnIpc(HOLD_ENTRY, [], { WI_TEST_UPGRADE_HOLD_MARKER: marker });
+    const first = await preflight(held, sandbox.databasePath);
+    expect(first).toMatchObject({ status: "ok", schemaVersion: OLD_VERSION, compatibility: "older-needs-migration" });
+    await sendStart(held, sandbox.databasePath, first.identity!, backupDirectory);
+    await waitForFile(marker);
+    expect(Number(readFileSync(marker, "utf8"))).toBe(held.child.pid);
+    await kill(held);
+
+    // Nothing of the transaction is in the file: same rows, same user_version, whole.
+    expect(readFileState(sandbox.databasePath)).toEqual(before);
+    expect(migrationBackups()).toHaveLength(1);
+
+    const journal = await journalOfKilledApp(first.identity!);
+    const { child, seen, recovery, record } = await recoverAndRestart(sandbox, journal);
+    expect(seen).toMatchObject({ schemaVersion: OLD_VERSION, compatibility: "older-needs-migration" });
+    expect(recovery).toEqual({ closed: 1, holdStart: false });
+    expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED" });
+    expect(record?.recoveryNotice?.kind).toBe("upgrade-interrupted");
+
+    // The next approved start upgrades the same file, once.
+    await sendStart(child, sandbox.databasePath, seen.identity!, backupDirectory);
+    await child.waitFor("database-opened");
+    expect(await child.waitFor("ready")).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION });
+    const after = readFileState(sandbox.databasePath);
+    expect(after).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
+    expect(after.migrations.map((row) => row.version)).toEqual([
+      ...before.migrations.map((row) => row.version),
+      ...Array.from({ length: LATEST_SCHEMA_VERSION - OLD_VERSION }, (_, index) => OLD_VERSION + index + 1),
+    ]);
+    // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
+    expect(migrationBackups()).toHaveLength(2);
+  });
+
+  it("after COMMIT, before ready reaches the App: the file is the whole new version, accepted without a second upgrade", async () => {
+    const { sandbox, backupDirectory, migrationBackups } = setup();
+    const child = sandbox.spawnIpc(ENTRY);
+    const first = await preflight(child, sandbox.databasePath);
+    expect(first).toMatchObject({ schemaVersion: OLD_VERSION, compatibility: "older-needs-migration" });
+    await sendStart(child, sandbox.databasePath, first.identity!, backupDirectory);
+    // `database-opened` is sent once the store opened the file, so after COMMIT; the App reads nothing after it.
+    await child.waitFor("database-opened");
+    await kill(child);
+
+    const committed = readFileState(sandbox.databasePath);
+    expect(committed).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
+    expect(migrationBackups()).toHaveLength(1);
+
+    const journal = await journalOfKilledApp(first.identity!);
+    const { child: next, seen, recovery, record } = await recoverAndRestart(sandbox, journal);
+    expect(seen).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION, compatibility: "current" });
+    expect(recovery).toEqual({ closed: 1, holdStart: false });
+    expect(record).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
+    expect(record?.recoveryNotice?.kind).toBe("upgrade-finished");
+
+    await sendStart(next, sandbox.databasePath, seen.identity!, backupDirectory);
+    expect(await next.waitFor("ready")).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION });
+    // No second migration and no second upgrade backup.
+    expect(readFileState(sandbox.databasePath).migrations).toEqual(committed.migrations);
+    expect(migrationBackups()).toHaveLength(1);
+  });
+});

@@ -94,8 +94,8 @@ export class OperationJournal {
     return this.update(operationId, (record) => withCompletedStep(record, step, result, this.now()));
   }
 
-  markMigrationStarted(operationId: string): Promise<OperationRecord> {
-    return this.update(operationId, (record) => withMigrationStarted(record, this.now()));
+  markMigrationStarted(operationId: string, schemaVersion: number | null = null): Promise<OperationRecord> {
+    return this.update(operationId, (record) => withMigrationStarted(record, this.now(), schemaVersion));
   }
 
   requestCancel(operationId: string): Promise<OperationRecord> {

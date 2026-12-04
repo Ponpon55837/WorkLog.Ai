@@ -35,7 +35,7 @@ pnpm check
 | `WORK_INTELLIGENCE_DB` | 共用 SQLite 檔案位置，API、MCP、CLI、`pnpm check` 與登入服務用同一條規則解析：相對路徑以 repo 根目錄為基準（不是目前所在資料夾）；不需要 checkout 的獨立套件則以 `~/.work-intelligence`（可用 `WORK_INTELLIGENCE_CONFIG_DIR` 改目錄）為基準 |
 | `WORK_INTELLIGENCE_PORT` | Web 與 API 共用的本機連接埠，預設 `3210` |
 | `WORK_INTELLIGENCE_BACKUP_DIR` | 備份目錄。命令列模式預設為資料庫旁的 `backups/`；桌面 App 模式預設為 `~/.work-intelligence/backups/`（App 的「設定」分頁可更換）。相對路徑以資料庫所在資料夾為基準，API、MCP、CLI 與 doctor 會指向同一個位置 |
-| `WORK_INTELLIGENCE_BACKUP_KEEP` | 手動備份保留份數，預設 3；自動備份另行保留 3 份 |
+| `WORK_INTELLIGENCE_BACKUP_KEEP` | 手動備份保留份數，預設 3；自動備份另行保留 3 份，升級前備份另行保留 2 份 |
 | `WORK_INTELLIGENCE_BACKUP=off` | 停用每日自動備份 |
 
 設定 MCP 與全域保存提醒 hook 的方式見[連接 Agent](agent-setup.md)。MCP 使用 stdio，由 Codex／Claude 分別啟動；它不使用 Dashboard 的 HTTP 連接埠。
@@ -227,7 +227,7 @@ pnpm usage:report -- --for-agent
 
 ## 備份、匯出與匯入
 
-- API 啟動時會檢查每日自動備份，之後每小時檢查一次；依 server 本機日曆日每天最多一份，預設保留最近 3 份。資料庫有待套用 migration 時，程式會先額外建立標有目標 schema 版本的備份。
+- API 啟動時會檢查每日自動備份，之後每小時檢查一次；依 server 本機日曆日每天最多一份，預設保留最近 3 份。資料庫有待套用 migration 時，程式會先額外建立標有目標 schema 版本的備份；這類升級前備份另外保留最近 2 份，重試升級不會擠掉手動、刪除前或整理前的備份。
 - 手動備份可在「專案 → 資料備份」選「立即備份」，或執行 `pnpm db:backup`。
 - 「專案 → 資料備份」會列出備份種類、時間、大小與總大小；刪除前會顯示檔名與種類並要求確認，刪除唯一一份列出的備份時會額外警告。CLI 可用 `pnpm db:backups` 列出，或在互動終端執行 `pnpm db:backups --delete <檔名>` 確認刪除。
 - 「專案 → 資料備份」頁首說明兩種搬移方式：換電腦或合併兩台電腦的記錄，用「匯出專案資料」與「匯入專案資料」（JSON）；整台電腦損壞、要整份還原，用「匯出整份資料」（.sqlite）。匯出與匯入各自一個區塊。

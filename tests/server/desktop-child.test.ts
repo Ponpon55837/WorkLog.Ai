@@ -111,6 +111,7 @@ describe("DesktopChild", () => {
       instanceRunId: RUN_ID,
       onBackupCompleted: expect.any(Function),
       onBackupsChanged: expect.any(Function),
+      onDatabaseOpened: expect.any(Function),
       desktop: {
         getFacts: expect.any(Function),
         onOpenAgentSetup: expect.any(Function),
@@ -118,6 +119,14 @@ describe("DesktopChild", () => {
         onSetLanguage: expect.any(Function),
       },
     });
+  });
+
+  it("tells the parent once the store has opened the file, which ends the upgrade's unbounded wait (G1)", async () => {
+    const { child, sent, startApi } = setup();
+    await child.handle(START);
+    const options = startApi.mock.calls[0]?.[0] as unknown as { onDatabaseOpened: () => void };
+    options.onDatabaseOpened();
+    expect(sent.at(-1)).toEqual({ type: "database-opened" });
   });
 
   it("passes the desktop facts to the API and relays the API's open-agent-setup request to the parent", async () => {

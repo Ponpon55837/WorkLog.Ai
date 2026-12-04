@@ -527,6 +527,89 @@ describe("the ready step", () => {
 
     expect(await started).toMatchObject({ status: "failed", code: "CHILD_START_TIMEOUT" });
   });
+  describe("while an approved upgrade runs (G1)", () => {
+    const upgrade = {
+      preflight: { compatibility: "older-needs-migration", schemaVersion: 46 },
+      opened: false,
+      ready: false,
+    } as const;
+
+    it("waits past readyMs until ready arrives, where a current database would have timed out", async () => {
+      const harness = makeHarness({ scripts: [upgrade], timeouts: { readyMs: 1_000 } });
+      let settled = false;
+      const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
+      void started.then(() => (settled = true));
+      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(settled).toBe(false);
+      expect(harness.children[0]?.kills).toEqual([]);
+
+      const child = harness.children[0]!;
+      child.say({ type: "database-opened" });
+      child.say({
+        type: "ready",
+        protocolVersion: 1,
+        runId: child.runId,
+        port: PORT,
+        appVersion: "9.9.9",
+        schemaVersion: 57,
+        databaseIdentity: IDENTITY,
+        execPath: EXECUTABLE,
+        pid: child.pid,
+      });
+      expect(await started).toMatchObject({ status: "started" });
+    });
+
+    it("ends the wait when the child exits, as when the user quits the App and the child is stopped", async () => {
+      const harness = makeHarness({ scripts: [upgrade], timeouts: { readyMs: 1_000 } });
+      const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
+      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await vi.advanceTimersByTimeAsync(5_000);
+      const stopped = harness.supervisor.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(await started).toMatchObject({ status: "failed", code: "CHILD_EXITED" });
+      expect(await stopped).toMatchObject({ exited: true });
+    });
+
+    // Today an MCP that is upgrading the same file holds its write lock: the store gives up after 30 s (DATABASE_BUSY),
+    // which the child reports as REPAIR_REQUIRED (C2; the MCP's own upgrade is #666's MCP part).
+    it("ends the wait on the child's own failure, such as the write lock of another process's upgrade", async () => {
+      const harness = makeHarness({ scripts: [upgrade], timeouts: { readyMs: 1_000 } });
+      const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
+      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await vi.advanceTimersByTimeAsync(30_000);
+      harness.children[0]?.say({ type: "failed", code: "REPAIR_REQUIRED", detail: "the database could not be opened" });
+
+      expect(await started).toMatchObject({ status: "failed", code: "REPAIR_REQUIRED" });
+    });
+
+    // Only the upgrade is unbounded: once the store has opened the file, a step that hangs before ready (the listen,
+    // the backup worker) is cut off by readyMs as in any start, and the child is stopped.
+    it("bounds the steps after the upgrade by readyMs again and names the reason", async () => {
+      const harness = makeHarness({
+        scripts: [upgrade],
+        timeouts: { readyMs: 1_000 },
+      });
+      let settled = false;
+      const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
+      void started.then(() => (settled = true));
+      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(settled).toBe(false);
+
+      harness.children[0]?.say({ type: "database-opened" });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      const result = await started;
+      expect(result).toMatchObject({ status: "failed", code: "CHILD_START_TIMEOUT" });
+      expect(JSON.stringify(result)).toContain("no ready message within 1000 ms");
+      expect(harness.children[0]?.sent.some((message) => message.type === "shutdown")).toBe(true);
+      expect(harness.supervisor.running).toBeUndefined();
+    });
+  });
 });
 
 describe("the identity that ready reports after the store opened", () => {

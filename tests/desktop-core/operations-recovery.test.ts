@@ -156,9 +156,18 @@ describe("recover", () => {
     expect(
       await recover(await recordAt("STARTING", {}, true), probe({ dbSchemaVersion: 6, desktopChild: VERIFIED })),
     ).toMatchObject({ nextState: "STARTING", action: "resume" });
-    expect((await recover(await recordAt("STARTING", {}, true), probe({ dbSchemaVersion: 6 }))).nextState).toBe(
-      "NEEDS_REPAIR",
-    );
+    const unverified = { running: true, identityVerified: false };
+    expect(
+      (await recover(await recordAt("STARTING", {}, true), probe({ dbSchemaVersion: 6, desktopChild: unverified })))
+        .nextState,
+    ).toBe("NEEDS_REPAIR");
+    // With no child left, a file past the version found at the start holds the whole committed upgrade (B32).
+    expect(await recover(await recordAt("STARTING", {}, true), probe({ dbSchemaVersion: 6 }))).toMatchObject({
+      nextState: "MANAGED",
+      action: "none",
+      recoveryPolicy: "repair-only",
+      migrationStarted: true,
+    });
     expect((await recover(await recordAt("MANAGED", {}, true), probe({ oldServiceRunning: true }))).nextState).toBe(
       "NEEDS_REPAIR",
     );

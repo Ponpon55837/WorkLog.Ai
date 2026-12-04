@@ -30,6 +30,8 @@ export const PORT = 41_234;
 export interface ChildScript {
   hello?: Record<string, unknown> | false;
   preflight?: Record<string, unknown> | false;
+  /** `false`: the store never finishes opening the file (an upgrade still runs); otherwise sent first on start. */
+  opened?: false;
   ready?: Record<string, unknown> | false;
   onShutdown?: { exit: number } | "ignore";
   onSigterm?: { exit: number | null } | "ignore";
@@ -106,7 +108,8 @@ export class FakeChild extends EventEmitter {
       });
     } else if (message.type === "start") {
       this.runId = message.runId as string;
-      if (this.script.ready !== false) {
+      if (this.script.opened !== false) this.say({ type: "database-opened" });
+      if (this.script.ready !== false && this.script.opened !== false) {
         this.say({
           type: "ready",
           protocolVersion: 1,

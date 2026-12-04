@@ -82,6 +82,7 @@ export interface ShellMessages {
   readonly repairOwnMigrationCopyNote: string;
   readonly actionApproveMigration: string;
   readonly actionCopyAndMigrate: string;
+  readonly migrationWorking: string;
   readonly migrationDone: string;
   readonly repairCandidateNotUsable: string;
   readonly quitStopIncompleteTitle: string;
@@ -148,6 +149,9 @@ const zhTW: ShellMessages = {
     "legacy-present": "上次停用舊的登入服務時 App 被中斷，舊的登入服務仍在，App 沒有動它。",
     "legacy-disabled": "上次停用舊的登入服務時 App 被中斷，但舊的登入服務已經停用。",
     "agent-interrupted": "上次設定 Agent 時 App 被中斷，未完成的變更已經還原或補完。",
+    "upgrade-interrupted": "上次更新資料庫時 App 被結束或中斷，更新沒有完成。資料庫仍是更新前的版本，資料沒有被改動。",
+    "upgrade-finished":
+      "上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷。資料庫已經是新版本，不需要再更新一次。",
     "needs-repair":
       "上次{operation}時 App 被中斷，無法確認資料目前處於哪個狀態，所以 App 先沒有自動啟動服務，也沒有改動任何資料。",
   },
@@ -162,6 +166,8 @@ const zhTW: ShellMessages = {
     "legacy-present": "想再試一次，可以在「狀態」分頁按「停用舊的登入服務…」。",
     "legacy-disabled": "不需要再做任何事。",
     "agent-interrupted": "請到「Agent」分頁確認各 Agent 的狀態，需要時再設定一次。",
+    "upgrade-interrupted": "準備好時，在「狀態」分頁按「先備份再更新資料庫」再更新一次。",
+    "upgrade-finished": "不需要再做任何事，服務會照常啟動。",
     "needs-repair": "請在「狀態」分頁按「重試啟動」；若仍無法啟動，可以到「資料」分頁選擇資料庫。",
   },
   recoveryOperationNames: {
@@ -227,6 +233,8 @@ const zhTW: ShellMessages = {
     "資料庫需要更新才能在這個版本使用，但它所在的位置不能直接更新。App 會先把它複製到本機資料夾，更新複本後改用它；原本的檔案不會被改動。",
   actionApproveMigration: "先備份再更新資料庫",
   actionCopyAndMigrate: "複製到本機資料夾後更新",
+  migrationWorking:
+    "正在備份並更新資料庫。資料多時可能要幾分鐘，請讓 App 繼續執行。結束 App 會中止更新，資料庫維持更新前的狀態，下次開啟可以再更新。",
   migrationDone: "資料庫已更新，更新前的備份放在備份資料夾。",
   repairCandidateNotUsable: "這個資料庫目前不能使用。",
   quitStopIncompleteTitle: "背景服務可能仍在執行",
@@ -430,6 +438,10 @@ const en: ShellMessages = {
       "The App was interrupted while turning off the old login service last time, but the old login service is now turned off.",
     "agent-interrupted":
       "The App was interrupted while setting up an Agent last time. The unfinished changes were reverted or completed.",
+    "upgrade-interrupted":
+      "The App was quit or interrupted while updating the database last time, so the update did not finish. The database is still the version from before the update, and your data was not changed.",
+    "upgrade-finished":
+      "The App was quit or interrupted last time after the database update finished and before the service started. The database is already the new version and does not need another update.",
     "needs-repair":
       "The App was interrupted during the last attempt to {operation}, and it cannot confirm what state your data is in. So the App did not start the service by itself and did not change any data.",
   },
@@ -444,6 +456,9 @@ const en: ShellMessages = {
     "legacy-present": 'To try again, choose "Turn off the old login service…" on the Status tab.',
     "legacy-disabled": "There is nothing more to do.",
     "agent-interrupted": "Check each Agent's state on the Agent tab and set it up again if needed.",
+    "upgrade-interrupted":
+      'When you are ready, choose "Back up and update database" on the Status tab to update again.',
+    "upgrade-finished": "There is nothing more to do; the service starts as usual.",
     "needs-repair":
       'Choose "Retry start" on the Status tab; if it still cannot start, choose a database on the Data tab.',
   },
@@ -514,6 +529,8 @@ const en: ShellMessages = {
     "The database needs an update before this version can use it, but it cannot be updated where it is stored. The App copies it to a local folder, updates the copy and switches to it; the original file is not changed.",
   actionApproveMigration: "Back up and update database",
   actionCopyAndMigrate: "Copy to a local folder and update",
+  migrationWorking:
+    "Backing up and updating the database. With a lot of data this can take several minutes; keep the App running. Quitting the App stops the update and leaves the database as it was, and you can update it next time.",
   migrationDone: "The database was updated. The backup made before the update is in the backups folder.",
   repairCandidateNotUsable: "This database cannot be used right now.",
   quitStopIncompleteTitle: "The background service may still be running",

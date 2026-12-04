@@ -27,9 +27,12 @@ import {
   isBackupDue,
   listDatabaseBackups,
   restoreDatabase,
+  MIGRATION_BACKUP_KEEP,
   SESSION_DELETION_BACKUP_KEEP,
   SnapshotTargetExistsError,
   writeSnapshot,
+  type BackupRetentionOptions,
+  type BackupWriteOptions,
 } from "../../packages/storage/src/backup.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -563,6 +566,28 @@ describe("database backups", () => {
     expect(backups.map((backup) => backup.fileName)).toContain(manual.created.fileName);
     expect(backups.map((backup) => backup.fileName)).toContain(sessionDeletions.at(-1)?.created.fileName);
     expect(existsSync(join(directory, sessionDeletions[0]!.created.fileName))).toBe(false);
+  });
+
+  it("keeps pre-migration snapshots in their own group: retried upgrades never push out the user's backups (#667)", () => {
+    const { databasePath, directory } = setup({ keep: 1 });
+    const db = new DatabaseSync(databasePath);
+    const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
+    // The pre-migration writer takes retention options only; the time is passed through to name the files in order.
+    const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
+    const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
+    const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
+      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })),
+    );
+    db.close();
+
+    const backups = listDatabaseBackups(databasePath, directory);
+    expect(backups.map((backup) => backup.fileName)).toContain(manual.created.fileName);
+    expect(backups.filter((backup) => backup.kind === "migration").map((backup) => backup.fileName)).toEqual(
+      migrations
+        .slice(-MIGRATION_BACKUP_KEEP)
+        .map((written) => written.created.fileName)
+        .reverse(),
+    );
   });
 
   it("deletes only one recognized backup and rejects traversal names", () => {

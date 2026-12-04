@@ -414,6 +414,7 @@ export class DesktopChild {
         instanceRunId: message.runId,
         onBackupCompleted: (at) => this.host.send({ type: "backup-completed", at }, () => undefined),
         onBackupsChanged: () => this.host.send({ type: "backups-changed" }, () => undefined),
+        onDatabaseOpened: () => this.host.send({ type: "database-opened" }, () => undefined),
         desktop: {
           getFacts: () => this.facts,
           onOpenAgentSetup: () => this.host.send({ type: "open-agent-setup" }, () => undefined),

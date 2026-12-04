@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createActions, type ActionHost } from "../../apps/desktop/src/renderer/repair/actions.js";
 import { databaseTone } from "../../apps/desktop/src/renderer/repair/badge.js";
 import { migrationOffer, retryIsPrimary } from "../../apps/desktop/src/renderer/repair/view-model.js";
 import {
@@ -7,6 +8,8 @@ import {
   buildStorageRiskView,
   databaseStatusFor,
   shellMessages,
+  type RepairActionResult,
+  type RepairApi,
   type RepairStateInputs,
   type StorageRisk,
 } from "../../packages/desktop-core/src/index.js";
@@ -115,5 +118,59 @@ describe("storage that refuses an update (DT-08)", () => {
   it("offers nothing when the database does not need an update", () => {
     const state = buildRepairState({ ...base, databaseStatus: "ok", owner: "MANAGED", backend: "running" });
     expect(migrationOffer(state)).toBeNull();
+  });
+});
+
+describe("the App window while the update runs (G1)", () => {
+  function host(locale: "en" | "zh-TW") {
+    const said: string[] = [];
+    let finish: (result: RepairActionResult) => void = () => undefined;
+    const pending = new Promise<RepairActionResult>((resolve) => (finish = resolve));
+    const api = {
+      approveMigration: () => pending,
+      confirmDatabase: () => pending,
+    } as unknown as RepairApi;
+    let working = false;
+    const actionHost: ActionHost = {
+      api,
+      current: () => buildRepairState({ ...base, locale }),
+      isWorking: () => working,
+      setWorking: (value) => (working = value),
+      say: (text) => said.push(text),
+      rerender: () => undefined,
+      refresh: async () => undefined,
+      riskTicked: new Set(),
+      returnFocus: () => undefined,
+    };
+    return { said, finish, actions: createActions(actionHost) };
+  }
+
+  it.each(["en", "zh-TW"] as const)(
+    "says an update is in progress, may take minutes and what quitting does, until it ends (%s)",
+    async (locale) => {
+      const messages = shellMessages(locale);
+      const approve = host(locale);
+      const approving = approve.actions.perform("approve-migration");
+      await Promise.resolve();
+      expect(approve.said.at(-1)).toBe(messages.migrationWorking);
+      approve.finish({ ok: false, reason: "failed", errorCode: "REPAIR_REQUIRED" });
+      await approving;
+      expect(approve.said.at(-1)).not.toBe(messages.migrationWorking);
+
+      const choose = host(locale);
+      const choosing = choose.actions.confirm("candidate", true, false);
+      await Promise.resolve();
+      expect(choose.said.at(-1)).toBe(messages.migrationWorking);
+      choose.finish({ ok: true } as RepairActionResult);
+      await choosing;
+      expect(choose.said.at(-1)).toBe(messages.databaseChangedDone);
+    },
+  );
+
+  it("names the length and the quit in both languages", () => {
+    expect(shellMessages("zh-TW").migrationWorking).toContain("幾分鐘");
+    expect(shellMessages("zh-TW").migrationWorking).toContain("結束 App 會中止更新");
+    expect(shellMessages("en").migrationWorking).toContain("several minutes");
+    expect(shellMessages("en").migrationWorking).toContain("Quitting the App stops the update");
   });
 });

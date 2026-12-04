@@ -450,3 +450,82 @@ describe("recovery notices in the journal", () => {
     expect(await journal.acknowledgeNotice("missing")).toBe(false);
   });
 });
+
+describe("start-up recovery after an upgrade the App was quit in (M2)", () => {
+  async function quitDuringUpgrade(kind: OperationKind, previousOwner: ServiceOwnerState = "MANAGED") {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin(newInput({ kind, previousOwner, schemaVersionAtStart: null }));
+    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+    await journal.markMigrationStarted("op-1", 46);
+    return journal;
+  }
+  const stopped = { desktopChild: { running: false, identityVerified: false }, settingsState: "active" as const };
+
+  it("records the version the file held before the upgrade, once", async () => {
+    const journal = await quitDuringUpgrade("change-db");
+    await journal.markMigrationStarted("op-1", 57);
+    expect(await journal.get("op-1")).toMatchObject({
+      migrationStarted: true,
+      recoveryPolicy: "repair-only",
+      schemaVersionAtStart: 46,
+    });
+  });
+
+  it.each(["change-db", "restart"] as const)(
+    "offers the upgrade again when the file still holds that version (%s): no repair, the start is not held",
+    async (kind) => {
+      const journal = await quitDuringUpgrade(kind);
+      const { result } = run(journal, probe({ ...stopped, dbSchemaVersion: 46 })());
+      expect(await result).toEqual({ closed: 1, holdStart: false });
+      const closed = await journal.get("op-1");
+      expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED" });
+      expect(closed?.recoveryNotice).toMatchObject({ kind: "upgrade-interrupted", operation: kind });
+    },
+  );
+
+  it.each(["change-db", "restart"] as const)(
+    "accepts the new version when the upgrade committed before the start was cut off (%s): no repair, no second upgrade",
+    async (kind) => {
+      const journal = await quitDuringUpgrade(kind);
+      const { result } = run(journal, probe({ ...stopped, dbSchemaVersion: 57 })());
+      expect(await result).toEqual({ closed: 1, holdStart: false });
+      const closed = await journal.get("op-1");
+      // Still marked migrated and repair-only: nothing may hand this file back to the old service.
+      expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED", migrationStarted: true });
+      expect(closed?.recoveryPolicy).toBe("repair-only");
+      expect(closed?.recoveryNotice).toMatchObject({ kind: "upgrade-finished", operation: kind });
+    },
+  );
+
+  it("never hands a committed upgrade back to the old service, which would have to be restarted", async () => {
+    const journal = await quitDuringUpgrade("takeover", "EXTERNAL");
+    const { result } = run(journal, probe({ ...stopped, dbSchemaVersion: 57, oldServiceRegistered: true })());
+    expect(await result).toEqual({ closed: 1, holdStart: false });
+    expect(await journal.get("op-1")).toMatchObject({ phase: "MANAGED", recoveryPolicy: "repair-only" });
+  });
+
+  it("still needs repair when the version is unknown or went back, when a child or the old service runs, or with evidence", async () => {
+    for (const report of [
+      probe({ ...stopped, dbSchemaVersion: null })(),
+      probe({ ...stopped, dbSchemaVersion: 45 })(),
+      probe({ ...stopped, dbSchemaVersion: 46, migrationEvidence: true })(),
+      probe({ ...stopped, dbSchemaVersion: 57, migrationEvidence: true })(),
+      probe({ ...stopped, dbSchemaVersion: 57, oldServiceRunning: true })(),
+    ]) {
+      const journal = await quitDuringUpgrade("change-db");
+      expect(await run(journal, report).result).toEqual({ closed: 1, holdStart: true });
+      expect((await journal.get("op-1"))?.recoveryNotice?.kind).toBe("needs-repair");
+    }
+  });
+
+  it("needs repair for a journal written before the version was recorded", async () => {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin(newInput({ kind: "change-db", previousOwner: "MANAGED", schemaVersionAtStart: null }));
+    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+    await journal.markMigrationStarted("op-1");
+    expect(await run(journal, probe({ ...stopped, dbSchemaVersion: 46 })()).result).toEqual({
+      closed: 1,
+      holdStart: true,
+    });
+  });
+});

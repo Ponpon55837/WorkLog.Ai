@@ -52,6 +52,28 @@ function repair(record: OperationRecord, migrationStarted: boolean, reason: stri
 
 export { repair as repairDecision };
 
+/**
+ * How the upgrade this operation started ended, read from the file. The upgrade runs in one transaction while the
+ * operation is STARTING, and with no child left running nothing can still be writing, so the file holds either the
+ * version found before it (`rolled-back`: never committed, the file is as it was, and the next start offers the upgrade
+ * again) or a later one (`committed`: the whole upgrade is in, only the start after it was cut off). `null` when the
+ * record or the file cannot say, which recovery treats as repair.
+ */
+export function upgradeEnding(record: OperationRecord, report: ProbeReport): "rolled-back" | "committed" | null {
+  if (
+    !record.migrationStarted ||
+    record.phase !== "STARTING" ||
+    record.schemaVersionAtStart === null ||
+    report.dbSchemaVersion === null ||
+    report.migrationEvidence ||
+    report.desktopChild.running
+  ) {
+    return null;
+  }
+  if (report.dbSchemaVersion === record.schemaVersionAtStart) return "rolled-back";
+  return report.dbSchemaVersion > record.schemaVersionAtStart ? "committed" : null;
+}
+
 function planRestore(record: OperationRecord, report: ProbeReport): RestorePlan {
   return {
     register: record.oldServiceDefinition !== null && !report.oldServiceRegistered,
@@ -238,7 +260,8 @@ function decideWithoutMigration(record: OperationRecord, report: ProbeReport): R
   }
 }
 
-export async function recover(record: OperationRecord, probe: StateProbe): Promise<RecoveryDecision> {
+export async function recover(recorded: OperationRecord, probe: StateProbe): Promise<RecoveryDecision> {
+  let record = recorded;
   let report: ProbeReport;
   try {
     report = await probe();
@@ -249,6 +272,8 @@ export async function recover(record: OperationRecord, probe: StateProbe): Promi
       `state probe failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  const ending = upgradeEnding(record, report);
+  if (ending === "rolled-back") record = { ...record, migrationStarted: false, recoveryPolicy: "restore-previous" };
   const advanced =
     record.schemaVersionAtStart !== null &&
     report.dbSchemaVersion !== null &&
@@ -261,6 +286,17 @@ export async function recover(record: OperationRecord, probe: StateProbe): Promi
     touchesDb && record.selectedDb !== null && !isSameDatabase(record.selectedDb, report.dbIdentity);
   if (identityDiffers && (record.kind !== "change-db" || migration)) {
     return repair(record, migration, "database identity differs from the selected database or is unknown");
+  }
+  // The old service never runs on a migrated file (ADR-22), so a committed upgrade only goes on to the start it was in.
+  if (ending === "committed" && !report.oldServiceRunning) {
+    return {
+      nextState: isLegalTransition(record.phase, "MANAGED") ? "MANAGED" : record.phase,
+      action: "none",
+      recoveryPolicy: "repair-only",
+      migrationStarted: true,
+      restore: null,
+      reason: "the upgrade committed whole before the start was cut off; the next start opens the new version",
+    };
   }
   if (!migration) {
     const byKind = decideByKind(record, report);

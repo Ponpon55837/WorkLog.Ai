@@ -1,6 +1,6 @@
 import { compareDatabaseIdentity } from "../db-source/identity-compare.js";
 import type { OperationRecord, RecoveryNotice } from "./journal-record.js";
-import type { ProbeReport, RecoveryDecision } from "./recovery.js";
+import { upgradeEnding, type ProbeReport, type RecoveryDecision } from "./recovery.js";
 
 export type RecoveryNoticeInput = Omit<RecoveryNotice, "acknowledged">;
 
@@ -25,6 +25,9 @@ export function describeRecovery(
   if (decision.action === "repair" || report === null) {
     return notice(record, "needs-repair", { port: report?.settingsPort ?? null });
   }
+  const ending = upgradeEnding(record, report);
+  if (ending === "rolled-back") return notice(record, "upgrade-interrupted");
+  if (ending === "committed") return notice(record, "upgrade-finished");
   switch (record.kind) {
     case "change-port": {
       const attempted = portOf(record, "to");

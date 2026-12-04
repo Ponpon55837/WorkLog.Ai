@@ -100,6 +100,7 @@ describe("child messages", () => {
       READY,
       { type: "failed", code: "DB_MISSING", detail: "the database file is missing" },
       { type: "stopped" },
+      { type: "database-opened" },
       { type: "backup-completed", at: "2026-03-01T12:00:00.000Z" },
       { type: "backups-changed" },
     ];
@@ -133,6 +134,7 @@ describe("child messages", () => {
     ["a backup report without a valid instant", { type: "backup-completed", at: "yesterday" }],
     ["a backup report with extra fields", { type: "backup-completed", at: "2026-03-01T12:00:00Z", path: "/x" }],
     ["a backups-changed event with extra fields", { type: "backups-changed", path: "/x" }],
+    ["a database-opened event with extra fields", { type: "database-opened", schemaVersion: 57 }],
     ["an unknown type", { type: "ping" }],
     ["an array", [READY]],
   ])("rejects %s", (_name, value) => {

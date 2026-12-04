@@ -13,7 +13,8 @@ export type OperationRequest = NewOperationInput;
 export interface OperationStepContext {
   readonly operationId: string;
   readonly signal: AbortSignal;
-  markMigrationStarted(): Promise<void>;
+  /** `schemaVersion`: the version the file holds before the upgrade, when the preflight read one. */
+  markMigrationStarted(schemaVersion?: number | null): Promise<void>;
 }
 
 /**
@@ -165,8 +166,8 @@ export class OperationCoordinator {
     const context: OperationStepContext = {
       operationId,
       signal: run.controller.signal,
-      markMigrationStarted: async () => {
-        await this.journal.markMigrationStarted(operationId);
+      markMigrationStarted: async (schemaVersion) => {
+        await this.journal.markMigrationStarted(operationId, schemaVersion ?? null);
       },
     };
     let last: JournalJson = null;

@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { preflightDatabase, type DatabaseIdentity } from "../../apps/server/src/database-preflight.js";
 import { readProjectCount, startApi, StartApiError, type StartedApi } from "../../apps/server/src/start-api.js";
 
@@ -58,6 +59,36 @@ describe("startApi after a failed listen", () => {
 
     expect(vi.mocked(console.error).mock.calls.length).toBe(printed);
     expect(process.exitCode).toBeUndefined();
+  });
+});
+
+describe("startApi's word that the store opened the file (G1)", () => {
+  it("is given once the store opened the file, before the API listens", async () => {
+    const database = await databaseWith((path) => new WorkIntelligenceStore(path).close());
+    const onDatabaseOpened = vi.fn();
+    const api = startApi({ database, port: 0, onDatabaseOpened });
+    apis.push(api);
+    // startApi opens the store before it returns; listening comes later.
+    expect(onDatabaseOpened).toHaveBeenCalledTimes(1);
+    await api.listening;
+    expect(onDatabaseOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not given when the store cannot open the file", async () => {
+    const database = await databaseWith((path) => {
+      new WorkIntelligenceStore(path).close();
+      const db = new DatabaseSync(path);
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'from a newer App', ?)").run(
+        LATEST_SCHEMA_VERSION + 1,
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.close();
+    });
+    const onDatabaseOpened = vi.fn();
+    const api = startApi({ database, port: 0, onDatabaseOpened });
+    apis.push(api);
+    await expect(api.listening).rejects.toMatchObject({ kind: "store-open" });
+    expect(onDatabaseOpened).not.toHaveBeenCalled();
   });
 });
 

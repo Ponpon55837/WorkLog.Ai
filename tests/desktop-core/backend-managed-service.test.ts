@@ -196,13 +196,19 @@ describe("failures", () => {
 
 describe("schema migration", () => {
   it("marks the migration started before the child may write, when it is approved", async () => {
-    const { service, journal, harness } = setup([{ preflight: { compatibility: "older-needs-migration" } }]);
+    const { service, journal, harness } = setup([
+      { preflight: { compatibility: "older-needs-migration", schemaVersion: 46 } },
+    ]);
     const result = await service.start(
       request({ backend: { port: PORT, databasePath: DB_PATH, allowSchemaMigration: true } }),
     );
 
     expect(result.operation.status).toBe("completed");
-    expect(await journal.get("op-start-1")).toMatchObject({ migrationStarted: true, recoveryPolicy: "repair-only" });
+    expect(await journal.get("op-start-1")).toMatchObject({
+      migrationStarted: true,
+      recoveryPolicy: "repair-only",
+      schemaVersionAtStart: 46,
+    });
     expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true);
   });
 
@@ -218,6 +224,32 @@ describe("schema migration", () => {
 
     expect(result).toMatchObject({ errorCode: "SCHEMA_MIGRATION_BLOCKED" });
     expect(await journal.get("op-start-1")).toMatchObject({ migrationStarted: false, phase: "NEEDS_REPAIR" });
+  });
+});
+
+describe("an upgrade the App is quit in (M2, C2)", () => {
+  it("fails the start with the child's exit and leaves the version found before it in the journal", async () => {
+    const { service, journal, harness } = setup(
+      [{ preflight: { compatibility: "older-needs-migration", schemaVersion: 46 }, opened: false, ready: false }],
+      { timeouts: { readyMs: 1_000 } },
+    );
+    const started = service.start(
+      request({ backend: { port: PORT, databasePath: DB_PATH, allowSchemaMigration: true } }),
+    );
+    await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await journal.get("op-start-1")).toMatchObject({ status: "in-progress", phase: "STARTING" });
+
+    const stopped = harness.supervisor.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await stopped;
+    expect(await started).toMatchObject({ errorCode: "CHILD_EXITED" });
+    expect(await journal.get("op-start-1")).toMatchObject({
+      status: "failed",
+      phase: "NEEDS_REPAIR",
+      migrationStarted: true,
+      schemaVersionAtStart: 46,
+    });
   });
 });
 

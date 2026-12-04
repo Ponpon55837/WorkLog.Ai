@@ -197,6 +197,9 @@ const failedSchema = z.strictObject({
 
 const stoppedSchema = z.strictObject({ type: z.literal("stopped") });
 
+// The store opened the file: any upgrade is committed, and only the bounded steps up to `ready` remain.
+const databaseOpenedSchema = z.strictObject({ type: z.literal("database-opened") });
+
 const backupCompletedSchema = z.strictObject({ type: z.literal("backup-completed"), at: z.iso.datetime() });
 
 const backupsChangedSchema = z.strictObject({ type: z.literal("backups-changed") });
@@ -331,6 +334,7 @@ export const desktopChildMessageSchema = z.discriminatedUnion("type", [
   readySchema,
   failedSchema,
   stoppedSchema,
+  databaseOpenedSchema,
   backupCompletedSchema,
   backupsChangedSchema,
   openAgentSetupSchema,

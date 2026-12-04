@@ -40,8 +40,13 @@ export const DEFAULT_BACKUP_KEEP = 3;
 export const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
 /** @internal test-only */
 export const SESSION_DELETION_BACKUP_KEEP = 3;
+/**
+ * @internal test-only. Pre-migration backups keep their own two: a retried upgrade writes another copy of the same
+ * state, which must not push the user's manual, pre-delete or pre-maintenance backups out (#667).
+ */
+export const MIGRATION_BACKUP_KEEP = 2;
 
-type RetentionBucket = "automatic" | "session_deletion" | "import" | "manual";
+type RetentionBucket = "automatic" | "session_deletion" | "import" | "migration" | "manual";
 
 export interface BackupRetentionOptions {
   directory?: string;
@@ -73,7 +78,9 @@ const kindsAgree: Assert<Equal<BackupNameKind, DatabaseBackupKind>> = true;
 void kindsAgree;
 
 function retentionBucket(kind: DatabaseBackupKind): RetentionBucket {
-  return kind === "automatic" || kind === "session_deletion" || kind === "import" ? kind : "manual";
+  return kind === "automatic" || kind === "session_deletion" || kind === "import" || kind === "migration"
+    ? kind
+    : "manual";
 }
 
 export function listDatabaseBackups(
@@ -321,7 +328,9 @@ function writeDatabaseBackup(
       ? automaticKeep
       : bucket === "session_deletion"
         ? SESSION_DELETION_BACKUP_KEEP
-        : keep;
+        : bucket === "migration"
+          ? MIGRATION_BACKUP_KEEP
+          : keep;
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
   const base = `${backupPrefix(databasePath)}${filePrefix}${timestamp(options.now ?? new Date())}`;
@@ -408,7 +417,13 @@ export function backupDatabaseBeforeMigration(
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
-  return writeDatabaseBackup(db, databasePath, { ...options, kind: "manual" }, `pre-migration-v${schemaVersion}-`);
+  return writeDatabaseBackup(
+    db,
+    databasePath,
+    { ...options, kind: "manual" },
+    `pre-migration-v${schemaVersion}-`,
+    "migration",
+  );
 }
 
 export function backupDatabaseBeforeProjectDeletion(

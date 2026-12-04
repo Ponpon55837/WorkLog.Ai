@@ -114,7 +114,7 @@ export class ManagedBackendService {
           const result = await this.supervisor.start({
             ...request.backend,
             beforeStart: async (summary) => {
-              if (summary.willMigrate) await context.markMigrationStarted();
+              if (summary.willMigrate) await context.markMigrationStarted(summary.schemaVersion ?? null);
             },
           });
           if (result.status === "failed") throw new BackendFailure(result.code, result.detail);

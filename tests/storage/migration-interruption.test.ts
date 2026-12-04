@@ -2,7 +2,16 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { listDatabaseBackups, restoreDatabase } from "../../packages/storage/src/backup.js";
+import {
+  backupDatabase,
+  backupDatabaseBeforeMaintenance,
+  backupDatabaseBeforeProjectDeletion,
+  listDatabaseBackups,
+  MIGRATION_BACKUP_KEEP,
+  restoreDatabase,
+  type BackupRetentionOptions,
+  type BackupWriteOptions,
+} from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -161,6 +170,38 @@ describe("an upgrade killed at a known point", () => {
       highestMigration: LATEST_SCHEMA_VERSION,
     });
     expect(fingerprintDatabase(location.databasePath, UPGRADE_COMPARISON)).toEqual(reference);
+  });
+
+  it("killed in three retries in a row (the App quit each time): only the upgrade's own backups turn over (#667)", async () => {
+    const location = copyOfSource("retried");
+    const raw = new DatabaseSync(location.databasePath);
+    const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+    // These writers take retention options only; the time is passed through to name the files in order.
+    const timed = (options: BackupWriteOptions): BackupRetentionOptions => options;
+    const directory = location.backupDirectory;
+    const users = [
+      backupDatabase(raw, location.databasePath, { directory, kind: "manual", now: at(1) }),
+      backupDatabaseBeforeProjectDeletion(raw, location.databasePath, timed({ directory, now: at(2) })),
+      backupDatabaseBeforeMaintenance(raw, location.databasePath, timed({ directory, now: at(3) })),
+    ].map((written) => written.created.fileName);
+    raw.close();
+
+    for (let retry = 0; retry < 3; retry += 1) {
+      await killWhenHeld("hold-migration", location);
+      expect(inspectDatabase(location.databasePath).highestMigration).toBe(OLD_VERSION);
+      const names = publishedBackups(location).map((backup) => backup.fileName);
+      expect(names).toEqual(expect.arrayContaining(users));
+      expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(
+        Math.min(retry + 1, MIGRATION_BACKUP_KEEP),
+      );
+    }
+    openAndClose(location);
+
+    expect(inspectDatabase(location.databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
+    const kept = publishedBackups(location);
+    expect(kept.map((backup) => backup.fileName)).toEqual(expect.arrayContaining(users));
+    expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(MIGRATION_BACKUP_KEEP);
+    expect(kept).toHaveLength(users.length + MIGRATION_BACKUP_KEEP);
   });
 
   it("killed while the pre-migration backup is being written: nothing published, then it is cleaned up and redone", async () => {
