@@ -226,16 +226,23 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 `pnpm db:restore` 與 `pnpm db:maintain` 需要獨占資料庫。請先停止 `pnpm start` 或 `pnpm dev`，關閉會啟動 `work-intelligence` MCP 的 Agent 對話，等待 Node 程序退出後再重試。CLI 沒有 `--force` 略過這項檢查，也不要手動覆蓋 SQLite 檔案。
 
-### 升級停在「key times are not times any Work Intelligence version writes」
+### 升級停在「The database upgrade stopped before changing anything or writing a backup」
 
-1.8 的資料庫升級會把排序用的時間欄位（Session 的完成與開始時間、Knowledge 的建立與更新時間、候選、審查與回饋的時間）統一成 UTC 毫秒格式。任何版本寫入的時間都轉得過去；只有不是程式寫入的文字（例如手動編輯過、再用 1.7 匯入的檔案）轉不過去。遇到這種文字時升級會停止，資料庫完全不變，訊息逐列寫出表、id、欄位與原本的文字。
+1.8 的資料庫升級把每個時間欄位（Session、事件、Knowledge、候選、審查、回饋、稽核、知識頁等的時間）存成同一種格式：UTC 的 `YYYY-MM-DDTHH:mm:ss.SSSZ`，年份 0000 到 9999。其他寫法（例如帶時差、沒有毫秒）會改寫成同一個時間。有兩種值無法保存，遇到時升級在建立備份之前就停止，資料庫一個位元組都不會改：
+
+- `outside`：一個有效的時間，但在 UTC 西元 0000 年之前或 9999 年之後。1.7 接受過這種值，例如輸入「0000 年 1 月 1 日、正時差」會存成 `-000001-12-31T23:00:00.000Z`。1.8 不把它搬進範圍內，因為範圍內沒有位置能保留它和其他時間的先後。
+- `unreadable`：不是時間的文字，例如 `2026-02-30T12:00:00Z` 或手動編輯過的內容。
+
+訊息逐行列出欄位、原文、筆數與類別；`outside` 另外寫出它代表的確切時間。最後一行是補上時間的命令。
+
+**給命令列使用者**：以下命令在 checkout 目錄執行（standalone 版本用對應的 `work-intelligence db:repair-instants`）。
 
 1. 停止 `pnpm start`，關閉會啟動 MCP 的 Agent 對話。
-2. 執行 `pnpm db:repair-instants`，列出升級無法讀取的時間。
-3. 對每一列執行 `pnpm db:repair-instants <表> <id> <欄位> <時間>`，時間要帶時區，例如 `2026-01-31T09:30:00+08:00`。每次設定前會先建立備份；只接受清單中的列。
-4. 清單變空後重新啟動，升級會完成。
+2. 執行 `pnpm db:repair-instants`，列出升級無法保存的原文。
+3. 為每段原文指定它代表的時間，一次給完：`pnpm db:repair-instants --read='<原文>' --as=<時間> --read='<原文>' --as=<時間> …`。時間要帶時區，例如 `2026-01-31T09:30:00+08:00`，且必須在 UTC 0000 到 9999 年內。同一段原文在每個欄位都會存成同一個時間，所以 Session 與它的事件、搜尋資料保持一致。空白的原文寫成 `--read=`。
+4. 每段原文都有時間時，命令直接完成升級（升級前照常建立備份）；還有沒給的原文時，命令列出它們，不改動檔案。只接受清單中的原文。
 
-這個命令在升級前的資料庫上執行，不會先升級它。桌面 App 會顯示「資料庫需要更新但沒有完成」；在命令列完成上面的步驟後再開啟 App。
+桌面 App 會顯示「資料庫需要更新但沒有完成」；在命令列完成上面的步驟後再開啟 App。從 1.7 匯出的檔案若含這兩種值，匯入會拒絕並列出同樣的行；請先在原本的資料庫升級並補上時間，再重新匯出。
 
 ### `pnpm db:restore` 顯示 `RESTORE_VERIFY_FAILED`
 
