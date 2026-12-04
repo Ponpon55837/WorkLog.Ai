@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
+import { configureWorkIntelligenceDatabaseConnection } from "./database-initialization.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
@@ -287,6 +288,8 @@ export function redactDatabase(options: {
     }
 
     acquireExclusiveLock(database);
+    // The rewrite is one transaction over every Session, so the WAL size limit must be set before it.
+    configureWorkIntelligenceDatabaseConnection(database);
     let backupFileName: string;
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, options.databasePath, options.backup).created.fileName;

@@ -272,6 +272,7 @@ async function runChild() {
     relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
   };
   let firstSearchMs;
+  let walAfterFirstWrite;
   let digest;
   if (mode === "digest") {
     // The acceptance (S-1, F-1): the index after the upgrade, with what it marked rebuilt, equals a full rebuild.
@@ -309,6 +310,8 @@ async function runChild() {
     const searchStarted = performance.now();
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
+    // The first search rebuilds the marked documents: the first write after the upgrade, which truncates the WAL (#672).
+    walAfterFirstWrite = walBytes();
     if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
       throw new Error("The first search must rebuild every marked document.");
   }
@@ -320,6 +323,7 @@ async function runChild() {
       mode,
       totalMs,
       walBytesWhenOpen: walOpen,
+      walBytesAfterFirstWrite: walAfterFirstWrite,
       walBytesAfterClose: walBytes(),
       fromVersion: Math.max(...applied),
       versions,
@@ -756,6 +760,7 @@ async function runParent() {
           totalMs: plainRuns.map((result) => round(result.totalMs)),
           coldCache: plainRuns.map((result) => result.coldCache),
           walBytesWhenOpen: plainRuns.map((result) => result.walBytesWhenOpen),
+          walBytesAfterFirstWrite: plainRuns.map((result) => result.walBytesAfterFirstWrite),
           fromVersion: plain.fromVersion,
           migratedTo: plain.migratedTo,
           overHalfReadyMs: plainRuns.map((result) => result.totalMs > readyMs / 2),

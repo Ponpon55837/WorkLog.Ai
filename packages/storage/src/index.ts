@@ -72,6 +72,7 @@ export {
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
   initializeWorkIntelligenceDatabase,
+  WAL_SIZE_LIMIT_BYTES,
 } from "./database-initialization.js";
 export {
   UPGRADE_WAL_PEAK_FRACTION,

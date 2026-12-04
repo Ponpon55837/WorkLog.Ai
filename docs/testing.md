@@ -353,6 +353,15 @@ CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L`
 - `tests/desktop-core/backend-supervisor.test.ts`「while an approved upgrade runs (G1)」：升級進行時不計時；`database-opened` 之後，到 `ready` 的步驟又受 `readyMs` 限制，卡住時以 `CHILD_START_TIMEOUT` 結束並停止子行程。
 - `tests/desktop-core/startup-recovery.test.ts`（M2）、`tests/storage/backup.test.ts` 與 `tests/storage/migration-interruption.test.ts`（升級備份自己的保留數 `MIGRATION_BACKUP_KEEP`）。
 
+### WAL 大小上限（#672）
+
+`packages/storage/bench/wal-limit.bench.mjs`（`pnpm run bench:wal-limit -- --check`）只用合成資料，分兩部分：
+
+- **routine**：在 S 級資料庫上量每條例行寫入路徑最大一筆交易的 WAL 用量（量的期間關掉自動 checkpoint，每筆交易的增長就是它的 frame 數），以及一個 1,000 筆 Session 專案的匯入加上之後的索引同步；再以正式設定（自動 checkpoint 1,000 頁、`WAL_SIZE_LIMIT_BYTES`）跑兩段例行工作，另一個行程在每次寫入之間讀取：S 級 200 次 finalize（含索引與相關工作同步）、每 20 次夾一次知識頁更新、一批 100 個未結項與一筆 Session 刪除；以及空資料庫匯入 1,000 筆 Session 專案後 50 次 finalize。每一步之後看 `-wal` 檔，檔案變小就算一次截短。`--check` 要求截短 0 次、`-wal` 不超過上限、「自動 checkpoint 門檻＋最大例行交易」不超過上限。匯入全部 5,010 筆 Session 只作對照（預期截短 1 次）。
+- **large**：#672 的驗收。兩個行程（另一個是 `bench/lib/wal-peer.mjs`），寫入端是正式的 `WorkIntelligenceStore`，寫入一筆 1,100 MiB 的交易（`--mib=` 可改）。甲：另一個行程只開著連線，下一次寫入（一次 finalize）後 `-wal` 不超過上限；乙：另一個行程握著讀取快照，放開後的第二次寫入後不超過上限。記錄 WAL 大小、checkpoint 的總 frame 與已回填 frame、`SQLITE_BUSY` 次數與每次寫入的耗時。
+
+CI 在 `scale-bench.yml` 的 `wal-limit` job 於每次分支推送執行（暫存約 2.3 GiB），報告以 artifact 上傳。一般測試套件裡的快速版本是 `tests/storage/wal-size-limit.test.ts`：同樣兩個行程，交易只比上限大 24 MiB，在 Linux、Windows 與 macOS 的 storage leg 都會跑；另有一個對照案例把寫入連線的上限設成 -1，證明同樣的寫入在沒有上限時不會縮小。`tests/storage/writable-connection-setup.test.ts` 以 TypeScript AST 檢查 `packages/*/src`、`apps/*/src` 的每個 `new DatabaseSync(...)`：唯讀、記憶體，或交給 `configureWorkIntelligenceDatabaseConnection`（直接或經 `initializeWorkIntelligenceDatabase`）；只取鎖、不寫任何頁的三個連線列在測試裡並寫明原因。`upgrade-scale.bench.mjs` 的 plain 模式另記 `walBytesAfterFirstWrite`：升級後第一次搜尋（重建標記的文件，是升級後第一次寫入）之後的 WAL 大小。
+
 ### 問題重現（E4）
 
 每個階段宣稱修好的問題，都要在 `tests/redesign/issue-repros.json` 有一筆重現：只用基準版（`3028c80a`）就存在的 API 寫成的 vitest 測試，在基準版必須「因斷言失敗」，修好之後在分支通過。測試檔可以在任何 vitest 專案裡（storage、Web、server、MCP…）：還沒修好的放在 `tests/redesign/open/`，不屬於任何套件的 `pnpm test`；修好的放在 `tests/redesign/fixed/`（storage 專案納入），或直接是某個專案自己的測試檔（例如 B10 的 `tests/web/stores/timeline-pages.test.ts`）。重現由下面的腳本執行：
