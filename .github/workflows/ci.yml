@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest.
+  # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest;
+  # Ubuntu has a third leg for the performance and retrieval-quality gates.
   # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`.
   quality-part:
     name: Quality (${{ matrix.os }}, ${{ matrix.part }})
@@ -25,6 +26,10 @@ jobs:
         # Cover the primary Windows platform plus the macOS and Linux environments.
         os: [ubuntu-latest, windows-latest, macos-latest]
         part: [storage, rest]
+        # The performance gates run once, on Ubuntu, on their own runner, so the storage leg is not their wait.
+        include:
+          - os: ubuntu-latest
+            part: performance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,13 +85,13 @@ jobs:
       # Ubuntu with coverage, Windows and macOS without.
       # Windows also records SQLite call timings (tests/helpers/sqlite-timing.ts; test-only, '' means off) to find lock stalls.
       - name: Unit and integration tests (${{ matrix.part }})
-        if: matrix.os != 'ubuntu-latest'
+        if: matrix.part != 'performance' && matrix.os != 'ubuntu-latest'
         env:
           WI_SQLITE_TIMING: ${{ matrix.os == 'windows-latest' && '1' || '' }}
         run: pnpm run test:${{ matrix.part }}
 
       - name: Unit and integration tests with coverage (${{ matrix.part }})
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part != 'performance' && matrix.os == 'ubuntu-latest'
         run: pnpm run test:coverage:${{ matrix.part }}
 
       # The slowest calls and the long BEGIN IMMEDIATE waits with their likely holders, readable from the job log.
@@ -103,11 +108,11 @@ jobs:
           retention-days: 14
 
       - name: Performance regression gates
-        if: matrix.part == 'storage' && matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'performance'
         run: pnpm run test:performance
 
       - name: Retrieval quality regression
-        if: matrix.part == 'storage' && matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'performance'
         run: pnpm run test:retrieval-quality
 
       - name: Verify production backup worker build
