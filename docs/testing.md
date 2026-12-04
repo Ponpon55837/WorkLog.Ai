@@ -327,6 +327,20 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 
 `<before>`、`<after>` 可以是 JSON 報告、含標記的工作記錄，或沒有標記的舊記錄（改讀案例表）。輸出每個案例在各層級的 p90、L 級的列數與位元組「前 → 後」，以及從違反變為通過的門檻；任一案例 p90 超過 `1.25 × max(前, 2 ms)`、最大層級的列數增加、門檻從通過變為違反、後者的執行本身失敗，或（給 `--phase=<n>` 時）該階段以前的已知違規仍被回報或仍留在 `scale-known-violations.json`，就以非零結束。
 
+### 舊資料庫升級（B32）
+
+`packages/storage/bench/upgrade-scale.bench.mjs` 量 1.8 打開一份舊資料庫要多久。它用 `prepare-base.mjs` 的基準建置（schema 46）和同一個產生器寫出一份合成資料庫，再複製成兩種寫法：T 每 67 個時間值有 1 個改寫成同一時刻的 `+00:00` 寫法，W 全部改寫。每種在新的子行程、新的複本上用這個分支的 `WorkIntelligenceStore` 打開，走真正的升級（預檢、備份、migration 47 到 57、提交），`--runs=<N>` 次（預設 1，兩種量法輪流先跑），能清除系統的頁面快取時先清除：
+
+- **plain**：只量整體時間，和 `readyMs`（`packages/desktop-core/src/backend/types.ts`）的一半比較。
+- **staged**：在 `node:sqlite` 上掛探針，記錄每個語句的階段、時間與查詢計畫，報告每一段的時間、持鎖時間（`BEGIN IMMEDIATE` 到 `COMMIT`）、提交後的 WAL 大小，以及每一段整表掃描了哪些表幾次（計畫中的 `SCAN`、建索引、刪欄重寫、備份的複製與檢查；觸發器內的語句不在計畫中，不計）。
+
+```bash
+pnpm build
+pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 本機約 7 分鐘、暫存約 10 GiB
+```
+
+CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻。
+
 ### 問題重現（E4）
 
 每個階段宣稱修好的問題，都要在 `tests/redesign/issue-repros.json` 有一筆重現：只用基準版（`3028c80a`）就存在的 API 寫成的 vitest 測試，在基準版必須「因斷言失敗」，修好之後在分支通過。測試檔可以在任何 vitest 專案裡（storage、Web、server、MCP…）：還沒修好的放在 `tests/redesign/open/`，不屬於任何套件的 `pnpm test`；修好的放在 `tests/redesign/fixed/`（storage 專案納入），或直接是某個專案自己的測試檔（例如 B10 的 `tests/web/stores/timeline-pages.test.ts`）。重現由下面的腳本執行：

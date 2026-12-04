@@ -1,0 +1,485 @@
+import { spawnSync } from "node:child_process";
+import console from "node:console";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import process from "node:process";
+import { DatabaseSync, StatementSync } from "node:sqlite";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+
+/*
+ * The upgrade of an old database at scale (#659 B32): a synthetic file written by the base build (schema 46, the
+ * equivalence base) is opened by this build's store, which runs the real upgrade (preflight, backup, migrations 47 to
+ * 57, commit). Two spellings of the same data: T (1 stored time in 67 respelled) and W (every stored time respelled).
+ * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
+ * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
+ */
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const repositoryRoot = join(here, "..", "..", "..");
+const args = process.argv.slice(2);
+const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+const REPORT_BEGIN = "=====BEGIN UPGRADE REPORT JSON=====";
+const REPORT_END = "=====END UPGRADE REPORT JSON=====";
+const RESPELL_EVERY = 67;
+const CANONICAL_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z";
+const SCAN_STEP = /^SCAN (\S+)(?: AS (\S+))?(?: (USING (?:COVERING )?INDEX \S+|VIRTUAL TABLE))?/;
+const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
+
+function storageModule() {
+  return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href);
+}
+
+function round(value, digits = 1) {
+  return Number(value.toFixed(digits));
+}
+
+/* ---------- child: one upgrade in this process ---------- */
+
+/** Each statement's scans, read from its plan: tables walked whole (correlated ones run once per outer row). */
+function scansOf(plan, sql) {
+  if (/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql)) {
+    const table = /\bON\s+"?(\w+)"?/i.exec(sql)?.[1];
+    return table ? [{ table, how: "index build", correlated: false }] : [];
+  }
+  if (/^\s*ALTER\s+TABLE\s+"?(\w+)"?\s+DROP\s+COLUMN\b/i.test(sql))
+    return [{ table: /^\s*ALTER\s+TABLE\s+"?(\w+)"?/i.exec(sql)[1], how: "table rewrite", correlated: false }];
+  if (/^\s*VACUUM\b/i.test(sql)) return [{ table: "*", how: "copy of every table and index", correlated: false }];
+  if (/^\s*PRAGMA\s+(?:\w+\.)?(?:quick_check|integrity_check)\b/i.test(sql))
+    return [{ table: "*", how: "check of every table and index", correlated: false }];
+  if (!plan) return [];
+  const byId = new Map(plan.map((step) => [step.id, step]));
+  const intermediate = new Set(plan.flatMap((step) => INTERMEDIATE.exec(step.detail)?.[1] ?? []));
+  const correlated = (step) => {
+    for (let parent = byId.get(step.parent); parent; parent = byId.get(parent.parent))
+      if (/^CORRELATED/.test(parent.detail)) return true;
+    return false;
+  };
+  return plan.flatMap((step) => {
+    const scan = SCAN_STEP.exec(step.detail);
+    if (!scan) return [];
+    const [, name, , how] = scan;
+    if (how === "VIRTUAL TABLE" || name === "CONSTANT" || name.startsWith("(") || intermediate.has(name)) return [];
+    const aliased = new RegExp(`"?(\\w+)"?\\s+AS\\s+${name}\\b`, "i").exec(sql)?.[1];
+    return [{ table: aliased ?? name, how: how ? how.toLowerCase() : "table", correlated: correlated(step) }];
+  });
+}
+
+function installStageProbe({ firstPending, versions }) {
+  const original = {
+    exec: DatabaseSync.prototype.exec,
+    prepare: DatabaseSync.prototype.prepare,
+    run: StatementSync.prototype.run,
+    all: StatementSync.prototype.all,
+    get: StatementSync.prototype.get,
+    iterate: StatementSync.prototype.iterate,
+  };
+  const started = performance.now();
+  const events = [];
+  const marks = [{ stage: "open", at: 0 }];
+  const prepared = new WeakMap();
+  let main;
+  let stage = "open";
+  let lock = {};
+  let walAfterCommit;
+  const enter = (next) => {
+    if (next === stage) return;
+    stage = next;
+    marks.push({ stage, at: performance.now() - started });
+  };
+  const planOf = (db, sql) => {
+    try {
+      return original.all.call(original.prepare.call(db, `EXPLAIN QUERY PLAN ${sql}`));
+    } catch {
+      return undefined;
+    }
+  };
+  const before = (db, sql) => {
+    if (/^\s*BEGIN\s+IMMEDIATE/i.test(sql) && !main) {
+      main = db;
+      lock.begin = performance.now() - started;
+      enter("preflight");
+    } else if (/^\s*VACUUM\s+INTO/i.test(sql)) enter("backup");
+    else if (db === main && stage === "backup") enter("schema and legacy steps");
+    else if (db === main && /CREATE TABLE IF NOT EXISTS schema_migrations/.test(sql))
+      enter(`migration ${firstPending}`);
+    else if (db === main && /^\s*COMMIT\b/i.test(sql) && lock.begin !== undefined && lock.end === undefined)
+      enter("commit and checkpoint");
+  };
+  const after = (db, sql, parameters) => {
+    if (db === main && /^\s*INSERT INTO schema_migrations\b/.test(sql)) {
+      const index = versions.indexOf(Number(parameters[0]));
+      enter(index >= 0 && index + 1 < versions.length ? `migration ${versions[index + 1]}` : "after the migrations");
+    } else if (db === main && /^\s*COMMIT\b/i.test(sql) && lock.begin !== undefined && lock.end === undefined) {
+      lock.end = performance.now() - started;
+      walAfterCommit = walBytes(db);
+      enter("after commit");
+    }
+  };
+  const record = (db, sql, plan, ms, outcome) =>
+    events.push({
+      stage,
+      connection: db === main ? "main" : main ? "other" : "open",
+      sql: sql.replace(/\s+/g, " ").trim(),
+      ms,
+      ...outcome,
+      scans: scansOf(plan, sql.trim()),
+    });
+  const runOne = (db, statement, sql, parameters, method) => {
+    const plan = planOf(db, sql);
+    before(db, sql);
+    const at = performance.now();
+    const result = original[method].call(statement, ...parameters);
+    const ms = performance.now() - at;
+    const outcome =
+      method === "all"
+        ? { rows: result.length }
+        : method === "run"
+          ? { changes: Number(result.changes) }
+          : { rows: result === undefined ? 0 : 1 };
+    record(db, sql, plan, ms, outcome);
+    after(db, sql, parameters);
+    return result;
+  };
+  DatabaseSync.prototype.exec = function exec(sql) {
+    let rest = sql;
+    while (!/^\s*(?:(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)\s*)*$/.test(rest)) {
+      const statement = original.prepare.call(this, rest);
+      const text = statement.sourceSQL;
+      if (!text || !rest.startsWith(text)) throw new Error("The stage probe could not split an exec into statements.");
+      runOne(this, statement, text, [], statement.columns().length > 0 ? "all" : "run");
+      rest = rest.slice(text.length);
+    }
+  };
+  DatabaseSync.prototype.prepare = function prepare(sql) {
+    const statement = original.prepare.call(this, sql);
+    prepared.set(statement, { db: this, sql });
+    return statement;
+  };
+  for (const method of ["run", "all", "get"]) {
+    StatementSync.prototype[method] = function probed(...parameters) {
+      const known = prepared.get(this);
+      return known ? runOne(known.db, this, known.sql, parameters, method) : original[method].call(this, ...parameters);
+    };
+  }
+  StatementSync.prototype.iterate = function iterate(...parameters) {
+    const known = prepared.get(this);
+    if (known) {
+      const rows = runOne(known.db, this, known.sql, parameters, "all");
+      return rows[Symbol.iterator]();
+    }
+    return original.iterate.call(this, ...parameters);
+  };
+  return {
+    finish(totalMs) {
+      marks.push({ stage: "end", at: totalMs });
+      return { events, marks, lock, walAfterCommit };
+    },
+  };
+}
+
+let databasePathForWal;
+function walBytes() {
+  const wal = `${databasePathForWal}-wal`;
+  return existsSync(wal) ? statSync(wal).size : 0;
+}
+
+async function runChild() {
+  const databasePath = option("db");
+  const backupDirectory = option("backups");
+  const outputPath = option("out");
+  const mode = option("mode");
+  databasePathForWal = databasePath;
+  const probe = new DatabaseSync(databasePath, { readOnly: true });
+  const applied = probe
+    .prepare("SELECT version FROM schema_migrations ORDER BY version")
+    .all()
+    .map((row) => row.version);
+  probe.close();
+  const { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } = await storageModule();
+  const versions = Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1).filter(
+    (version) => !applied.includes(version),
+  );
+  const stageProbe = mode === "staged" ? installStageProbe({ firstPending: versions[0], versions }) : undefined;
+  const started = performance.now();
+  const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
+  const totalMs = performance.now() - started;
+  const walOpen = walBytes();
+  const staged = stageProbe?.finish(totalMs);
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const migrated = db
+    .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
+    .get(LATEST_SCHEMA_VERSION);
+  db.close();
+  store.close();
+  writeFileSync(
+    outputPath,
+    JSON.stringify({
+      mode,
+      totalMs,
+      walBytesWhenOpen: walOpen,
+      walBytesAfterClose: walBytes(),
+      fromVersion: Math.max(...applied),
+      versions,
+      migratedTo: migrated?.version,
+      report: migrated?.report ? JSON.parse(migrated.report) : undefined,
+      staged,
+    }),
+  );
+}
+
+/* ---------- parent: build the old file, the variants, and run them ---------- */
+
+function presentTimeColumns(db, columns) {
+  return columns.filter((entry) =>
+    db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ?`).get(entry.table, entry.column),
+  );
+}
+
+/** Respells stored times in place, as a 1.7 writer could have stored them (`+00:00` for `Z`: the same instant). */
+function respell(path, columns, every) {
+  const db = new DatabaseSync(path);
+  try {
+    let position = 0;
+    db.function("bench_pick", { deterministic: false }, () => (position++ % every === 0 ? 1 : 0));
+    const counts = {};
+    db.exec("BEGIN IMMEDIATE");
+    const tables = [...new Set(columns.map((entry) => entry.table))];
+    for (const table of tables) {
+      const triggers = db
+        .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
+        .all(table);
+      for (const trigger of triggers) db.exec(`DROP TRIGGER "${trigger.name}"`);
+      for (const entry of columns.filter((column) => column.table === table)) {
+        position = 0;
+        const column = `"${entry.column}"`;
+        const values = db.prepare(`SELECT count(${column}) AS n FROM "${table}"`).get().n;
+        const changed = db
+          .prepare(
+            `UPDATE "${table}" SET ${column} = substr(${column}, 1, 23) || '+00:00'
+             WHERE ${column} GLOB '${CANONICAL_GLOB}' AND bench_pick() = 1`,
+          )
+          .run().changes;
+        counts[`${table}.${entry.column}`] = { values, respelled: Number(changed) };
+      }
+      for (const trigger of triggers) db.exec(trigger.sql);
+    }
+    db.exec("COMMIT");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    return counts;
+  } finally {
+    db.close();
+  }
+}
+
+function dropPageCache() {
+  const command = "sync; echo 3 > /proc/sys/vm/drop_caches";
+  const direct = spawnSync("sh", ["-c", command], { stdio: "ignore" });
+  if (direct.status === 0) return true;
+  return spawnSync("sudo", ["-n", "sh", "-c", command], { stdio: "ignore" }).status === 0;
+}
+
+function runUpgrade(source, workspace, mode) {
+  const directory = mkdtempSync(join(workspace, `${mode}-`));
+  try {
+    const databasePath = join(directory, "upgrade.sqlite");
+    copyFileSync(source, databasePath);
+    const coldCache = dropPageCache();
+    const outputPath = join(directory, "result.json");
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(import.meta.url),
+        "--child",
+        `--db=${databasePath}`,
+        `--backups=${join(directory, "backups")}`,
+        `--out=${outputPath}`,
+        `--mode=${mode}`,
+      ],
+      {
+        stdio: ["ignore", "inherit", "inherit"],
+        env: { ...process.env, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
+      },
+    );
+    if (result.status !== 0) throw new Error(`The ${mode} upgrade failed.`);
+    return { coldCache, ...JSON.parse(readFileSync(outputPath, "utf8")) };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function summarizeStaged(staged) {
+  const ends = staged.marks.slice(1).map((mark) => mark.at);
+  const stages = [];
+  staged.marks.slice(0, -1).forEach((mark, index) => {
+    const events = staged.events.filter((event) => event.stage === mark.stage);
+    const scans = {};
+    const perRow = {};
+    for (const event of events)
+      for (const scan of event.scans) {
+        const target = scan.correlated ? perRow : scans;
+        const key = `${scan.table} (${scan.how})`;
+        target[key] = (target[key] ?? 0) + 1;
+      }
+    const existing = stages.find((entry) => entry.stage === mark.stage);
+    const wallMs = ends[index] - mark.at;
+    if (existing) existing.wallMs += wallMs;
+    else
+      stages.push({
+        stage: mark.stage,
+        wallMs,
+        sqlMs: events.reduce((sum, event) => sum + event.ms, 0),
+        statements: events.length,
+        scans,
+        scansTotal: Object.values(scans).reduce((sum, count) => sum + count, 0),
+        correlatedScans: perRow,
+      });
+  });
+  for (const entry of stages) {
+    entry.wallMs = round(entry.wallMs);
+    entry.sqlMs = round(entry.sqlMs);
+  }
+  const statementsOf = (stage) =>
+    staged.events
+      .filter((event) => event.stage === stage)
+      .map((event) => ({
+        sql: event.sql.slice(0, 160),
+        ms: round(event.ms),
+        ...(event.rows !== undefined ? { rows: event.rows } : {}),
+        ...(event.changes !== undefined ? { changes: event.changes } : {}),
+        scans: event.scans.map((scan) => `${scan.table} (${scan.how}${scan.correlated ? ", per outer row" : ""})`),
+      }));
+  const slowest = [...staged.events]
+    .sort((left, right) => right.ms - left.ms)
+    .slice(0, 25)
+    .map((event) => ({
+      stage: event.stage,
+      sql: event.sql.slice(0, 160),
+      ms: round(event.ms),
+      scans: event.scans.length,
+    }));
+  return {
+    stages,
+    lockHeldMs: round(staged.lock.end - staged.lock.begin),
+    walBytesAfterCommit: staged.walAfterCommit,
+    preflight: statementsOf("preflight").filter((event) => event.ms >= 1 || event.scans.length > 0),
+    migration57: statementsOf("migration 57").filter((event) => event.ms >= 1 || event.scans.length > 0),
+    backup: statementsOf("backup"),
+    slowest,
+  };
+}
+
+async function runParent() {
+  const tier = option("tier") ?? "L";
+  const variants = (option("variants") ?? "T,W").split(",").filter(Boolean);
+  const reportPath = option("report");
+  const runs = Number(option("runs") ?? 1);
+  if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer.");
+  const { prepareBase, readBaseRef } = await import("./equivalence/prepare-base.mjs");
+  const { generateScaleDatabase } = await import("./lib/synthetic-scale.mjs");
+  const { TIME_COLUMN_LIST } = await import(
+    pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
+  );
+  const { DEFAULT_BACKEND_TIMEOUTS } = await import(
+    pathToFileURL(join(repositoryRoot, "packages", "desktop-core", "dist", "backend", "types.js")).href
+  );
+  const readyMs = DEFAULT_BACKEND_TIMEOUTS.readyMs;
+  const baseRoot = prepareBase({ log: (message) => console.error(message) });
+  const workspace = option("workspace") ?? mkdtempSync(join(tmpdir(), "wi-upgrade-scale-"));
+  mkdirSync(workspace, { recursive: true });
+  try {
+    const generationStarted = performance.now();
+    const generated = await generateScaleDatabase({
+      tier,
+      directory: join(workspace, "source"),
+      repositoryRoot: baseRoot,
+      log: (message) => console.error(`tier ${tier}: ${message}`),
+    });
+    generated.store.close();
+    const checkpoint = new DatabaseSync(generated.databasePath);
+    checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const tableRows = Object.fromEntries(
+      [...new Set(TIME_COLUMN_LIST.map((entry) => entry.table))]
+        .filter((table) =>
+          checkpoint.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table),
+        )
+        .map((table) => [table, checkpoint.prepare(`SELECT count(*) AS n FROM "${table}"`).get().n]),
+    );
+    const columns = presentTimeColumns(checkpoint, TIME_COLUMN_LIST);
+    checkpoint.close();
+    console.error(
+      `tier ${tier}: schema 46 file of ${generated.stats.fileBytes} bytes in ${round((performance.now() - generationStarted) / 1000)} s`,
+    );
+    const report = {
+      tier,
+      base: readBaseRef(),
+      readyMs,
+      halfReadyMs: readyMs / 2,
+      fileBytes: statSync(generated.databasePath).size,
+      timeColumnsListed: TIME_COLUMN_LIST.length,
+      timeColumnsPresent: columns.length,
+      tableRows,
+      variants: {},
+    };
+    for (const variant of variants) {
+      const every = variant === "W" ? 1 : RESPELL_EVERY;
+      const file = join(workspace, `variant-${variant}.sqlite`);
+      copyFileSync(generated.databasePath, file);
+      const counts = respell(file, columns, every);
+      const values = Object.values(counts).reduce((sum, entry) => sum + entry.values, 0);
+      const respelled = Object.values(counts).reduce((sum, entry) => sum + entry.respelled, 0);
+      console.error(`variant ${variant}: ${respelled} of ${values} stored times respelled`);
+      const plainRuns = [];
+      const stagedRuns = [];
+      for (let run = 0; run < runs; run += 1) {
+        for (const mode of run % 2 === 0 ? ["plain", "staged"] : ["staged", "plain"]) {
+          const result = runUpgrade(file, workspace, mode);
+          console.error(`variant ${variant}: ${mode} upgrade ${round(result.totalMs)} ms (run ${run + 1})`);
+          (mode === "plain" ? plainRuns : stagedRuns).push(result);
+        }
+      }
+      rmSync(file, { force: true });
+      const plain = plainRuns[0];
+      report.variants[variant] = {
+        respellEvery: every,
+        values,
+        respelled,
+        rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
+        plain: {
+          totalMs: plainRuns.map((result) => round(result.totalMs)),
+          coldCache: plainRuns.map((result) => result.coldCache),
+          walBytesWhenOpen: plainRuns.map((result) => result.walBytesWhenOpen),
+          fromVersion: plain.fromVersion,
+          migratedTo: plain.migratedTo,
+          overHalfReadyMs: plainRuns.map((result) => result.totalMs > readyMs / 2),
+        },
+        staged: stagedRuns.map((result) => ({
+          totalMs: round(result.totalMs),
+          coldCache: result.coldCache,
+          ...summarizeStaged(result.staged),
+        })),
+        migration57Report: plain.report,
+      };
+    }
+    const text = JSON.stringify(report, null, 2);
+    if (reportPath) writeFileSync(reportPath, `${text}\n`);
+    console.log(REPORT_BEGIN);
+    console.log(text);
+    console.log(REPORT_END);
+  } finally {
+    if (!option("workspace")) rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+if (args.includes("--child")) await runChild();
+else await runParent();
