@@ -51,14 +51,17 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm build
 
+      # The growth gate compares executions and SQLite VM steps (Node 26.8+); without VM steps it fails, not skips.
       - run: pnpm run test:performance:scale -- --tier=S,M --report=scale-report-m.json
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,14 +132,17 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm build
 
+      # The growth gate compares executions and SQLite VM steps (Node 26.8+); without VM steps it fails, not skips.
       - run: pnpm run test:performance:scale -- --tier=S,L --report=scale-report-l.json
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -111,13 +111,13 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window"
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration."
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window"
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration."
     }
   ],
   "attention": [
@@ -254,22 +254,12 @@
       "note": "Knowledge in doubt recomputed on read"
     }
   ],
-  "knowledge.list": [
-    {
-      "gate": "rows",
-      "phase": 3,
-      "issue": "#612",
-      "onlyAt": "L",
-      "note": "Staleness reads the newest focused Sessions; shows only above M"
-    }
-  ],
   "outstanding.list": [
     {
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "onlyAt": "L",
-      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only. The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Shows only above M."
+      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only (VM steps 9,046 -> 30,646 from S to M; 7,235 -> 28,835 in the total). The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Under the ms gate it showed only above M."
     }
   ],
   "graph (next page)": [
@@ -292,6 +282,69 @@
       "phase": 3,
       "issue": "#659",
       "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
+    }
+  ],
+  "sessions.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Shown by the work gate (VM steps 9,699 -> 36,159 from S to M): the exact page total, SELECT COUNT(*) over the project's live Sessions (8,843 -> 35,303 steps); the page itself is 856 at both tiers. Phase 3 per-project counters."
+    }
+  ],
+  "sessions.list (page 40)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Same exact page total as sessions.list (COUNT(*) 8,843 -> 35,303 VM steps); the OFFSET walk of 800 rows is the same at every tier. Phase 3 per-project counters."
+    }
+  ],
+  "sessions.list (all projects)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters."
+    }
+  ],
+  "agentReads.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (VM steps 7,191 -> 26,691 from S to M; 2,535 -> 10,035 in the total alone). Phase 3 counters."
+    }
+  ],
+  "knowledge.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#612",
+      "note": "The exact page total, SELECT COUNT(*) of the project's Knowledge of the status (774 -> 3,024 VM steps from S to M). Phase 3 counters."
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#612",
+      "onlyAt": "L",
+      "note": "Staleness reads the newest focused Sessions; shows only above M"
+    }
+  ],
+  "timeline (year)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Executions 458 -> 491 from S to M: one read per source and tracked project (the M tier has more projects), and the day totals aggregate every Session of the year (114,750 -> 333,696 VM steps). Pending: the timeline stream (claude/backend-redesign-1.8-timeline) changes these reads; re-measure at integration."
+    }
+  ],
+  "candidates.context": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "At M the context adds SELECT COUNT(*) of the project's Knowledge of one status (0 -> 3,017 VM steps; executions 33 -> 34), which reads every such Knowledge row. Phase 3 counters."
     }
   ]
 }

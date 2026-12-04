@@ -8,20 +8,33 @@ import { compareReports, parseReport } from "../../packages/storage/bench/scale-
 
 const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
-function report(overrides: { sP90?: number; lP90?: number; lRows?: number; violations?: string[] } = {}) {
-  const entry = (p90: number, rows: number) => ({
+function report(
+  overrides: {
+    sP90?: number;
+    lP90?: number;
+    lRows?: number;
+    lStatements?: number;
+    lVmSteps?: number;
+    violations?: string[];
+  } = {},
+) {
+  const entry = (p90: number, rows: number, statements = 2, vmSteps = 4000) => ({
     name: "recall",
     p90Ms: p90,
     medianMs: p90,
     rows,
     bytes: rows * 10,
-    statements: 2,
+    statements,
+    vmSteps,
   });
   return {
     tiers: ["S", "L"],
     results: {
       S: { cases: [entry(overrides.sP90 ?? 5, 20)], finalize: { p90Ms: 3 } },
-      L: { cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400)], finalize: { p90Ms: 8 } },
+      L: {
+        cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400, overrides.lStatements, overrides.lVmSteps)],
+        finalize: { p90Ms: 8 },
+      },
     },
     knownViolationsReported: (overrides.violations ?? []).map((gate) => ({ name: "recall", gate, detail: "" })),
     failures: [],
@@ -53,10 +66,15 @@ describe("scale-compare", () => {
     expect(result.stdout).toContain("gates fixed: 1");
   });
 
-  it("exits non-zero on an injected p90 regression", () => {
-    const result = run(report(), report({ lP90: 80 }));
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("regressed 50 -> 80");
+  it("judges reads by work: exits non-zero when executions or VM steps grow, not when only p90 does", () => {
+    expect(run(report(), report({ lP90: 80 })).status).toBe(0);
+    const executions = run(report(), report({ lStatements: 5 }));
+    expect(executions.status).toBe(1);
+    expect(executions.stdout).toContain("executions 2 -> 5");
+    const steps = run(report(), report({ lVmSteps: 9000 }));
+    expect(steps.status).toBe(1);
+    expect(steps.stdout).toContain("VM steps 4000 -> 9000");
+    expect(run(report(), report({ lVmSteps: 5500 })).status).toBe(0);
   });
 
   it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {

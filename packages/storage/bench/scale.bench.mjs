@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { workGrowth } from "./lib/work-gates.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -30,13 +31,10 @@ if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--ti
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetViolation, withReadProbe } = await import(
+const { budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 
-const FLOOR_MS = 2;
-const GROWTH_RATIO_L = 3;
-const GROWTH_RATIO_M = 2;
 const ROW_GROWTH_FACTOR = 1.2;
 const ROW_GROWTH_SLACK = 10;
 const FINALIZE_LIMIT_MS = 50;
@@ -280,6 +278,7 @@ function measureCase(context, entry) {
     p90Ms: round(timing.p90),
     runs: timing.runs,
     statements: totals.executions,
+    vmSteps: totals.vmSteps,
     rows: totals.rows,
     bytes: totals.bytes,
     heapDeltaMb: round(heapDeltaMb),
@@ -351,13 +350,11 @@ function evaluate(results, finalizeByTier) {
   }
   const largest = tiers.includes("L") ? "L" : tiers.includes("M") ? "M" : undefined;
   if (largest && tiers.includes("S")) {
-    const ratio = largest === "L" ? GROWTH_RATIO_L : GROWTH_RATIO_M;
     for (const small of results.S.cases) {
       const big = results[largest].cases.find((entry) => entry.name === small.name);
       if (!big) continue;
-      if (Math.max(big.p90Ms, FLOOR_MS) > ratio * Math.max(small.p90Ms, FLOOR_MS)) {
-        note(small.name, "growth", `p90 ${small.p90Ms} ms at S, ${big.p90Ms} ms at ${largest} (limit ${ratio}x)`);
-      }
+      const growth = workGrowth(small, big);
+      if (growth) note(small.name, "growth", `${growth} from S to ${largest}`);
       if (!small.budget && big.rows > small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
         note(small.name, "rows", `rows ${small.rows} at S, ${big.rows} at ${largest}`);
       }
@@ -374,7 +371,7 @@ function evaluate(results, finalizeByTier) {
   );
   const comparedGrowth = Boolean(largest && tiers.includes("S"));
   const reported = [];
-  const staleTiming = [];
+  const staleWrite = [];
   for (const entry of flat) {
     const key = `${entry.name}|${entry.gate}`;
     if (knownKeys.has(key)) reported.push(entry);
@@ -387,17 +384,14 @@ function evaluate(results, finalizeByTier) {
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      // A growth entry of a case whose rows still grow is not stale: the rows gate measures the cause exactly, and a
-      // p90 near the floor can pass by noise. It becomes checkable when the rows entry goes (that one fails exactly).
-      if (entry.gate === "growth" && observed.has(`${name}|rows`)) continue;
       const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
-      // Row counts and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
-      // timing entry is measured again, and fails only when it passes under the worse of both runs (see main).
-      if (entry.gate === "rows" || entry.gate === "budget") failures.push(message);
-      else staleTiming.push({ name, message });
+      // Work, rows and budgets are deterministic, so one passing run proves the entry stale. The write gate is timed:
+      // a stale write entry is measured again, and fails only when it passes under the slower of both runs (see main).
+      if (entry.gate === "write") staleWrite.push({ name, message });
+      else failures.push(message);
     }
   }
-  return { failures, reported, staleTiming };
+  return { failures, reported, staleWrite };
 }
 
 function printTable(tier, summary) {
@@ -411,6 +405,7 @@ function printTable(tier, summary) {
     "stmts".padStart(6),
     "rows".padStart(8),
     "bytes".padStart(10),
+    "vmSteps".padStart(11),
   );
   for (const entry of summary.cases) {
     console.log(
@@ -420,6 +415,7 @@ function printTable(tier, summary) {
       String(entry.statements).padStart(6),
       String(entry.rows).padStart(8),
       String(entry.bytes).padStart(10),
+      String(entry.vmSteps ?? "-").padStart(11),
     );
   }
   console.log(
@@ -502,19 +498,14 @@ function measureInChild(tier, extraArguments = []) {
 }
 
 /**
- * Runs timing cases again in a fresh child (a new database of the same tier) and keeps, per case, the run `keep`
- * prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
+ * Measures the write transaction again in a fresh child (a new database of the same tier, no read cases) and keeps the
+ * run `keep` prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
  */
-async function remeasureTier(tier, summary, names, keep) {
-  const prefer = (again, before) => (keep === "faster" ? again < before : again > before);
-  const caseNames = names.filter((name) => name !== "finalizeSession");
-  const again = await measureInChild(tier, [`--cases=${caseNames.join("|")}`]);
-  for (const entry of again.cases) {
-    const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
-    if (index >= 0 && prefer(entry.p90Ms, summary.cases[index].p90Ms)) summary.cases[index] = entry;
-  }
-  if (names.includes("finalizeSession") && prefer(again.finalize.p90Ms, summary.finalize.p90Ms))
-    summary.finalize = again.finalize;
+async function remeasureWrite(tier, summary, keep) {
+  const again = await measureInChild(tier, ["--cases="]);
+  const prefer =
+    keep === "faster" ? again.finalize.p90Ms < summary.finalize.p90Ms : again.finalize.p90Ms > summary.finalize.p90Ms;
+  if (prefer) summary.finalize = again.finalize;
   return summary;
 }
 
@@ -525,30 +516,24 @@ async function main() {
     results[tier] = await measureInChild(tier);
     finalizeByTier[tier] = results[tier].finalize;
   }
-  let { failures, reported, staleTiming } = evaluate(results, finalizeByTier);
-  const retry = failures.filter((message) => message.includes("growth gate") || message.includes("write gate"));
-  if (retry.length > 0) {
-    console.log("\nRe-measuring failed timing cases once...");
-    const names = retry.map((message) => message.split(":")[0]);
+  if (!vmStepsAvailable())
+    console.log(
+      `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
+    );
+  let { failures, reported, staleWrite } = evaluate(results, finalizeByTier);
+  // The write gate is the one timed gate left (the transaction holds the write lock): a failure, or a known write
+  // violation that passed, is measured once more, keeping the faster run to confirm a failure and the slower one to
+  // confirm a pass. Work gates are deterministic and decided by one run.
+  const retryWrite = failures.some((message) => message.includes("write gate"));
+  if (retryWrite || staleWrite.length > 0) {
+    console.log("\nRe-measuring the write transaction once...");
+    const keep = retryWrite ? "faster" : "slower";
     for (const tier of tiers) {
-      results[tier] = await remeasureTier(tier, results[tier], names, "faster");
+      results[tier] = await remeasureWrite(tier, results[tier], keep);
       finalizeByTier[tier] = results[tier].finalize;
     }
-    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
-  }
-  // A ratchet for timing entries: a known timing violation that passed is measured again, keeping the slower run at the
-  // largest tier and the faster one at S (the worse growth). One that still passes is stale and fails the check, so a
-  // fixed case leaves the list in the commit that fixed it.
-  if (staleTiming.length > 0) {
-    console.log("\nRe-measuring known timing violations that passed...");
-    const names = [...new Set(staleTiming.map((entry) => entry.name))];
-    const largest = tiers.at(-1);
-    for (const tier of tiers) {
-      results[tier] = await remeasureTier(tier, results[tier], names, tier === largest ? "slower" : "faster");
-      finalizeByTier[tier] = results[tier].finalize;
-    }
-    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
-    failures.push(...staleTiming.map((entry) => entry.message));
+    ({ failures, reported, staleWrite } = evaluate(results, finalizeByTier));
+    failures.push(...staleWrite.map((entry) => entry.message));
   }
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
@@ -558,7 +543,7 @@ async function main() {
       tiers,
       results,
       knownViolationsReported: reported,
-      staleTimingEntries: staleTiming.map((entry) => entry.message),
+      vmSteps: vmStepsAvailable(),
       failures,
     },
     null,

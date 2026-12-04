@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { GROWTH } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -28,7 +29,7 @@ export function parseReport(text) {
       results[tier] ??= { cases: [], finalize: undefined };
       continue;
     }
-    const row = /^(\S.*?)\s{2,}([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)$/.exec(line);
+    const row = /^(\S.*?)\s{2,}([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+(\d+|-))?$/.exec(line);
     if (row && tier) {
       const entry = {
         name: row[1],
@@ -37,6 +38,7 @@ export function parseReport(text) {
         statements: Number(row[4]),
         rows: Number(row[5]),
         bytes: Number(row[6]),
+        ...(row[7] && row[7] !== "-" ? { vmSteps: Number(row[7]) } : {}),
       };
       const cases = results[tier].cases;
       const at = cases.findIndex((candidate) => candidate.name === entry.name);
@@ -58,6 +60,26 @@ export function parseReport(text) {
 const byName = (tier) => new Map((tier?.cases ?? []).map((entry) => [entry.name, entry]));
 const floor = (value) => Math.max(value, FLOOR_MS);
 
+/**
+ * Why a case did more SQL work after than before on the same tier, or undefined: the same limits as the growth gate
+ * (lib/work-gates.mjs). VM steps only when both reports have them (older reports and Node before 26.8 do not).
+ */
+function workRegression(was, now) {
+  if (
+    was.statements !== undefined &&
+    now.statements !== undefined &&
+    now.statements > was.statements + GROWTH.executionsSlack
+  )
+    return `executions ${was.statements} -> ${now.statements}`;
+  if (
+    was.vmSteps !== undefined &&
+    now.vmSteps !== undefined &&
+    now.vmSteps > GROWTH.vmFactor * was.vmSteps + GROWTH.vmSlack
+  )
+    return `VM steps ${was.vmSteps} -> ${now.vmSteps}`;
+  return undefined;
+}
+
 /** Per-case table rows and the list of problems; an empty `problems` list means the comparison passes. */
 export function compareReports(before, after, { knownViolations = {}, phase } = {}) {
   const problems = [];
@@ -77,11 +99,12 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
         rowsAfter: now.rows,
         bytesBefore: was.bytes,
         bytesAfter: now.bytes,
+        vmStepsBefore: was.vmSteps,
+        vmStepsAfter: now.vmSteps,
       };
-      if (now.p90Ms > REGRESSION_FACTOR * floor(was.p90Ms))
-        problems.push(
-          `${name}: p90 at ${tier} regressed ${was.p90Ms} -> ${now.p90Ms} ms (limit ${REGRESSION_FACTOR}x)`,
-        );
+      // Reads are judged by work; p90 is printed only. The write transaction below stays a time contract.
+      const regression = workRegression(was, now);
+      if (regression) problems.push(`${name}: work at ${tier} regressed, ${regression}`);
       if (tier === largest && now.rows > was.rows)
         problems.push(`${name}: rows at ${tier} grew ${was.rows} -> ${now.rows}`);
     }
@@ -126,6 +149,7 @@ function format(result) {
       ...result.tiers.map((tier) => `p90 ${tier} before->after`),
       "rows L before->after",
       "bytes L before->after",
+      "VM steps L before->after",
     ].join("  |  "),
   );
   for (const row of result.rows) {
@@ -138,6 +162,7 @@ function format(result) {
         ),
         last ? `${cell(last.rowsBefore)} -> ${cell(last.rowsAfter)}` : "-",
         last ? `${cell(last.bytesBefore)} -> ${cell(last.bytesAfter)}` : "-",
+        last ? `${cell(last.vmStepsBefore)} -> ${cell(last.vmStepsAfter)}` : "-",
       ].join("  |  "),
     );
   }
