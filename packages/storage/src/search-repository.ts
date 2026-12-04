@@ -634,8 +634,8 @@ export class SearchRepository {
   }
 
   /**
-   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the appliesTo
-   * window and the window of newest path references.
+   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the cut to
+   * the heaviest paths, the appliesTo window with its match budget, and the window of newest path references.
    */
   public knowledgeForWeightedPaths(
     weights: ReadonlyMap<string, number>,
@@ -660,6 +660,7 @@ export class SearchRepository {
       .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
     if (files.length === 0) return [];
+    scans?.push(windowScan("search.weightedPaths", merged.size, WEIGHTED_PATH_LIMIT));
 
     const scored = new Map<string, { score: number; best: number; matchedPath: string; files: Set<string> }>();
     const add = (id: string, contribution: number, file: string): void => {
@@ -739,7 +740,7 @@ export class SearchRepository {
       ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
     // The row past the window only tells that older references were left unread.
     scans?.push(
-      scan.completeness(),
+      scan.completeness(budget),
       windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
     );
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();

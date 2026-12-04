@@ -95,7 +95,10 @@ export type InDoubtKnowledge = StalenessSubject &
 export interface InDoubtResult {
   items: InDoubtKnowledge[];
   available: number;
+  /** Knowledge whose staleness was not computed: the comparison budget ran out, or `uncheckedOverWriteLimits`. */
   unchecked: number;
+  /** Of `unchecked`, those with appliesTo entries over the write limits, which no budget lets the comparison read. */
+  uncheckedOverWriteLimitIds: string[];
 }
 
 type InDoubtRow = Pick<
@@ -769,8 +772,14 @@ export class KnowledgeService {
   private computeStaleness(
     byProject: Map<string, StalenessSubject[]>,
     limits: ReturnType<typeof stalenessUnitLimits>,
-  ): { results: Map<string, StalenessSignals | "unchecked">; complete: boolean } {
+  ): {
+    results: Map<string, StalenessSignals | "unchecked">;
+    complete: boolean;
+    /** Knowledge whose appliesTo had entries over the write limits skipped (unchecked whatever the budget). */
+    overWriteLimits: ReadonlySet<string>;
+  } {
     const staleness = new Map<string, StalenessSignals | "unchecked">();
+    const overWriteLimits = new Set<string>();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
     const labelBudget = createAppliesToBudget(limits.match);
@@ -778,13 +787,17 @@ export class KnowledgeService {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
       const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
+      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index), and so an
+      // entry over the write limits is named even when the history budget runs out.
+      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
+      group.forEach((item, index) => {
+        if (prepared[index]!.skipped) overWriteLimits.add(item.id);
+      });
       const later = this.loadLaterSessions(projectId, earliest, contexts, history);
       if (!later) {
         for (const item of group) staleness.set(item.id, "unchecked");
         continue;
       }
-      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
       const window = breadthWindowOf(later);
       later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
       group.forEach((item, index) => {
@@ -801,7 +814,7 @@ export class KnowledgeService {
       !labelBudget.exhausted &&
       budget.skippedEntries === 0 &&
       ![...staleness.values()].includes("unchecked");
-    return { results: staleness, complete };
+    return { results: staleness, complete, overWriteLimits };
   }
 
   /** Adds the direct and area counts to what is already flagged; the flags themselves are never touched. */
@@ -857,19 +870,23 @@ export class KnowledgeService {
         )
         .all(...parameters) as InDoubtRow[]
     ).map(toInDoubtCandidate);
-    const { results } = this.computeStaleness(
+    const { results, overWriteLimits } = this.computeStaleness(
       groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)),
       limits,
     );
     const items: InDoubtKnowledge[] = [];
     let unchecked = 0;
+    const uncheckedOverWriteLimitIds: string[] = [];
     for (const candidate of candidates) {
       const staleness = results.get(candidate.id);
-      if (staleness === "unchecked") unchecked += 1;
+      if (staleness === "unchecked") {
+        unchecked += 1;
+        if (overWriteLimits.has(candidate.id)) uncheckedOverWriteLimitIds.push(candidate.id);
+      }
       const item = inDoubtWith(candidate, staleness);
       if (item) items.push(item);
     }
-    return { items, available, unchecked };
+    return { items, available, unchecked, uncheckedOverWriteLimitIds };
   }
 
   public evidenceFor(knowledgeIds: readonly string[]): Map<string, KnowledgeEvidence> {

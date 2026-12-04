@@ -186,6 +186,28 @@ function reportCopy(report: WorkReport): WorkReport {
   };
 }
 
+/**
+ * MCP view=full keeps the legacy report shape except `sessionTruncation`: in MCP, `completeness`
+ * is the one place that says the current period's Session list was cut (REST keeps the flag).
+ */
+export function toFullReport(
+  input: ReportQueryResult,
+): Omit<WorkReport, "sessionTruncation"> | Exclude<ReportQueryResult, WorkReport> {
+  if (input.outcome !== "report") return input;
+  const { sessionTruncation: _legacy, ...report } = input;
+  return report;
+}
+
+export function toFullReportContext(
+  input: ReportSynthesisContextQueryResult,
+):
+  | (Omit<ReportSynthesisContextResult, "report"> & { report: Omit<WorkReport, "sessionTruncation"> })
+  | Exclude<ReportSynthesisContextQueryResult, ReportSynthesisContextResult> {
+  if (input.outcome !== "report_context") return input;
+  const { sessionTruncation: _legacy, ...report } = input.report;
+  return { ...input, report };
+}
+
 export function toAgentReport(
   input: ReportQueryResult,
   options: { maxCharacters?: number; sessionPage?: number; maxSessions?: number } = {},

@@ -56,6 +56,10 @@ export function useAgentReviewActions() {
       const result = await store.createRequest(projectId);
       if (result.outcome === "agent_review_request") {
         showToast(result.duplicate ? t("knowledge.agentReviewAlreadyOpen") : t("knowledge.agentReviewRequested"));
+        if (result.unchecked) showToast(result.unchecked.reason);
+      } else if (result.outcome === "agent_review_unchecked") {
+        // Not "nothing to review": staleness of some Knowledge was not computed, and the reason says why.
+        showToast(result.unchecked.reason);
       } else if (result.outcome === "agent_review_not_needed" || result.outcome === "skipped") {
         showToast(result.reason ?? t("common.trackingIsNotEnabledFor"));
       } else {

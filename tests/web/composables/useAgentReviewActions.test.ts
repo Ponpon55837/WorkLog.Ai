@@ -91,3 +91,27 @@ describe("useAgentReviewActions overturn", () => {
     expect(showToast).toHaveBeenCalledWith(t("knowledge.couldNotFindTheTracked"), "danger");
   });
 });
+
+describe("useAgentReviewActions requestReview", () => {
+  const unchecked = { comparisonBudget: 2, entriesOverWriteLimits: 1, reason: "Fictional reason: 3 not checked." };
+
+  it("shows why Knowledge was not checked instead of saying there is nothing to review", async () => {
+    harness = createStoreHarness(({ method }) =>
+      method === "POST" ? { outcome: "agent_review_unchecked", projectId: "p1", unchecked } : {},
+    );
+    await useAgentReviewActions().requestReview("p1");
+    expect(showToast).toHaveBeenCalledWith(unchecked.reason);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds the unchecked reason to an opened request", async () => {
+    harness = createStoreHarness(({ method }) =>
+      method === "POST"
+        ? { outcome: "agent_review_request", duplicate: false, request: { id: "r1", projectId: "p1" }, unchecked }
+        : {},
+    );
+    await useAgentReviewActions().requestReview("p1");
+    expect(showToast).toHaveBeenCalledWith(t("knowledge.agentReviewRequested"));
+    expect(showToast).toHaveBeenCalledWith(unchecked.reason);
+  });
+});

@@ -17,6 +17,9 @@
       "SESSION_TITLE_LIMIT": "text",
       "SIBLING_DECISION_LIMIT": "text"
     },
+    "packages/storage/src/agent-review-unchecked.ts": {
+      "UNCHECKED_ID_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/applies-to-match.ts": {
       "APPLIES_TO_MATCH_UNIT_LIMIT": "work-budget",
       "CACHE_LIMIT": "cache"

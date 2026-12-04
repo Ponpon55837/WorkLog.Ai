@@ -88,34 +88,50 @@ function isCompleteState(value: unknown): boolean {
   return typeof value === "object" && value !== null && (value as { state?: unknown }).state === "complete";
 }
 
-function withoutComplete(value: unknown): unknown {
+/**
+ * Where a result can hold a completeness: the result itself and its embedded pages and lists, each named by its field
+ * path (`*` is each element of a list). Only these places are touched, so a stored record that happens to hold a field
+ * named `completeness` (an event's `details`, for example) is returned as it was saved.
+ */
+const COMPLETENESS_PATHS: readonly (readonly string[])[] = [
+  [],
+  ["links"],
+  ["recent"],
+  ["files", "*", "recent"],
+  ["history"],
+  ["feedback"],
+  ["versions"],
+  ["report"],
+  ["relatedOutstandingItems"],
+  ["continuedOutstandingItems"],
+  ["relevant", "outstandingItems"],
+  ["relevant", "continuedOutstandingItems"],
+];
+
+function withoutCompleteAt(value: unknown, path: readonly string[]): unknown {
+  const [field, ...rest] = path;
   if (Array.isArray(value)) {
-    let changed = false;
-    const items = value.map((item) => {
-      const next = withoutComplete(item);
-      if (next !== item) changed = true;
-      return next;
-    });
-    return changed ? items : value;
+    if (field !== "*") return value;
+    const next = value.map((element: unknown) => withoutCompleteAt(element, rest));
+    return next.every((element, index) => element === value[index]) ? value : next;
   }
-  if (typeof value !== "object" || value === null) return value;
-  let rest: Record<string, unknown> | undefined;
-  for (const [field, child] of Object.entries(value)) {
-    const next = field === "completeness" && isCompleteState(child) ? undefined : withoutComplete(child);
-    if (next === child) continue;
-    rest ??= { ...(value as Record<string, unknown>) };
-    if (next === undefined) delete rest[field];
-    else rest[field] = next;
+  if (typeof value !== "object" || value === null || field === "*") return value;
+  const record = value as Record<string, unknown>;
+  if (field === undefined) {
+    if (!isCompleteState(record.completeness)) return value;
+    const { completeness: _complete, ...kept } = record;
+    return kept;
   }
-  return rest ?? value;
+  const next = withoutCompleteAt(record[field], rest);
+  return next === record[field] ? value : { ...record, [field]: next };
 }
 
 /**
- * The Agent's form of a result (decision D3): a completeness appears only when it is not complete, at whatever depth
- * (the top, an embedded page, a page inside each hit of a list); no field means complete. One walk over the result,
- * O(its size), copying only the objects on a path to a dropped field. Storage and REST always carry it. MCP answers in
- * this form, and a response budget that measures what the Agent receives measures this form.
+ * The Agent's form of a result (decision D3): a completeness appears only when it is not complete; no field means
+ * complete. Only the places in COMPLETENESS_PATHS are looked at, copying the objects on the way to a dropped field.
+ * Storage and REST always carry it. MCP answers in this form, and a response budget that measures what the Agent
+ * receives measures this form.
  */
 export function omitWhenComplete<T extends object>(result: T): T {
-  return withoutComplete(result) as T;
+  return COMPLETENESS_PATHS.reduce<unknown>((shaped, path) => withoutCompleteAt(shaped, path), result) as T;
 }

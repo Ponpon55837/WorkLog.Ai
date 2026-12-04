@@ -96,11 +96,13 @@ import {
   toSessionDigests,
   toAgentReport,
   toAgentReportContext,
+  toFullReport,
+  toFullReportContext,
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type GitRunner,
-  omitWhenComplete,
 } from "@work-intelligence/storage";
+import { agentForm } from "./agent-form.js";
 import {
   registerAgentResources,
   registerToolContractsResource,
@@ -219,8 +221,6 @@ const COMPACT_KNOWLEDGE_VIEW = {
 } as const;
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
-/** Added to every not_found result: an Agent that shortened an ID otherwise only learns that it "does not exist". */
-const ID_RULE = "IDs match whole; a prefix or short form is not accepted.";
 const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
 const OUTSTANDING_ITEM_RESPONSE_LIMIT = 30_000;
 const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
@@ -475,13 +475,6 @@ function compactSearchExcerpt(
     text: `${start > 0 ? "…" : ""}${value.slice(start, start + contentLength).trimEnd()}…`,
     truncated: true,
   };
-}
-
-/** The Agent's form of an operation result: complete completeness dropped at any depth, and the ID rule on not_found. */
-function agentForm(result: unknown): unknown {
-  if (typeof result !== "object" || result === null) return result;
-  const shaped = omitWhenComplete(result);
-  return (shaped as { outcome?: unknown }).outcome === "not_found" ? { ...shaped, idRule: ID_RULE } : shaped;
 }
 
 function withServerRestartStatus(result: unknown, getRestartStatus: () => McpRestartStatus): unknown {
@@ -861,7 +854,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_agent_review", {
     title: "Request Agent review",
     description:
-      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending. Request only: it applies no verdict. " +
+      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but some Knowledge was not checked for staleness (not nothing to review: tell the user unchecked.reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason, never retry or page with the same arguments. Request only: it applies no verdict. " +
       agentReviewContract,
     inputShape: requestAgentReviewInputSchema.shape,
     schema: requestAgentReviewInputSchema,
@@ -1405,7 +1398,7 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report query.",
     run: (input) => {
       const report = store.getReport(input);
-      return input.view === "full" ? report : toAgentReport(report, input);
+      return input.view === "full" ? toFullReport(report) : toAgentReport(report, input);
     },
   });
 
@@ -1466,7 +1459,7 @@ export function createWorkIntelligenceMcpServer(
     run: (input, caller) => {
       // Count the same runtime status that the dispatcher appends in the complete JSON budget.
       const context = { ...store.getReportSynthesisContext(input), server: caller.serverStatus };
-      return input.view === "full" ? context : toAgentReportContext(context, input.maxCharacters);
+      return input.view === "full" ? toFullReportContext(context) : toAgentReportContext(context, input.maxCharacters);
     },
   });
 

@@ -1543,9 +1543,16 @@ try {
       const budgets = [];
       setAppliesToBudgetProbe(budgets);
       try {
-        const ranked = weightedStore.searchIndex.knowledgeForWeightedPaths(weightedFiles, weightedProjectId, 15);
-        if (ranked.length !== 15 || budgets[0]?.exhausted)
-          throw new Error("The weighted scan must rank 15 Knowledge without exhausting the match budget.");
+        const scans = [];
+        const ranked = weightedStore.searchIndex.knowledgeForWeightedPaths(
+          weightedFiles,
+          weightedProjectId,
+          15,
+          undefined,
+          scans,
+        );
+        if (ranked.length !== 15 || budgets[0]?.exhausted || scans.some((scan) => scan.state !== "complete"))
+          throw new Error("The weighted scan must rank 15 Knowledge completely, without exhausting the match budget.");
         return ranked;
       } finally {
         setAppliesToBudgetProbe(undefined);

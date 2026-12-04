@@ -3415,6 +3415,7 @@ export interface AgentReviewRequest {
   completedAt?: string;
   failureReason?: string;
   itemCount: number;
+  /** Items the 500-item snapshot cap left out; another request after this one takes them. Unchecked Knowledge is never counted here. */
   omittedCount: number;
   decisionCount: number;
   candidateCount: number;
@@ -3573,14 +3574,33 @@ export type AgentReviewFailure =
   | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string }
   | { outcome: "not_found"; requestId?: string; itemId?: string };
 
+/**
+ * Active Knowledge whose staleness was not computed, so nothing tells whether it needs a review. It is never in a
+ * snapshot, and another request does not take it while the cause stays: `comparisonBudget` ran out of the budget for
+ * comparing its appliesTo with later Sessions, `entriesOverWriteLimits` has appliesTo entries over the write limits
+ * (30 entries, 1,000 characters each) that cannot be compared.
+ */
+export interface AgentReviewUnchecked {
+  comparisonBudget: number;
+  entriesOverWriteLimits: number;
+  /** The Knowledge counted in `entriesOverWriteLimits` (at most 20), to fix or split. */
+  knowledgeIds: string[];
+  /** Per cause, what was not done and the one thing that helps; never retry or page with the same arguments. */
+  reason: string;
+}
+
 export type CreateAgentReviewRequestResult =
   | {
       outcome: "agent_review_request";
       request: AgentReviewRequest;
       duplicate: boolean;
+      /** The snapshot cap's leftovers (`request.omittedCount`): open another request after this one to take them. */
       remaining?: number;
+      unchecked?: AgentReviewUnchecked;
     }
   | { outcome: "agent_review_not_needed"; projectId: string; reason: string }
+  /** Nothing could be placed in a snapshot, but some Knowledge was not checked: not the same as nothing to review. */
+  | { outcome: "agent_review_unchecked"; projectId: string; unchecked: AgentReviewUnchecked }
   | AgentReviewFailure;
 
 export type RequestAgentReviewResult = CreateAgentReviewRequestResult;

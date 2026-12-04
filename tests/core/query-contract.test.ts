@@ -110,19 +110,47 @@ describe("omitWhenComplete (the Agent form, D3)", () => {
     expect(omitWhenComplete(open)).toBe(open);
   });
 
-  it("drops a complete completeness at any depth, inside lists too, and leaves untouched parts shared", () => {
+  it("drops it only at the known places and leaves stored data and untouched parts as they were", () => {
     const partial = cursorPartial("next");
-    const untouched = { id: "b", related: { items: [2], completeness: partial } };
+    const details = { completeness: COMPLETE, other: 1 };
     const result = {
-      hits: [{ id: "a", related: { items: [1], completeness: COMPLETE } }, untouched],
-      nested: { deeper: { completeness: COMPLETE, value: 1 } },
+      links: { items: [1], completeness: COMPLETE },
+      session: { events: [{ details }] },
+      relevant: { outstandingItems: { items: [], completeness: COMPLETE }, knowledge: [{ completeness: COMPLETE }] },
+      recent: { items: [2], completeness: partial },
+      nested: { deeper: { completeness: COMPLETE } },
+      history: "not a page",
     };
     const agentForm = omitWhenComplete(result);
+
     expect(agentForm).toEqual({
-      hits: [{ id: "a", related: { items: [1] } }, untouched],
-      nested: { deeper: { value: 1 } },
+      links: { items: [1] },
+      session: { events: [{ details }] },
+      relevant: { outstandingItems: { items: [] }, knowledge: [{ completeness: COMPLETE }] },
+      recent: { items: [2], completeness: partial },
+      nested: { deeper: { completeness: COMPLETE } },
+      history: "not a page",
     });
-    expect(agentForm.hits[1]).toBe(untouched);
-    expect(result.hits[0]!.related.completeness).toBe(COMPLETE);
+    expect(agentForm.session.events[0]!.details).toBe(details);
+    expect(agentForm.recent).toBe(result.recent);
+    expect(result.links.completeness).toBe(COMPLETE);
+  });
+
+  it("walks each element of a listed path and leaves lists elsewhere as they were", () => {
+    const partial = cursorPartial("next");
+    const kept = { recent: { items: [], completeness: partial } };
+    const result = {
+      files: [{ recent: { items: [], completeness: COMPLETE } }, kept],
+      report: [{ completeness: COMPLETE }],
+    };
+    const agentForm = omitWhenComplete(result);
+    const untouched = { files: [kept], report: { completeness: partial } };
+    const notAList = { files: { recent: { completeness: COMPLETE } } };
+
+    expect(agentForm).toEqual({ files: [{ recent: { items: [] } }, kept], report: [{ completeness: COMPLETE }] });
+    expect(agentForm.files[1]).toBe(kept);
+    expect(agentForm.report).toBe(result.report);
+    expect(omitWhenComplete(untouched)).toBe(untouched);
+    expect(omitWhenComplete(notAList)).toBe(notAList);
   });
 });

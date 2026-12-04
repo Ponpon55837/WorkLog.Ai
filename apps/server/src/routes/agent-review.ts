@@ -25,7 +25,7 @@ const CONFLICT_REASONS = new Set([
   "decision_changed",
   "knowledge_changed",
 ]);
-const QUIET_OUTCOMES = new Set(["skipped", "agent_review_not_needed", "not_found"]);
+const QUIET_OUTCOMES = new Set(["skipped", "agent_review_not_needed", "agent_review_unchecked", "not_found"]);
 
 function sendResult(response: ServerResponse, result: ReviewResult, successStatus: number): void {
   if (result.outcome === "rejected") {

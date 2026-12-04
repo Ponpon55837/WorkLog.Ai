@@ -19,6 +19,7 @@ import type {
   AgentReviewRequestStatus,
   AgentReviewSessionContext,
   AgentReviewSkippedResult,
+  AgentReviewUnchecked,
   AgentReviewVerdict,
   AgentReviewVerdictResult,
   AgentReviewedKnowledge,
@@ -74,6 +75,7 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 
@@ -813,13 +815,11 @@ export class AgentReviewService {
 
       const snapshot = this.snapshot(projectId);
       if (snapshot.items.length === 0) {
+        if (snapshot.unchecked) return { outcome: "agent_review_unchecked", projectId, unchecked: snapshot.unchecked };
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason:
-            snapshot.omitted > 0
-              ? `這個專案目前沒有能放進快照的項目；另有 ${snapshot.omitted} 筆 Knowledge 的過期比對超過預算沒有算出來，無法判斷是否需要複查。`
-              : "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。",
+          reason: "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。",
         };
       }
       const id = randomUUID();
@@ -842,13 +842,16 @@ export class AgentReviewService {
         request: this.request(id)!,
         duplicate: false,
         ...(snapshot.omitted > 0 ? { remaining: snapshot.omitted } : {}),
+        ...(snapshot.unchecked ? { unchecked: snapshot.unchecked } : {}),
       };
     });
   }
 
   private snapshot(projectId: string): {
     items: Array<{ kind: AgentReviewItemKind; id: string; sessionId: string | null; fingerprint: string }>;
+    /** Left out by the snapshot cap only. */
     omitted: number;
+    unchecked?: AgentReviewUnchecked;
   } {
     const decisionFilter = decisionWhere("?");
     const candidateFilter = candidateWhere("?");
@@ -892,12 +895,17 @@ export class AgentReviewService {
         fingerprint: knowledgeFingerprint(trusted.row, trusted.sessionCount),
       })),
     ];
-    // Knowledge whose staleness could not be computed may be in doubt too: it is left out of the snapshot, so it counts.
-    return { items, omitted: decisionTotal + candidateTotal + knowledge.length + unchecked - items.length };
+    return {
+      items,
+      omitted: decisionTotal + candidateTotal + knowledge.length - items.length,
+      ...(unchecked ? { unchecked } : {}),
+    };
   }
 
-  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeInDoubt[]; unchecked: number } {
-    const { items, unchecked } = this.dependencies.knowledgeInDoubt(projectId);
+  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeInDoubt[]; unchecked?: AgentReviewUnchecked } {
+    const result = this.dependencies.knowledgeInDoubt(projectId);
+    const unchecked = uncheckedOf(result);
+    const { items } = result;
     if (items.length === 0) return { rows: [], unchecked };
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db

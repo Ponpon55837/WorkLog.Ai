@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { omitWhenComplete, windowCut, type Completeness, type WindowId } from "../../packages/core/src/index.js";
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
+import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 
@@ -16,6 +17,7 @@ import { isStampColumn } from "../helpers/stamp-invariant.js";
  */
 interface AgreementCase {
   window: WindowId;
+  /** The registry's limit, which window-registry.test.ts checks against the source; a probed case sets its own. */
   limit: number;
   /** The completeness the window speaks through, read after `n` records the window would see. */
   read?(n: number): { completeness: Completeness | undefined; result: object };
@@ -23,6 +25,10 @@ interface AgreementCase {
   removed?: readonly string[];
   /** A window whose limit is too large or too slow to seed here has its own test file naming it. */
   coveredBy?: string;
+}
+
+function registryLimit(id: WindowId): number {
+  return WINDOW_REGISTRY.find((entry) => entry.id === id)!.limit;
 }
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -83,7 +89,7 @@ function pendingItems(count: number) {
 const CASES: readonly AgreementCase[] = [
   {
     window: "outstanding.relatedPending",
-    limit: 2000,
+    limit: registryLimit("outstanding.relatedPending"),
     removed: ["truncated"],
     read: (n) => {
       const { store, root } = pendingItems(n);
@@ -91,12 +97,15 @@ const CASES: readonly AgreementCase[] = [
       if (context.outcome !== "context") throw new Error("Expected context.");
       const list = context.relevant!.outstandingItems!;
       // The Agent's form keeps the list's completeness only when it is not complete.
-      expect("completeness" in (omitWhenComplete(list) as object)).toBe(n > 2000);
+      expect("completeness" in (omitWhenComplete(list) as object)).toBe(
+        n > registryLimit("outstanding.relatedPending"),
+      );
       return { completeness: list.completeness, result: list };
     },
   },
   {
     window: "search.pathRowBytes",
+    // Probed: the per-path cap is set to the length of the stored path at this limit.
     limit: 1,
     removed: ["appliesToScanTruncated"],
     read: (n) => {
@@ -121,6 +130,7 @@ const CASES: readonly AgreementCase[] = [
   },
   {
     window: "timeline.sessions",
+    // The caller's page size.
     limit: 2,
     removed: ["truncated"],
     read: (n) => {
@@ -142,9 +152,26 @@ const CASES: readonly AgreementCase[] = [
       return { completeness: result.completeness, result };
     },
   },
-  { window: "report.sessions", limit: 200, coveredBy: "tests/storage/report-custom.test.ts" },
-  { window: "search.weightedReferences", limit: 2000, coveredBy: "tests/storage/weighted-path-knowledge.test.ts" },
-  { window: "knowledge.appliesTo.scan", limit: 2000, coveredBy: "tests/storage/applies-to-scan-window.test.ts" },
+  {
+    window: "report.sessions",
+    limit: registryLimit("report.sessions"),
+    coveredBy: "tests/storage/report-custom.test.ts",
+  },
+  {
+    window: "search.weightedReferences",
+    limit: registryLimit("search.weightedReferences"),
+    coveredBy: "tests/storage/weighted-path-knowledge.test.ts",
+  },
+  {
+    window: "search.weightedPaths",
+    limit: registryLimit("search.weightedPaths"),
+    coveredBy: "tests/storage/weighted-path-knowledge.test.ts",
+  },
+  {
+    window: "knowledge.appliesTo.scan",
+    limit: registryLimit("knowledge.appliesTo.scan"),
+    coveredBy: "tests/storage/applies-to-scan-window.test.ts",
+  },
 ];
 
 describe("completeness agrees with each window it reports", () => {

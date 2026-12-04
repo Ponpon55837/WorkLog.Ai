@@ -66,7 +66,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
     markerIn: 1,
     reason:
-      "Each read binds LIMIT + 1; the extra row sets `appliesToScanTruncated` and a partial `unresumable` completeness on recall, work_get_context, the relaxed work_search_knowledge and file history (#612).",
+      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget or a skipped entry above the write limits is `work_budget` on the same window.",
   },
   {
     id: "outstanding.relatedPending",
@@ -132,13 +132,23 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/search-repository.ts",
     constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
     limit: 2000,
-    also: [{ constant: "WEIGHTED_PATH_LIMIT", limit: 100 }],
     signal: "completeness",
     resumable: false,
     removedIn: 2,
     markerIn: 1,
     reason:
       "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped; one extra row is read and the cut is merged into the context's `completeness`.",
+  },
+  {
+    id: "search.weightedPaths",
+    file: "packages/storage/src/search-repository.ts",
+    constant: "WEIGHTED_PATH_LIMIT",
+    limit: 100,
+    signal: "completeness",
+    resumable: false,
+    removedIn: 2,
+    reason:
+      "Yes, it can miss a hit: only the 100 heaviest inferred paths are compared, so Knowledge that matches only a lighter path is dropped; the cut is merged into the context's `completeness`. work_get_context cannot reach it today (inference reads at most 5 Sessions with at most 20 changed files each), so it reports for direct callers and for any change to those limits.",
   },
   {
     id: "search.continuation",
@@ -303,6 +313,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a warning and `appliesToScanTruncated` on a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
+      "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a warning and a partial completeness on a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
   },
 ];

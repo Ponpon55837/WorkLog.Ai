@@ -1,3 +1,5 @@
+import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "@work-intelligence/storage";
+
 export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness";
 
 /**
@@ -9,7 +11,7 @@ export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness
 export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "page.versions": "Older Knowledge page versions: pass nextCursor as cursor.",
   "knowledge.appliesTo.scan":
-    "Only the newest 2,000 Knowledge with appliesTo (or what the match budget allowed) were compared with the paths. Narrow: pass more specific paths, or find Knowledge by title with work_search_knowledge.",
+    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out or an entry above the write limits was skipped; pass fewer, more specific paths, or search by title.",
   "candidates.overlap":
     "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
@@ -24,6 +26,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
   "search.weightedReferences":
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
+  "search.weightedPaths":
+    "Inferred Knowledge compared only the 100 heaviest inferred paths: as search.weightedReferences.",
   "outstanding.relatedPending":
     "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
   "report.sessions":
@@ -34,8 +38,16 @@ export function completenessResource(): string {
   return [
     "# Completeness windows",
     "",
-    "A partial completeness with unresumable { window, examined, limit } names the window that stopped the read. Per window: what was left unread, and what to do.",
+    "A partial completeness with unresumable { window, examined, limit } names the window that stopped the read, and reason says how (scan_window or work_budget). Per window: what was left unread, and what to do.",
     "",
     ...Object.entries(COMPLETENESS_WINDOW_ACTIONS).map(([window, action]) => `- ${window}: ${action}`),
+    "",
+    "## Agent review: unchecked",
+    "",
+    "work_request_agent_review's unchecked counts Knowledge whose staleness was not computed (never in omittedCount); its reason is built from these lines:",
+    "",
+    `- comparisonBudget: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`,
+    `- entriesOverWriteLimits: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.entriesOverWriteLimits}`,
+    `- ${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`,
   ].join("\n");
 }

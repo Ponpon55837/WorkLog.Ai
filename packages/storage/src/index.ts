@@ -1,4 +1,5 @@
-export { toAgentReport, toAgentReportContext } from "./report-agent-view.js";
+export { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "./agent-review-unchecked.js";
+export { toAgentReport, toAgentReportContext, toFullReport, toFullReportContext } from "./report-agent-view.js";
 export { AttentionPreferenceError } from "./attention-service.js";
 export { ReportPresentationError } from "./report-presentation-service.js";
 export { WorkIntelligenceStore, type WorkIntelligenceStoreOptions } from "./store.js";

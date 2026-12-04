@@ -6,7 +6,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { COMPLETENESS_RESOURCE_URI, COMPLETENESS_WINDOW_ACTIONS } from "../../apps/mcp/src/completeness-windows.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
-import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import {
+  AGENT_REVIEW_UNCHECKED_GUIDANCE,
+  LATEST_SCHEMA_VERSION,
+  WorkIntelligenceStore,
+} from "../../packages/storage/src/index.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 
 /** The completeness resource is read on demand; it stays small enough to read in one go. */
@@ -122,7 +126,7 @@ describe("MCP completeness contract", () => {
     }
   });
 
-  it("adds the ID rule to a not_found outcome, once at the dispatcher exit", async () => {
+  it("adds the ID rule to an ID miss, once at the dispatcher exit", async () => {
     const { client, store, root } = await connect();
     const saved = store.finalizeSession({
       projectRoot: root,
@@ -135,12 +139,78 @@ describe("MCP completeness contract", () => {
     if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
     const prefix = await call(client, "work_read", "work_get_session", { sessionId: saved.session.id.slice(0, 8) });
     const found = await call(client, "work_read", "work_get_session", { sessionId: saved.session.id });
+    const shortLink = await call(client, "work_write_overwrite", "work_link_sessions", {
+      sessionId: saved.session.id,
+      relatedSessionId: saved.session.id.slice(0, 8),
+      relation: "related",
+      linked: true,
+    });
 
     expect(JSON.parse(prefix.text)).toMatchObject({
       outcome: "not_found",
       idRule: "IDs match whole; a prefix or short form is not accepted.",
     });
     expect(JSON.parse(found.text)).not.toHaveProperty("idRule");
+    expect(JSON.parse(shortLink.text)).toMatchObject({
+      outcome: "invalid_link",
+      idRule: "IDs match whole; a prefix or short form is not accepted.",
+    });
+  });
+
+  it("leaves a completeness field inside stored event details untouched", async () => {
+    const { client, store, root } = await connect();
+    const details = { completeness: { state: "complete" }, other: 1 };
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "details",
+      title: "Synthetic details Session",
+      summary: "Fictional work with stored event details.",
+      changedFiles: [],
+      events: [{ type: "execution", summary: "Ran the fictional check", details }],
+      verification: { status: "passed" },
+    });
+    if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
+
+    const read = JSON.parse(
+      (await call(client, "work_read", "work_get_session", { sessionId: saved.session.id })).text,
+    );
+
+    expect(read.events.find((event: { summary: string }) => event.summary === "Ran the fictional check")).toMatchObject(
+      { details },
+    );
+  });
+
+  it("keeps sessionTruncation out of the MCP full report views (REST keeps it)", async () => {
+    const { client, store, root, projectId } = await connect();
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "report-source",
+      title: "Synthetic report Session",
+      summary: "Fictional work for a report.",
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
+    const request = store.createReportSynthesisRequest({ period: "week", projectId });
+    if (request.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+
+    const report = JSON.parse(
+      (await call(client, "work_read", "work_get_report", { projectId, period: "week", view: "full" })).text,
+    );
+    const context = JSON.parse(
+      (
+        await call(client, "work_write_idempotent", "work_get_report_context", {
+          requestId: request.request.id,
+          view: "full",
+        })
+      ).text,
+    );
+
+    expect(store.getReport({ projectId, period: "week" })).toHaveProperty("sessionTruncation");
+    expect(report).toMatchObject({ outcome: "report" });
+    expect(report).not.toHaveProperty("sessionTruncation");
+    expect(context).toMatchObject({ outcome: "report_context" });
+    expect(context.report).not.toHaveProperty("sessionTruncation");
   });
 
   it("lists every completeness window of the registry, and only registry windows, in a resource read on demand", async () => {
@@ -159,6 +229,8 @@ describe("MCP completeness contract", () => {
       expect(registered.has(window as never), window).toBe(true);
       expect(resource, window).toContain(`- ${window}: `);
     }
+    // The Agent review's unchecked guidance is the same text the request's reason is built from.
+    for (const line of Object.values(AGENT_REVIEW_UNCHECKED_GUIDANCE)) expect(resource).toContain(line);
     // Windows whose legacy flag this package replaced with completeness (the `flags` package updates their signal).
     for (const window of ["outstanding.relatedPending", "report.sessions"]) {
       expect(Object.keys(COMPLETENESS_WINDOW_ACTIONS), window).toContain(window);

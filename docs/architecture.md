@@ -85,7 +85,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 有些讀取只看「最新 N 筆」，再在 Node.js 裡過濾。這類固定視窗已逐一列在 `packages/storage/src/query/window-registry.ts`，下表由 `tests/storage/window-registry.test.ts` 與該登錄表逐列比對。後端重新設計（1.8.0，issue #659）以這張表追蹤每個視窗的停止訊號、是否能續讀，以及哪一個階段移除。階段 3 結束時，表中只留下附理由、刻意保留的項目。
 
-「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；目前沒有這樣的視窗，`search.weightedReferences` 多讀一筆，截斷時併入 context 的 `completeness`。
+「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；目前沒有這樣的視窗：推論路徑的 Knowledge 有三處截斷，都併入 context 的 `completeness`，分別是 `search.weightedPaths`（只比對權重最高的 100 條路徑）、`knowledge.appliesTo.scan`（最新 2,000 筆 appliesTo，比對預算用完或有超過寫入上限的 entry 被略過時為 `work_budget`）與 `search.weightedReferences`（多讀一筆）。`search.weightedPaths` 目前無法從 `work_get_context` 觸發：推論最多讀 5 個 Session、每個最多 20 個變更檔案。
 
 <!-- window-registry:start -->
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
@@ -101,7 +101,8 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
-| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 / 100 | completeness | 否 | 階段 2，階段 1 加標記 |
+| `search.weightedReferences` | `search-repository.ts` `WEIGHTED_REFERENCE_ROW_LIMIT` | 2,000 | completeness | 否 | 階段 2，階段 1 加標記 |
+| `search.weightedPaths` | `search-repository.ts` `WEIGHTED_PATH_LIMIT` | 100 | completeness | 否 | 階段 2 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
 | `graph.sessionsPerProject` | `graph-builder.ts` `graph Sessions per project` | 50 | 舊旗標 | 是 | 階段 2 |
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
