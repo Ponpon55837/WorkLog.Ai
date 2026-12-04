@@ -19,6 +19,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -474,25 +475,17 @@ describe("decision order", () => {
     expect([...keys].sort((left, right) => compareDecisions(right, left)).map((key) => key.id)).toEqual(sqlOrder);
   });
 
-  it.each([false, true])(
-    "finds the effective decision by one index search, without a sort (ANALYZE: %s)",
-    (analyze) => {
-      const f = setup();
-      if (analyze) f.db.exec("ANALYZE");
-      const plan = (
-        f.db
-          .prepare(
-            `EXPLAIN QUERY PLAN SELECT id FROM agent_review_request_items
-           WHERE id = ${effectiveDecisionIdSql("?", "?", "?")}`,
-          )
-          .all("p", "knowledge", "k") as Array<{ detail: string }>
-      ).map((row) => row.detail);
-      expect(
-        plan.some((detail) => /SEARCH e USING (COVERING )?INDEX idx_agent_review_items_effective/.test(detail)),
-      ).toBe(true);
-      expect(plan.join("\n")).not.toMatch(/TEMP B-TREE/);
-    },
-  );
+  it("finds the effective decision by one index search, without a sort, with and without statistics", () => {
+    const f = setup();
+    const call = {
+      sql: `SELECT id FROM agent_review_request_items WHERE id = ${effectiveDecisionIdSql("?", "?", "?")}`,
+      parameters: ["p", "knowledge", "k"],
+    };
+    inBothStatStates(f.db, (state) => {
+      const index = /^idx_agent_review_items_effective$/;
+      expectBoundedPlan(f.db, call, { index, columns: ["project_id"] }, state);
+    });
+  });
 });
 
 describe("decision sequence in export and import", () => {

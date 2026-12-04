@@ -6,6 +6,7 @@ import {
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { inBothStatStates } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PATHS,
@@ -56,25 +57,28 @@ describe("read budgets", () => {
     }
   });
 
-  it("runs no plan step that no index bounds unless it is allowed with a reason", () => {
+  it("runs no plan step that no index bounds unless it is allowed with a reason, with and without statistics", () => {
     const fixture = createReadBudgetFixture(SMALL_HISTORY);
     fixtures.push(fixture);
     const used = new Set<number>();
     const unexplained: string[] = [];
-    for (const path of READ_BUDGET_PATHS) {
-      const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
-      for (const read of totals.unbounded) {
-        for (const step of read.steps) {
-          const allowed = UNBOUNDED_PLAN_ALLOWANCES.findIndex(
-            (allowance) => allowance.step === step && allowance.sql.test(read.sql),
-          );
-          if (allowed === -1) unexplained.push(`${path.name}: ${step} in ${read.sql}`);
-          else used.add(allowed);
+    // The probe reads a statement's plan once per probe, so each state plans afresh.
+    inBothStatStates(fixture.store.databaseHandle, (state) => {
+      for (const path of READ_BUDGET_PATHS) {
+        const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
+        for (const read of totals.unbounded) {
+          for (const step of read.steps) {
+            const allowed = UNBOUNDED_PLAN_ALLOWANCES.findIndex(
+              (allowance) => allowance.step.test(step) && allowance.sql.test(read.sql),
+            );
+            if (allowed === -1) unexplained.push(`${path.name} (${state}): ${step} in ${read.sql}`);
+            else used.add(allowed);
+          }
         }
       }
-    }
+    });
     expect(unexplained).toEqual([]);
-    const unused = UNBOUNDED_PLAN_ALLOWANCES.filter((_, index) => !used.has(index)).map((entry) => entry.step);
+    const unused = UNBOUNDED_PLAN_ALLOWANCES.filter((_, index) => !used.has(index)).map((entry) => String(entry.step));
     expect(unused, "allowances no budget path uses").toEqual([]);
   });
 

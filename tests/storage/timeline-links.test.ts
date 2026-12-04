@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { capture, explain } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan, explain, inBothStatStates } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
@@ -217,18 +217,22 @@ describe("timeline link rows (review F3)", () => {
     expect(rowsAt(1_000)).toBeLessThanOrEqual(bound);
   });
 
-  it("reads one Session's link candidates through the relation-keyed indexes without a sort", () => {
+  it("reads one Session's link candidates through the relation-keyed indexes without a sort, with and without statistics", () => {
     const { f, ids, link } = sessions(20);
     for (const id of ids.slice(1)) link(id, ids[0]!);
-    f.db.exec("ANALYZE");
-    const calls = capture(f.db, /FROM session_links l/, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
-    expect(calls.length).toBeGreaterThan(0);
-    for (const call of calls) {
-      const detail = explain(f.db, call);
-      expect(detail).toMatch(/idx_session_links_from_walk/);
-      expect(detail).toMatch(/idx_session_links_to_walk/);
-      expect(detail).not.toMatch(/TEMP B-TREE/);
-    }
+    inBothStatStates(f.db, (state) => {
+      const calls = capture(f.db, /FROM session_links l/, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
+      expect(calls.length, state).toBeGreaterThan(0);
+      for (const call of calls) {
+        const facts = expectBoundedPlan(
+          f.db,
+          call,
+          { index: /^idx_session_links_from_walk$/, columns: ["session_id", "relation", "walk_seq"] },
+          state,
+        );
+        expect(facts.detail, state).toMatch(/idx_session_links_to_walk/);
+      }
+    });
   });
 });
 

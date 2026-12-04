@@ -8,6 +8,7 @@ import {
   type LinkCandidate,
 } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 // The one bounded candidate reader of a Session's links (review MF1-b; plan R2 and A2.3): one statement per endpoint,
@@ -249,22 +250,17 @@ describe("the candidate statements", () => {
     }
   });
 
-  it("search one live-link index range per (side, relation) and sort nothing, before and after ANALYZE", () => {
+  it("search one live-link index range per (side, relation) and sort nothing, with and without statistics", () => {
     const f = seeded(Array<Kind>(200).fill("live"));
-    for (const analyzed of [false, true]) {
-      if (analyzed) f.db.exec("ANALYZE");
+    inBothStatStates(f.db, (state) => {
       for (const read of reads) {
-        const plan = (
-          f.db.prepare(`EXPLAIN QUERY PLAN ${LINK_READS[read]}`).all(...linkReadParameters(read, f.hub, 0)) as Array<{
-            detail: string;
-          }>
-        ).map((step) => step.detail);
-        const searches = plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk /.test(step));
-        expect(searches, `${read}: ${plan.join("; ")}`).toHaveLength(RANGES[read].length);
-        for (const step of searches) expect(step).toMatch(/\(\w+=\? AND relation=\? AND walk_seq>\?\)/);
-        expect(plan.join("; "), read).not.toMatch(/TEMP B-TREE/);
+        const call = { sql: LINK_READS[read], parameters: linkReadParameters(read, f.hub, 0) };
+        const facts = expectBoundedPlan(f.db, call, undefined, `${read}, ${state}`);
+        const searches = facts.ranges.filter((range) => /^idx_session_links_(from|to)_walk$/.test(range.index));
+        expect(searches, `${read}, ${state}: ${facts.detail}`).toHaveLength(RANGES[read].length);
+        for (const range of searches) expect(range.columns.slice(1)).toEqual(["relation", "walk_seq"]);
       }
-    }
+    });
   });
 });
 

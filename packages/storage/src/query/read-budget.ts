@@ -98,11 +98,29 @@ export function budgetViolation(
  *
  * @internal test-only
  */
-export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegExp; reason: string }> = [
+export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegExp; reason: string }> = [
   {
-    step: "USE TEMP B-TREE FOR ORDER BY",
+    step: /^USE TEMP B-TREE FOR ORDER BY$/,
     sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
+  },
+  // The entries below show only after ANALYZE (tests/helpers/query-plan.ts, inBothStatStates).
+  {
+    step: /^SCAN p( LEFT-JOIN)?$/,
+    sql: /JOIN projects p ON p\.id ?= ?\w+\.project_id/,
+    reason:
+      "After ANALYZE of a database with few projects the planner scans the projects table instead of seeking its key. Bounded by the number of registered projects, not by history.",
+  },
+  {
+    step: /^SCAN s$/,
+    sql: /FROM report_summaries s (LEFT )?JOIN .* WHERE s\.id ?= ?\?/,
+    reason:
+      "After ANALYZE of a database with one report the planner scans report_summaries (one row) instead of seeking its key; more reports make the statistics choose the seek. Statistics taken at one report stay until the next maintenance ANALYZE: a follow-up to pin the seek (#659).",
+  },
+  {
+    step: /^SCAN r$/,
+    sql: /FROM report_summaries s JOIN report_synthesis_requests r ON r\.id = s\.request_id/,
+    reason: "Same one-report statistics as SCAN s above, on its synthesis request (one row).",
   },
 ];

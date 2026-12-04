@@ -17,6 +17,7 @@ import {
   cursorLength,
   type CursorValueKind,
 } from "../../packages/core/src/keyset-cursor.js";
+import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 
 interface Row {
   id: string;
@@ -198,7 +199,7 @@ describe("keyset helper", () => {
     expect(second.whereSql).toContain("completed_at < ?");
   });
 
-  it("emits the row-value form and a plan without a temp b-tree for uniform directions", () => {
+  it("emits the row-value form and a plan that seeks the cursor without a sort, with and without statistics, for uniform directions", () => {
     const db = setup(500);
     const spec = makeSpec();
     const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
@@ -207,11 +208,11 @@ describe("keyset helper", () => {
     if ("outcome" in plan) throw new Error("unexpected refusal");
     expect(plan.whereSql).toBe("AND (completed_at, seq) < (?, ?)");
     const { sql, parameters } = build(plan);
-    const details = (
-      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters, plan.fetchLimit) as { detail: string }[]
-    ).map((row) => row.detail);
-    expect(details.join("\n")).toMatch(/SEARCH sessions USING (COVERING )?INDEX idx_sessions_project_completed/);
-    expect(details.join("\n")).not.toContain("TEMP B-TREE");
+    const call = { sql, parameters: [...parameters, plan.fetchLimit] };
+    inBothStatStates(db, (state) => {
+      const index = /^idx_sessions_project_completed/;
+      expectBoundedPlan(db, call, { index, columns: ["project_id", "completed_at", "seq"] }, state);
+    });
   });
 
   it("refuses cursors that do not belong to the request", () => {

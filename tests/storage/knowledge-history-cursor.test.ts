@@ -2,7 +2,7 @@ import type { Completeness } from "../../packages/core/src/index.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { describe, expect, it } from "vitest";
 import { copyRows, fixture, seedKnowledge } from "../helpers/repro-fixture.js";
-import { capture, explain } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 
 const ID = "rk-0";
 
@@ -136,23 +136,23 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     });
   });
 
-  it("reads each page through its keyset index without sorting, after ANALYZE", () => {
+  it("reads each page through its keyset index without sorting, with and without statistics", () => {
     const { f, root } = seeded(600, 600, { sequenced: true });
-    f.db.exec("ANALYZE");
     const opening = first(f, root, 50);
     const historyCursor = nextOf(opening.history.completeness);
     const feedbackCursor = nextOf(opening.feedback.completeness);
-    const calls = capture(f.db, /FROM knowledge_(audit|feedback) [af]\b/, () => {
-      first(f, root, 50);
-      f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
-      f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
+    inBothStatStates(f.db, (state) => {
+      const calls = capture(f.db, /FROM knowledge_(audit|feedback) [af]\b/, () => {
+        first(f, root, 50);
+        f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
+        f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
+      });
+      // The first read pages both lists; the feedback cursor is tried against the audit list before its own.
+      expect(calls, state).toHaveLength(5);
+      for (const call of calls) {
+        const index = /^idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)$/;
+        expectBoundedPlan(f.db, call, { index, columns: ["knowledge_id"] }, state);
+      }
     });
-    // The first read pages both lists; the feedback cursor is tried against the audit list before its own.
-    expect(calls).toHaveLength(5);
-    for (const call of calls) {
-      const detail = explain(f.db, call);
-      expect(detail, call.sql).toMatch(/idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)/);
-      expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
-    }
   });
 });
