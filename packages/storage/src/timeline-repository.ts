@@ -23,7 +23,7 @@ import {
   resumeCursor,
   type KeyColumnSql,
   type KeyRange,
-  type KeysetFilter,
+  type KeysetQuery,
   type KeysetRefusal,
   type KeysetScope,
   type KeysetSpec,
@@ -129,9 +129,9 @@ const SOURCES = ["s", "r", "f", "c"] as const;
 function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
   const { at, walk } = SOURCE_KEY[source];
   return [
-    { sql: at, direction: "desc" },
-    { constant: SOURCE_RANK[source], direction: "desc" },
-    { sql: walk, direction: "desc" },
+    { sql: at, direction: "desc", kind: "timestamp" },
+    { constant: SOURCE_RANK[source], direction: "desc", kind: "integer" },
+    { sql: walk, direction: "desc", kind: "integer" },
   ];
 }
 
@@ -242,15 +242,15 @@ export class TimelineRepository {
 
   private page(options: TimelineOptions): TimelineRows | KeysetRefusal {
     const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
-    const filter: KeysetFilter = {
-      projectId: options.scope,
-      from: options.range.from,
-      to: options.range.to,
-      timeZone: options.range.timeZone,
+    // The cursor belongs to the range's instants: a page after the first reads the zone only through them (the day
+    // buckets of the totals are on the first page).
+    const query: KeysetQuery = {
+      filter: { projectId: options.scope },
+      range: { from: options.range.start, before: options.range.end },
     };
     let from: readonly CursorValue[] | undefined;
     if (options.cursor !== undefined) {
-      const values = readKeysetCursor(TIMELINE_STREAM, options.cursor, filter, scope);
+      const values = readKeysetCursor(TIMELINE_STREAM, options.cursor, query, scope);
       if ("outcome" in values) return values;
       from = values;
     }
@@ -277,7 +277,7 @@ export class TimelineRepository {
     if (from !== undefined && from[1] === SOURCE_RANK.s) {
       const anchor = this.anchorAt(from[2] as number, from[0] as string, options);
       if (anchor && !linksOf(anchor, from[3] as number))
-        return this.finish(rows, options, from, filter, scope, last!, cut!);
+        return this.finish(rows, options, from, query, scope, last!, cut!);
     }
 
     const streamFrom = from?.slice(0, 3);
@@ -300,14 +300,14 @@ export class TimelineRepository {
       last = positionOf(row);
       if (row.source === "s" && !linksOf({ id: row.key, at: row.at, walk_seq: row.walk_seq }, 0)) break;
     }
-    return this.finish(rows, options, from, filter, scope, last, cut);
+    return this.finish(rows, options, from, query, scope, last, cut);
   }
 
   private finish(
     rows: readonly PageRow[],
     options: TimelineOptions,
     from: readonly CursorValue[] | undefined,
-    filter: KeysetFilter,
+    query: KeysetQuery,
     scope: KeysetScope,
     last: Position | undefined,
     cut: PartialReason | undefined,
@@ -316,7 +316,7 @@ export class TimelineRepository {
     const completeness: Completeness =
       cut === undefined || last === undefined
         ? COMPLETE
-        : { state: "partial", reason: cut, nextCursor: resumeCursor(TIMELINE_STREAM, last, from, filter, scope) };
+        : { state: "partial", reason: cut, nextCursor: resumeCursor(TIMELINE_STREAM, last, from, query, scope) };
     return {
       sessions: stream.filter((row) => row.source === "s").map(toSession),
       knowledgeEvents: stream.filter((row) => row.source !== "s").map(toEvent),

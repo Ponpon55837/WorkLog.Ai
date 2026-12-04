@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineResult } from "../../packages/core/src/index.js";
+import { cursorForRow, planKeyset, readDatabaseId, type KeysetSpec } from "../../packages/storage/src/query/keyset.js";
+import {
+  KNOWLEDGE_BY_WALK,
+  SESSION_LINKS_BY_WALK,
+  type WalkKeyRow,
+} from "../../packages/storage/src/query/keyset-specs.js";
 import { capture, explain, type Captured } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -197,6 +203,89 @@ describe("a range and a cursor on one key column are one bound", () => {
         label,
       ).toHaveLength(source === "s" ? 1 : 0);
       expect(explain(f.db, call), label).not.toMatch(/TEMP B-TREE/);
+    }
+  });
+});
+
+describe("a walk list's one-column cursor condition plans as the one-value row it replaced", () => {
+  /** The condition as written before the range and cursor became one bound: a one-value row, `(c) < (?)`. */
+  function rowValueForm(sql: string): string {
+    const former = sql.replace(/AND (\w+\.walk_seq) ([<>]) \?/, "AND ($1) $2 (?)");
+    expect(former, sql).not.toBe(sql);
+    return former;
+  }
+
+  /** A walk list read straight from its spec, for the walk specs no product statement reads through `planKeyset`. */
+  function specCall(
+    f: Fixture,
+    spec: KeysetSpec<WalkKeyRow>,
+    from: string,
+    partition: string,
+    partitionValue: string,
+  ): Captured {
+    const scope = { databaseId: readDatabaseId(f.db) };
+    const middle = f.db
+      .prepare(`SELECT walk_seq FROM ${from} ORDER BY walk_seq LIMIT 1 OFFSET 10`)
+      .get() as unknown as WalkKeyRow;
+    const query = { filter: {} };
+    const plan = planKeyset(spec, { cursor: cursorForRow(spec, middle, query, scope), ...query }, scope);
+    if ("outcome" in plan) throw new Error("Expected a plan.");
+    const alias = spec.columns[0].sql.split(".")[0]!;
+    return {
+      sql: `SELECT ${alias}.id FROM ${from} ${alias} WHERE ${partition} = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      parameters: [partitionValue, ...plan.whereParameters, plan.fetchLimit],
+    };
+  }
+
+  it("keeps the plan of each of the four walk lists, under store statistics and after ANALYZE", () => {
+    const { f, owners } = seeded();
+    const [east, west] = owners as [{ id: string; root: string }, { id: string; root: string }];
+    const sessions: string[] = [];
+    for (let index = 0; index < 24; index += 1)
+      sessions.push(
+        f.finalize(index % 2 === 0 ? east : west, `items-${index}`, {
+          completedAt: new Date(START + (ROWS + index) * HOUR).toISOString(),
+          files: ["src/a.ts"],
+          nextSteps: [`Step ${index}`, `Step ${index} again`],
+        }),
+      );
+    const hub = sessions[0]!;
+    for (const other of sessions.filter((_, index) => index % 2 === 0).slice(1))
+      expect(
+        f.store.linkSessions({ sessionId: hub, relatedSessionId: other, relation: "related", linked: true }).outcome,
+      ).toBe("session_link_updated");
+
+    const calls = (): Array<[string, Captured]> => {
+      const out: Array<[string, Captured]> = [];
+      const walk = f.store.walkSessionIds({ trackedOnly: true }, { limit: 5 });
+      if (walk.outcome !== "session_ids") throw new Error("Expected Session IDs.");
+      for (const call of capture(f.db, /FROM sessions s\b/, () =>
+        f.store.walkSessionIds({ trackedOnly: true }, { cursor: nextOf(walk.completeness), limit: 5 }),
+      ))
+        out.push(["SESSIONS_BY_WALK", call]);
+      for (const scope of [{}, { projectId: east.id }]) {
+        const ids = f.store.listOutstandingItemIds({ ...scope, limit: 5 });
+        if (ids.outcome !== "outstanding_item_ids") throw new Error("Expected item IDs.");
+        for (const call of capture(f.db, /FROM outstanding_items i\b/, () =>
+          f.store.listOutstandingItemIds({ ...scope, cursor: nextOf(ids.completeness), limit: 5 }),
+        ))
+          out.push([`OUTSTANDING_BY_WALK ${JSON.stringify(scope)}`, call]);
+      }
+      out.push(["KNOWLEDGE_BY_WALK", specCall(f, KNOWLEDGE_BY_WALK, "knowledge", "k.project_id", east.id)]);
+      out.push(["SESSION_LINKS_BY_WALK", specCall(f, SESSION_LINKS_BY_WALK, "session_links", "l.session_id", hub)]);
+      return out;
+    };
+
+    for (const stats of ["store", "analyze"]) {
+      if (stats === "analyze") f.db.exec("ANALYZE");
+      const read = calls();
+      expect(new Set(read.map(([name]) => name.split(" ")[0])).size, stats).toBe(4);
+      for (const [name, call] of read) {
+        const label = `${stats} ${name}:\n${call.sql}`;
+        expect(explain(f.db, { sql: rowValueForm(call.sql), parameters: call.parameters }), label).toBe(
+          explain(f.db, call),
+        );
+      }
     }
   });
 });
