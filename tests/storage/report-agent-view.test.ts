@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { toAgentReport, toAgentReportContext } from "../../packages/storage/src/report-agent-view.js";
+import {
+  toAgentReport,
+  toAgentReportContext,
+  toFullReport,
+  toFullReportContext,
+} from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Storage tests run with TZ=UTC.
@@ -173,5 +178,24 @@ describe("Agent report projection", () => {
     expect(single.sessions).toHaveLength(12);
     expect(single.coverage.sessionPageInfo.hasNext).toBe(false);
     expect(single.report).toMatchObject({ totals: { sessions: 12 } });
+  });
+
+  it("keeps the full views whole except sessionTruncation, and passes other outcomes through", () => {
+    const store = setup(2);
+    const report = store.getReport({ period: "week", date: "2030-01-10" });
+    if (report.outcome !== "report") throw new Error("Expected a report");
+    const request = store.createReportSynthesisRequest({ period: "week", date: "2030-01-10" });
+    if (request.outcome !== "report_synthesis_request") throw new Error("Expected a request");
+    const context = store.getReportSynthesisContext({ requestId: request.request.id });
+    if (context.outcome !== "report_context") throw new Error("Expected a context");
+    const missing = store.getReport({ period: "week", date: "2030-01-10", projectId: "missing-project" });
+    const notFound = store.getReportSynthesisContext({ requestId: "missing-request" });
+
+    const { sessionTruncation: _report, ...reportRest } = report;
+    const { sessionTruncation: _context, ...contextReport } = context.report;
+    expect(toFullReport(report)).toEqual(reportRest);
+    expect(toFullReportContext(context)).toEqual({ ...context, report: contextReport });
+    expect(toFullReport(missing)).toBe(missing);
+    expect(toFullReportContext(notFound)).toBe(notFound);
   });
 });
