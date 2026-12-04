@@ -25,7 +25,13 @@ import {
   type KeysetScope,
   type KeysetSpec,
 } from "./query/keyset.js";
-import { linkCandidates, readBounded, type LinkCandidate, type ReadMeter } from "./query/link-candidates.js";
+import {
+  anchoredLinkCandidates,
+  readBounded,
+  type AnchoredLinkCandidate,
+  type AnchoredLinks,
+  type ReadMeter,
+} from "./query/link-candidates.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -212,8 +218,10 @@ export class TimelineRepository {
    * One page of the merged stream of Sessions, Knowledge events and link rows in the range, newest first, in one read
    * transaction. Every source of every project is walked through its own index and merged lazily. A live link between
    * two Sessions of the stream is a row directly after its older end, read from that Session's link ranges when the
-   * merge emits it (`linkRows`). So a page reads its rows, one look-ahead row and one head row per source and project,
-   * and at most `limit` link candidates (plus one look-ahead row per Session): it never reads the range or a degree.
+   * merge emits it (`linkRows`). The links of all the page's Sessions come from one anchored read (four statements,
+   * however many Sessions), pulled as the page consumes them. So a page reads its rows, one look-ahead row and one head
+   * row per source and project, and at most `limit` link candidates, one look-ahead candidate and one head per link
+   * range: it never reads the range or a degree.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
     return runReadTransaction(this.db, () => this.page(options));
@@ -240,9 +248,16 @@ export class TimelineRepository {
     let last: Position | undefined;
     let cut: PartialReason | undefined;
 
-    /** Reads the link rows of `anchor` after `after`; false when the page ends inside them. */
-    const linksOf = (anchor: Anchor, after: number): boolean => {
-      const read = this.linkRows(anchor, after, options, limit - rows.length, meter);
+    const opened: AnchoredLinks[] = [];
+    /** The links of `ids` after `after`: as many as the meter can still decide, and one more to tell the end. */
+    const candidatesOf = (ids: readonly string[], after: number): AnchoredLinks => {
+      const links = anchoredLinkCandidates(this.db, ids, after, meter.remaining + 1);
+      opened.push(links);
+      return links;
+    };
+    /** Reads the link rows of `anchor`, the anchor `ordinal` of `candidates`; false when the page ends inside them. */
+    const linksOf = (anchor: Anchor, ordinal: number, candidates: AnchoredLinks): boolean => {
+      const read = this.linkRows(anchor, ordinal, candidates, options, limit - rows.length, meter);
       rows.push(...read.items.map((link): PageRow => ({ type: "link", link })));
       if (read.last !== undefined)
         last = { at: anchor.at, source_rank: SOURCE_RANK.s, walk_seq: anchor.walk_seq, sub: read.last };
@@ -251,32 +266,47 @@ export class TimelineRepository {
       return false;
     };
 
-    // A cursor at a Session (or inside its link rows) first finishes that Session's link rows, if it is still a
-    // Session of the stream at the same place; otherwise its links are no rows of the stream any more.
-    if (from !== undefined && from[1] === SOURCE_RANK.s) {
-      const anchor = this.anchorAt(from[2] as number, from[0] as string, options);
-      if (anchor && !linksOf(anchor, from[3] as number))
-        return this.finish(rows, options, from, filter, scope, last!, cut!);
-    }
-
-    const streamFrom = from === undefined ? [] : from.slice(0, 3);
-    const fetch = limit - rows.length + 1;
-    const partitions = SOURCES.flatMap((source) =>
-      options.projectIds.map((projectId) => {
-        const parameters: SQLInputValue[] = [projectId, options.range.start, options.range.end, ...streamFrom, fetch];
-        return this.db.prepare(sourceSql(source, from !== undefined)).iterate(...parameters) as Iterator<StreamRow>;
-      }),
-    );
-    for (const row of mergeInKeyOrder(partitions, compareStream, fetch)) {
-      if (rows.length >= limit) {
-        cut = "page_limit";
-        break;
+    try {
+      // A cursor at a Session (or inside its link rows) first finishes that Session's link rows, if it is still a
+      // Session of the stream at the same place; otherwise its links are no rows of the stream any more.
+      if (from !== undefined && from[1] === SOURCE_RANK.s) {
+        const anchor = this.anchorAt(from[2] as number, from[0] as string, options);
+        if (anchor && !linksOf(anchor, 0, candidatesOf([anchor.id], from[3] as number)))
+          return this.finish(rows, options, from, filter, scope, last!, cut!);
       }
-      rows.push({ type: "stream", row });
-      last = positionOf(row);
-      if (row.source === "s" && !linksOf({ id: row.key, at: row.at, walk_seq: row.walk_seq }, 0)) break;
+
+      const streamFrom = from === undefined ? [] : from.slice(0, 3);
+      const fetch = limit - rows.length + 1;
+      const partitions = SOURCES.flatMap((source) =>
+        options.projectIds.map((projectId) => {
+          const parameters: SQLInputValue[] = [projectId, options.range.start, options.range.end, ...streamFrom, fetch];
+          return this.db.prepare(sourceSql(source, from !== undefined)).iterate(...parameters) as Iterator<StreamRow>;
+        }),
+      );
+      const stream = mergeInKeyOrder(partitions, compareStream, fetch);
+      // The Sessions the page can list: the last of `fetch` rows only tells that a row follows, so it is never listed.
+      // Each Session pushed below is the next place of this list, so `ordinal` must follow the same filter.
+      const anchors = stream.slice(0, fetch - 1).filter((row) => row.source === "s");
+      const candidates = candidatesOf(
+        anchors.map((row) => row.key),
+        0,
+      );
+      let ordinal = 0;
+      for (const row of stream) {
+        if (rows.length >= limit) {
+          cut = "page_limit";
+          break;
+        }
+        rows.push({ type: "stream", row });
+        last = positionOf(row);
+        if (row.source !== "s") continue;
+        if (!linksOf({ id: row.key, at: row.at, walk_seq: row.walk_seq }, ordinal, candidates)) break;
+        ordinal += 1;
+      }
+      return this.finish(rows, options, from, filter, scope, last, cut);
+    } finally {
+      for (const links of opened) links.close();
     }
-    return this.finish(rows, options, from, filter, scope, last, cut);
   }
 
   private finish(
@@ -321,26 +351,34 @@ export class TimelineRepository {
    * ranges are read (`all`): a `continues` link usually points from the newer Session to the older, but nothing keeps
    * a link from the other way round. Every candidate decided costs one from the page's meter. `last` is the `walk_seq`
    * of the last candidate decided; `ended` when no candidate is left after it. With no room left on the page, one
-   * look-ahead row tells whether any candidate is left.
+   * look-ahead row tells whether any candidate is left. The candidates are this anchor's rows of the page's anchored
+   * read, place `ordinal`: a row of a later place is the end of this anchor's.
    */
   private linkRows(
     anchor: Anchor,
-    after: number,
+    ordinal: number,
+    candidates: AnchoredLinks,
     options: TimelineOptions,
     room: number,
     meter: ReadMeter,
   ): { items: TimelineLink[]; last?: number; ended: boolean } {
-    const stream = linkCandidates(this.db, "all", anchor.id, after);
-    if (room <= 0) {
-      try {
-        return { items: [], ended: stream.next().done === true };
-      } finally {
-        stream.return?.();
-      }
-    }
+    const mine = (): AnchoredLinkCandidate | undefined => {
+      const row = candidates.peek();
+      return row !== undefined && row.anchor === ordinal ? row : undefined;
+    };
+    if (room <= 0) return { items: [], ended: mine() === undefined };
+    // No `return`: `readBounded` closing this view must not close the page's read.
+    const stream: Iterator<AnchoredLinkCandidate> = {
+      next: () => {
+        const row = mine();
+        if (row === undefined) return { done: true, value: undefined };
+        candidates.take();
+        return { done: false, value: row };
+      },
+    };
     const projects = new Set(options.projectIds);
     const { start, end } = options.range;
-    const accept = (candidate: LinkCandidate): TimelineLink | undefined => {
+    const accept = (candidate: AnchoredLinkCandidate): TimelineLink | undefined => {
       if (candidate.other_id === null || candidate.voided_at !== null || candidate.completed_at === null)
         return undefined;
       if (candidate.project_id === null || !projects.has(candidate.project_id)) return undefined;
