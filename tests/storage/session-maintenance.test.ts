@@ -577,7 +577,9 @@ describe("Session start and update times", () => {
     store.close();
 
     const database = new DatabaseSync(databasePath);
-    // Migration 55's triggers name both columns; it is applied again after version 6.
+    // Migration 57's stored-time triggers and migration 55's stamp guard name both columns; both are applied again
+    // after version 6.
+    undoSchemaMigration(database, 57);
     undoSchemaMigration(database, 55);
     database.exec(`
       ALTER TABLE sessions DROP COLUMN started_at;

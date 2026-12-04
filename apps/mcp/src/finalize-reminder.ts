@@ -4,6 +4,7 @@ import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readInstant } from "@work-intelligence/core";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
 
@@ -237,14 +238,12 @@ export function summarizeTranscript(text: string, scope?: TranscriptPathScope): 
     } catch {
       continue;
     }
-    if (
-      segmentStartedAt === undefined &&
-      isHumanMessage(entry) &&
-      typeof entry.timestamp === "string" &&
-      !Number.isNaN(Date.parse(entry.timestamp))
-    ) {
-      segmentStartedAt = new Date(entry.timestamp).toISOString();
-    }
+    // Only a time the server stores is stated as the start: a transcript time outside UTC years 0000–9999 is none.
+    const read =
+      segmentStartedAt === undefined && isHumanMessage(entry) && typeof entry.timestamp === "string"
+        ? readInstant(entry.timestamp)
+        : undefined;
+    if (read?.kind === "instant") segmentStartedAt = read.value;
     if (entry.type === "user" && Array.isArray(entry.message?.content)) {
       for (const item of entry.message.content as unknown[]) {
         const result = item as { type?: string; tool_use_id?: unknown; content?: unknown; is_error?: unknown };

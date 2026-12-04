@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { parseInstant } from "@work-intelligence/core";
 import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
-import { getAppliedSchemaVersions, unreadableKeyInstants, type UnreadableKeyInstant } from "./schema-migrations.js";
+import { storedTimeFindingsBeforeUpgrade, storedTimesPending } from "./schema-migrations.js";
+import type { StoredTimeFinding } from "@work-intelligence/core";
+import { storedReading } from "./stored-times.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 export type DatabaseMaintenanceErrorCode =
@@ -17,8 +18,8 @@ export type DatabaseMaintenanceErrorCode =
   | "DATABASE_INTEGRITY_FAILED"
   | "DATABASE_BACKUP_FAILED"
   | "DATABASE_MAINTENANCE_FAILED"
-  | "KEY_TIME_NOT_UNREADABLE"
-  | "KEY_TIME_INVALID";
+  | "TIME_READING_NOT_LISTED"
+  | "TIME_READING_INVALID";
 
 export class DatabaseMaintenanceError extends Error {
   public constructor(
@@ -41,21 +42,19 @@ export interface DatabaseMaintenanceResult {
   indexedPaths: number;
 }
 
-/** One value `repairKeyInstants` sets: a row the upgrade named, and the time to store in its place. */
-export interface KeyInstantRepair {
-  table: string;
-  id: string;
-  column: string;
-  value: string;
+/** One reading the owner gives: every stored value `read` (in any listed column) stands for the instant `as`. */
+export interface StoredTimeReadingInput {
+  read: string;
+  as: string;
 }
 
-export interface KeyInstantRepairResult {
-  /** The value stored, `parseInstant` of the given time; absent when nothing was set. */
-  stored?: string;
-  /** The pre-repair backup; absent when nothing was set. */
-  backupFileName?: string;
-  /** The key times the upgrade would still stop on, after the repair. */
-  remaining: UnreadableKeyInstant[];
+export interface StoredTimeRepairResult {
+  /** True when the upgrade ran with the readings and completed. */
+  upgraded: boolean;
+  /** Values rewritten per column by the upgrade (its report); absent when it did not run. */
+  rewritten?: Readonly<Record<string, number>>;
+  /** What the upgrade would still stop on: everything when no reading was given, else what the readings leave. */
+  remaining: StoredTimeFinding[];
 }
 
 function tableExists(database: DatabaseSync, table: string): boolean {
@@ -215,17 +214,20 @@ export function maintainDatabase(options: {
 }
 
 /**
- * Lists, and with `repair` sets, the key times migration 55 stops on (texts no product writer produced). It works on the
- * database as it is, without upgrading it: a database whose upgrade stopped is still at schema 54. Only a named row can
- * be set, only to a time `parseInstant` reads, and a backup is written before the change. On a database that already
- * ran migration 55 there is nothing to repair: its triggers refuse such a value.
+ * Lists, and with readings completes, an upgrade that stopped on stored times (migration 57's preflight). Without
+ * readings it lists each (column, value) with its class and count and changes nothing. With readings it runs the same
+ * upgrade, with each reading added to the parser: a reading is keyed on the text alone, so every column holding the
+ * text gets the same instant and a copy stays equal to its source. It refuses, changing nothing, a reading whose text
+ * the upgrade does not list, a reading whose time is not an instant inside UTC years 0000–9999, and readings that leave
+ * any value unread. The upgrade writes its own pre-migration backup. On a database that already ran migration 57 there
+ * is nothing to repair: its triggers refuse such a value.
  */
-export function repairKeyInstants(options: {
+export function repairStoredTimes(options: {
   databasePath: string;
-  repair?: KeyInstantRepair;
+  readings?: readonly StoredTimeReadingInput[];
   backup?: BackupRetentionOptions;
-}): KeyInstantRepairResult {
-  const { databasePath, repair } = options;
+}): StoredTimeRepairResult {
+  const { databasePath, readings = [] } = options;
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
@@ -235,29 +237,39 @@ export function repairKeyInstants(options: {
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
       throw new DatabaseMaintenanceError("DATABASE_INVALID", "指定檔案不是 Work Intelligence 資料庫；沒有變更檔案。");
     }
-    if (getAppliedSchemaVersions(database).includes(55)) return { remaining: [] };
-    const unreadable = unreadableKeyInstants(database);
-    if (!repair) return { remaining: unreadable };
-    const named = unreadable.find(
-      (row) => row.table === repair.table && row.id === repair.id && row.column === repair.column,
+    if (!storedTimesPending(database)) return { upgraded: false, remaining: [] };
+    const listed = storedTimeFindingsBeforeUpgrade(database);
+    if (readings.length === 0) return { upgraded: false, remaining: listed };
+    const listedTexts = new Set(
+      listed.flatMap((finding) => (typeof finding.value === "string" ? [finding.value] : [])),
     );
-    if (!named) {
-      throw new DatabaseMaintenanceError(
-        "KEY_TIME_NOT_UNREADABLE",
-        `${repair.table} ${repair.id} ${repair.column} 不是升級無法讀取的時間；沒有變更檔案。`,
-      );
+    const given = new Map<string, string>();
+    for (const reading of readings) {
+      if (!listedTexts.has(reading.read)) {
+        throw new DatabaseMaintenanceError(
+          "TIME_READING_NOT_LISTED",
+          `${JSON.stringify(reading.read)} 不在升級停下時列出的文字中；沒有變更檔案。`,
+        );
+      }
+      const stored = storedReading(reading.as);
+      if (stored === undefined) {
+        throw new DatabaseMaintenanceError(
+          "TIME_READING_INVALID",
+          `${reading.as} 不是 UTC 西元 0000–9999 年內、帶時差的 ISO 8601 時間（例如 2026-01-31T09:30:00+08:00）；沒有變更檔案。`,
+        );
+      }
+      given.set(reading.read, stored);
     }
-    const stored = parseInstant(repair.value);
-    if (stored === undefined) {
-      throw new DatabaseMaintenanceError(
-        "KEY_TIME_INVALID",
-        `${repair.value} 不是帶 UTC 時差的 ISO 8601 時間（例如 2026-01-31T09:30:00+08:00）；沒有變更檔案。`,
-      );
-    }
-    const backupFileName = backupDatabaseBeforeMaintenance(database, databasePath, options.backup).created.fileName;
-    // The table and column are those of the named row (migration 55's frozen list), never the caller's text.
-    database.prepare(`UPDATE ${named.table} SET ${named.column} = ? WHERE id = ?`).run(stored, named.id);
-    return { stored, backupFileName, remaining: unreadableKeyInstants(database) };
+    const remaining = storedTimeFindingsBeforeUpgrade(database, given);
+    if (remaining.length > 0) return { upgraded: false, remaining };
+    initializeWorkIntelligenceDatabase(database, databasePath, options.backup, { instantReadings: given });
+    const row = database.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as
+      { report: string | null } | undefined;
+    return {
+      upgraded: true,
+      rewritten: row?.report ? (JSON.parse(row.report) as Record<string, number>) : {},
+      remaining: [],
+    };
   } finally {
     database.close();
   }

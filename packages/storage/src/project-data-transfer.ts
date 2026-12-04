@@ -3,10 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
-  PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
-  parseInstant,
+  readStoredTime,
   serializeReportCalendar,
+  TIME_COLUMNS,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -2009,23 +2009,24 @@ function fillStateChangedAt(
 
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 /**
- * Rewrites the key times of the bundle's rows to their `parseInstant` value (the instant written one way, the value the
- * write boundary and the upgrade store), so stored keys compare as text, newer-wins and "content differs" compare
- * instants, and importing the same old file again changes nothing. Returns how many values it rewrote. The row checker
- * has already refused a value `parseInstant` cannot read.
+ * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`) to their stored value: the instant's one spelling, or
+ * by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
+ * file and the upgraded database of its source hold equal values, stored keys compare as text, newer-wins and
+ * "content differs" compare instants, and importing the same old file again changes nothing. Runs before the plan.
+ * Returns how many values it rewrote. The row checker has already refused a value with no stored value.
  */
-function canonicalizeKeyInstants(tables: ProjectDataExport["tables"]): number {
+function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
   let rewritten = 0;
-  for (const [table, columns] of Object.entries(PROJECT_DATA_KEY_INSTANT_COLUMNS) as Array<
-    [ProjectDataTable, readonly string[]]
-  >) {
+  for (const table of PROJECT_DATA_TABLES) {
+    const columns = Object.entries(TIME_COLUMNS[table] ?? {});
+    if (columns.length === 0) continue;
     for (const row of tables[table]) {
-      for (const column of columns) {
+      for (const [column, entry] of columns) {
         const value = row[column];
         if (typeof value !== "string") continue;
-        const canonical = parseInstant(value);
-        if (canonical === undefined || canonical === value) continue;
-        row[column] = canonical;
+        const read = readStoredTime(entry, value);
+        if (read.kind !== "stored" || read.value === value) continue;
+        row[column] = read.value;
         rewritten += 1;
       }
     }
@@ -2335,7 +2336,7 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
-  const instantsRewritten = canonicalizeKeyInstants(selectedBundle.tables);
+  const instantsRewritten = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>

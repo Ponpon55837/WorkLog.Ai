@@ -125,6 +125,15 @@ describe("Codex finalize reminder hook", () => {
     );
   });
 
+  it("states a start time only when the clock reads as a stored instant (r7i H9)", () => {
+    const { deps } = createDeps(true, () => new Date(Date.UTC(10_000, 0, 1)));
+    const prompt = JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" });
+
+    expect(responseForCodexHook(prompt, deps)).toBeNull();
+    responseForCodexHook(postToolEvent("apply_patch"), deps);
+    expect(responseForCodexHook(stopEvent(), deps)).toBe(JSON.stringify({ decision: "block", reason: REMINDER }));
+  });
+
   it("pauses a finalize without startedAt once per segment, then lets it through", () => {
     const { deps, markers } = createDeps(true);
     const prompt = JSON.stringify({ session_id: "session-1", cwd: trackedCwd, hook_event_name: "UserPromptSubmit" });

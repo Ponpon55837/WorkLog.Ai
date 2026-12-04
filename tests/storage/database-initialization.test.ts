@@ -373,7 +373,12 @@ describe("database initialization", () => {
     const waiting = new DatabaseSync(paths.databasePath);
     try {
       busy = openFailure(() =>
-        initializeWorkIntelligenceDatabase(waiting, paths.databasePath, { directory: paths.backupDirectory }, 100),
+        initializeWorkIntelligenceDatabase(
+          waiting,
+          paths.databasePath,
+          { directory: paths.backupDirectory },
+          { lockTimeoutMs: 100 },
+        ),
       );
       expect(waiting.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     } finally {
@@ -404,7 +409,12 @@ describe("database initialization", () => {
     try {
       const startedAt = Date.now();
       expect(() =>
-        initializeWorkIntelligenceDatabase(current, paths.databasePath, { directory: paths.backupDirectory }, 60_000),
+        initializeWorkIntelligenceDatabase(
+          current,
+          paths.databasePath,
+          { directory: paths.backupDirectory },
+          { lockTimeoutMs: 60_000 },
+        ),
       ).not.toThrow();
       expect(Date.now() - startedAt).toBeLessThan(2000);
     } finally {
@@ -487,7 +497,7 @@ describe("database initialization", () => {
     let caught: unknown;
     try {
       caught = openFailure(() =>
-        initializeWorkIntelligenceDatabase(loser, databasePath, { directory: backupDirectory }, 200),
+        initializeWorkIntelligenceDatabase(loser, databasePath, { directory: backupDirectory }, { lockTimeoutMs: 200 }),
       );
     } finally {
       loser.close();

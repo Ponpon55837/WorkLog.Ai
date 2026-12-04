@@ -60,8 +60,11 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
-  PROJECT_DATA_KEY_INSTANT_COLUMNS,
-  parseInstant,
+  readInstant,
+  storedTimeFinding,
+  storedTimeFindingLine,
+  StoredTimeFindings,
+  TIME_COLUMNS,
   ATTENTION_KINDS,
   isTimeZone,
   reportCalendarIssue,
@@ -261,20 +264,29 @@ const gitSchema = z.object({
 export const WORK_TIMESTAMP_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
 /**
- * A work time as stored: `parseInstant`'s canonical value, the same function import and the upgrade use. A future value
- * is rejected with the server time in the message, a business rule beside that contract: an Agent does not know the
+ * A work time as stored: `readInstant`'s value, the same function import and the upgrade use. A valid time outside UTC
+ * years 0000–9999 is refused by that domain (it is never moved into it), before the future check. A future value is
+ * rejected with the server time in the message, a business rule beside that contract: an Agent does not know the
  * current time.
  */
 export function workTimestampSchema(field: string) {
   return z.string().transform((value, context) => {
-    const instant = parseInstant(value);
-    if (instant === undefined) {
+    const read = readInstant(value);
+    if (read.kind === "outside") {
+      context.addIssue({
+        code: "custom",
+        message: `${field} ${value} is ${read.exact} in UTC, outside the stored range: a time must be in UTC years 0000 to 9999.`,
+      });
+      return z.NEVER;
+    }
+    if (read.kind === "unreadable") {
       context.addIssue({
         code: "custom",
         message: `${field} must be an ISO 8601 time with its UTC offset, such as 2026-01-31T09:30:00+08:00.`,
       });
       return z.NEVER;
     }
+    const instant = read.value;
     const time = Date.parse(instant);
     const now = Date.now();
     if (time > now + WORK_TIMESTAMP_FUTURE_TOLERANCE_MS) {
@@ -2398,7 +2410,30 @@ export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<(typeof PROJECT_DATA_TA
   report_summaries: ["is_current"],
 };
 
-export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[number]): ProjectDataRowChecker {
+/**
+ * The stored times of a file's rows that import must refuse, collected over the whole file so the refusal lists every
+ * (column, value) once with its count, in the same lines as the upgrade's list.
+ */
+export class ProjectDataTimeFindings extends StoredTimeFindings {
+  public issue(): ProjectDataBundleIssue | undefined {
+    const findings = this.list;
+    if (findings.length === 0) return undefined;
+    return {
+      path: ["tables"],
+      message: [
+        `${findings.reduce((total, finding) => total + finding.count, 0)} stored time value(s) in the file are not valid times for this version; nothing was imported:`,
+        ...findings.map(storedTimeFindingLine),
+        "Give each text its time in the database the file came from (an upgrade there lists them and takes the readings), then export again.",
+      ].join("\n"),
+    };
+  }
+}
+
+/** A checker for one table's rows. With `times`, stored-time refusals are collected there instead of raised per row. */
+export function createProjectDataRowChecker(
+  table: (typeof PROJECT_DATA_TABLES)[number],
+  times?: ProjectDataTimeFindings,
+): ProjectDataRowChecker {
   const expected = new Set<string>([
     ...projectDataExportTableColumns[table],
     ...(PROJECT_DATA_LEGACY_COLUMNS[table] ?? []),
@@ -2407,7 +2442,9 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
   // Built once per table: the row check runs up to 200,000 times.
   const required = new Set(projectDataRequiredColumns[table]);
   const numeric = new Set(projectDataNumericColumns[table] ?? []);
-  const keyInstants = new Set(PROJECT_DATA_KEY_INSTANT_COLUMNS[table] ?? []);
+  const timeColumns = new Map(
+    Object.entries(TIME_COLUMNS[table] ?? {}).map(([column, entry]) => [column, { table, column, ...entry }] as const),
+  );
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -2439,7 +2476,7 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
         typeof row.source_revision !== "string" ||
         !/^[a-f0-9]{64}$/.test(row.source_revision) ||
         (row.state === "snoozed"
-          ? typeof row.snoozed_until !== "string" || !Number.isFinite(Date.parse(row.snoozed_until))
+          ? typeof row.snoozed_until !== "string" || readInstant(row.snoozed_until).kind !== "instant"
           : row.snoozed_until !== null))
     )
       addIssue({
@@ -2559,11 +2596,15 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
           message: `${table}.${column} 必須是文字或允許的空值。`,
         });
       }
-      if (typeof value === "string" && keyInstants.has(column) && parseInstant(value) === undefined)
-        addIssue({
-          path: ["tables", table, index, column],
-          message: `${table}.${column} must be an ISO 8601 instant with its UTC offset.`,
-        });
+      const timeColumn = typeof value === "string" ? timeColumns.get(column) : undefined;
+      if (timeColumn) {
+        if (times) times.add(timeColumn, value);
+        else {
+          const finding = storedTimeFinding(timeColumn, value, 1);
+          if (finding)
+            addIssue({ path: ["tables", table, index, column], message: storedTimeFindingLine(finding).trim() });
+        }
+      }
       if (typeof value === "string" && column.endsWith("_json")) {
         try {
           JSON.parse(value);
@@ -2624,12 +2665,15 @@ const projectDataExportBaseSchema = z
 const projectDataExportObjectSchema = projectDataExportBaseSchema.superRefine((bundle, context) => {
   const addIssue: ProjectDataBundleIssueSink = (issue) => context.addIssue({ code: "custom", ...issue });
   let totalRows = 0;
+  const times = new ProjectDataTimeFindings();
   for (const table of PROJECT_DATA_TABLES) {
     const rows = bundle.tables[table];
     totalRows += rows.length;
-    const checkRow = createProjectDataRowChecker(table);
+    const checkRow = createProjectDataRowChecker(table, times);
     rows.forEach((row, index) => checkRow(row, index, addIssue));
   }
+  const timeIssue = times.issue();
+  if (timeIssue) addIssue(timeIssue);
   checkProjectDataBundleSummary(
     {
       totalRows,

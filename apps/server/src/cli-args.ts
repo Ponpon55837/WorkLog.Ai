@@ -1,6 +1,8 @@
 export interface CliOptionSpec {
   flags?: readonly string[];
   valued?: readonly string[];
+  /** Valued options whose value may be the empty text (`--read=` names a stored empty text). */
+  emptyAllowed?: readonly string[];
 }
 
 export const CLI_DASH_HELP = "路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。";
@@ -30,6 +32,7 @@ export function parseCliArgs(
 ): ParsedCliArgs | { kind: "error"; message: string } {
   const knownFlags = new Set(spec.flags ?? []);
   const valued = new Set(spec.valued ?? []);
+  const emptyAllowed = new Set(spec.emptyAllowed ?? []);
   const flags = new Set<string>();
   const values = new Map<string, string[]>();
   const positionals: string[] = [];
@@ -56,7 +59,8 @@ export function parseCliArgs(
           };
         }
       }
-      if (!value) return { kind: "error", message: `${name} 需要一個值。` };
+      if (value === undefined || (!value && !emptyAllowed.has(name)))
+        return { kind: "error", message: `${name} 需要一個值。` };
       const existing = values.get(name);
       if (existing) existing.push(value);
       else values.set(name, [value]);

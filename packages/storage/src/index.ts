@@ -95,11 +95,13 @@ export { ProjectLocationError, type ProjectLocationErrorCode } from "./project-l
 export {
   DatabaseMaintenanceError,
   maintainDatabase,
-  repairKeyInstants,
+  repairStoredTimes,
   type DatabaseMaintenanceErrorCode,
   type DatabaseMaintenanceResult,
-  type KeyInstantRepairResult,
+  type StoredTimeReadingInput,
+  type StoredTimeRepairResult,
 } from "./database-maintenance.js";
+export { storedTimeRepairCommand } from "./stored-times.js";
 export {
   extractAgentReadRecords,
   AGENT_READ_AUDIT_MAX_AGE_DAYS,

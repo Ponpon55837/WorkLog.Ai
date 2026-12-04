@@ -589,7 +589,9 @@ export class WorkIntelligenceStore {
         configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
-        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, options.migrationLockTimeoutMs);
+        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
+          ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
+        });
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
@@ -1037,9 +1039,11 @@ export class WorkIntelligenceStore {
       excludePaths: options.excludePaths,
       maxFiles: options.maxFiles,
     });
+    // The lookup comes before the date decision: a handoff imported before its date stopped reading (an upgrade
+    // given a reading for it) stays "already imported" rather than skipped.
     const items = discovery.candidates.map((candidate) => {
       const existing =
-        candidate.decision === "eligible"
+        candidate.decision === "eligible" || candidate.reason === "invalid_date"
           ? this.getSessionByIdempotencyKey(handoffImportIdempotencyKey(project.id, candidate.sourcePath), project.id)
           : undefined;
       return toHandoffPreviewItem(candidate, existing);

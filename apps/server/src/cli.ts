@@ -12,11 +12,12 @@ import type {
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
-import { PROJECT_DATA_IMPORT_STRATEGIES } from "@work-intelligence/core";
+import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
 import {
   maintainDatabase,
   redactDatabase,
-  repairKeyInstants,
+  repairStoredTimes,
+  storedTimeRepairCommand,
   canonicalizeProjectRoot,
   initializeWorkIntelligenceDatabase,
   ProjectDataImportSyntaxError,
@@ -27,7 +28,8 @@ import {
   WorkIntelligenceStore,
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
-  type KeyInstantRepairResult,
+  type StoredTimeReadingInput,
+  type StoredTimeRepairResult,
   type RestorePathRemap,
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
@@ -52,7 +54,10 @@ import { runUsageCommand } from "./usage-cli.js";
 const NO_PARSED_ARGS: ParsedCliArgs = { kind: "ok", flags: new Set(), values: new Map(), positionals: [] };
 const COMMAND_SUMMARIES: readonly (readonly [script: string, summary: string])[] = [
   ["db:maintain", "備份後檢查、整理資料庫並重建搜尋索引"],
-  ["db:repair-instants [<表> <id> <欄位> <時間>]", "列出升級無法讀取的時間；指定一筆時先備份再設定"],
+  [
+    "db:repair-instants [--read=<原文> --as=<時間> ...]",
+    "列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）",
+  ],
   ["db:redact [--dry-run]", "唯讀預覽既有資料的敏感資訊遮蔽數量"],
   ["db:redact --apply", "先備份，再遮蔽資料並標記搜尋索引待更新"],
   ["db:backup", "立即備份（存到資料庫旁的 backups/）"],
@@ -85,7 +90,7 @@ const OPTIONS_HELP: Readonly<Record<string, string>> = {
 
 const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   maintain: {},
-  "repair-instants": {},
+  "repair-instants": { valued: ["--read", "--as"], emptyAllowed: ["--read"] },
   backup: {},
   backups: { valued: ["--delete"] },
   redact: { flags: ["--apply", "--dry-run"] },
@@ -336,12 +341,7 @@ export interface DatabaseCliDependencies {
   withStore?: <T>(task: (store: WorkIntelligenceStore) => T) => T;
   runMaintenance?: () => DatabaseMaintenanceResult;
   runRedaction?: (apply: boolean) => DatabaseRedactionResult;
-  runKeyInstantRepair?: (repair?: {
-    table: string;
-    id: string;
-    column: string;
-    value: string;
-  }) => KeyInstantRepairResult;
+  runStoredTimeRepair?: (readings: readonly StoredTimeReadingInput[]) => StoredTimeRepairResult;
   invocationDirectory?: string;
   log?: (message: string) => void;
   error?: (message: string) => void;
@@ -372,10 +372,10 @@ export async function runDatabaseCli(
   const runRedaction =
     dependencies.runRedaction ??
     ((apply: boolean) => redactDatabase({ databasePath, apply, backup: storeOptions.backup }));
-  const runKeyInstantRepair =
-    dependencies.runKeyInstantRepair ??
-    ((repair?: { table: string; id: string; column: string; value: string }) =>
-      repairKeyInstants({ databasePath, ...(repair ? { repair } : {}), backup: storeOptions.backup }));
+  const runStoredTimeRepair =
+    dependencies.runStoredTimeRepair ??
+    ((readings: readonly StoredTimeReadingInput[]) =>
+      repairStoredTimes({ databasePath, readings, backup: storeOptions.backup }));
   const print = dependencies.log ?? ((message: string) => console.log(message));
   const printError = dependencies.error ?? ((message: string) => console.error(message));
   const confirmImport = dependencies.confirmPortableImport ?? confirmPortableImport;
@@ -432,19 +432,27 @@ export async function runDatabaseCli(
       );
       print("doctor 已記錄最近一次維護結果。");
     } else if (command === "repair-instants") {
-      const [table, id, column, value, ...extra] = parsed.positionals;
-      if (extra.length > 0 || (table !== undefined && value === undefined)) {
-        fail(`用法：${commandText("db:repair-instants")} [<表> <id> <欄位> <時間>]`);
+      const reads = parsed.values.get("--read") ?? [];
+      const times = parsed.values.get("--as") ?? [];
+      if (parsed.positionals.length > 0 || reads.length !== times.length) {
+        fail(`用法：${commandText("db:repair-instants")} [--read=<原文> --as=<時間> ...]（每個 --read 後接一個 --as）`);
       }
-      const result = runKeyInstantRepair(table && id && column && value ? { table, id, column, value } : undefined);
-      if (result.stored)
-        print(`已設定 ${table} ${id} ${column} = ${result.stored}（修復前備份：${result.backupFileName}）。`);
-      if (result.remaining.length === 0) {
-        print("沒有升級無法讀取的時間；重新啟動 Work Intelligence 即可完成升級。");
+      const result = runStoredTimeRepair(reads.map((read, index) => ({ read, as: times[index]! })));
+      if (result.upgraded) {
+        const rewritten = Object.entries(result.rewritten ?? {});
+        if (rewritten.length > 0) {
+          print("升級改寫的時間（欄位與筆數）：");
+          for (const [column, count] of rewritten) print(`  ${column} ${count}`);
+        }
+        print("升級完成；重新啟動 Work Intelligence 即可使用。");
+      } else if (result.remaining.length === 0) {
+        print("沒有升級無法保存的時間；重新啟動 Work Intelligence 即可完成升級。");
       } else {
-        print(`升級無法讀取 ${result.remaining.length} 個時間（不是任何版本會寫入的值），請逐一設定：`);
-        for (const row of result.remaining)
-          print(`  ${row.table} ${row.id} ${row.column}: ${JSON.stringify(row.value)}`);
+        print(
+          `${reads.length > 0 ? "指定的時間仍未涵蓋全部；" : ""}升級無法保存下列時間（沒有變更檔案）。同一段原文在每個欄位都會存成同一個時間：`,
+        );
+        for (const finding of result.remaining) print(storedTimeFindingLine(finding));
+        print(`  ${storedTimeRepairCommand(result.remaining)}`);
       }
     } else if (command === "redact") {
       if (parsed.positionals.length > 0 || (parsed.flags.has("--apply") && parsed.flags.has("--dry-run"))) {

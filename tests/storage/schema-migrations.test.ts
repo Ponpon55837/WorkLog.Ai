@@ -177,7 +177,7 @@ describe("related work file posting migration", () => {
       undoMigrationsAfter(db, 27);
       db.exec("PRAGMA foreign_keys=OFF");
       db.exec(
-        "INSERT INTO sessions (id,project_id,idempotency_key,title,summary,completed_at,status,created_at) VALUES ('s','p','legacy','Legacy','Saved','2026-10-01','finalized','2026-10-01')",
+        "INSERT INTO sessions (id,project_id,idempotency_key,title,summary,completed_at,status,created_at) VALUES ('s','p','legacy','Legacy','Saved','2026-10-01T00:00:00.000Z','finalized','2026-10-01T00:00:00.000Z')",
       );
       applySchemaMigrations(db);
       expect(db.prepare("SELECT session_id FROM related_work_dirty").all()).toEqual([{ session_id: "s" }]);
@@ -388,7 +388,16 @@ describe("custom report synthesis migration", () => {
         `INSERT INTO report_synthesis_requests (
           id, idempotency_key, scope_type, period, range_from, range_to, status, requested_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run("custom-request", "custom-request-key", "all", "custom", "2026-09-01", "2026-09-10", "pending", "now");
+      ).run(
+        "custom-request",
+        "custom-request-key",
+        "all",
+        "custom",
+        "2026-09-01",
+        "2026-09-10",
+        "pending",
+        "2026-09-10T00:00:00.000Z",
+      );
       db.prepare(
         `INSERT INTO report_summaries (
           id, request_id, period, range_from, range_to, title, executive_summary,
@@ -404,7 +413,7 @@ describe("custom report synthesis migration", () => {
         "可儲存自訂期間摘要。",
         "codex",
         "report-synthesis-v3",
-        "now",
+        "2026-09-10T00:00:00.000Z",
       );
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(db.prepare("SELECT period FROM report_summaries WHERE id = 'custom-summary'").get()).toEqual({
@@ -820,11 +829,11 @@ describe("outstanding cleanup review migration", () => {
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       db.exec(
-        "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p1', 'Fiction', '/fiction', 'tracked', 't', 't')",
+        "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p1', 'Fiction', '/fiction', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
       );
       undoMigrationsAfter(db, 23);
       db.exec(
-        "INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at) VALUES ('s1', 'p1', 'k1', 'Old', 'Old summary', 'finalized', 't', 't')",
+        "INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at) VALUES ('s1', 'p1', 'k1', 'Old', 'Old summary', 'finalized', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
       );
       expect(db.prepare("SELECT name FROM pragma_table_info('sessions') WHERE name LIKE 'agent_%'").all()).toEqual([]);
 
@@ -942,7 +951,7 @@ describe("attention display preference migration", () => {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       undoMigrationsAfter(db, 29);
       db.exec(
-        "INSERT INTO projects (id,name,root_path,status,created_at,updated_at) VALUES ('fictional','Orchard','/fictional/orchard','tracked','2026-09-01','2026-09-01')",
+        "INSERT INTO projects (id,name,root_path,status,created_at,updated_at) VALUES ('fictional','Orchard','/fictional/orchard','tracked','2026-09-01T00:00:00.000Z','2026-09-01T00:00:00.000Z')",
       );
       applySchemaMigrations(db);
       expect(db.prepare("SELECT COUNT(*) AS count FROM attention_preferences").get()).toEqual({ count: 0 });
@@ -1639,7 +1648,7 @@ describe("agent review knowledge items migration", () => {
       ).not.toContain("kind");
       db.exec("PRAGMA foreign_keys = OFF");
       db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('p', 'Orchard', '/fictional/orchard', 'tracked', 't', 't')`);
+        VALUES ('p', 'Orchard', '/fictional/orchard', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
       db.exec(`INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count)
         VALUES ('r-review', 'p', 'k1', 'awaiting_review', '2030-01-01T00:00:00.000Z', 2),
                ('r-done', 'p', 'k2', 'completed', '2030-01-02T00:00:00.000Z', 1)`);
@@ -1683,7 +1692,7 @@ describe("agent review knowledge items migration", () => {
       expect(() =>
         db
           .prepare(
-            "INSERT INTO outstanding_cleanup_proposals (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, review_status, created_at) VALUES ('x', 'r-done', 'p', 'i4', 's', 'completed', 'bogus', 'R', 'accepted', 't')",
+            "INSERT INTO outstanding_cleanup_proposals (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, review_status, created_at) VALUES ('x', 'r-done', 'p', 'i4', 's', 'completed', 'bogus', 'R', 'accepted', '2030-01-01T00:00:00.000Z')",
           )
           .run(),
       ).toThrow();

@@ -7,6 +7,7 @@ import {
   KNOWLEDGE_PAGE_MAX_SECTIONS,
   KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT,
   knowledgePageLimits,
+  readInstant,
   type KnowledgePageAuthor,
   type KnowledgePageContext,
   type KnowledgePageContextQuery,
@@ -486,6 +487,10 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
   if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
+  // A token's time is read like a stored time: a 1.7 token may carry any spelling (an offset, no fraction) of an
+  // instant whose stored text is now canonical. `''` is the start; a text that is no stored instant is no token.
+  const read = at === "" ? undefined : readInstant(at);
+  if (read && read.kind !== "instant") return undefined;
   const window: ShownWindow | undefined =
     boundedText(fi) &&
     fi.length > 0 &&
@@ -502,7 +507,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   return {
     pageId: p,
     version: v,
-    through: { completedAt: at, ...(id !== undefined ? { id } : {}) },
+    through: { completedAt: read ? read.value : "", ...(id !== undefined ? { id } : {}) },
     ...(rv !== undefined ? { revision: rv } : {}),
     ...(window ? { window } : {}),
   };
@@ -1475,21 +1480,19 @@ export class KnowledgePageService {
     return rows.map((row) => {
       const completions = completionsByProject.get(row.project_id) ?? [];
       const coverage = coverageByPage.get(row.id);
-      const sourceStart = !coverage
-        ? completions.length
-        : coverage.id === undefined
-          ? firstCompletedAfter(completions, coverage.completedAt)
-          : upperBoundCursor(completions, { completedAt: coverage.completedAt, id: coverage.id });
       const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
       const checkedThrough = checked?.projectId === row.project_id ? checked : undefined;
-      const checkedStart = checkedThrough ? upperBoundCursor(completions, checkedThrough) : 0;
+      // The list counts from the page's one position, the one the context reads from (r7l decision 1).
+      const position = coverage && reviewedThrough(coverage, checkedThrough);
+      const start = !position
+        ? completions.length
+        : position.id === undefined
+          ? firstCompletedAfter(completions, position.completedAt)
+          : upperBoundCursor(completions, { completedAt: position.completedAt, id: position.id });
       const sections = sectionsByPage.get(row.id) ?? [];
       const lateSessionCount =
-        coverage && row.version > 0
-          ? this.lateSessions(row, sections, reviewedThrough(coverage, checkedThrough), readRevision).rows.length
-          : 0;
-      const newSessionCount =
-        (coverage ? Math.max(0, completions.length - Math.max(sourceStart, checkedStart)) : 0) + lateSessionCount;
+        position && row.version > 0 ? this.lateSessions(row, sections, position, readRevision).rows.length : 0;
+      const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
       for (const section of sections) {
         const baseline = baselineOf(section, row.sourced_through);

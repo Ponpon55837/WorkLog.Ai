@@ -111,7 +111,7 @@ describe("project conventions: marking", () => {
     expect(mark(items.at(-1)!)).toMatchObject({ outcome: "knowledge_updated", conventionCount: 5 });
   });
 
-  it("counts only active, undoubted, non-empty flags against the limit", () => {
+  it("counts only active, undoubted flags against the limit; an empty flag cannot be stored", () => {
     const { db, record, mark } = setup();
     const ghosts = [record("archived-ghost"), record("doubted-ghost"), record("empty-ghost")];
     db.prepare(
@@ -120,7 +120,10 @@ describe("project conventions: marking", () => {
     db.prepare(
       "UPDATE knowledge SET convention_confirmed_at = '2030-01-01T00:00:00.000Z', review_json = ? WHERE id = ?",
     ).run(JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }), ghosts[1]!.id);
-    db.prepare("UPDATE knowledge SET convention_confirmed_at = '' WHERE id = ?").run(ghosts[2]!.id);
+    // 1.7's empty flag is NULL from migration 57 on, and the stored-time trigger refuses it (plan K2).
+    expect(() =>
+      db.prepare("UPDATE knowledge SET convention_confirmed_at = '' WHERE id = ?").run(ghosts[2]!.id),
+    ).toThrow("a stored time must be an instant");
 
     const items = Array.from({ length: KNOWLEDGE_CONVENTION_LIMIT }, (_, index) => record(`real-${index}`));
     for (const item of items) expect(mark(item)).toMatchObject({ outcome: "knowledge_updated" });

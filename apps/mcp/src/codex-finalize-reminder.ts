@@ -13,6 +13,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readInstant } from "@work-intelligence/core";
 import {
   compactedSessionReminder,
   findTrackedRoot,
@@ -241,7 +242,9 @@ export function trackUserPrompt(input: CodexHookInput, deps: CodexReminderDeps):
   if (deps.markerExists(markers.segment)) {
     return null;
   }
-  const startedAt = deps.now().toISOString();
+  // A start time is stated only when it is a time the server stores; a clock outside UTC years 0000–9999 states none.
+  const startedAt = segmentStart(deps.now().toISOString());
+  if (!startedAt) return null;
   return deps.writeMarker(markers.segment, startedAt) ? segmentStartNotice(startedAt) : null;
 }
 
@@ -275,7 +278,8 @@ export function denialForFinalize(input: CodexHookInput, deps: CodexReminderDeps
 }
 
 function segmentStart(value: string | undefined): string | undefined {
-  return value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : undefined;
+  const read = value === undefined ? undefined : readInstant(value);
+  return read?.kind === "instant" ? read.value : undefined;
 }
 
 export function reminderForStop(input: CodexHookInput, deps: CodexReminderDeps): string | null {

@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { parseInstant } from "../../packages/core/src/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readInstant } from "../../packages/core/src/index.js";
 import { workTimestampSchema } from "../../packages/schema/src/index.js";
 // The zod the 1.7 write validation was built with, for its frozen copy below.
 import { z } from "../../packages/schema/node_modules/zod/index.js";
 
-// Gate B5, differential part (review-r6.md, r6b): every text the 1.7 write validation accepted, and every text it
-// stored, has a value under `parseInstant`, equal to the old instant with the fraction dropped and the range's ends
-// applied. So no value a product writer stored can stop an upgrade or an import.
+// Gate B5 and B18, differential part (plan K2, r7n): every text the 1.7 write validation accepted, and every text it
+// stored, reads under `readInstant` as the same instant with the fraction dropped: an instant inside UTC years
+// 0000–9999, or `outside` with that exact instant. Nothing is moved into the range.
 
 /** Frozen copy of the 1.7 write validation, without its future check (a business rule beside the contract). */
 const writeValidation17 = z
@@ -46,29 +46,56 @@ function corpus(): string[] {
   return texts;
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("the instant contract against the 1.7 write validation", () => {
-  it("B5: every text 1.7 accepted, and every value it stored, reads as the old instant truncated and kept in range", () => {
+  it("B5: every text 1.7 accepted, and every value it stored, reads as the old instant truncated, never moved", () => {
     let accepted = 0;
+    let outside = 0;
     for (const text of corpus()) {
       const old = writeValidation17.safeParse(text);
       if (!old.success) continue;
       accepted += 1;
-      const expected = new Date(Math.min(LAST_MS, Math.max(FIRST_MS, Date.parse(text)))).toISOString();
-      expect(parseInstant(text), text).toBe(expected);
-      expect(parseInstant(old.data), old.data).toBe(expected);
+      const ms = Date.parse(text);
+      const exact = new Date(ms).toISOString();
+      const expected =
+        ms < FIRST_MS
+          ? { kind: "outside", side: "before", exact }
+          : ms > LAST_MS
+            ? { kind: "outside", side: "after", exact }
+            : { kind: "instant", value: exact };
+      if (expected.kind === "outside") outside += 1;
+      expect(readInstant(text), text).toEqual(expected);
+      expect(readInstant(old.data), old.data).toEqual(expected);
     }
     // The corpus reaches the validation's accepting side broadly, including the year -1 form it stored.
     expect(accepted).toBeGreaterThan(10_000);
+    expect(outside).toBeGreaterThan(50);
     expect(writeValidation17.parse("0000-01-01T00:00:00+01:00")).toBe("-000001-12-31T23:00:00.000Z");
   });
 
-  it("the write boundary stores parseInstant's value", () => {
+  it("the write boundary stores readInstant's value and refuses a time outside the range by the range (B18)", () => {
     const schema = workTimestampSchema("completedAt");
-    expect(schema.parse("0000-01-01T00:00:00+01:00")).toBe("0000-01-01T00:00:00.000Z");
+    expect(schema.parse("0000-01-01T00:00:00Z")).toBe("0000-01-01T00:00:00.000Z");
     expect(schema.parse("2026-01-01T00:00:00.1239+08:00")).toBe("2025-12-31T16:00:00.123Z");
     expect(schema.parse("2026-01-01T08:00+08:00")).toBe("2026-01-01T00:00:00.000Z");
+    const before = schema.safeParse("0000-01-01T00:00:00+01:00");
+    expect(before.error?.issues[0]?.message).toBe(
+      "completedAt 0000-01-01T00:00:00+01:00 is -000001-12-31T23:00:00.000Z in UTC, outside the stored range: a time must be in UTC years 0000 to 9999.",
+    );
     const refused = schema.safeParse("2026-02-30T00:00:00Z");
     expect(refused.success).toBe(false);
     expect(refused.error?.issues[0]?.message).toMatch(/completedAt must be an ISO 8601 time with its UTC offset/);
+  });
+
+  it("refuses a time after year 9999 by the range, also with the clock set past it (B18)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.UTC(10_001, 0, 1)));
+    const refused = workTimestampSchema("completedAt").safeParse("9999-12-31T23:59:59-14:00");
+    expect(refused.error?.issues.map((issue) => issue.message)).toEqual([
+      "completedAt 9999-12-31T23:59:59-14:00 is +010000-01-01T13:59:59.000Z in UTC, outside the stored range: a time must be in UTC years 0000 to 9999.",
+    ]);
   });
 });

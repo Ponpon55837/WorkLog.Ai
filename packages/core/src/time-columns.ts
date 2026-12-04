@@ -1,0 +1,221 @@
+import { readInstant } from "./instant.js";
+
+/**
+ * The stored times: every column the product compares, orders or computes with as an instant. Each holds NULL or a
+ * stored instant (`INSTANT_LAYOUT`, `readInstant`); a trigger generated from this list refuses any other value, the
+ * upgrade (migration 57) rewrites other spellings of the same instant and stops on a text that denotes none, and import
+ * refuses a file holding one. Each column is named once here, so the triggers, the upgrade, the repair and the import
+ * check cover the same columns.
+ *
+ * `empty` names the meaning the empty text had in 1.7 where it had one:
+ * - `"kept"`: the empty text is a stored value of the column, below every instant. Only a Knowledge page's coverage time
+ *   (`''` is "every Session is new", what 1.7 and 1.8 write for a first save without a review token).
+ * - `"absent"`: the empty text meant "no time", and is stored as NULL by the upgrade and by import.
+ */
+export interface TimeColumnEntry {
+  readonly empty?: "kept" | "absent";
+}
+
+export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeColumnEntry>>>> = {
+  agent_read_audit: { created_at: {} },
+  agent_review_request_items: { decided_at: {}, overturned_at: {} },
+  agent_review_requests: { requested_at: {}, started_at: {}, completed_at: {} },
+  agent_review_submissions: { created_at: {} },
+  attention_preferences: { snoozed_until: {}, updated_at: {} },
+  evidence: { captured_at: {}, voided_at: {}, state_changed_at: {} },
+  knowledge: { created_at: {}, updated_at: {}, last_confirmed_at: {}, convention_confirmed_at: { empty: "absent" } },
+  knowledge_audit: { occurred_at: {} },
+  knowledge_candidate_requests: { requested_at: {}, started_at: {}, completed_at: {} },
+  knowledge_candidates: { created_at: {}, decided_at: {} },
+  knowledge_feedback: { occurred_at: {}, reversed_at: {} },
+  knowledge_page_deletion_audit: { deleted_at: {} },
+  knowledge_page_versions: { created_at: {} },
+  knowledge_pages: {
+    sourced_through: {},
+    update_requested_at: {},
+    created_at: {},
+    updated_at: {},
+    covered_through_completed_at: { empty: "kept" },
+  },
+  metadata_backfill_requests: { requested_at: {}, started_at: {}, completed_at: {} },
+  outstanding_cleanup_proposal_evidence: { session_updated_at: {}, session_completed_at: {} },
+  outstanding_cleanup_proposals: { created_at: {}, decided_at: {} },
+  outstanding_cleanup_request_items: { item_updated_at: {}, source_updated_at: {}, source_completed_at: {} },
+  outstanding_cleanup_requests: { requested_at: {}, completed_at: {} },
+  outstanding_cleanup_submissions: { created_at: {} },
+  outstanding_item_events: { created_at: {} },
+  outstanding_items: { created_at: {}, updated_at: {} },
+  project_data_import_audits: { imported_at: {} },
+  project_deletion_audit: { deleted_at: {} },
+  project_location_audit: { changed_at: {} },
+  projects: { created_at: {}, updated_at: {}, last_ingested_at: {} },
+  raw_snapshots: { captured_at: {} },
+  related_work_paths: { doc_date: {} },
+  report_presentations: { created_at: {} },
+  report_summaries: { created_at: {} },
+  report_synthesis_requests: { requested_at: {}, started_at: {}, completed_at: {} },
+  search_chunks: { doc_date: {} },
+  search_paths: { doc_date: {} },
+  session_decisions: { reviewed_at: {}, retired_at: {} },
+  session_deletion_audit: { deleted_at: {} },
+  session_diagrams: { created_at: {}, voided_at: {}, state_changed_at: {} },
+  session_links: { created_at: {}, removed_at: {}, changed_at: {} },
+  session_summary_updates: { created_at: {} },
+  session_verification_updates: { created_at: {} },
+  session_work_summary_updates: { created_at: {} },
+  sessions: {
+    completed_at: {},
+    created_at: {},
+    voided_at: {},
+    started_at: {},
+    updated_at: {},
+    content_updated_at: {},
+  },
+  void_audit: { occurred_at: {} },
+  work_events: { occurred_at: {} },
+};
+
+/**
+ * Columns whose name reads like a time and that are not stored times, each with its reason. A test keeps every such
+ * column of the schema in one of the two lists.
+ */
+export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  schema_migrations: {
+    applied_at: "file-level contract: read by builds that hold no migrated store, and its shape never changes",
+  },
+  database_maintenance_runs: {
+    started_at: "file-level contract: read by builds that hold no migrated store (1.7.9's inspection)",
+    completed_at: "file-level contract: read by builds that hold no migrated store (1.7.9's inspection)",
+  },
+  report_synthesis_requests: {
+    range_from: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+    range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+    time_zone: "an IANA zone name",
+  },
+  report_summaries: {
+    range_from: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+    range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+  },
+  report_summary_replacements: {
+    range_from: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+    range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
+  },
+};
+
+/** One listed column, by table and name, with its entry. */
+export interface TimeColumn extends TimeColumnEntry {
+  readonly table: string;
+  readonly column: string;
+}
+
+export const TIME_COLUMN_LIST: readonly TimeColumn[] = Object.entries(TIME_COLUMNS).flatMap(([table, columns]) =>
+  Object.entries(columns).map(([column, entry]) => ({ table, column, ...entry })),
+);
+
+/** What `readStoredTime` answers. */
+export type StoredTimeReading =
+  | { kind: "stored"; value: string | null }
+  | { kind: "outside"; side: "before" | "after"; exact: string }
+  | { kind: "unreadable" };
+
+/**
+ * What a value of a listed column is stored as: its stored instant, NULL or the kept empty text by the column's entry,
+ * or nothing (`outside`, `unreadable`). `readings` are the owner's answers for texts that denote no stored instant,
+ * keyed on the text alone, so every column holding one text gets one value. A function of the value and its column
+ * only: applying it twice gives what applying it once gave.
+ */
+export function readStoredTime(
+  entry: TimeColumnEntry,
+  value: unknown,
+  readings?: ReadonlyMap<string, string>,
+): StoredTimeReading {
+  if (value === null || value === undefined) return { kind: "stored", value: null };
+  if (typeof value !== "string") return { kind: "unreadable" };
+  if (value === "" && entry.empty === "kept") return { kind: "stored", value: "" };
+  if (value === "" && entry.empty === "absent") return { kind: "stored", value: null };
+  const reading = readings?.get(value);
+  if (reading !== undefined) return { kind: "stored", value: reading };
+  const read = readInstant(value);
+  return read.kind === "instant" ? { kind: "stored", value: read.value } : read;
+}
+
+/** One distinct value of one listed column that cannot be stored, with how many rows hold it. */
+export interface StoredTimeFinding {
+  /** `outside`: a valid instant an earlier version accepted, outside UTC years 0000–9999. `unreadable`: not a time. */
+  kind: "outside" | "unreadable";
+  side?: "before" | "after";
+  /** For `outside`: the instant the text denotes, exactly. */
+  exact?: string;
+  table: string;
+  column: string;
+  /** The value as stored: a text, the byte length of a BLOB, or a number. */
+  value: string | { blobBytes: number } | number;
+  count: number;
+}
+
+function findingValue(value: unknown): StoredTimeFinding["value"] {
+  if (typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  if (value instanceof Uint8Array) return { blobBytes: value.byteLength };
+  return String(value);
+}
+
+/** The finding for `count` rows of `entry` holding `value`, or undefined when the value can be stored. */
+export function storedTimeFinding(
+  entry: TimeColumn,
+  value: unknown,
+  count: number,
+  readings?: ReadonlyMap<string, string>,
+): StoredTimeFinding | undefined {
+  const read = readStoredTime(entry, value, readings);
+  if (read.kind === "stored") return undefined;
+  return {
+    kind: read.kind,
+    ...(read.kind === "outside" ? { side: read.side, exact: read.exact } : {}),
+    table: entry.table,
+    column: entry.column,
+    value: findingValue(value),
+    count,
+  };
+}
+
+/** The finding's line, the same in the upgrade, the repair listing and import: class, column, value, count, meaning. */
+export function storedTimeFindingLine(finding: StoredTimeFinding): string {
+  const shown =
+    typeof finding.value === "string"
+      ? JSON.stringify(finding.value)
+      : typeof finding.value === "number"
+        ? `the number ${finding.value}`
+        : `a BLOB of ${finding.value.blobBytes} bytes (no reading can name it; only an edit of the database removes it)`;
+  const meaning =
+    finding.kind === "outside"
+      ? `outside:${finding.side}, reads as ${finding.exact}: a valid time an earlier version accepted; 1.8 stores UTC years 0000–9999`
+      : "unreadable: not a time";
+  return `  ${finding.table}.${finding.column} ${shown} ×${finding.count} — ${meaning}`;
+}
+
+/** Findings of many rows, one per (column, value), in the order first met. */
+export class StoredTimeFindings {
+  private readonly byKey = new Map<string, StoredTimeFinding>();
+
+  public add(entry: TimeColumn, value: unknown, readings?: ReadonlyMap<string, string>): boolean {
+    const key = JSON.stringify([
+      entry.table,
+      entry.column,
+      typeof value,
+      value instanceof Uint8Array ? value.byteLength : value,
+    ]);
+    const known = this.byKey.get(key);
+    if (known) {
+      known.count += 1;
+      return true;
+    }
+    const finding = storedTimeFinding(entry, value, 1, readings);
+    if (finding) this.byKey.set(key, finding);
+    return finding !== undefined;
+  }
+
+  public get list(): StoredTimeFinding[] {
+    return [...this.byKey.values()];
+  }
+}

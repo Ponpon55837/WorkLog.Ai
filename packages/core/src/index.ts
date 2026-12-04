@@ -17,6 +17,7 @@ export * from "./project-data-columns.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./time-columns.js";
 export * from "./usage.js";
 
 export const PROJECT_STATUSES = ["unregistered", "tracked", "paused", "ignored"] as const;
@@ -2180,6 +2181,7 @@ export type HandoffImportReason =
   | "pending"
   | "planning_only"
   | "no_explicit_completion"
+  | "invalid_date"
   | "already_imported"
   | "unreadable"
   | "not_regular_file"

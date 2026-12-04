@@ -5,11 +5,14 @@ import { backupDatabaseBeforeMigration } from "./backup.js";
 import { DATABASE_SCHEMA } from "./database-schema.js";
 import {
   applySchemaMigrations,
+  assertStoredTimesReadable,
   getAppliedSchemaVersions,
   getNextPendingSchemaMigrationVersion,
   LATEST_SCHEMA_VERSION,
-  UnreadableKeyInstantsError,
+  storedTimesPending,
+  type SchemaMigrationContext,
 } from "./schema-migrations.js";
+import { StoredTimesNeedReadingError, UnsupportedTextEncodingError } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -20,7 +23,8 @@ export type DatabaseInitializationErrorCode =
   | "DATABASE_SCHEMA_VERSION_MISMATCH"
   | "DATABASE_MIGRATION_BACKUP_FAILED"
   | "DATABASE_MIGRATION_FAILED"
-  | "DATABASE_UNREADABLE_KEY_TIMES"
+  | "DATABASE_UNREADABLE_TIMES"
+  | "DATABASE_TEXT_ENCODING_UNSUPPORTED"
   | "DATABASE_BUSY"
   | "DATABASE_READ_ONLY"
   | "DATABASE_DISK_FULL"
@@ -349,11 +353,17 @@ function backupBeforeExclusiveMigration(
   }
 }
 
+/** The stored times are checked on the file as found, before any backup, while migration 57 is still to run. */
+function preflightStoredTimes(db: DatabaseSync, state: MigrationState, context: SchemaMigrationContext): void {
+  if (!state.isFreshDatabase && storedTimesPending(db)) assertStoredTimesReadable(db, context);
+}
+
 function migrateInsideLock(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions,
   backedUpBeforeLock: boolean,
+  context: SchemaMigrationContext,
 ): void {
   assertSchemaVersionSupported(db);
   const state = readMigrationState(db);
@@ -361,13 +371,19 @@ function migrateInsideLock(
     return;
   }
   assertWritable(db);
+  preflightStoredTimes(db, state, context);
   if (!backedUpBeforeLock && !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
     backupInsideMigrationLock(databasePath, state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION, backupOptions);
   }
   db.exec(DATABASE_SCHEMA);
   migrateLegacySchema(db);
-  applySchemaMigrations(db);
+  applySchemaMigrations(db, context);
   canonicalizeProjectRoots(db);
+}
+
+/** How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. */
+export interface DatabaseInitializationOptions extends SchemaMigrationContext {
+  lockTimeoutMs?: number;
 }
 
 /*
@@ -379,15 +395,17 @@ export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions = {},
-  lockTimeoutMs: number = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
+  options: DatabaseInitializationOptions = {},
 ): void {
+  const { lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS, ...context } = options;
   configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;
+  let state: MigrationState;
   try {
     assertSchemaVersionSupported(db);
-    const state = readMigrationState(db);
+    state = readMigrationState(db);
     if (isCurrent(db, state)) {
       return;
     }
@@ -412,18 +430,23 @@ export function initializeWorkIntelligenceDatabase(
     }
     db.exec("PRAGMA journal_mode = WAL;");
     if (exclusiveLocking) {
+      // The exclusive lock is held already, so the file cannot change between this check and the backup.
+      preflightStoredTimes(db, state, context);
       backupBeforeExclusiveMigration(db, databasePath, pendingBackupVersion, backupOptions);
     }
     runImmediateTransaction(db, () => {
       restoreBusyTimeout();
-      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking);
+      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context);
     });
   } catch (error) {
     if (error instanceof DatabaseInitializationError) {
       throw error;
     }
-    if (error instanceof UnreadableKeyInstantsError) {
-      throw new DatabaseInitializationError("DATABASE_UNREADABLE_KEY_TIMES", error.message, { cause: error });
+    if (error instanceof StoredTimesNeedReadingError) {
+      throw new DatabaseInitializationError("DATABASE_UNREADABLE_TIMES", error.message, { cause: error });
+    }
+    if (error instanceof UnsupportedTextEncodingError) {
+      throw new DatabaseInitializationError("DATABASE_TEXT_ENCODING_UNSUPPORTED", error.message, { cause: error });
     }
     throw (
       unavailableError(error) ??

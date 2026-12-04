@@ -81,11 +81,15 @@ const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
   ["DATABASE_MIGRATION_BACKUP_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the pre-migration backup failed" }],
   ["DATABASE_MIGRATION_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the schema migration failed" }],
   [
-    "DATABASE_UNREADABLE_KEY_TIMES",
+    "DATABASE_UNREADABLE_TIMES",
     {
       code: "SCHEMA_MIGRATION_BLOCKED",
-      detail: "key times no writer produced block the migration; run db:repair-instants",
+      detail: "stored times this version cannot keep stopped the migration before any change; run db:repair-instants",
     },
+  ],
+  [
+    "DATABASE_TEXT_ENCODING_UNSUPPORTED",
+    { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the database text is not stored as UTF-8" },
   ],
   ["DATABASE_FILE_MISSING", { code: "DB_MISSING", detail: "the database file is missing" }],
   ["DATABASE_READ_ONLY", { code: "DB_PERMISSION", detail: "the database is read-only" }],

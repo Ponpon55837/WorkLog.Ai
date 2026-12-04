@@ -11,6 +11,7 @@ import {
   PROJECT_DATA_IMPORT_TABLE_ORDER,
   checkProjectDataBundleSummary,
   createProjectDataRowChecker,
+  ProjectDataTimeFindings,
   projectDataImportEnvelopeSchema,
   projectDataImportOptionsSchema,
   projectDataImportRowSchema,
@@ -162,8 +163,8 @@ class TableState {
   public readonly redactedRows: Array<[ProjectDataRow, number]> = [];
   public readonly redactions = combineRedactionSummaries();
 
-  public constructor(table: ProjectDataTable) {
-    this.checkRow = createProjectDataRowChecker(table);
+  public constructor(table: ProjectDataTable, times: ProjectDataTimeFindings) {
+    this.checkRow = createProjectDataRowChecker(table, times);
   }
 }
 
@@ -181,6 +182,7 @@ class ProjectDataImportStreamReader {
   private bundle?: Record<string, unknown>;
   private tables?: Record<string, unknown>;
   private tableStates = new Map<ProjectDataTable, TableState>();
+  private times = new ProjectDataTimeFindings();
   private readonly spill: ProjectDataSpill;
   private readonly inlineCharacters: number;
   private structuralFailure = false;
@@ -360,7 +362,7 @@ class ProjectDataImportStreamReader {
       frame.target[table] = [];
       frame.state = "commaOrEnd";
       // A repeated key replaces the earlier value, as JSON.parse does.
-      this.tableStates.set(table, new TableState(table));
+      this.tableStates.set(table, new TableState(table, this.times));
       this.frames.push({ kind: "rows", table, state: "valueOrEnd", index: 0 });
       return;
     }
@@ -390,12 +392,14 @@ class ProjectDataImportStreamReader {
     this.bundle = target;
     this.tables = undefined;
     this.tableStates = new Map();
+    this.times = new ProjectDataTimeFindings();
     this.frames.push({ kind: "object", container: "bundle", target, state: "keyOrEnd", key: "" });
   }
 
   private beginTables(target: Record<string, unknown>): void {
     this.tables = target;
     this.tableStates = new Map();
+    this.times = new ProjectDataTimeFindings();
     this.frames.push({ kind: "object", container: "tables", target, state: "keyOrEnd", key: "" });
   }
 
@@ -644,6 +648,8 @@ class ProjectDataImportStreamReader {
       const issue = this.tableStates.get(table)?.contentIssue;
       if (issue) throw invalidFormat({ ...issue, path: ["bundle", ...issue.path] });
     }
+    const timeIssue = this.times.issue();
+    if (timeIssue) throw invalidFormat({ ...timeIssue, path: ["bundle", ...timeIssue.path] });
     const projects = this.tableStates.get("projects");
     let totalRows = 0;
     for (const state of this.tableStates.values()) totalRows += state.count;

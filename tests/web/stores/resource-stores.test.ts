@@ -457,6 +457,9 @@ describe("resource stores", () => {
     expect(store.handoffDecisionLabel({ decision: "excluded", reason: "not_regular_file" } as never)).toBe(
       t("projects.notRegularFileSkipped"),
     );
+    expect(store.handoffDecisionLabel({ decision: "excluded", reason: "invalid_date" } as never)).toBe(
+      t("projects.invalidDateSkipped"),
+    );
     expect(store.handoffDecisionLabel({ decision: "error" } as never)).toBe(t("projects.readFailed"));
     expect(store.handoffDecisionLabel({ decision: "excluded", reason: "missing_status" } as never)).toBe(
       t("projects.completionStatusMissing"),

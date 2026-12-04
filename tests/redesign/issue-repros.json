@@ -197,7 +197,7 @@
     "kind": "test",
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-r6-instants.test.ts",
-    "name": "review r6 K: an upgrade and an import store the same value for .1239 and for the year -1 form"
+    "name": "review r6 K: an upgrade and an import store the same value for .1239 and refuse the year -1 form alike"
   },
   {
     "issue": 659,
@@ -205,7 +205,7 @@
     "kind": "test",
     "branchOnly": true,
     "file": "tests/redesign/fixed/review-r6-instants.test.ts",
-    "name": "review r6 K: an upgrade meeting a key time no writer produced stops, names the row and changes nothing"
+    "name": "review r6 K: an upgrade meeting a stored time it cannot keep stops, names the value and changes nothing"
   },
   {
     "issue": 659,

@@ -1,10 +1,11 @@
 import { readdirSync } from "node:fs";
 import { basename, relative } from "node:path";
-import type {
-  HandoffImportChangedFilesStatus,
-  HandoffImportDecision,
-  HandoffImportReason,
-  VerificationSummary,
+import {
+  readInstant,
+  type HandoffImportChangedFilesStatus,
+  type HandoffImportDecision,
+  type HandoffImportReason,
+  type VerificationSummary,
 } from "@work-intelligence/core";
 import { createProjectPathResolver, safeProjectPath } from "@work-intelligence/project-policy";
 import { MAX_HANDOFF_CONTENT_LENGTH, parseHandoffContent } from "./handoff-parser.js";
@@ -72,8 +73,25 @@ function isNotFound(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOENT");
 }
 
-function parseCompletedAt(modifiedAt: Date, recordedDate?: string): string | undefined {
-  return recordedDate ? `${recordedDate}T12:00:00.000Z` : modifiedAt.toISOString();
+/**
+ * The imported Session's time: noon UTC of the recorded date, or else the file's modified time, read through
+ * `readInstant` like every stored time. A date that is not on the calendar, or a modified time outside UTC years
+ * 0000–9999, skips the file with a reason that quotes it, so nothing writes a time the triggers would refuse.
+ * @internal exported for tests
+ */
+export function handoffCompletedAt(
+  modifiedAt: Date,
+  recordedDate?: string,
+): { completedAt: string } | { reason: "invalid_date"; detail: string } {
+  const text = recordedDate ? `${recordedDate}T12:00:00.000Z` : modifiedAt.toISOString();
+  const read = readInstant(text);
+  if (read.kind === "instant") return { completedAt: read.value };
+  return {
+    reason: "invalid_date",
+    detail: recordedDate
+      ? `The recorded date ${JSON.stringify(recordedDate)} is not a calendar date; the handoff was not imported.`
+      : `The file's modified time ${text} is outside UTC years 0000–9999; the handoff was not imported.`,
+  };
 }
 
 function skippedCandidate(
@@ -130,16 +148,22 @@ function parseCandidate(projectRoot: string, filePath: string, sourcePath: strin
     }
     const content = redactPrivateBlocksText(file.text).value.slice(0, MAX_HANDOFF_CONTENT_LENGTH);
     const parsed = parseHandoffContent(content, projectRoot, sourcePath);
+    const time = handoffCompletedAt(file.modifiedAt, parsed.recordedDate);
+    const dated = "completedAt" in time;
     return {
       sourcePath,
       title: parsed.title,
       summary: parsed.summary,
       content,
-      completedAt: parseCompletedAt(file.modifiedAt, parsed.recordedDate),
+      ...(dated ? { completedAt: time.completedAt } : {}),
       recordedDate: parsed.recordedDate,
-      decision: parsed.classification.decision,
-      reason: parsed.classification.reason,
-      detail: parsed.classification.detail,
+      ...(dated || parsed.classification.decision !== "eligible"
+        ? {
+            decision: parsed.classification.decision,
+            reason: parsed.classification.reason,
+            detail: parsed.classification.detail,
+          }
+        : { decision: "excluded" as const, reason: time.reason, detail: time.detail }),
       verification: parsed.verification,
       changedFiles: parsed.changedFiles,
       changedFilesStatus: parsed.changedFiles.length > 0 ? "detected" : "not_found",

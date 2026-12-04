@@ -25,7 +25,7 @@ function openDatabase(): { databasePath: string; db: DatabaseSync } {
 
 function insertProject(db: DatabaseSync, id: string, rootPath: string): void {
   db.prepare(
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', '2026-09-24', '2026-09-24')",
+    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', '2026-09-24T00:00:00.000Z', '2026-09-24T00:00:00.000Z')",
   ).run(id, id, rootPath);
 }
 

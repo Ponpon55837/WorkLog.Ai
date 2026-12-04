@@ -1,6 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
-import { canonicalTimeZone, parseInstant } from "@work-intelligence/core";
-import { commandName, localTimeZone, nowIso } from "@work-intelligence/shared";
+import { canonicalTimeZone, TIME_COLUMN_LIST } from "@work-intelligence/core";
+import { localTimeZone, nowIso } from "@work-intelligence/shared";
+import {
+  presentTimeColumns,
+  quoteIdentifier,
+  registerStoredInstant,
+  storedTimeFindings,
+  StoredTimesNeedReadingError,
+  storedTimeRewriteSql,
+  storedTimeTriggersSql,
+} from "./stored-times.js";
 import {
   REPORT_GROUP_COLUMNS,
   legacyReportReplacements,
@@ -9,15 +18,27 @@ import {
   type ReportGroup,
 } from "./report-versions.js";
 
+/** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
+export interface SchemaMigrationContext {
+  /** Text → stored instant, from `db:repair-instants --read=<text> --as=<instant>`. */
+  instantReadings?: ReadonlyMap<string, string>;
+}
+
+/** What a migration recorded about its own run, stored on its `schema_migrations` row (`report`, from migration 57). */
+type SchemaMigrationReport = Readonly<Record<string, number>>;
+
 interface SchemaMigration {
   version: number;
   name: string;
   /** The migration's SQL; a function of the database when it is generated from the tables as they are. */
   sql: string | ((db: DatabaseSync) => string);
   /** A step that needs Node on the migration's connection (a function the SQL calls, a check), run right before `sql`. */
-  before?: (db: DatabaseSync) => void;
-  /** A step that needs a value only Node has (such as the server's IANA zone), run right after `sql` in the same transaction. */
-  after?: (db: DatabaseSync) => void;
+  before?: (db: DatabaseSync, context: SchemaMigrationContext) => void;
+  /**
+   * A step that needs a value only Node has (such as the server's IANA zone), run right after `sql` in the same
+   * transaction. What it returns is the migration's report.
+   */
+  after?: (db: DatabaseSync, context: SchemaMigrationContext) => SchemaMigrationReport | void;
 }
 
 // Migration 31 is a historical snapshot. New project-data tables need triggers in their own migration.
@@ -252,111 +273,6 @@ function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order }: S
 }
 
 /**
- * `x` holds a canonical instant (`YYYY-MM-DDTHH:mm:ss.sssZ`, years 0000 to 9999), or NULL: SQLite's own rendering of it is
- * the value itself. A recognizer only, it converts nothing; a test proves it equal to `parseInstant(x) === x`.
- */
-function canonicalInstantSql(column: string): string {
-  return `${column} IS strftime('%Y-%m-%dT%H:%M:%fZ', ${column})`;
-}
-
-/**
- * The time columns a keyset key or a range compares as text, by table (plan A2.2). Frozen for migration 55;
- * `PROJECT_DATA_KEY_INSTANT_COLUMNS` in core is the live list, and a test keeps the triggers equal to it.
- */
-const MIGRATION_55_KEY_INSTANTS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["sessions", ["completed_at", "started_at"]],
-  ["knowledge", ["created_at", "updated_at"]],
-  ["knowledge_candidates", ["created_at", "decided_at"]],
-  ["agent_review_request_items", ["decided_at"]],
-  ["knowledge_audit", ["occurred_at"]],
-  ["knowledge_feedback", ["occurred_at"]],
-];
-
-/** One key time `parseInstant` cannot read: a text no product writer produced, such as one from an edited import file. */
-export interface UnreadableKeyInstant {
-  table: string;
-  id: string;
-  column: string;
-  value: unknown;
-}
-
-/** Migration 55 met key times `parseInstant` cannot read; it changed nothing. `rows` names each one. */
-export class UnreadableKeyInstantsError extends Error {
-  public constructor(public readonly rows: readonly UnreadableKeyInstant[]) {
-    super(
-      [
-        `The database upgrade stopped before changing anything: ${rows.length} key time(s) are not times any Work Intelligence version writes.`,
-        ...rows.map((row) => `  ${row.table} ${row.id} ${row.column}: ${JSON.stringify(row.value)}`),
-        `Set each one with \`${commandName("db:repair-instants")} <table> <id> <column> <time>\` (it works on this database as it is), then start Work Intelligence again.`,
-      ].join("\n"),
-    );
-    this.name = "UnreadableKeyInstantsError";
-  }
-}
-
-/** `canonical_instant(x)`: `parseInstant` on this connection, NULL for a value it cannot read. */
-function registerCanonicalInstant(db: DatabaseSync): void {
-  db.function("canonical_instant", { deterministic: true }, (value) =>
-    typeof value === "string" ? (parseInstant(value) ?? null) : null,
-  );
-}
-
-/**
- * The key times of a database before migration 55 that `parseInstant` cannot read, in table and row order. Every value a
- * product writer stored has a canonical value, so these are texts nothing validated (the 1.7 import did not look at key
- * times).
- */
-export function unreadableKeyInstants(db: DatabaseSync): UnreadableKeyInstant[] {
-  registerCanonicalInstant(db);
-  return MIGRATION_55_KEY_INSTANTS.flatMap(([table, columns]) =>
-    columns.flatMap((column) =>
-      (
-        db
-          .prepare(
-            `SELECT id, ${column} AS value FROM ${table}
-             WHERE ${column} IS NOT NULL AND canonical_instant(${column}) IS NULL ORDER BY rowid`,
-          )
-          .all() as Array<{ id: unknown; value: unknown }>
-      ).map((row) => ({ table, id: String(row.id), column, value: row.value })),
-    ),
-  );
-}
-
-/** Migration 55's step before its SQL: stop on a key time without a canonical value, else give the SQL `canonical_instant`. */
-function beforeKeyInstants(db: DatabaseSync): void {
-  const unreadable = unreadableKeyInstants(db);
-  if (unreadable.length > 0) throw new UnreadableKeyInstantsError(unreadable);
-}
-
-/**
- * Canonical instants in the key columns. Each value is rewritten to its `parseInstant` value (the same instant, or for
- * the day before year 0000 the range's first instant), through the function `beforeKeyInstants` registered; that step
- * has already stopped the migration if any value has none. Then two triggers per table refuse a non-canonical value on
- * insert and on an update of the column, whoever writes it; they recognize the canonical form with SQLite alone
- * (`canonicalInstantSql`), so no connection needs the function later. The rewrite runs while the tables' old triggers
- * are in place, so a changed row moves the counter and is marked for the search index like any other write.
- */
-function keyInstantSql(): string {
-  return MIGRATION_55_KEY_INSTANTS.map(([table, columns]) => {
-    const rewrite = columns
-      .map(
-        (column) =>
-          `UPDATE ${table} SET ${column} = canonical_instant(${column}) WHERE ${column} IS NOT canonical_instant(${column});`,
-      )
-      .join("\n  ");
-    const refused = columns.map((column) => `NOT ${canonicalInstantSql(`NEW.${column}`)}`).join(" OR ");
-    return `
-  ${rewrite}
-  CREATE TRIGGER trg_instant_${table}_insert BEFORE INSERT ON ${table} WHEN ${refused} BEGIN
-    SELECT RAISE(ABORT, 'a key time must be a canonical instant');
-  END;
-  CREATE TRIGGER trg_instant_${table}_update BEFORE UPDATE OF ${columns.join(", ")} ON ${table} WHEN ${refused} BEGIN
-    SELECT RAISE(ABORT, 'a key time must be a canonical instant');
-  END;`;
-  }).join("\n");
-}
-
-/**
  * Migration 55's `walk_seq` tables. Existing rows are numbered in ID order: every list these tables had ended its key in
  * the row ID (time first, then `id`, or `sequence` and then `id`), so within any group of rows that tie on the rest of a
  * key, `walk_seq` keeps the order the ID gave, in every list of the table at once (one numbering cannot keep two
@@ -384,6 +300,47 @@ function keysetWalkSeqSql(db: DatabaseSync): string {
         : { table, stamps: ["walk_seq"], previous: [], order: "id" },
     ),
   ).join("\n");
+}
+
+/**
+ * The stored times as of migration 57 (`TIME_COLUMNS`, 82 columns in 43 tables). A later change to the list needs its
+ * own migration, with this constant frozen as a literal first; a test keeps the triggers equal to the live list.
+ */
+const MIGRATION_57_TIME_COLUMNS = TIME_COLUMN_LIST;
+const STORED_TIMES_MIGRATION_VERSION = 57;
+
+/** Business triggers taken off the listed tables while their values change, by connection, put back after. */
+const heldTriggers = new WeakMap<DatabaseSync, Array<{ sql: string }>>();
+const storedTimeRewrites = new WeakMap<DatabaseSync, Map<string, number>>();
+
+/**
+ * Migration 57's step before its SQL. Every trigger on a listed table is dropped: the instant triggers of any earlier
+ * build by name, the others saved by their text, so no trigger that writes data (the data revision, stamps, search
+ * marks) runs while a value's spelling changes. `stored_instant` is registered with the given readings.
+ */
+function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
+  const tables = [...new Set(MIGRATION_57_TIME_COLUMNS.map((entry) => entry.table))];
+  const triggers = db
+    .prepare(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))
+       ORDER BY rowid`,
+    )
+    .all(JSON.stringify(tables)) as Array<{ name: string; sql: string }>;
+  const held = triggers.filter((trigger) => !trigger.name.startsWith("trg_instant_"));
+  for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+  heldTriggers.set(db, held);
+  const rewritten = new Map<string, number>();
+  storedTimeRewrites.set(db, rewritten);
+  registerStoredInstant(db, MIGRATION_57_TIME_COLUMNS, context.instantReadings, rewritten);
+}
+
+/** Migration 57's step after its SQL: the saved triggers back, unchanged; the report is the rewrites per column. */
+function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
+  for (const trigger of heldTriggers.get(db) ?? []) db.exec(trigger.sql);
+  heldTriggers.delete(db);
+  const rewritten = storedTimeRewrites.get(db) ?? new Map<string, number>();
+  storedTimeRewrites.delete(db);
+  return Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1)));
 }
 
 const MIGRATIONS: SchemaMigration[] = [
@@ -1724,13 +1681,11 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "keyset-walk-seq",
     // Every keyset list ends its key in `walk_seq` (plan A2.2): the walk lists order by it alone, the display lists by
     // their time and then it. Rows from before this migration keep the order they had (each table is numbered in ID
-    // order, and every old key ended in the ID); rows added later are in arrival order on this computer. The key times become their
-    // `parseInstant` value, enforced by trigger; a text without one stops the upgrade before anything changes. Each index that ended in `id` now ends in `walk_seq`; the walk indexes become the unique
+    // order, and every old key ended in the ID); rows added later are in arrival order on this computer. Each index
+    // that ended in `id` now ends in `walk_seq`; the walk indexes become the unique
     // `walk_seq` index of their table. Same number of indexes, under the same names where other readers use them.
     // The numbering moves the data revision once per row; nothing is marked for the search or related-work index.
-    before: beforeKeyInstants,
-    sql: (db) => `${keyInstantSql()}
-      ${keysetWalkSeqSql(db)}
+    sql: (db) => `${keysetWalkSeqSql(db)}
       DROP INDEX idx_sessions_project_completed_id;
       CREATE INDEX idx_sessions_project_completed_walk ON sessions(project_id, completed_at DESC, walk_seq DESC);
       DROP INDEX idx_sessions_project_created_id;
@@ -1847,6 +1802,22 @@ const MIGRATIONS: SchemaMigration[] = [
           ON report_summaries(project_id, period, range_from, range_to, calendar_key, created_at DESC, id DESC);`);
     },
   },
+  {
+    version: 57,
+    name: "stored-instants",
+    // Every stored time (`TIME_COLUMNS`) holds NULL or a stored instant, `YYYY-MM-DDTHH:mm:ss.SSSZ` in UTC years
+    // 0000-9999 (a Knowledge page's coverage time may also hold the empty text 1.7 wrote; `''` in a Knowledge record's
+    // convention time meant "none" and becomes NULL). The preflight (`assertStoredTimesReadable`, before the backup)
+    // has stopped the upgrade if any value denotes no such instant and has no reading, so this changes only spelling,
+    // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
+    // tables' other triggers are off (`beforeStoredTimes`), so the data revision, stamps and search marks stay as they
+    // were. The report on this row counts the values rewritten per column.
+    before: beforeStoredTimes,
+    sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;
+      ${storedTimeTriggersSql(presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS))}
+      ${storedTimeRewriteSql(presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS))}`,
+    after: afterStoredTimes,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -1874,7 +1845,7 @@ export function getNextPendingSchemaMigrationVersion(db: DatabaseSync): number |
   return MIGRATIONS.find((migration) => !applied.has(migration.version))?.version;
 }
 
-export function applySchemaMigrations(db: DatabaseSync): void {
+export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1886,9 +1857,38 @@ export function applySchemaMigrations(db: DatabaseSync): void {
     if (applied.has(migration.version)) {
       continue;
     }
-    migration.before?.(db);
+    migration.before?.(db, context);
     db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
-    migration.after?.(db);
+    const report = migration.after?.(db, context);
     record.run(migration.version, migration.name, nowIso());
+    if (report) {
+      db.prepare("UPDATE schema_migrations SET report = ? WHERE version = ?").run(
+        JSON.stringify(report),
+        migration.version,
+      );
+    }
   }
+}
+
+/** Whether the upgrade still has migration 57 to run, so the stored times must be checked before anything is written. */
+export function storedTimesPending(db: DatabaseSync): boolean {
+  return !getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION);
+}
+
+/**
+ * The preflight of migration 57, on the database as found, before the pre-migration backup: it stops the upgrade when a
+ * listed column holds a value that neither denotes an instant inside UTC years 0000–9999 nor has a reading. It reads
+ * only, so a stopped upgrade has written nothing.
+ */
+export function storedTimeFindingsBeforeUpgrade(
+  db: DatabaseSync,
+  readings?: ReadonlyMap<string, string>,
+): ReturnType<typeof storedTimeFindings> {
+  return storedTimeFindings(db, MIGRATION_57_TIME_COLUMNS, readings);
+}
+
+/** Stops the upgrade (see `storedTimeFindingsBeforeUpgrade`) when any stored time cannot be kept. */
+export function assertStoredTimesReadable(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+  const findings = storedTimeFindingsBeforeUpgrade(db, context.instantReadings);
+  if (findings.length > 0) throw new StoredTimesNeedReadingError(findings);
 }

@@ -47,38 +47,44 @@ describe("review r6 K: one contract for key times", () => {
     expect(completedAt(target.db, zero)).toBe("0000-01-01T00:00:00.000Z");
   });
 
-  it("review r6 K: an upgrade and an import store the same value for .1239 and for the year -1 form", () => {
+  it("review r6 K: an upgrade and an import store the same value for .1239 and refuse the year -1 form alike", () => {
     const f = fixture();
     const owner = f.project("legacy");
     const fraction = f.finalize(owner, "fraction", { completedAt: "2026-01-01T00:00:00.000Z", files: [] });
-    // What 1.7 stored for `0000-01-01T00:00:00+01:00`: JavaScript's expanded year.
+    // What 1.7 stored for `0000-01-01T00:00:00+01:00`: JavaScript's expanded year, before year 0000 (plan K2, r7n).
     const expanded = f.finalize(owner, "expanded", { completedAt: "2026-01-02T00:00:00.000Z", files: [] });
-    const legacy = { [fraction]: "2026-01-01T00:00:00.1239Z", [expanded]: "-000001-12-31T23:00:00.000Z" };
     const bundle = f.store.exportProjectData({ type: "all" });
-    for (const row of bundle.tables.sessions) row.completed_at = legacy[String(row.id)] ?? row.completed_at;
+    for (const row of bundle.tables.sessions) if (row.id === fraction) row.completed_at = "2026-01-01T00:00:00.1239Z";
+    const outside = structuredClone(bundle);
+    for (const row of outside.tables.sessions)
+      if (row.id === expanded) row.completed_at = "-000001-12-31T23:00:00.000Z";
 
-    undoMigrationsAfter(f.db, 54);
-    const set = f.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?");
-    for (const [id, value] of Object.entries(legacy)) set.run(value, id);
+    undoMigrationsAfter(f.db, 56);
+    f.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run("2026-01-01T00:00:00.1239Z", fraction);
     upgrade(f.db);
-
     const target = freshStore();
     expect(() => target.store.importProjectData({ bundle })).not.toThrow();
-    for (const db of [f.db, target.db]) {
-      expect(completedAt(db, fraction)).toBe("2026-01-01T00:00:00.123Z");
-      expect(completedAt(db, expanded)).toBe("0000-01-01T00:00:00.000Z");
-    }
+    for (const db of [f.db, target.db]) expect(completedAt(db, fraction)).toBe("2026-01-01T00:00:00.123Z");
+
+    // The year -1 form: the upgrade stops and import refuses, with the same line.
+    const line =
+      'sessions.completed_at "-000001-12-31T23:00:00.000Z" ×1 — outside:before, reads as -000001-12-31T23:00:00.000Z';
+    expect(() => freshStore().store.importProjectData({ bundle: outside })).toThrow(line);
+    undoMigrationsAfter(f.db, 56);
+    f.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run("-000001-12-31T23:00:00.000Z", expanded);
+    expect(() => upgrade(f.db)).toThrow(line);
+    expect(completedAt(f.db, expanded)).toBe("-000001-12-31T23:00:00.000Z");
   });
 
-  it("review r6 K: an upgrade meeting a key time no writer produced stops, names the row and changes nothing", () => {
+  it("review r6 K: an upgrade meeting a stored time it cannot keep stops, names the value and changes nothing", () => {
     const f = fixture();
     const owner = f.project("edited");
     const edited = f.finalize(owner, "edited", { completedAt: "2026-01-01T00:00:00.000Z", files: [] });
-    undoMigrationsAfter(f.db, 54);
+    undoMigrationsAfter(f.db, 56);
     f.db.prepare("UPDATE sessions SET completed_at = 'last tuesday' WHERE id = ?").run(edited);
 
-    expect(() => upgrade(f.db)).toThrow(new RegExp(`sessions.*${edited}.*completed_at.*last tuesday`, "s"));
+    expect(() => upgrade(f.db)).toThrow('sessions.completed_at "last tuesday" ×1 — unreadable: not a time');
     expect(completedAt(f.db, edited)).toBe("last tuesday");
-    expect(f.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 54 });
+    expect(f.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 56 });
   });
 });

@@ -1,6 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { parseInstant } from "../../packages/core/src/index.js";
+import {
+  FIRST_INSTANT,
+  instantRecognizerSql,
+  LAST_INSTANT,
+  parseInstant,
+  readInstant,
+} from "../../packages/core/src/index.js";
 
 /** Gate B5's corpus: the years at the range's ends, offsets that cross a year, 1 to 9 fraction digits, impossible fields. */
 const INSTANT_CORPUS: readonly string[] = [
@@ -70,18 +76,121 @@ const INSTANT_CORPUS: readonly string[] = [
 /** Every canonical value the corpus produces, so the recognizer is also checked on texts that are canonical. */
 const CANONICAL_CORPUS = [
   ...new Set(INSTANT_CORPUS.flatMap((text) => parseInstant(text) ?? [])),
-  "0000-01-01T00:00:00.000Z",
-  "9999-12-31T23:59:59.999Z",
+  FIRST_INSTANT,
+  LAST_INSTANT,
 ];
 
-describe("parseInstant", () => {
+/** A small deterministic generator, so a failure names a reproducible text. */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+const FIRST_MS = Date.parse(FIRST_INSTANT);
+const LAST_MS = Date.parse(LAST_INSTANT);
+
+interface Fields {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second?: number;
+  fraction?: string;
+  offset?: { sign: "+" | "-"; hour: number; minute: number };
+  expanded: boolean;
+}
+
+function pad(value: number, width: number): string {
+  return String(value).padStart(width, "0");
+}
+
+function textOf(fields: Fields): string {
+  const year =
+    !fields.expanded && fields.year >= 0 && fields.year <= 9999
+      ? pad(fields.year, 4)
+      : `${fields.year < 0 ? "-" : "+"}${pad(Math.abs(fields.year), 6)}`;
+  const seconds =
+    fields.second === undefined ? "" : `:${pad(fields.second, 2)}${fields.fraction ? `.${fields.fraction}` : ""}`;
+  const zone = fields.offset
+    ? `${fields.offset.sign}${pad(fields.offset.hour, 2)}:${pad(fields.offset.minute, 2)}`
+    : "Z";
+  return `${year}-${pad(fields.month, 2)}-${pad(fields.day, 2)}T${pad(fields.hour, 2)}:${pad(fields.minute, 2)}${seconds}${zone}`;
+}
+
+/** The oracle: JavaScript's own calendar (`Date`), field by field, independent of `readInstant`'s arithmetic. */
+function expected(fields: Fields): ReturnType<typeof readInstant> {
+  const second = fields.second ?? 0;
+  const offset = fields.offset ?? { sign: "+", hour: 0, minute: 0 };
+  const date = new Date(0);
+  date.setUTCFullYear(fields.year, fields.month - 1, fields.day);
+  date.setUTCHours(fields.hour, fields.minute, second, Number((fields.fraction ?? "").slice(0, 3).padEnd(3, "0")));
+  const onCalendar =
+    date.getUTCFullYear() === fields.year &&
+    date.getUTCMonth() === fields.month - 1 &&
+    date.getUTCDate() === fields.day &&
+    fields.hour <= 23 &&
+    fields.minute <= 59 &&
+    second <= 59 &&
+    offset.hour <= 23 &&
+    offset.minute <= 59 &&
+    !(fields.year === 0 && fields.expanded && textOf(fields).startsWith("-"));
+  if (!onCalendar) return { kind: "unreadable" };
+  const ms = date.getTime() - (offset.sign === "-" ? -1 : 1) * (offset.hour * 60 + offset.minute) * 60_000;
+  const exact = new Date(ms).toISOString();
+  if (ms < FIRST_MS) return { kind: "outside", side: "before", exact };
+  if (ms > LAST_MS) return { kind: "outside", side: "after", exact };
+  return { kind: "instant", value: exact };
+}
+
+function randomFields(next: () => number): Fields {
+  const pick = (low: number, high: number) => low + Math.floor(next() * (high - low + 1));
+  const edge = next();
+  const year =
+    edge < 0.15
+      ? pick(-2, 1)
+      : edge < 0.3
+        ? pick(9998, 10_001)
+        : edge < 0.4
+          ? pick(-200_000, 200_000)
+          : pick(-5000, 12_000);
+  const withSeconds = next() < 0.8;
+  const fractionDigits = withSeconds && next() < 0.6 ? pick(1, 9) : 0;
+  return {
+    year,
+    month: next() < 0.05 ? pick(0, 13) : pick(1, 12),
+    day: next() < 0.15 ? pick(28, 32) : pick(1, 28),
+    hour: next() < 0.05 ? 24 : pick(0, 23),
+    minute: next() < 0.03 ? 60 : pick(0, 59),
+    ...(withSeconds ? { second: next() < 0.03 ? 60 : pick(0, 59) } : {}),
+    ...(fractionDigits > 0
+      ? { fraction: Array.from({ length: fractionDigits }, () => String(pick(0, 9))).join("") }
+      : {}),
+    ...(next() < 0.6
+      ? {
+          offset: {
+            sign: next() < 0.5 ? ("+" as const) : ("-" as const),
+            hour: next() < 0.03 ? 24 : pick(0, 23),
+            minute: next() < 0.03 ? 60 : pick(0, 59),
+          },
+        }
+      : {}),
+    expanded: year >= 0 && year <= 9999 && next() < 0.05,
+  };
+}
+
+describe("readInstant", () => {
   it("writes an instant with its zone as UTC with milliseconds, and refuses a text without a zone", () => {
-    expect(parseInstant("2026-10-06T17:00:00+08:00")).toBe("2026-10-06T09:00:00.000Z");
+    expect(readInstant("2026-10-06T17:00:00+08:00")).toEqual({ kind: "instant", value: "2026-10-06T09:00:00.000Z" });
     expect(parseInstant("2026-10-06T16:00+08:00")).toBe("2026-10-06T08:00:00.000Z");
     expect(parseInstant("2026-10-06T09:00:00.000Z")).toBe("2026-10-06T09:00:00.000Z");
     expect(parseInstant("2026-10-06T09:00:00.1239-01:30")).toBe("2026-10-06T10:30:00.123Z");
-    expect(parseInstant("2026-10-06T09:00:00")).toBeUndefined();
-    expect(parseInstant("yesterday")).toBeUndefined();
+    expect(readInstant("2026-10-06T09:00:00")).toEqual({ kind: "unreadable" });
+    expect(readInstant("yesterday")).toEqual({ kind: "unreadable" });
+    expect(readInstant("")).toEqual({ kind: "unreadable" });
   });
 
   it("takes years 0000 to 0099 as written", () => {
@@ -94,6 +203,7 @@ describe("parseInstant", () => {
     for (const text of [
       "2026-02-29T00:00:00Z",
       "1900-02-29T00:00:00Z",
+      "2026-02-30T00:00:00Z",
       "2026-04-31T00:00:00Z",
       "2026-13-01T00:00:00Z",
       "2026-00-01T00:00:00Z",
@@ -105,26 +215,74 @@ describe("parseInstant", () => {
       "2026-01-01T00:00:00+08:60",
       "-000000-01-01T00:00:00.000Z",
     ])
-      expect(parseInstant(text), text).toBeUndefined();
+      expect(readInstant(text), text).toEqual({ kind: "unreadable" });
     expect(parseInstant("2000-02-29T00:00:00Z")).toBe("2000-02-29T00:00:00.000Z");
   });
 
   it("drops digits past the millisecond, so a value never moves into the next second, day or year", () => {
     expect(parseInstant("2026-01-01T00:00:00.1239Z")).toBe("2026-01-01T00:00:00.123Z");
     expect(parseInstant("2026-12-31T23:59:59.999999999Z")).toBe("2026-12-31T23:59:59.999Z");
+    expect(parseInstant("9999-12-31T23:59:59.9999Z")).toBe(LAST_INSTANT);
     expect(parseInstant("2026-01-01T00:00:00.5Z")).toBe("2026-01-01T00:00:00.500Z");
   });
 
-  it("stores an instant outside years 0000 to 9999 as the range's nearest end", () => {
-    // What 1.7 stored for `0000-01-01T00:00:00+01:00`.
-    expect(parseInstant("-000001-12-31T23:00:00.000Z")).toBe("0000-01-01T00:00:00.000Z");
-    expect(parseInstant("0000-01-01T00:00:00+01:00")).toBe("0000-01-01T00:00:00.000Z");
-    expect(parseInstant("-000002-06-01T00:00:00.000Z")).toBe("0000-01-01T00:00:00.000Z");
-    expect(parseInstant("9999-12-31T23:59:59-01:00")).toBe("9999-12-31T23:59:59.999Z");
-    expect(parseInstant("+010000-01-01T00:00:00-01:00")).toBe("9999-12-31T23:59:59.999Z");
-    // An expanded year whose offset brings it inside the range is that instant.
+  it("reads an instant outside years 0000 to 9999 exactly and never moves it into the range (B18, r7n)", () => {
+    // What 1.7.9 stored for `0000-01-01T00:00:00+01:00`.
+    expect(readInstant("0000-01-01T00:00:00+01:00")).toEqual({
+      kind: "outside",
+      side: "before",
+      exact: "-000001-12-31T23:00:00.000Z",
+    });
+    expect(readInstant("-000001-12-31T23:00:00.000Z")).toEqual({
+      kind: "outside",
+      side: "before",
+      exact: "-000001-12-31T23:00:00.000Z",
+    });
+    expect(readInstant("0000-01-01T00:00:00+00:01")).toMatchObject({ kind: "outside", side: "before" });
+    expect(readInstant("0000-01-01T00:00:00+23:59")).toMatchObject({ kind: "outside", side: "before" });
+    expect(readInstant("9999-12-31T23:59:59-14:00")).toEqual({
+      kind: "outside",
+      side: "after",
+      exact: "+010000-01-01T13:59:59.000Z",
+    });
+    expect(readInstant("9999-12-31T23:59:59.999-00:01")).toMatchObject({ kind: "outside", side: "after" });
+    expect(readInstant("-271821-04-20T00:00:00.000Z")).toMatchObject({ kind: "outside", side: "before" });
+    expect(readInstant("-004713-11-24T12:00:00.000Z")).toMatchObject({ kind: "outside", side: "before" });
+    // The range's ends, and an expanded year whose offset brings it inside, are instants.
+    expect(parseInstant("0000-01-01T00:00:00Z")).toBe(FIRST_INSTANT);
+    expect(parseInstant("0000-01-01T23:59:59.999+23:59")).toBe("0000-01-01T00:00:59.999Z");
     expect(parseInstant("+010000-01-01T00:00:00+23:59")).toBe("9999-12-31T00:01:00.000Z");
-    expect(parseInstant("+999999-12-31T23:59:59.999Z")).toBe("9999-12-31T23:59:59.999Z");
+    expect(parseInstant("+002026-01-01T00:00:00.000Z")).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("B18: agrees in class and value with JavaScript's calendar on 60,000 random texts", () => {
+    const next = random(0x6b32);
+    const counts = { instant: 0, outside: 0, unreadable: 0 };
+    for (let index = 0; index < 60_000; index += 1) {
+      const fields = randomFields(next);
+      const text = textOf(fields);
+      const read = readInstant(text);
+      expect(read, text).toEqual(expected(fields));
+      counts[read.kind] += 1;
+    }
+    // Each class is exercised in volume.
+    expect(Math.min(counts.instant, counts.outside, counts.unreadable)).toBeGreaterThan(5_000);
+  });
+
+  it("B33: distinct instants read as instants give distinct texts in their own order, and each is its own reading", () => {
+    const next = random(0xb33);
+    for (let index = 0; index < 20_000; index += 1) {
+      const a = FIRST_MS + Math.floor(next() * (LAST_MS - FIRST_MS + 1));
+      const b = FIRST_MS + Math.floor(next() * (LAST_MS - FIRST_MS + 1));
+      const left = readInstant(new Date(a).toISOString());
+      const right = readInstant(new Date(b).toISOString());
+      expect(left).toEqual({ kind: "instant", value: new Date(a).toISOString() });
+      expect(right).toEqual({ kind: "instant", value: new Date(b).toISOString() });
+      if (left.kind !== "instant" || right.kind !== "instant") continue;
+      expect(Math.sign(left.value.localeCompare(right.value)), `${a} ${b}`).toBe(Math.sign(a - b));
+      // The same instants written with an offset read as the same values.
+      expect(parseInstant(textOf({ ...fieldsAt(a, 330) }))).toBe(left.value);
+    }
   });
 
   it("gives every value it returns back unchanged, and text order is time order", () => {
@@ -137,17 +295,69 @@ describe("parseInstant", () => {
     const byTime = [...values].sort((left, right) => Date.parse(left) - Date.parse(right));
     expect(byText).toEqual(byTime);
   });
+});
 
-  it("B5: the triggers' SQL recognizer agrees with parseInstant(x) === x on the corpus", () => {
+/** The fields of the instant `ms` written in a zone `offsetMinutes` east of UTC. */
+function fieldsAt(ms: number, offsetMinutes: number): Fields {
+  const local = new Date(ms + offsetMinutes * 60_000);
+  return {
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    minute: local.getUTCMinutes(),
+    second: local.getUTCSeconds(),
+    fraction: pad(local.getUTCMilliseconds(), 3),
+    offset: { sign: "+", hour: Math.floor(offsetMinutes / 60), minute: offsetMinutes % 60 },
+    expanded: false,
+  };
+}
+
+describe("the stored-instant recognizer (SQL)", () => {
+  function recognized(db: DatabaseSync, value: unknown): boolean {
+    // The expression names its operand many times; one named parameter binds them all.
+    const row = db.prepare(`SELECT ${instantRecognizerSql("$x")} AS ok`).get({ x: value as string }) as { ok: number };
+    return row.ok === 1;
+  }
+
+  it("B18: is true exactly when readInstant(x) gives x back, on the corpus, random texts and their values", () => {
     const db = new DatabaseSync(":memory:");
     try {
-      const recognize = db.prepare("SELECT ? IS strftime('%Y-%m-%dT%H:%M:%fZ', ?) AS canonical");
-      for (const text of [...INSTANT_CORPUS, ...CANONICAL_CORPUS]) {
-        const { canonical } = recognize.get(text, text) as { canonical: number };
-        expect(canonical === 1, text).toBe(parseInstant(text) === text);
-      }
+      const next = random(0x5e1);
+      const random_ = Array.from({ length: 20_000 }, () => textOf(randomFields(next)));
+      const texts = [
+        ...INSTANT_CORPUS,
+        ...CANONICAL_CORPUS,
+        ...random_,
+        ...random_.flatMap((t) => parseInstant(t) ?? []),
+      ];
+      for (const text of texts) expect(recognized(db, text), text).toBe(parseInstant(text) === text);
     } finally {
       db.close();
     }
+  });
+
+  it("B18: refuses a NUL tail, wide characters of the same length, and values that are not text", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      expect(recognized(db, "2026-01-01T00:00:00.000Z")).toBe(true);
+      expect(recognized(db, "2026-01-01T00:00:00.000Z\0")).toBe(false);
+      expect(recognized(db, "2026-01-01T00:00:00.000Z\0junk")).toBe(false);
+      expect(recognized(db, "2026-01-01T00:00:00.00０Z")).toBe(false);
+      expect(recognized(db, 20_260_101)).toBe(false);
+      expect(recognized(db, new TextEncoder().encode("2026-01-01T00:00:00.000Z"))).toBe(false);
+      expect(recognized(db, null)).toBe(false);
+      // The day's bound follows the month and the leap rule.
+      expect(recognized(db, "2000-02-29T00:00:00.000Z")).toBe(true);
+      expect(recognized(db, "1900-02-29T00:00:00.000Z")).toBe(false);
+      expect(recognized(db, "0000-02-29T00:00:00.000Z")).toBe(true);
+      expect(recognized(db, "2026-04-31T00:00:00.000Z")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("uses no SQLite date function, so every SQLite build reads it alike", () => {
+    expect(instantRecognizerSql("x")).not.toMatch(/strftime|julianday|datetime|date\(|time\(/i);
   });
 });

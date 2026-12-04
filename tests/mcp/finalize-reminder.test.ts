@@ -168,6 +168,19 @@ describe("finalize reminder hook", () => {
     expect(reminderFor(input, d)).toBe(REMINDER);
   });
 
+  it("states a start time only for a transcript time that reads as a stored instant (r7i H9)", () => {
+    for (const timestamp of ["0000-01-01T00:00:00+01:00", "2026-02-30T00:00:00.000Z"]) {
+      const d = deps([typed("task", timestamp), toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") })]);
+      expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt, timestamp).toBeUndefined();
+      expect(reminderFor(input, d), timestamp).toBe(REMINDER);
+    }
+    const d = deps([
+      typed("task", "2026-09-27T09:00:00+08:00"),
+      toolWithInput("Edit", { file_path: join(PROJECT_SRC, "hive.ts") }),
+    ]);
+    expect(summarizeTranscript(d.readTranscript("")).segmentStartedAt).toBe("2026-09-27T01:00:00.000Z");
+  });
+
   it("reminds once when files changed after the last save in a tracked project", () => {
     const d = deps([
       tool("Read"),

@@ -376,6 +376,8 @@ describe("DesktopChild", () => {
     ["DATABASE_SCHEMA_VERSION_TOO_NEW", "SCHEMA_TOO_NEW"],
     ["DATABASE_MIGRATION_BACKUP_FAILED", "SCHEMA_MIGRATION_BLOCKED"],
     ["DATABASE_MIGRATION_FAILED", "SCHEMA_MIGRATION_BLOCKED"],
+    ["DATABASE_UNREADABLE_TIMES", "SCHEMA_MIGRATION_BLOCKED"],
+    ["DATABASE_TEXT_ENCODING_UNSUPPORTED", "SCHEMA_MIGRATION_BLOCKED"],
     ["DATABASE_FILE_MISSING", "DB_MISSING"],
     ["DATABASE_READ_ONLY", "DB_PERMISSION"],
     ["DATABASE_BUSY", "REPAIR_REQUIRED"],
@@ -386,6 +388,17 @@ describe("DesktopChild", () => {
     await child.handle(START);
 
     expect(sent[1]).toMatchObject({ type: "failed", code });
+  });
+
+  it("names stopped stored times without saying who wrote them (r7n C6)", async () => {
+    const storeError = new DatabaseInitializationError("DATABASE_UNREADABLE_TIMES", "synthetic");
+    const { child, sent } = setup(failing(new StartApiError("store-open", "d", { storeError })));
+
+    await child.handle(START);
+
+    const detail = (sent[1] as { detail: string }).detail;
+    expect(detail).toContain("db:repair-instants");
+    expect(detail).not.toMatch(/writer|produced|wrote/i);
   });
 
   it("maps a store failure without a classification, a replaced file, listen codes and unknown errors", async () => {

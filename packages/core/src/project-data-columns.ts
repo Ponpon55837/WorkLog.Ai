@@ -401,17 +401,3 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   knowledge_page_versions: ["walk_seq"],
   outstanding_items: ["walk_seq"],
 };
-
-/**
- * The time columns a keyset key or a range compares as text. They hold canonical instants (`parseInstant`): a trigger
- * refuses any other value, the importer stores each value as `parseInstant` gives it, and an import row whose value
- * `parseInstant` cannot read is refused.
- */
-export const PROJECT_DATA_KEY_INSTANT_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["completed_at", "started_at"],
-  knowledge: ["created_at", "updated_at"],
-  knowledge_candidates: ["created_at", "decided_at"],
-  agent_review_request_items: ["decided_at"],
-  knowledge_audit: ["occurred_at"],
-  knowledge_feedback: ["occurred_at"],
-};

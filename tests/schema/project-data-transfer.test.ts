@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  PROJECT_DATA_KEY_INSTANT_COLUMNS,
+  TIME_COLUMNS,
   PROJECT_DATA_TABLES,
   reportCalendarInstants,
   serializeReportCalendar,
@@ -215,8 +215,8 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
   for (const column of requiredColumns[table]) {
     row[column] = "value";
   }
-  // A key time orders a list, so it is an instant.
-  for (const column of PROJECT_DATA_KEY_INSTANT_COLUMNS[table] ?? []) {
+  // A stored time is an instant.
+  for (const column of Object.keys(TIME_COLUMNS[table] ?? {})) {
     if (row[column] !== null) row[column] = "2026-01-01T00:00:00.000Z";
   }
   for (const column of projectDataExportTableColumns[table]) {
