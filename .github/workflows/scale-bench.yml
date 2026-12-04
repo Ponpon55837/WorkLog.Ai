@@ -6,7 +6,7 @@ name: Scale bench
 # After the merge, narrow `push` to `pull_request` with the same paths.
 on:
   push:
-    branches: [claude/backend-redesign-1.8]
+    branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
     paths:
       - packages/storage/**
       - packages/core/**

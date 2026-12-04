@@ -3,7 +3,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, claude/backend-redesign-1.8]
+    # Work streams of the 1.8 redesign run on their own branches (claude/backend-redesign-1.8-<stream>)
+    # before they are rebased onto the integration branch.
+    branches: [main, claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
   workflow_dispatch:
 
 concurrency:
