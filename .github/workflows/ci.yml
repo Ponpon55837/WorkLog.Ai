@@ -173,9 +173,30 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    # needs.quality-part.result is one value for the whole matrix, so each name reads its own
+    # legs from the jobs API (latest attempt of each job, so re-running a failed leg counts).
+    permissions:
+      actions: read
     steps:
-      - name: Require every Quality leg to pass
-        run: test "${{ needs.quality-part.result }}" = "success"
+      - name: Require this OS's Quality legs to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OS: ${{ matrix.os }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq ".jobs[] | select(.name | startswith(\"Quality ($OS, \")) | [.name, (.conclusion // .status)] | @tsv" > legs.tsv
+          required="storage rest"
+          if [ "$OS" = ubuntu-latest ]; then required="$required performance"; fi
+          tab="$(printf '\t')"
+          fail=0
+          for part in $required; do
+            grep -q "^Quality ($OS, $part)$tab" legs.tsv || { echo "Quality ($OS, $part): missing"; fail=1; }
+          done
+          while IFS="$tab" read -r name result; do
+            echo "$name: $result"
+            [ "$result" = success ] || fail=1
+          done < legs.tsv
+          exit "$fail"
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
   # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()).
