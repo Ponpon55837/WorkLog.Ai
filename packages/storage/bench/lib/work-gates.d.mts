@@ -25,3 +25,9 @@ export declare function unexplainedRaises(
   base: { cases?: Record<string, BaselineCase> },
   head: { cases?: Record<string, BaselineCase> },
 ): string[];
+export type StatState = "no-stats" | "analyzed";
+export declare const STAT_STATES: StatState[];
+export declare function setStatState(
+  db: { exec(sql: string): void; prepare(sql: string): { get(): unknown } },
+  state: StatState,
+): void;

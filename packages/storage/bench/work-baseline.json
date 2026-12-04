@@ -215,7 +215,7 @@
       "executions": 18,
       "rows": 4951,
       "bytes": 356777,
-      "vmSteps": 1841724,
+      "vmSteps": 1770670,
       "appliesToUnits": 0
     },
     "getContext": {
@@ -736,6 +736,736 @@
       "rows": 5000,
       "bytes": 105432,
       "vmSteps": 100012,
+      "appliesToUnits": 0
+    },
+    "getContext (large report source request) [analyzed]": {
+      "executions": 42,
+      "rows": 2580,
+      "bytes": 338292,
+      "vmSteps": 212133,
+      "appliesToUnits": 0
+    },
+    "report fixed-source context page [analyzed]": {
+      "executions": 31,
+      "rows": 4967,
+      "bytes": 395772,
+      "vmSteps": 1138972,
+      "appliesToUnits": 0
+    },
+    "report Agent context budget [analyzed]": {
+      "executions": 31,
+      "rows": 4965,
+      "bytes": 395001,
+      "vmSteps": 1138134,
+      "appliesToUnits": 0
+    },
+    "report Agent context later page [analyzed]": {
+      "executions": 31,
+      "rows": 4967,
+      "bytes": 395772,
+      "vmSteps": 1138972,
+      "appliesToUnits": 0
+    },
+    "getAttention (suppressed preferences) [analyzed]": {
+      "executions": 4,
+      "rows": 4,
+      "bytes": 694,
+      "vmSteps": 27880,
+      "appliesToUnits": 0
+    },
+    "exportReportPresentation (snapshot and Markdown) [analyzed]": {
+      "executions": 8,
+      "rows": 7,
+      "bytes": 816,
+      "vmSteps": 208,
+      "appliesToUnits": 0
+    },
+    "getReportPresentation (version and source gate) [analyzed]": {
+      "executions": 8,
+      "rows": 7,
+      "bytes": 816,
+      "vmSteps": 208,
+      "appliesToUnits": 0
+    },
+    "getRelatedWork (file overlap) [analyzed]": {
+      "executions": 4,
+      "rows": 346,
+      "bytes": 32006,
+      "vmSteps": 14185,
+      "appliesToUnits": 0
+    },
+    "getAttention (mixed sources) [analyzed]": {
+      "executions": 23,
+      "rows": 3028,
+      "bytes": 273208,
+      "vmSteps": 544792,
+      "appliesToUnits": 0
+    },
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
+      "executions": 10,
+      "rows": 6207,
+      "bytes": 1999619,
+      "vmSteps": 111842,
+      "appliesToUnits": 58288900
+    },
+    "getSessionDetail (200 architecture nodes) [analyzed]": {
+      "executions": 13,
+      "rows": 6,
+      "bytes": 24176,
+      "vmSteps": 355,
+      "appliesToUnits": 0
+    },
+    "getSessionDetailForAgent (full + revision, 200 nodes) [analyzed]": {
+      "executions": 15,
+      "rows": 8,
+      "bytes": 24734,
+      "vmSteps": 417,
+      "appliesToUnits": 0
+    },
+    "getSessionDetailForAgent (unchanged knownRevision, 200 nodes) [analyzed]": {
+      "executions": 15,
+      "rows": 8,
+      "bytes": 24734,
+      "vmSteps": 417,
+      "appliesToUnits": 0
+    },
+    "getSessionProjection (completion, 200 nodes omitted) [analyzed]": {
+      "executions": 19,
+      "rows": 10,
+      "bytes": 24691,
+      "vmSteps": 524,
+      "appliesToUnits": 0
+    },
+    "getSessionProjection (handoff, 200 nodes omitted) [analyzed]": {
+      "executions": 20,
+      "rows": 10,
+      "bytes": 24705,
+      "vmSteps": 553,
+      "appliesToUnits": 0
+    },
+    "getSessionProjection (selected native source) [analyzed]": {
+      "executions": 17,
+      "rows": 10,
+      "bytes": 48121,
+      "vmSteps": 434,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (default) [analyzed]": {
+      "executions": 2,
+      "rows": 21,
+      "bytes": 15094,
+      "vmSteps": 15963,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (page 50) [analyzed]": {
+      "executions": 2,
+      "rows": 21,
+      "bytes": 12681,
+      "vmSteps": 29683,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (date range) [analyzed]": {
+      "executions": 2,
+      "rows": 21,
+      "bytes": 12651,
+      "vmSteps": 2247,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (project + range) [analyzed]": {
+      "executions": 2,
+      "rows": 21,
+      "bytes": 12594,
+      "vmSteps": 1604,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (query) [analyzed]": {
+      "executions": 2,
+      "rows": 735,
+      "bytes": 38380,
+      "vmSteps": 881714,
+      "appliesToUnits": 0
+    },
+    "listSessionsPage (query, no match) [analyzed]": {
+      "executions": 1,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 999267,
+      "appliesToUnits": 0
+    },
+    "listSessionDigests (page 100 + pending items) [analyzed]": {
+      "executions": 3,
+      "rows": 101,
+      "bytes": 66031,
+      "vmSteps": 15802,
+      "appliesToUnits": 0
+    },
+    "listSessionsForAgent (commitSha prefix) [analyzed]": {
+      "executions": 3,
+      "rows": 1,
+      "bytes": 8,
+      "vmSteps": 100,
+      "appliesToUnits": 0
+    },
+    "getDashboardSummary [analyzed]": {
+      "executions": 4,
+      "rows": 9,
+      "bytes": 5648,
+      "vmSteps": 143118,
+      "appliesToUnits": 0
+    },
+    "getReport week [analyzed]": {
+      "executions": 18,
+      "rows": 516,
+      "bytes": 117754,
+      "vmSteps": 185879,
+      "appliesToUnits": 0
+    },
+    "getReport (in-progress verification) [analyzed]": {
+      "executions": 19,
+      "rows": 273,
+      "bytes": 61703,
+      "vmSteps": 105380,
+      "appliesToUnits": 0
+    },
+    "getReport month [analyzed]": {
+      "executions": 18,
+      "rows": 1309,
+      "bytes": 251743,
+      "vmSteps": 385164,
+      "appliesToUnits": 0
+    },
+    "getReport year [analyzed]": {
+      "executions": 18,
+      "rows": 4939,
+      "bytes": 357259,
+      "vmSteps": 1846539,
+      "appliesToUnits": 0
+    },
+    "getReport year (after ANALYZE) [analyzed]": {
+      "executions": 18,
+      "rows": 4951,
+      "bytes": 356777,
+      "vmSteps": 1841724,
+      "appliesToUnits": 0
+    },
+    "getContext [analyzed]": {
+      "executions": 32,
+      "rows": 3478,
+      "bytes": 337233,
+      "vmSteps": 229603,
+      "appliesToUnits": 0
+    },
+    "metadata follow-up counts [analyzed]": {
+      "executions": 1,
+      "rows": 1,
+      "bytes": 48,
+      "vmSteps": 21,
+      "appliesToUnits": 0
+    },
+    "metadata follow-up counts (after a write) [analyzed]": {
+      "executions": 2,
+      "rows": 2,
+      "bytes": 80,
+      "vmSteps": 717888,
+      "appliesToUnits": 0
+    },
+    "first read after 5,000 dirty documents [analyzed]": {
+      "executions": 131474,
+      "rows": 60493,
+      "bytes": 2454692,
+      "vmSteps": 3305603,
+      "appliesToUnits": 0
+    },
+    "requestKnowledgeCandidates selection [analyzed]": {
+      "executions": 8,
+      "rows": 2507,
+      "bytes": 341085,
+      "vmSteps": 292290,
+      "appliesToUnits": 0
+    },
+    "getContext with knowledge backlog (cold token) [analyzed]": {
+      "executions": 50,
+      "rows": 7595,
+      "bytes": 1010556,
+      "vmSteps": 895071,
+      "appliesToUnits": 6429574
+    },
+    "getContext with knowledge backlog (warm token) [analyzed]": {
+      "executions": 42,
+      "rows": 2572,
+      "bytes": 335019,
+      "vmSteps": 205357,
+      "appliesToUnits": 0
+    },
+    "getContext (project with pages) [analyzed]": {
+      "executions": 42,
+      "rows": 2580,
+      "bytes": 338292,
+      "vmSteps": 212133,
+      "appliesToUnits": 0
+    },
+    "getContext (related pending items) [analyzed]": {
+      "executions": 129,
+      "rows": 22894,
+      "bytes": 1394742,
+      "vmSteps": 746799,
+      "appliesToUnits": 13462
+    },
+    "getContext (paths, appliesTo-matched Knowledge) [analyzed]": {
+      "executions": 121,
+      "rows": 10992,
+      "bytes": 1617156,
+      "vmSteps": 878661,
+      "appliesToUnits": 15738
+    },
+    "getContext (paths, appliesTo-matched Knowledge, after a write) [analyzed]": {
+      "executions": 129,
+      "rows": 16039,
+      "bytes": 2297061,
+      "vmSteps": 1568903,
+      "appliesToUnits": 6682549
+    },
+    "getContext (task only, no inference) [analyzed]": {
+      "executions": 116,
+      "rows": 19821,
+      "bytes": 1376038,
+      "vmSteps": 565899,
+      "appliesToUnits": 0
+    },
+    "getContext (task only, inferred-path Knowledge) [analyzed]": {
+      "executions": 123,
+      "rows": 19875,
+      "bytes": 1383839,
+      "vmSteps": 602180,
+      "appliesToUnits": 16516
+    },
+    "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files) [analyzed]": {
+      "executions": 4,
+      "rows": 2016,
+      "bytes": 577295,
+      "vmSteps": 52266,
+      "appliesToUnits": 0
+    },
+    "finalizeSession (related pending reminder) [analyzed]": {
+      "executions": 27,
+      "rows": 2908,
+      "bytes": 308646,
+      "vmSteps": 204282,
+      "appliesToUnits": 0
+    },
+    "finalizeSession (changed files, Knowledge review) [analyzed]": {
+      "executions": 32,
+      "rows": 5832,
+      "bytes": 610565,
+      "vmSteps": 288130,
+      "appliesToUnits": 1748584
+    },
+    "listKnowledgePages (staleness) [analyzed]": {
+      "executions": 9,
+      "rows": 2521,
+      "bytes": 163424,
+      "vmSteps": 178877,
+      "appliesToUnits": 0
+    },
+    "finalizeSession (knowledge page reminder) [analyzed]": {
+      "executions": 27,
+      "rows": 2912,
+      "bytes": 308198,
+      "vmSteps": 204566,
+      "appliesToUnits": 0
+    },
+    "MCP guarded finalize (schema check) [analyzed]": {
+      "executions": 27,
+      "rows": 2914,
+      "bytes": 308318,
+      "vmSteps": 204708,
+      "appliesToUnits": 0
+    },
+    "getMcpRuntimeStatus (cached identity) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 0
+    },
+    "getMcpRuntimeStatus (286 expired leases) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 0
+    },
+    "registerMcpProcess (286 expired leases) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 0
+    },
+    "getKnowledgePageContext (review) [analyzed]": {
+      "executions": 13,
+      "rows": 7561,
+      "bytes": 181588,
+      "vmSteps": 272677,
+      "appliesToUnits": 0
+    },
+    "getKnowledgePageContext (review-only) [analyzed]": {
+      "executions": 19,
+      "rows": 10142,
+      "bytes": 199780,
+      "vmSteps": 379641,
+      "appliesToUnits": 0
+    },
+    "getKnowledgePageContext (not_found diagnostics) [analyzed]": {
+      "executions": 3,
+      "rows": 4,
+      "bytes": 285,
+      "vmSteps": 59,
+      "appliesToUnits": 0
+    },
+    "listSessionDecisions (pending) [analyzed]": {
+      "executions": 2,
+      "rows": 501,
+      "bytes": 11001,
+      "vmSteps": 27048,
+      "appliesToUnits": 0
+    },
+    "listOutstandingItems (pending) [analyzed]": {
+      "executions": 4,
+      "rows": 23,
+      "bytes": 5509,
+      "vmSteps": 19389,
+      "appliesToUnits": 0
+    },
+    "listOutstandingItems (source date range) [analyzed]": {
+      "executions": 4,
+      "rows": 23,
+      "bytes": 5511,
+      "vmSteps": 4825,
+      "appliesToUnits": 0
+    },
+    "listOutstandingCleanupRequests (page 5) [analyzed]": {
+      "executions": 4,
+      "rows": 104,
+      "bytes": 1197,
+      "vmSteps": 11674,
+      "appliesToUnits": 0
+    },
+    "getOutstandingCleanupContext (5 items + 10 Sessions) [analyzed]": {
+      "executions": 11,
+      "rows": 36,
+      "bytes": 13476,
+      "vmSteps": 31030,
+      "appliesToUnits": 0
+    },
+    "listOutstandingCleanupProposals (page 100) [analyzed]": {
+      "executions": 7,
+      "rows": 304,
+      "bytes": 103027,
+      "vmSteps": 13344,
+      "appliesToUnits": 0
+    },
+    "search [analyzed]": {
+      "executions": 67,
+      "rows": 801,
+      "bytes": 115020,
+      "vmSteps": 42296,
+      "appliesToUnits": 0
+    },
+    "recall (month range) [analyzed]": {
+      "executions": 25,
+      "rows": 8963,
+      "bytes": 120288,
+      "vmSteps": 127632,
+      "appliesToUnits": 0
+    },
+    "recall (synonym expansion) [analyzed]": {
+      "executions": 10,
+      "rows": 8,
+      "bytes": 350,
+      "vmSteps": 190,
+      "appliesToUnits": 0
+    },
+    "recall (20 Knowledge hits with staleness) [analyzed]": {
+      "executions": 81,
+      "rows": 11360,
+      "bytes": 839506,
+      "vmSteps": 222021,
+      "appliesToUnits": 6698785
+    },
+    "recall (paths, appliesTo) [analyzed]": {
+      "executions": 28,
+      "rows": 2595,
+      "bytes": 346349,
+      "vmSteps": 316386,
+      "appliesToUnits": 16576
+    },
+    "recall (paths, appliesTo, after a write) [analyzed]": {
+      "executions": 32,
+      "rows": 5120,
+      "bytes": 685109,
+      "vmSteps": 355973,
+      "appliesToUnits": 6347095
+    },
+    "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
+      "executions": 266,
+      "rows": 32748,
+      "bytes": 2436972,
+      "vmSteps": 3515620,
+      "appliesToUnits": 12955321
+    },
+    "searchKnowledge (staleness) [analyzed]": {
+      "executions": 8,
+      "rows": 27,
+      "bytes": 6814,
+      "vmSteps": 1263,
+      "appliesToUnits": 0
+    },
+    "searchKnowledgeForAgent (relaxed fallback) [analyzed]": {
+      "executions": 31,
+      "rows": 35734,
+      "bytes": 298609,
+      "vmSteps": 482981,
+      "appliesToUnits": 15162
+    },
+    "matchingProjects (unregistered subfolder) [analyzed]": {
+      "executions": 1,
+      "rows": 2,
+      "bytes": 74,
+      "vmSteps": 22,
+      "appliesToUnits": 0
+    },
+    "previewMetadataBackfill [analyzed]": {
+      "executions": 2,
+      "rows": 1001,
+      "bytes": 678437,
+      "vmSteps": 369590,
+      "appliesToUnits": 0
+    },
+    "getGraph [analyzed]": {
+      "executions": 8,
+      "rows": 5147,
+      "bytes": 211405,
+      "vmSteps": 551391,
+      "appliesToUnits": 0
+    },
+    "getGraph (default 180 nodes) [analyzed]": {
+      "executions": 8,
+      "rows": 5147,
+      "bytes": 211405,
+      "vmSteps": 551391,
+      "appliesToUnits": 0
+    },
+    "getGraph (with derived) [analyzed]": {
+      "executions": 9,
+      "rows": 10166,
+      "bytes": 622029,
+      "vmSteps": 611643,
+      "appliesToUnits": 0
+    },
+    "getGraphPath (500 nodes) [analyzed]": {
+      "executions": 12,
+      "rows": 64,
+      "bytes": 2964,
+      "vmSteps": 61509,
+      "appliesToUnits": 0
+    },
+    "getTimeline (month) [analyzed]": {
+      "pending": "re-record at integration with the timeline stream (F3: per-project source reads), #659",
+      "executions": 441,
+      "rows": 464,
+      "bytes": 67734,
+      "vmSteps": 153068,
+      "appliesToUnits": 0
+    },
+    "getTimeline (year) [analyzed]": {
+      "pending": "re-record at integration with the timeline stream (F3: per-project source reads), #659",
+      "executions": 515,
+      "rows": 874,
+      "bytes": 93538,
+      "vmSteps": 6724590,
+      "appliesToUnits": 0
+    },
+    "getActivity (year) [analyzed]": {
+      "executions": 2,
+      "rows": 367,
+      "bytes": 6860,
+      "vmSteps": 63653,
+      "appliesToUnits": 0
+    },
+    "getHotspots (files) [analyzed]": {
+      "executions": 3,
+      "rows": 116,
+      "bytes": 22006,
+      "vmSteps": 915153,
+      "appliesToUnits": 0
+    },
+    "getHotspots (directories, month) [analyzed]": {
+      "executions": 3,
+      "rows": 118,
+      "bytes": 21548,
+      "vmSteps": 121682,
+      "appliesToUnits": 0
+    },
+    "getFileHistory (3 paths) [analyzed]": {
+      "executions": 12,
+      "rows": 405,
+      "bytes": 36551,
+      "vmSteps": 56737,
+      "appliesToUnits": 17990
+    },
+    "appliesTo glob (star-heavy pattern, 500-char paths) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 0
+    },
+    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 7800
+    },
+    "appliesTo scan (16-star patterns until the match budget runs out) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 19999506
+    },
+    "appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 19999748
+    },
+    "appliesTo stored entries (2 MB entry, distinct 1,000-char entries) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "appliesToUnits": 19986711
+    },
+    "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge) [analyzed]": {
+      "executions": 2,
+      "rows": 500,
+      "bytes": 208060,
+      "vmSteps": 14554,
+      "appliesToUnits": 0
+    },
+    "agentReview (500 pending decisions: snapshot, first context page) [analyzed]": {
+      "executions": 543,
+      "rows": 561,
+      "bytes": 102976,
+      "vmSteps": 325209,
+      "appliesToUnits": 0
+    },
+    "agentReview (200 possibly stale Knowledge: snapshot, first context page) [analyzed]": {
+      "executions": 252,
+      "rows": 1460,
+      "bytes": 197543,
+      "vmSteps": 152147,
+      "appliesToUnits": 2995710
+    },
+    "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only) [analyzed]": {
+      "executions": 2,
+      "rows": 11,
+      "bytes": 700,
+      "vmSteps": 45552,
+      "appliesToUnits": 0
+    },
+    "listAgentReviewPending (200 possibly stale Knowledge: one trust batch) [analyzed]": {
+      "executions": 3,
+      "rows": 202,
+      "bytes": 58276,
+      "vmSteps": 19700,
+      "appliesToUnits": 0
+    },
+    "listAgentReviewedKnowledge (200 standing verdicts) [analyzed]": {
+      "executions": 7,
+      "rows": 404,
+      "bytes": 91216,
+      "vmSteps": 27539,
+      "appliesToUnits": 0
+    },
+    "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words) [analyzed]": {
+      "executions": 11,
+      "rows": 257,
+      "bytes": 1517334,
+      "vmSteps": 76378,
+      "appliesToUnits": 2290750
+    },
+    "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100) [analyzed]": {
+      "executions": 6,
+      "rows": 106,
+      "bytes": 14492,
+      "vmSteps": 4729,
+      "appliesToUnits": 0
+    },
+    "knowledgeToReview (200 candidates, 5,000 later Sessions) [analyzed]": {
+      "executions": 2,
+      "rows": 203,
+      "bytes": 28842,
+      "vmSteps": 85220,
+      "appliesToUnits": 79659
+    },
+    "unreportedKnowledge (5,000 reads x 50 Knowledge, one client) [analyzed]": {
+      "executions": 1,
+      "rows": 3,
+      "bytes": 239,
+      "vmSteps": 4354924,
+      "appliesToUnits": 0
+    },
+    "scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions) [analyzed]": {
+      "executions": 1,
+      "rows": 201,
+      "bytes": 426461,
+      "vmSteps": 4841,
+      "appliesToUnits": 11092768
+    },
+    "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files) [analyzed]": {
+      "executions": 8,
+      "rows": 8,
+      "bytes": 1050,
+      "vmSteps": 2251,
+      "appliesToUnits": 0
+    },
+    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth) [analyzed]": {
+      "executions": 8,
+      "rows": 8,
+      "bytes": 1092,
+      "vmSteps": 15262,
+      "appliesToUnits": 0
+    },
+    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write) [analyzed]": {
+      "executions": 12,
+      "rows": 211,
+      "bytes": 425700,
+      "vmSteps": 155442,
+      "appliesToUnits": 10241242
+    },
+    "searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20) [analyzed]": {
+      "executions": 8,
+      "rows": 27,
+      "bytes": 7166,
+      "vmSteps": 1792,
+      "appliesToUnits": 0
+    },
+    "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling) [analyzed]": {
+      "executions": 8,
+      "rows": 27,
+      "bytes": 5796,
+      "vmSteps": 1257,
+      "appliesToUnits": 0
+    },
+    "summarizeAgentReads (5,000 rows) [analyzed]": {
+      "executions": 1,
+      "rows": 5000,
+      "bytes": 105432,
+      "vmSteps": 127510,
       "appliesToUnits": 0
     }
   }

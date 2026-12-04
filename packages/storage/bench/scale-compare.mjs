@@ -103,8 +103,11 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
         vmStepsAfter: now.vmSteps,
       };
       // Reads are judged by work; p90 is printed only. The write transaction below stays a time contract.
+      // Both planner-statistics states when both reports have the analyzed pass (older reports have one state).
       const regression = workRegression(was, now);
       if (regression) problems.push(`${name}: work at ${tier} regressed, ${regression}`);
+      const analyzed = was.analyzed && now.analyzed ? workRegression(was.analyzed, now.analyzed) : undefined;
+      if (analyzed) problems.push(`${name}: work at ${tier} after ANALYZE regressed, ${analyzed}`);
       if (tier === largest && now.rows > was.rows)
         problems.push(`${name}: rows at ${tier} grew ${was.rows} -> ${now.rows}`);
     }
@@ -119,8 +122,13 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
   const keyOf = (entry) => `${entry.name}|${entry.gate}`;
   const beforeKeys = new Set((before.knownViolationsReported ?? []).map(keyOf));
   const afterKeys = new Set((after.knownViolationsReported ?? []).map(keyOf));
+  // A violation that left the list because a budget now exempts the case from the rows formula is not fixed: it is
+  // listed apart, with the formula's numbers, so removing the known entry cannot read as a repair.
+  const exemptKeys = new Set((after.exempted ?? []).map(keyOf));
+  const gone = [...beforeKeys].filter((key) => !afterKeys.has(key));
   const moved = {
-    fixed: [...beforeKeys].filter((key) => !afterKeys.has(key)),
+    fixed: gone.filter((key) => !exemptKeys.has(key)),
+    exempted: gone.filter((key) => exemptKeys.has(key)),
     added: [...afterKeys].filter((key) => !beforeKeys.has(key)),
   };
   for (const key of moved.added) problems.push(`${key.replace("|", " (")}): a gate moved from passing to violated`);
@@ -167,9 +175,11 @@ function format(result) {
     );
   }
   lines.push(
-    `gates fixed: ${result.moved.fixed.length}   gates newly violated: ${result.moved.added.length}   problems: ${result.problems.length}`,
+    `gates fixed: ${result.moved.fixed.length}   exempted by a budget (not fixed): ${result.moved.exempted.length}   gates newly violated: ${result.moved.added.length}   problems: ${result.problems.length}`,
   );
-  for (const key of result.moved.fixed) lines.push(`fixed: ${key.replace("|", " (")})`);
+  for (const key of result.moved.fixed) lines.push(`fixed: ${key.replace("|", " (")}) now passes its rule`);
+  for (const key of result.moved.exempted)
+    lines.push(`exempted, not fixed: ${key.replace("|", " (")}) still fails the rows formula; its budget decides now`);
   for (const problem of result.problems) lines.push(`PROBLEM ${problem}`);
   return lines.join("\n");
 }

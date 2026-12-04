@@ -77,6 +77,35 @@ describe("scale-compare", () => {
     expect(run(report(), report({ lVmSteps: 5500 })).status).toBe(0);
   });
 
+  it("lists a rows violation a budget now exempts as exempted, not fixed", () => {
+    const before = report({ violations: ["rows"] });
+    const after = {
+      ...report(),
+      exempted: [{ name: "recall", gate: "rows", detail: "no-stats: rows 20 at S, 400 at L" }],
+    };
+    const result = compareReports(before, after);
+    expect(result.moved).toEqual({ fixed: [], exempted: ["recall|rows"], added: [] });
+    const output = run(before, after).stdout;
+    expect(output).toContain("exempted by a budget (not fixed): 1");
+    expect(output).toContain("exempted, not fixed: recall (rows)");
+    expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows"]);
+  });
+
+  it("compares the work after ANALYZE when both reports carry it", () => {
+    const withAnalyzed = (vmSteps: number) => {
+      const value = report();
+      for (const tier of ["S", "L"] as const)
+        for (const entry of value.results[tier].cases)
+          Object.assign(entry, { analyzed: { statements: 2, vmSteps, rows: entry.rows, bytes: entry.bytes } });
+      return value;
+    };
+    expect(compareReports(withAnalyzed(4000), withAnalyzed(4500)).problems).toEqual([]);
+    expect(compareReports(withAnalyzed(4000), withAnalyzed(90_000)).problems).toEqual([
+      expect.stringMatching(/^recall: work at S after ANALYZE regressed, VM steps 4000 -> 90000/),
+      expect.stringMatching(/^recall: work at L after ANALYZE regressed/),
+    ]);
+  });
+
   it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
     expect(run(report(), report({ lRows: 500 })).status).toBe(1);
     expect(run(report(), report({ violations: ["growth"] })).status).toBe(1);

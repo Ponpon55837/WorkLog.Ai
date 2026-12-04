@@ -296,11 +296,13 @@ pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；
 
 `read-paths.bench.mjs 5000 --work` 對每個讀取案例預熱一次，再在行程層級的讀取探針（`withProcessReadProbe`，`packages/storage/src/query/read-probe.ts`）下量一次：執行的語句數（`executions`）、回到 Node.js 的列數與位元組、SQLite 的 VM steps（Node 26.8 起的 `StatementSync.stat('vmStep')`，每次執行前 `resetStats()`，trigger 的步數算在觸發它的語句上），以及 `appliesTo` 比對預算用掉的單位。`--check` 拿結果對照已提交的 `packages/storage/bench/work-baseline.json`。
 
-- **確定性**：工作模式在 store 載入前把 `crypto.randomUUID` 換成固定種子的產生器（ID 仍是亂數順序，B-tree 形狀不變），並把時鐘固定從 2026-12-01 12:00 UTC 起算（之後照實際經過時間前進），所以以「現在」為基準的讀取每天都看到同樣的日期；storage 的 SQL 不讀時鐘。兩次一般執行、一次固定時鐘執行，以及在 4 核心上同時跑 8 個忙迴圈加另一個 bench 的執行，104 個案例的五項數值完全相同。
+- **兩種統計狀態**：每個工作量門檻都在「沒有規劃器統計」與「`ANALYZE` 之後」各量一次，兩者都要過。同一欄位同一側有兩個條件時，規劃器拿哪一個界定索引範圍會隨 `sqlite_stat1` 翻面（一條每日分桶的 SQL：沒有統計約 6.9 萬 VM steps，`ANALYZE` 後約 132 萬）；合成資料庫沒有統計，產品的資料庫維護（`database-maintenance.ts`）卻會執行 `ANALYZE`，只量一種狀態只會抓到一半。做法是同一份資料量兩次：工作模式在 store 載入前記下每個準備過語句的連線，第一輪前把每個資料庫的 `sqlite_stat1` 清空並讓規劃器重新載入（`lib/work-gates.mjs` 的 `setStatState`），第二輪前對每個資料庫執行 `ANALYZE`（唯讀連線的檔案另開一個可寫連線處理）。基準因此有 208 個案例：每個案例本身（沒有統計）與 `<案例> [analyzed]`。成本：本機 `--work` 從約 60～130 秒變成約 180 秒（夾具建置不變，多一輪量測與 `ANALYZE`）；CI 的 Storage (Node 26) 腿多約 1～2 分鐘。
+
+- **確定性**：工作模式在 store 載入前把 `crypto.randomUUID` 換成固定種子的產生器（ID 仍是亂數順序，B-tree 形狀不變），並把時鐘固定從 2026-12-01 12:00 UTC 起算（之後照實際經過時間前進），所以以「現在」為基準的讀取每天都看到同樣的日期；storage 的 SQL 不讀時鐘。兩次一般執行、一次固定時鐘執行，以及在 4 核心上同時跑 8 個忙迴圈加另一個 bench 的執行，104 個案例的五項數值完全相同（加入第二種統計狀態後，208 個案例的兩次執行也完全相同）。
 - **容差**（`packages/storage/bench/lib/work-gates.mjs` 的 `BASELINE_TOLERANCE`，不在基準檔裡，改基準檔不能放寬容差）：語句數、列數、位元組與 `appliesTo` 單位必須完全相同；VM steps 允許基準的 2% 加 50，讓幾步的差異（不相關的 trigger、條件順序）不必記錄理由。實測的執行間差異是 0。
 - **雙向失敗**：高於容差上界是回歸；低於下界是過期的基準（它會讓下一次回歸在舊值以下藏住），兩者都失敗。工作變少時，在同一個提交以 `--update-baseline` 降低基準。
 - **版本**：VM steps 跟著 Node 內建的 SQLite 走。基準記錄 `measuredWith`（Node 與 SQLite 版本），`--check` 在其他版本上直接失敗並說明；Node 26.8 以前沒有 `stat`，VM steps 記為無法量測（不是 0），工作檢查也失敗。CI 的 `node-version: 26` 目前解析為 26.13.1，所以工作檢查那一步另外固定 `node-version: 26.14.0`。
-- **待重新記錄**：帶 `pending` 的案例只量測、不比對。`getTimeline (month)` 與 `getTimeline (year)` 目前是 pending：F3 讓時間軸每個專案各讀一次來源（語句數 17 → 441／515），時間軸工作流修正後在整合時重新記錄，不把 F3 的數字當成預期值。
+- **待重新記錄**：帶 `pending` 的案例只量測、不比對，這是基準唯一的豁免，新標的 pending 必須寫出 issue（見下）。`getTimeline (month)` 與 `getTimeline (year)`（兩種狀態）目前是 pending；`getTimeline (year) [analyzed]` 的 VM steps 是沒有統計時的 20 倍（672 萬對 33 萬），正是每日分桶取錯界線的那一面，由時間軸工作流修正：F3 讓時間軸每個專案各讀一次來源（語句數 17 → 441／515），時間軸工作流修正後在整合時重新記錄，不把 F3 的數字當成預期值。
 
 ### 調整基準
 
@@ -318,10 +320,10 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 | 門檻 | 之前 | 之後 |
 | --- | --- | --- |
 | `read-paths` 讀取路徑 p90 上限 | 103 個案例 | 9 個（5 個重操作、3 個 MCP runtime、`knowledgeCandidateOverlaps`），另有 2 個 finalize 交易上限 |
-| `read-paths` 工作量基準 | 無 | 104 個案例（2 個 pending） |
-| 規模基準成長比 | p90 毫秒比（M/S 2 倍、L/S 3 倍、2 ms 下限） | 語句數 ≤ S ＋ 2，VM steps ≤ 1.25 × S ＋ 500 |
+| `read-paths` 工作量基準 | 無 | 104 個案例 × 兩種統計狀態 = 208（4 個 pending） |
+| 規模基準成長比 | p90 毫秒比（M/S 2 倍、L/S 3 倍、2 ms 下限） | 語句數 ≤ S ＋ 2，VM steps ≤ 1.25 × S ＋ 500，沒有統計與 `ANALYZE` 後都要過 |
 | `scale-compare` 前後比較 | p90 ≤ 1.25 × max(前, 2 ms) | 語句數 ≤ 前 ＋ 2、VM steps ≤ 1.25 × 前 ＋ 500（finalize 仍比 p90） |
-| 讀取預算測試的成長 | 只比列數 | 另比 40 → 400 筆歷史的 VM steps（Node 26 腿）或語句數，已知例外列在 `KNOWN_WORK_GROWTH` |
+| 讀取預算測試的成長 | 只比列數 | 另比 40 → 400 筆歷史的 VM steps（Node 26 腿）或語句數，兩種統計狀態各一份夾具，已知例外列在 `KNOWN_WORK_GROWTH` |
 | 查詢計畫測試 | 各測試自訂、只在無統計狀態 | `expectBoundedPlan`，無統計與 ANALYZE 後兩種狀態都檢查 |
 | vitest 內的毫秒斷言 | 匯入 20 s、報告版本 100 ms、啟動復原 250 ms、內建 runtime 250 ms | 匯入改語句數與 VM steps 每列上限、報告版本改倍增比、其餘兩個刪除（行為斷言已涵蓋工作） |
 
@@ -357,10 +359,12 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 每個案例先暖機一次，再量 median 與 p90；另外在一次不計時的執行中用讀取探針（`packages/storage/src/query/read-probe.ts`）記錄從 SQLite 回到 Node.js 的列數與位元組。以 `LIMIT` 結尾、查詢計畫卻要先把所有符合的列放進暫存 B-tree 排序（`USE TEMP B-TREE FOR ORDER BY`）的頁面讀取，探針會不帶 `LIMIT` 再數一次符合的列，把超出頁面的部分（`sortedRows`）也算進列數，因為 SQLite 為了找出這一頁讀過它們；`COUNT(*) OVER ()` 這類視窗總數也屬此類。只排序索引前綴相同列的計畫（`RIGHT PART OF`、`LAST n TERMS OF`）會在 `LIMIT` 停下，不計入。聚合（如精確總數的 `COUNT(*)`）與沒有 `LIMIT` 的掃描仍只算回傳的列，靠成長比門檻把關；探針另外依查詢計畫列出沒有索引界定的步驟（`unbounded`：步驟只有在是索引 `SEARCH`，或所在語句以 `LIMIT` 結尾且沒有完整排序的 `SCAN` 時才算有界；其餘的 `SCAN`（走不走索引都一樣），以及 GROUP BY、DISTINCT 或完整 ORDER BY 的暫存 B-tree 都列入；只排序同值列的形式不算），`tests/storage/read-budgets.test.ts` 要求每條預算路徑的這類步驟都列在 `UNBOUNDED_PLAN_ALLOWANCES`（`read-budget.ts`）並附理由，沒有路徑用到的項目也會失敗；目前只剩 commit 前綴的 Session 排序（以同前綴的 Session 數為界；`sortedRows` 只對列入允許的排序計數，量它的成長）。`--check` 套用下列門檻，失敗的案例會重量一次：
 
 1. **列數與位元組**：有 `READ_BUDGETS` 項目的路徑（`packages/storage/src/query/read-budget.ts`），列數與位元組不得超過「頁面大小 × 常數 ＋ 常數」；合併多個分割區（每個追蹤中的專案，時間軸再乘四個來源）的路徑另加「分割區數 × 常數」（`rowsPerPartition`，惰性合併從每個分割區最多多讀一列）。常數取 S 級實測值的 1.5 倍。讀取預算測試（`tests/storage/read-budgets.test.ts`）的資料除了主專案，還有四個固定大小的追蹤中專案，`candidates.list (all projects)`、`agentReview.reviewedKnowledge (all projects)` 與 `timeline` 因此量的是跨專案的合併。
-2. **工作成長**（1.8.0，#659 起；之前是 p90 毫秒比）：較大一級的語句數不得超過 S 級加 2，VM steps 不得超過 S 級的 1.25 倍加 500（`lib/work-gates.mjs` 的 `GROWTH`）。有界的讀取在兩級執行同樣的語句、走同樣多的索引步數；每列多一次讀取（F3）讓語句數成長，沒有界限的聚合或掃描讓 VM steps 成長。CI 的規模基準固定 Node 26.14.0 並要求 VM steps；在沒有 `StatementSync.stat` 的 Node 上只比語句數並印出「VM steps not checked」。
+2. **工作成長**（1.8.0，#659 起；之前是 p90 毫秒比）：較大一級的語句數不得超過 S 級加 2，VM steps 不得超過 S 級的 1.25 倍加 500（`lib/work-gates.mjs` 的 `GROWTH`）。有界的讀取在兩級執行同樣的語句、走同樣多的索引步數；每列多一次讀取（F3）讓語句數成長，沒有界限的聚合或掃描讓 VM steps 成長。CI 的規模基準固定 Node 26.14.0 並要求 VM steps；在沒有 `StatementSync.stat` 的 Node 上只比語句數並印出「VM steps not checked」。每一級先在沒有統計時量計時與工作，再 `ANALYZE` 並對每個案例多跑一次只量工作（M 級 `ANALYZE` 約 1 秒）；成長、列數與預算門檻在兩種狀態都要過，報告的 `analyzed` 欄位記第二輪，`scale-compare` 也比較它。
 3. **列數成長**：沒有 `READ_BUDGETS` 項目的案例，L（或 M）的列數不得超過 S 的 1.2 倍加 10。
 4. **寫入成本**：最大資料量下，`finalizeSession` 的交易 p90 不得超過 50 ms。
 5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數、預算與工作成長門檻都是確定的，一次通過就算過期；只有寫入門檻（finalize 交易 p90）有雜訊，通過的寫入項目會在新的子行程重新量測，兩次都通過才算過期。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。
+
+每個案例每條門檻的判定與所依規則寫在 JSON 報告的 `verdicts`（`pass`、`fail`、`known` 列在名單內、`not-applied`、`exempt`），結尾印出各判定的數量。列數成長公式不套用在有 `READ_BUDGETS` 的案例（由預算門檻判定）；公式在這種案例上不成立時判為 `exempt`，列在報告的 `exempted` 並印出 `exempt by budget:`，不算通過。名單裡的列數違規因為案例加了預算而不再出現時，失敗訊息寫的是「被預算豁免，不是修好」，`scale-compare` 也把它列成 `exempted, not fixed`，與真正通過規則的 `fixed` 分開計數。工作成長門檻與工作量基準沒有預算豁免；基準唯一的例外是 `pending`。
 
 
 `scale.bench.mjs` 結束時也把完整 JSON 報告印在 stdout，前後以 `=====BEGIN SCALE REPORT JSON=====` 與 `=====END SCALE REPORT JSON=====` 標記，所以不能下載 artifact 時仍可從工作記錄取得。比較兩次執行（E1）：

@@ -104,3 +104,23 @@ export function unexplainedRaises(base, head) {
   }
   return problems;
 }
+
+/**
+ * The two planner-statistics states every work gate measures. Which of two conditions on one side of an indexed column
+ * the planner seeks can flip with `sqlite_stat1` (one daily-bucket statement: 69 k VM steps without statistics, 1.32 M
+ * after ANALYZE), and the product's maintenance runs ANALYZE, so a gate that measures one state catches half of them.
+ */
+export const STAT_STATES = ["no-stats", "analyzed"];
+
+/** Puts `db` into `state`: no statistics (deleted, and the planner reloaded) or a fresh ANALYZE of every table. */
+export function setStatState(db, state) {
+  if (state === "analyzed") {
+    db.exec("ANALYZE");
+    return;
+  }
+  const hasStats = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'").get();
+  if (!hasStats) return;
+  db.exec("DELETE FROM sqlite_stat1");
+  // ANALYZE of the schema table reloads the statistics tables into the planner.
+  db.exec("ANALYZE sqlite_schema");
+}

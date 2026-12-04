@@ -22,6 +22,7 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { templateRow } from "./lib/synthetic-scale.mjs";
+import { STAT_STATES, setStatState } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
   measureCaseWork,
@@ -49,9 +50,17 @@ const baselinePath = resolve(
 if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
+// Every connection that prepares a statement, so the work mode can put each database into both planner-statistics
+// states (lib/work-gates.mjs, STAT_STATES). Installed before the fixture opens anything.
+const workConnections = new Set();
 if (workMode) {
   seedRandomUuids();
   pinClock();
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (...args) {
+    workConnections.add(this);
+    return prepare.apply(this, args);
+  };
 }
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
@@ -2082,15 +2091,48 @@ try {
     const { withProcessReadProbe } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
     );
+    // Each case twice: every database without planner statistics, then after ANALYZE (`<case> [analyzed]`). A file
+    // reached by several connections takes the state once, through its first writable connection; the others reload
+    // the statistics (ANALYZE of the schema table loads sqlite_stat1 into that connection's planner).
     const measured = {};
-    for (const [name, run] of Object.entries(cases)) {
-      if (benchmarkCaseFilter && name !== benchmarkCaseFilter) continue;
-      measured[name] = await measureCaseWork({
-        run,
-        before: beforeEachRun[name],
-        probe: withProcessReadProbe,
-        setAppliesToBudgetProbe,
-      });
+    for (const state of STAT_STATES) {
+      const files = new Set();
+      let skipped = 0;
+      for (const connection of workConnections) {
+        if (!connection.isOpen) continue;
+        const file = connection.location() ?? connection;
+        try {
+          if (files.has(file)) connection.exec("ANALYZE sqlite_schema");
+          else {
+            setStatState(connection, state);
+            files.add(file);
+          }
+        } catch {
+          // A read-only connection (the overlap database): a writable one puts the file into the state, and creating
+          // sqlite_stat1 changes the schema cookie, so the read-only connection reloads the statistics on its next
+          // statement.
+          if (files.has(file) || typeof file !== "string") skipped += 1;
+          else {
+            const writable = new DatabaseSync(file);
+            try {
+              setStatState(writable, state);
+              files.add(file);
+            } finally {
+              writable.close();
+            }
+          }
+        }
+      }
+      console.log(`Statistics state ${state}: ${files.size} databases (${skipped} read-only connections skipped).`);
+      for (const [name, run] of Object.entries(cases)) {
+        if (benchmarkCaseFilter && name !== benchmarkCaseFilter) continue;
+        measured[state === "no-stats" ? name : `${name} [analyzed]`] = await measureCaseWork({
+          run,
+          before: beforeEachRun[name],
+          probe: withProcessReadProbe,
+          setAppliesToBudgetProbe,
+        });
+      }
     }
     const baseline = existsSync(baselinePath)
       ? readBaseline(baselinePath)
@@ -2114,7 +2156,12 @@ try {
     } else if (checkMode) {
       const failures = checkAgainstBaseline(
         benchmarkCaseFilter
-          ? { ...baseline, cases: { [benchmarkCaseFilter]: baseline.cases[benchmarkCaseFilter] } }
+          ? {
+              ...baseline,
+              cases: Object.fromEntries(
+                [benchmarkCaseFilter, `${benchmarkCaseFilter} [analyzed]`].map((name) => [name, baseline.cases[name]]),
+              ),
+            }
           : baseline,
         measured,
       );

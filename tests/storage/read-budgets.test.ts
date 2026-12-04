@@ -6,7 +6,7 @@ import {
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { vmStepsAvailable, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
-import { inBothStatStates } from "../helpers/query-plan.js";
+import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
   KNOWN_WORK_GROWTH,
@@ -24,9 +24,11 @@ afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.close();
 });
 
-function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS) {
+function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS, state: StatState = "no-stats") {
   const fixture = createReadBudgetFixture(history);
   fixtures.push(fixture);
+  // A fresh fixture has no planner statistics; the analyzed state is a fresh fixture after ANALYZE, so both are cold.
+  if (state === "analyzed") fixture.store.databaseHandle.exec("ANALYZE");
   return new Map(
     paths.map((path) => {
       const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
@@ -99,9 +101,13 @@ describe("read budgets", () => {
     }
   });
 
-  it("does not do more SQL work when the history is ten times larger, except the listed paths", () => {
-    const small = measure(SMALL_HISTORY);
-    const large = measure(LARGE_HISTORY);
+  it("does not do more SQL work when the history is ten times larger, without statistics or after ANALYZE, except the listed paths", () => {
+    // The planner can pick another bound after ANALYZE (the product's maintenance runs it), so both states must hold.
+    const states = (["no-stats", "analyzed"] as const).map((state) => ({
+      state,
+      small: measure(SMALL_HISTORY, READ_BUDGET_PATHS, state),
+      large: measure(LARGE_HISTORY, READ_BUDGET_PATHS, state),
+    }));
     // VM steps where Node reports them (Node 26.8+); elsewhere only executions, which a per-row read would raise.
     const vm = vmStepsAvailable();
     if (!vm) console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
@@ -112,16 +118,22 @@ describe("read budgets", () => {
         .filter(([sql, entry]) => vm && entry.vmSteps! > 1.25 * (before.bySql.get(sql)?.vmSteps ?? 0) + 500)
         .map(([sql, entry]) => `${before.bySql.get(sql)?.vmSteps ?? 0} -> ${entry.vmSteps} steps: ${sql}`);
     for (const path of READ_BUDGET_PATHS) {
-      const before = small.get(path.name)!;
-      const after = large.get(path.name)!;
-      const label = `${path.name}: ${vm ? `${before.vmSteps} -> ${after.vmSteps} VM steps` : `${before.executions} -> ${after.executions} executions`}`;
-      if (!(path.name in KNOWN_WORK_GROWTH))
-        expect(grows(before, after), `${label}\n${growing(before, after).join("\n")}`).toBe(false);
-      // A listed path that stops growing leaves the list (on the leg that measures VM steps, which lists them).
-      else if (vm) expect(grows(before, after), `${label}: remove it from KNOWN_WORK_GROWTH`).toBe(true);
+      const grew = states.flatMap(({ state, small, large }) => {
+        const before = small.get(path.name)!;
+        const after = large.get(path.name)!;
+        if (!grows(before, after)) return [];
+        const label = vm
+          ? `${before.vmSteps} -> ${after.vmSteps} VM steps`
+          : `${before.executions} -> ${after.executions} executions`;
+        return [`${state}: ${label}\n${growing(before, after).join("\n")}`];
+      });
+      if (!(path.name in KNOWN_WORK_GROWTH)) expect(grew, path.name).toEqual([]);
+      // A listed path that stops growing in both states leaves the list (on the leg that measures VM steps).
+      else if (vm) expect(grew.length, `${path.name}: remove it from KNOWN_WORK_GROWTH`).toBeGreaterThan(0);
     }
     expect(
       Object.keys(KNOWN_WORK_GROWTH).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name)),
     ).toEqual([]);
-  });
+    // Four fixtures (two sizes in two statistics states): about 45 s on a laptop.
+  }, 180_000);
 });
