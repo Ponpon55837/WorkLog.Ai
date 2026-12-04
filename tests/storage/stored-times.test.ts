@@ -152,6 +152,57 @@ function copyMismatches(db: DatabaseSync): number[] {
 
 const NO_MISMATCH = TIME_COLUMN_COPIES.map(() => 0);
 
+/** Per copy table split by kind of document, the kinds that carry a time and that no `TIME_COLUMN_COPIES` entry names. */
+function rowsOutsideTheList(db: DatabaseSync): string[] {
+  const found: string[] = [];
+  for (const table of new Set(TIME_COLUMN_COPIES.map((copy) => copy.table))) {
+    const copies = TIME_COLUMN_COPIES.filter((copy) => copy.table === table);
+    for (const column of new Set(copies.map((copy) => copy.column))) {
+      const split = copies.filter((copy) => copy.column === column && copy.docType);
+      if (split.length === 0) continue;
+      const kind = split[0]!.docType!.column;
+      const declared = split.map((copy) => `'${copy.docType!.value}'`).join(", ");
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT ${kind} AS kind FROM ${table} WHERE ${column} IS NOT NULL AND ${kind} NOT IN (${declared})`,
+        )
+        .all() as Array<{ kind: string }>;
+      found.push(...rows.map((row) => `${table}.${column}[${row.kind}]`));
+    }
+  }
+  return found;
+}
+
+/**
+ * Columns of the derived tables, whatever their name, that hold an instant but are neither a stored time nor a listed
+ * copy: a time the indexer copies under a name the column-name test would not recognise (`last_seen`, `seen`).
+ */
+function undeclaredTimeCopies(db: DatabaseSync): string[] {
+  const declared = new Set(TIME_COLUMN_COPIES.map((copy) => `${copy.table}.${copy.column}`));
+  const tables = (
+    db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string; sql: string }>
+  ).filter(
+    (table) =>
+      !/VIRTUAL/i.test(table.sql) &&
+      !TIME_COLUMNS[table.name] &&
+      !NOT_TIME_COLUMNS[table.name] &&
+      !table.name.startsWith("sqlite_"),
+  );
+  const found: string[] = [];
+  for (const { name: table } of tables) {
+    for (const { name: column } of db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>) {
+      if (declared.has(`${table}.${column}`)) continue;
+      const instant = db
+        .prepare(
+          `SELECT 1 FROM "${table}" WHERE typeof("${column}") = 'text' AND "${column}" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:*' LIMIT 1`,
+        )
+        .get();
+      if (instant) found.push(`${table}.${column}`);
+    }
+  }
+  return found;
+}
+
 /** Every copy set to its source's text, as 1.7's indexer left the index after its last read. */
 function followSources(db: DatabaseSync): void {
   for (const copy of TIME_COLUMN_COPIES) db.exec(timeColumnCopyFollowSql(copy));
@@ -1314,11 +1365,24 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
         0,
       );
     }
+    // S-4 (B32 round 3): the list binds the indexer both ways. A kind of document the indexer adds to a copy table
+    // without a list entry, or a time it copies under a column name the list does not know, fails here.
+    expect(rowsOutsideTheList(db)).toEqual([]);
+    expect(undeclaredTimeCopies(db)).toEqual([]);
     // A copy written apart from its source is found.
     db.exec(
       "UPDATE related_work_paths SET doc_date = '1999-01-01T00:00:00.000Z' WHERE (doc_id, path) IN (SELECT doc_id, path FROM related_work_paths LIMIT 1)",
     );
     expect(copyMismatches(db).at(-1)).toBe(1);
+    // So is a new kind of document in a copy table (today its CHECK allows two; a migration widening it would pass that
+    // check), and a time copied under a name no test recognises.
+    db.exec(`
+      CREATE TABLE seen_index (doc_id TEXT, last_seen TEXT);
+      INSERT INTO seen_index SELECT id, completed_at FROM sessions LIMIT 1;
+      PRAGMA ignore_check_constraints = ON;
+      UPDATE search_paths SET doc_type = 'decision' WHERE rowid = (SELECT min(rowid) FROM search_paths);`);
+    expect(rowsOutsideTheList(db)).toEqual(["search_paths.doc_date[decision]"]);
+    expect(undeclaredTimeCopies(db)).toEqual(["seen_index.last_seen"]);
   });
 
   it("leaves every index equal to a full rebuild, marking nothing, when only the sources' spelling changes (T1)", () => {
