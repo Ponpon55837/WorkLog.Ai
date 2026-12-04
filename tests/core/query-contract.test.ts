@@ -4,6 +4,7 @@ import {
   combineCompleteness,
   isComplete,
   omitWhenComplete,
+  windowCut,
   type Completeness,
   type ScanCompleteness,
 } from "../../packages/core/src/index.js";
@@ -71,6 +72,21 @@ describe("completeness contract", () => {
     expect(combineCompleteness(windowPartial, [windowPartial])).toBe(windowPartial);
     const merged = combineCompleteness(COMPLETE, [windowPartial]);
     expect("nextCursor" in merged).toBe(false);
+  });
+
+  it("finds one window's cut among every window of a completeness", () => {
+    const breadth = { window: "knowledge.breadth", examined: 200, limit: 200 } as const;
+    const both = combineCompleteness(cursorPartial("next"), [
+      windowPartial,
+      { ...windowPartial, unresumable: breadth },
+    ]);
+
+    expect(windowCut(both, "knowledge.breadth")).toEqual(breadth);
+    expect(windowCut(both, "knowledge.appliesTo.scan")).toEqual(windowPartial.unresumable);
+    expect(windowCut(both, "report.sessions")).toBeUndefined();
+    expect(windowCut(cursorPartial("next"), "knowledge.breadth")).toBeUndefined();
+    expect(windowCut(COMPLETE, "knowledge.breadth")).toBeUndefined();
+    expect(windowCut(undefined, "knowledge.breadth")).toBeUndefined();
   });
 });
 
