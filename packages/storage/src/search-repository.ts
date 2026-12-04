@@ -633,15 +633,18 @@ export class SearchRepository {
     return { chunks, fts, paths, dirty };
   }
 
-  /** Ranked Knowledge for weighted paths, with the scans behind the ranking (appliesTo window, newest path references). */
+  /**
+   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the appliesTo
+   * window and the window of newest path references.
+   */
   public knowledgeForWeightedPaths(
     weights: ReadonlyMap<string, number>,
     projectId: string,
     count: number,
     matched?: Set<string>,
-  ): { items: WeightedPathKnowledge[]; scans: ScanCompleteness[] } {
-    const none = { items: [], scans: [] };
-    if (weights.size === 0 || count <= 0) return none;
+    scans?: ScanCompleteness[],
+  ): WeightedPathKnowledge[] {
+    if (weights.size === 0 || count <= 0) return [];
     const contexts = this.pathContexts(projectId);
     const merged = new Map<string, { weight: number; sources: string[] }>();
     for (const [path, weight] of weights) {
@@ -656,7 +659,7 @@ export class SearchRepository {
       .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || (leftPath < rightPath ? -1 : 1))
       .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
-    if (files.length === 0) return none;
+    if (files.length === 0) return [];
 
     const scored = new Map<string, { score: number; best: number; matchedPath: string; files: Set<string> }>();
     const add = (id: string, contribution: number, file: string): void => {
@@ -735,10 +738,10 @@ export class SearchRepository {
         WEIGHTED_REFERENCE_ROW_LIMIT + 1,
       ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
     // The row past the window only tells that older references were left unread.
-    const scans = [
-      scan.completeness(budget),
+    scans?.push(
+      scan.completeness(),
       windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
-    ];
+    );
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
     for (const row of references.slice(0, WEIGHTED_REFERENCE_ROW_LIMIT)) {
       for (const [file, weight] of filesByBasename.get(pathBasename(row.path)) ?? []) {
@@ -755,10 +758,10 @@ export class SearchRepository {
     const winners = [...scored]
       .sort(([leftId, left], [rightId, right]) => right.score - left.score || (leftId < rightId ? -1 : 1))
       .slice(0, count);
-    if (winners.length === 0) return { items: [], scans };
+    if (winners.length === 0) return [];
     const titles = this.knowledgeTitles(winners.map(([id]) => id));
     const original = (file: string): string => merged.get(file)?.sources[0] ?? file;
-    const items = winners.flatMap(([id, entry]) => {
+    return winners.flatMap(([id, entry]) => {
       const title = titles.get(id);
       return title === undefined
         ? []
@@ -772,7 +775,6 @@ export class SearchRepository {
             },
           ];
     });
-    return { items, scans };
   }
 
   private knowledgeTitles(ids: string[]): Map<string, string> {

@@ -1561,11 +1561,13 @@ export class ContextRecallService {
     if (weights.size === 0) return { matches: { items: [], matchedIds: new Set() }, scans: [] };
     const wanted = INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT + firstRoundIds.size;
     const matchedIds = new Set<string>();
-    const { items: ranked, scans } = this.searchIndex.knowledgeForWeightedPaths(
+    const scans: ScanCompleteness[] = [];
+    const ranked = this.searchIndex.knowledgeForWeightedPaths(
       new Map([...weights].map(([path, { weight }]) => [path, weight])),
       projectId,
       wanted,
       matchedIds,
+      scans,
     );
     for (const id of firstRoundIds) matchedIds.delete(id);
     const matched = ranked

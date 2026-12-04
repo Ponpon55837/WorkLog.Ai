@@ -21,7 +21,8 @@ interface SearchInternals {
     projectId: string,
     count: number,
     matched?: Set<string>,
-  ) => { items: WeightedPathKnowledge[]; scans: ScanCompleteness[] };
+    scans?: ScanCompleteness[],
+  ) => WeightedPathKnowledge[];
 }
 
 const stores: WorkIntelligenceStore[] = [];
@@ -52,11 +53,13 @@ function setup() {
     .searchIndex;
   const rank = (weights: Array<[string, number]>, count = 5, projectId = project.id, matched?: Set<string>) => {
     search.syncIndex();
-    return search.knowledgeForWeightedPaths(new Map(weights), projectId, count, matched).items;
+    return search.knowledgeForWeightedPaths(new Map(weights), projectId, count, matched);
   };
   const scans = (weights: Array<[string, number]>, count = 5) => {
     search.syncIndex();
-    return search.knowledgeForWeightedPaths(new Map(weights), project.id, count).scans;
+    const scanned: ScanCompleteness[] = [];
+    search.knowledgeForWeightedPaths(new Map(weights), project.id, count, undefined, scanned);
+    return scanned;
   };
   return { store, root, project, record, rank, scans };
 }
