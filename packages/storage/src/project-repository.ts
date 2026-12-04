@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { MatchingProject, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, matchRegisteredRoots } from "@work-intelligence/project-policy";

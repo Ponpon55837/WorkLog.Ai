@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import type { DatabaseSync } from "node:sqlite";
+import { LATEST_SCHEMA_VERSION, openDatabaseConnection } from "@work-intelligence/storage";
 import {
   normalizePathForCompare,
   readFileIdentity,
@@ -84,7 +84,7 @@ function readSidecars(databasePath: string): SidecarState {
 
 /** Opens the file read-only. Never `immutable`: that would ignore a live WAL and show stale, possibly torn, data. */
 function openReadOnly(path: string): ReadOnlySqliteDatabase {
-  return new DatabaseSync(path, { readOnly: true }) as unknown as ReadOnlySqliteDatabase;
+  return openDatabaseConnection(path, { readOnly: true }) as unknown as ReadOnlySqliteDatabase;
 }
 
 /** True when the OS refuses read access to the file; SQLite's CANTOPEN message ("unable to open database file") omits why. */
@@ -273,8 +273,7 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
   try {
     anchor = openReadOnly(path);
     anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
-    writer = new DatabaseSync(path);
-    writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(attemptMs))}`);
+    writer = openDatabaseConnection(path, { busyTimeoutMs: attemptMs });
   } catch {
     close();
     return undefined;

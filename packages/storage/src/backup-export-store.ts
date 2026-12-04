@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { DatabaseBackupCreated, ProjectDataExport, ProjectDataExportScope } from "@work-intelligence/core";
 import {
   backupDatabase,
@@ -7,7 +7,8 @@ import {
   type BackupRetentionOptions,
   type ExportOptions,
 } from "./backup.js";
-import { assertDatabaseSchemaVersion, configureWorkIntelligenceDatabaseConnection } from "./database-initialization.js";
+import { configureWorkIntelligenceDatabaseConnection, openDatabaseConnection } from "./database-connection.js";
+import { assertDatabaseSchemaVersion } from "./database-initialization.js";
 import { buildProjectDataExport, readProjectDataRows } from "./project-data-export.js";
 import { writeProjectDataExport } from "./project-data-export-stream.js";
 
@@ -43,7 +44,7 @@ export class BackupExportStore {
       throw new Error("A BackupExportStore requires an existing database file.");
     }
     this.backupOptions = options.backup ?? {};
-    this.db = new DatabaseSync(databasePath, { readOnly: true });
+    this.db = openDatabaseConnection(databasePath, { readOnly: true });
     try {
       configureWorkIntelligenceDatabaseConnection(this.db, EXPORT_CACHE_SIZE_KIB);
       assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion);

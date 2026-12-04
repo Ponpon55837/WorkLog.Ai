@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
-import { configureWorkIntelligenceDatabaseConnection } from "./database-initialization.js";
+import { openDatabaseConnection } from "./database-connection.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
@@ -272,9 +272,7 @@ export function redactDatabase(options: {
 
   let database: DatabaseSync;
   try {
-    database = apply
-      ? new DatabaseSync(options.databasePath)
-      : new DatabaseSync(options.databasePath, { readOnly: true });
+    database = openDatabaseConnection(options.databasePath, { readOnly: !apply });
   } catch (error) {
     throw new DatabaseRedactionError("DATABASE_INVALID", "無法開啟資料庫；敏感資料整理沒有執行。", { cause: error });
   }
@@ -288,8 +286,6 @@ export function redactDatabase(options: {
     }
 
     acquireExclusiveLock(database);
-    // The rewrite is one transaction over every Session, so the WAL size limit must be set before it.
-    configureWorkIntelligenceDatabaseConnection(database);
     let backupFileName: string;
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, options.databasePath, options.backup).created.fileName;

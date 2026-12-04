@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   CALENDAR_RANGE_RULES,
   isCalendarRangeIssue,
@@ -269,9 +269,9 @@ import {
   type SessionRow,
 } from "./session-repository.js";
 import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
+import { configureWorkIntelligenceDatabaseConnection, openDatabaseConnection } from "./database-connection.js";
 import {
   assertDatabaseSchemaVersion,
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
   initializeWorkIntelligenceDatabase,
 } from "./database-initialization.js";
@@ -583,10 +583,10 @@ export class WorkIntelligenceStore {
       prepareDatabaseFiles(databasePath);
     }
 
-    this.db = new DatabaseSync(databasePath, readOnly ? { readOnly: true } : {});
+    this.db = openDatabaseConnection(databasePath, { readOnly });
     try {
       if (existingOnly) {
-        configureWorkIntelligenceDatabaseConnection(this.db);
+        if (readOnly) configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {

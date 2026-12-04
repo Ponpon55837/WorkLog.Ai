@@ -72,8 +72,8 @@ export {
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
   initializeWorkIntelligenceDatabase,
-  WAL_SIZE_LIMIT_BYTES,
 } from "./database-initialization.js";
+export { openDatabaseConnection, type DatabaseConnectionOptions, WAL_SIZE_LIMIT_BYTES } from "./database-connection.js";
 export {
   UPGRADE_WAL_PEAK_FRACTION,
   upgradeSpaceNeeded,

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
+import { openDatabaseConnection } from "./database-connection.js";
 import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
@@ -133,7 +134,7 @@ export function maintainDatabase(options: {
 
   let database: DatabaseSync;
   try {
-    database = new DatabaseSync(databasePath);
+    database = openDatabaseConnection(databasePath);
   } catch (error) {
     throw new DatabaseMaintenanceError("DATABASE_INVALID", "無法開啟資料庫；檢查檔案權限後再試。", {
       cause: error,
@@ -326,7 +327,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
-  const database = new DatabaseSync(databasePath);
+  const database = openDatabaseConnection(databasePath);
   try {
     acquireExclusiveLock(database);
     try {

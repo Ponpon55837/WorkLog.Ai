@@ -159,4 +159,25 @@ describe("related work candidate boundaries", () => {
       db.close();
     }
   });
+
+  /*
+   * #672 F1: a rename rebuilds the whole project's postings, so it was checked whether the name is an input of them.
+   * It is: normalizePath strips a leading "<project name>/" from a changed file, so the trigger on projects.name stays.
+   */
+  it("re-derives postings when the project is renamed, because a name-prefixed path normalizes by the name", () => {
+    const { store, project, finalize, databasePath } = setup();
+    const prefixed = finalize("prefixed", { files: ["orchard/src/shared.ts"] });
+    const plain = finalize("plain", { files: ["src/shared.ts"] });
+    expect(store.getRelatedWork(plain.id).items.map((item) => item.id)).toEqual([prefixed.id]);
+    store.updateProject(project.id, { name: "Grove" });
+    const db = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(db.prepare("SELECT count(*) AS n FROM related_work_dirty WHERE project_id = ?").get(project.id)).toEqual({
+        n: 2,
+      });
+    } finally {
+      db.close();
+    }
+    expect(store.getRelatedWork(plain.id).items).toEqual([]);
+  });
 });

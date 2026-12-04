@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { ReportEvidence, WorkSessionRecord } from "@work-intelligence/core";
 import { verificationStatusLabel, type ReportEventRow } from "./report-utils.js";
 

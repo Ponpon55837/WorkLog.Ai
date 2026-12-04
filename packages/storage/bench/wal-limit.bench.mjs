@@ -15,7 +15,7 @@ const args = process.argv.slice(2);
 const option = (name, fallback) =>
   args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const checkMode = args.includes("--check");
-const parts = option("part", "routine,large").split(",");
+const parts = option("part", "routine").split(",");
 const tier = option("tier", "S");
 const bigMiB = Number(option("mib", "1100"));
 const reportPath = option("report");
@@ -26,12 +26,23 @@ const { WAL_SIZE_LIMIT_BYTES, WorkIntelligenceStore } = await import(
 const AUTOCHECKPOINT_PAGES = 1000;
 const ROUTINE_ROUNDS = 200;
 const EVERY = 20;
+// Runs per routine path for its distribution; deletion writes a full backup first, so it runs fewer times.
+const RUNS = { finalize: Number(option("runs", "400")), page: 100, outstanding: 100, deletion: 20, import: 3 };
+// The routine import is a project of this size (the largest at tier S); a larger project's import is a large transaction.
+const ROUTINE_IMPORT_SESSIONS = 1_001;
 
 function round(value, digits = 2) {
   return Number(value.toFixed(digits));
 }
 
-/** Counts the WAL growth of each transaction the store commits while `operation` runs. */
+function percentile(sorted, fraction) {
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1))];
+}
+
+/**
+ * The WAL growth of each transaction the store commits while `operation` runs, and of the whole operation: the part
+ * outside BEGIN…COMMIT (autocommit statements) is the difference, so nothing written goes unmeasured.
+ */
 function transactionWal(store, databasePath, operation) {
   const database = store.databaseHandle;
   const originalExec = database.exec;
@@ -57,7 +68,39 @@ function transactionWal(store, databasePath, operation) {
     database.exec = originalExec;
     database.exec(`PRAGMA wal_autocheckpoint = ${AUTOCHECKPOINT_PAGES}`);
   }
-  return { transactions: transactions.length, largestMiB: round(Math.max(0, ...transactions) / MIB, 3) };
+  const total = walBytes(databasePath);
+  const inTransactions = transactions.reduce((sum, bytes) => sum + bytes, 0);
+  return { largest: Math.max(0, ...transactions), total, outside: total - inTransactions };
+}
+
+/**
+ * The distribution of runs: `largest` is each run's largest transaction, `run` its whole WAL growth (all of its
+ * transactions and autocommit statements). The limit is derived from the largest transaction: the auto-checkpoint runs
+ * after every commit that leaves 1,000 pages or more, so the WAL a rewind finds is under the threshold plus the one
+ * transaction that crossed it, however many transactions a run has. The run's growth is reported for comparison.
+ */
+function summarize(name, runs) {
+  const largest = runs.map((run) => run.largest).sort((left, right) => left - right);
+  const whole = runs.map((run) => run.total).sort((left, right) => left - right);
+  return {
+    name,
+    runs: runs.length,
+    p50MiB: round(percentile(largest, 0.5) / MIB, 3),
+    p99MiB: round(percentile(largest, 0.99) / MIB, 3),
+    maxMiB: round(largest.at(-1) / MIB, 3),
+    runP50MiB: round(percentile(whole, 0.5) / MIB, 3),
+    runP99MiB: round(percentile(whole, 0.99) / MIB, 3),
+    runMaxMiB: round(whole.at(-1) / MIB, 3),
+    outsideTransactionsMaxMiB: round(Math.max(...runs.map((run) => run.outside)) / MIB, 3),
+  };
+}
+
+/** Runs one routine path `runs` times on the same database. */
+function distribution(name, store, databasePath, runs, operation) {
+  const measured = [];
+  const started = performance.now();
+  for (let run = 0; run < runs; run += 1) measured.push(transactionWal(store, databasePath, operation));
+  return { ...summarize(name, measured), msPerRun: round((performance.now() - started) / runs, 0) };
 }
 
 /** Tracks the WAL file after every step: a drop in size is a truncation. */
@@ -159,7 +202,12 @@ async function routinePart(workspace) {
     .prepare("SELECT project_id AS id, count(*) AS sessions FROM sessions GROUP BY project_id ORDER BY sessions")
     .all();
   const largestProject = counts.at(-1);
-  const importProject = store.exportProjectData({ type: "project", projectId: largestProject.id });
+  const routineProject = counts.filter((row) => row.sessions <= ROUTINE_IMPORT_SESSIONS).at(-1);
+  const importProject = store.exportProjectData({ type: "project", projectId: routineProject.id });
+  const importLargest =
+    largestProject.sessions > ROUTINE_IMPORT_SESSIONS
+      ? store.exportProjectData({ type: "project", projectId: largestProject.id })
+      : undefined;
   const importAll = store.exportProjectData({ type: "all" });
   const freshStore = (name) => {
     const directory = join(workspace, name);
@@ -168,33 +216,66 @@ async function routinePart(workspace) {
     return { path, store: new WorkIntelligenceStore(path) };
   };
 
-  // 1. Each routine write path's largest transaction, on the scale database.
+  // 1. Each routine write path's transactions, many times each, on the scale database.
   for (let index = 0; index < 3; index += 1) writes.finalize();
   store.syncSearchIndex();
   const measured = [
-    ["finalize Session (20 files, 10 events)", () => writes.finalize()],
-    ["finalize Session with its index and related-work syncs", () => writes.finalizeAndIndex()],
-    ["Knowledge page update (12 sections × 8,000 chars)", () => writes.updatePage()],
-    ["outstanding items, one batch of 100", () => writes.resolveOutstanding()],
-    ["delete one Session", () => writes.deleteSession()],
-  ].map(([name, operation]) => ({ name, ...transactionWal(store, databasePath, operation) }));
-  const projectImport = freshStore("import-project-measure");
-  measured.push({
-    name: `import one project (${largestProject.sessions} Sessions) with its index sync`,
-    ...transactionWal(projectImport.store, projectImport.path, () =>
-      projectImport.store.importProjectData({ bundle: importProject, remap: [] }),
-    ),
-  });
-  projectImport.store.close();
-  const allImport = freshStore("import-all-measure");
-  const largeImport = {
-    name: `import every project (${counts.reduce((sum, row) => sum + row.sessions, 0)} Sessions) with its index sync`,
-    ...transactionWal(allImport.store, allImport.path, () =>
-      allImport.store.importProjectData({ bundle: importAll, remap: [] }),
-    ),
+    ["finalize Session with its index and related-work syncs", RUNS.finalize, () => writes.finalizeAndIndex()],
+    ["Knowledge page update (12 sections × 8,000 chars)", RUNS.page, () => writes.updatePage()],
+    ["outstanding items, one batch of 100", RUNS.outstanding, () => writes.resolveOutstanding()],
+    ["delete one Session", RUNS.deletion, () => writes.deleteSession()],
+  ].map(([name, runs, operation]) => distribution(name, store, databasePath, runs, operation));
+  let importRun = 0;
+  const importOnce = (bundle) => () => {
+    const target = freshStore(`import-measure-${(importRun += 1)}`);
+    try {
+      return transactionWal(target.store, target.path, () => target.store.importProjectData({ bundle, remap: [] }));
+    } finally {
+      target.store.close();
+    }
   };
-  allImport.store.close();
-  const largestRoutineMiB = Math.max(...measured.map((entry) => entry.largestMiB));
+  const importDistribution = (name, bundle) => summarize(name, Array.from({ length: RUNS.import }, importOnce(bundle)));
+  measured.push(
+    importDistribution(`import one project (${routineProject.sessions} Sessions) with its index sync`, importProject),
+  );
+  // Writes whose size follows a whole project or database: listed as large transactions, not routine.
+  const allName = `import every project (${counts.reduce((sum, row) => sum + row.sessions, 0)} Sessions) with its index sync`;
+  const large = [];
+  if (importLargest)
+    large.push(
+      importDistribution(
+        `import the largest project (${largestProject.sessions} Sessions) with its index sync`,
+        importLargest,
+      ),
+    );
+  // From tier M on, the whole database is over the import format's item limit, so the file is refused before writing.
+  let importAllRefused;
+  try {
+    large.push(importDistribution(allName, importAll));
+  } catch (error) {
+    if (error?.code !== "invalid_input") throw error;
+    importAllRefused = error.message;
+    large.push({ name: allName, refused: importAllRefused });
+  }
+  const project = refs.projects.find((entry) => entry.id === largestProject.id);
+  const timedLarge = (name, operation) => {
+    const started = performance.now();
+    const { largest } = transactionWal(store, databasePath, operation);
+    large.push({ name, maxMiB: round(largest / MIB, 3), ms: round(performance.now() - started, 0) });
+  };
+  const anySession = store.databaseHandle
+    .prepare("SELECT id FROM sessions WHERE project_id = ? AND voided_at IS NULL LIMIT 1")
+    .get(project.id).id;
+  timedLarge(`rename the largest project (${largestProject.sessions} Sessions), then read related work`, () => {
+    store.updateProject(project.id, { name: "Synthetic project 0 renamed" });
+    store.getRelatedWork(anySession);
+  });
+  store.updateProject(project.id, { status: "paused" });
+  timedLarge("track the paused largest project again, then read related work", () => {
+    store.updateProject(project.id, { status: "tracked" });
+    store.getRelatedWork(anySession);
+  });
+  const largestRoutineMiB = Math.max(...measured.map((entry) => entry.maxMiB));
   const neededMiB = round(thresholdMiB + largestRoutineMiB, 3);
 
   // 2. Routine workloads with the production settings, another process reading between writes.
@@ -202,6 +283,8 @@ async function routinePart(workspace) {
   const workloads = [];
   try {
     await peer.call("open", { path: databasePath });
+    // The large transactions above leave their WAL behind; the workload starts from an empty one.
+    store.databaseHandle.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
     const onScale = walTracker(databasePath);
     for (let round_ = 0; round_ < ROUTINE_ROUNDS; round_ += 1) {
       writes.finalizeAndIndex();
@@ -252,7 +335,9 @@ async function routinePart(workspace) {
     }
   };
   workloads.push(await importWorkload("import-project", importProject));
-  const beyond = await importWorkload("import-all", importAll);
+  const beyond = importAllRefused
+    ? { name: "import-all", refused: importAllRefused }
+    : await importWorkload("import-all", importAll);
   store.close();
   for (const workload of [...workloads, beyond]) delete workload.after;
   return {
@@ -263,7 +348,8 @@ async function routinePart(workspace) {
     neededMiB,
     limitMiB: WAL_SIZE_LIMIT_BYTES / MIB,
     workloads,
-    beyondRoutine: { ...largeImport, workload: beyond },
+    large,
+    largeImportWorkload: beyond,
   };
 }
 

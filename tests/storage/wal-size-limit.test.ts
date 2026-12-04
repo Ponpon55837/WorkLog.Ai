@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { largeTransactionScenario, MIB } from "../../packages/storage/bench/lib/wal-limit.mjs";
-import { WAL_SIZE_LIMIT_BYTES } from "../../packages/storage/src/database-initialization.js";
+import { WAL_SIZE_LIMIT_BYTES } from "../../packages/storage/src/database-connection.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 

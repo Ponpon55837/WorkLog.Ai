@@ -254,4 +254,82 @@ describe("database redaction", () => {
       check.close();
     }
   });
+
+  /*
+   * #672 F8: the apply connection now comes from openDatabaseConnection, so it runs with foreign_keys = ON (and the
+   * 16 MB cache and WAL size limit; busy_timeout is 0 after the exclusive lock, as before). The rewrite only updates
+   * text columns, so no foreign-key action may fire and a row that already breaks a foreign key must not stop it.
+   */
+  it("rewrites under foreign_keys = ON without firing foreign-key actions, even beside a broken reference", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-fk-"));
+    tempDirs.push(directory);
+    const databasePath = join(directory, "test.sqlite");
+    const projectRoot = join(directory, "project");
+    mkdirSync(projectRoot);
+    const token = `ghp_${"F".repeat(36)}`;
+    const store = new WorkIntelligenceStore(databasePath);
+    const project = store.addProject("Foreign key fixture", projectRoot);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalized = store.finalizeSession({
+      projectRoot,
+      idempotencyKey: "redaction-fk",
+      title: "Foreign key fixture",
+      summary: "Safe summary.",
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Synthetic item"] },
+    });
+    if (finalized.outcome !== "finalized") throw new Error("Expected session");
+    store.close();
+    const seed = new DatabaseSync(databasePath);
+    try {
+      seed.prepare("UPDATE sessions SET summary = ?").run(`Summary ${token}`);
+      seed.prepare("UPDATE work_events SET summary = ?").run(token);
+      seed.prepare("UPDATE outstanding_items SET text = ?").run(token);
+      // A work event whose Session is gone: written with foreign keys off, as an old file or another tool could.
+      seed.exec("PRAGMA foreign_keys = OFF");
+      seed
+        .prepare(
+          `INSERT INTO work_events (id, session_id, type, summary, occurred_at)
+           SELECT 'orphan-event', 'missing-session', type, ?, occurred_at FROM work_events LIMIT 1`,
+        )
+        .run(token);
+    } finally {
+      seed.close();
+    }
+    const counts = () => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        const tables = (
+          db
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%'",
+            )
+            .all() as Array<{ name: string }>
+        ).map((row) => row.name);
+        return {
+          rows: Object.fromEntries(
+            tables.map((table) => [
+              table,
+              (db.prepare(`SELECT count(*) AS n FROM "${table}"`).get() as { n: number }).n,
+            ]),
+          ),
+          broken: db.prepare("PRAGMA foreign_key_check").all().length,
+        };
+      } finally {
+        db.close();
+      }
+    };
+    const before = counts();
+    const result = redactDatabase({ databasePath, apply: true, backup: { directory: join(directory, "backups") } });
+    expect(result.redactions.total).toBeGreaterThanOrEqual(4);
+    expect(counts()).toEqual(before);
+    expect(before.broken).toBe(1);
+    const read = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(read.prepare("SELECT summary FROM work_events WHERE id = 'orphan-event'").get()).not.toEqual({
+        summary: token,
+      });
+    } finally {
+      read.close();
+    }
+  });
 });
