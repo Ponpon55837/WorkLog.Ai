@@ -417,6 +417,7 @@
     "comparisonOrderChanged": "段落順序有變。",
     "comparisonTitleChanged": "頁名已更改。",
     "comparisonSummary": "與第 {previous} 版比較：新增 {added} 個段落、移除 {removed} 個、變更 {changed} 個。",
+    "confirmationWithdrawn": "已撤回",
     "confirmationsAndContradictions": "確認與推翻",
     "confirmedByHand": "手動確認",
     "confirmedBySession": "Session 確認",

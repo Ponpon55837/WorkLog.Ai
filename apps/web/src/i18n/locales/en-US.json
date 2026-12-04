@@ -417,6 +417,7 @@
     "comparisonOrderChanged": " The section order changed.",
     "comparisonTitleChanged": " The page title changed.",
     "comparisonSummary": "Compared with version {previous}: {added} sections added, {removed} removed, {changed} changed.",
+    "confirmationWithdrawn": "Withdrawn",
     "confirmationsAndContradictions": "Confirmations and contradictions",
     "confirmedByHand": "Confirmed by hand",
     "confirmedBySession": "Confirmed by Session",

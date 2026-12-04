@@ -3,6 +3,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js"
 import { describe, expect, it } from "vitest";
 import { copyRows, fixture, seedKnowledge } from "../helpers/repro-fixture.js";
 import { capture, explain } from "../helpers/query-plan.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 const ID = "rk-0";
 
@@ -116,12 +117,23 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     expect(ids).toEqual(["au-00005", "zau-00004", "au-00003", "zau-00002", "au-00001", "zau-00000"]);
   });
 
-  it("reads live feedback only, inside the keyset query, so no page comes back short", () => {
+  it("lists withdrawn feedback too, inside the keyset query, so no page comes back short", () => {
     const { f, root } = seeded(0, 300, { reversedEvery: 3 });
     const feedback = walkList(f, root, "feedback", 50);
-    expect(feedback.ids).toEqual(expected("fb", 300, (index) => index % 3 !== 0));
-    expect(feedback.sizes).toEqual([50, 50, 50, 50]);
+    expect(feedback.ids).toEqual(expected("fb", 300));
+    expect(feedback.sizes).toEqual([50, 50, 50, 50, 50, 50]);
   });
+
+  it.each([0, 1, 2, 5])(
+    "reads limit + 1 feedback rows per page whatever the withdrawn count (reversedEvery %i)",
+    (reversedEvery) => {
+      const { f, root } = seeded(0, 300, { reversedEvery });
+      const probed = withReadProbe(f.db, () => first(f, root, 50));
+      const feedbackReads = [...probed.totals.bySql].filter(([sql]) => /^SELECT f\.id, f\.kind/.test(sql));
+      expect(feedbackReads.reduce((sum, [, read]) => sum + read.rows, 0)).toBe(51);
+      expect(feedbackReads.flatMap(([, read]) => read.unboundedSteps)).toEqual([]);
+    },
+  );
 
   it("refuses a cursor of another record or a malformed one", () => {
     const { f, root } = seeded(150, 150);
