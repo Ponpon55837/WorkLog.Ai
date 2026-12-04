@@ -23,9 +23,12 @@ function recallHitSize(links: number): number {
   const result = f.store.recall({ projectRoot: project.root, q: "zeppelin harbour", limit: 5 }) as unknown as {
     hits: Array<{ id: string }>;
   };
-  const found = result.hits.find((item) => item.id === hit);
+  const found = result.hits.find((item) => item.id === hit) as { id: string; score?: number } | undefined;
   expect(found).toBeDefined();
-  return JSON.stringify(found).length;
+  // The score is rounded to 3 decimals and moves with the corpus and with today's date (the recency weight), so its digit
+  // count is not the hit's growth: it is left out of the size (it made this test fail on 2026-12-04, 14.87 vs 10.602).
+  expect(typeof found?.score).toBe("number");
+  return JSON.stringify({ ...found, score: 0 }).length;
 }
 
 describe("review MF1: recall and links", () => {
