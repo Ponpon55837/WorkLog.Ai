@@ -13,7 +13,6 @@ const ROUTES_DIRECTORY = fileURLToPath(new URL("../../apps/server/src/routes/", 
 const ROUTES_WITHOUT_BODY: Readonly<Record<string, string>> = {
   "POST /api/backups": "creates a backup; the request carries no options",
   "POST /api/system/pick-folder": "opens the native folder picker; the request carries no options",
-  "POST /api/reports/synthesis-requests/:requestId/retry": "retries the named request; nothing else is sent",
   "POST /api/reports/synthesis-requests/:requestId/cancel": "cancels the named request; nothing else is sent",
   "POST /api/backfill/metadata-requests/:requestId/cancel": "cancels the named request; nothing else is sent",
   "DELETE /api/reports/summaries/:summaryId": "removes the named summary; nothing else is sent",

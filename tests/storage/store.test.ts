@@ -2528,10 +2528,15 @@ Result: PASSED
       summaryId: saved.summary.id,
       deleted: true,
     });
+    // Any version can be deleted, the current one included; the group is then empty and offers a new synthesis.
     expect(store.deleteReportSummary(secondSaved.summary.id)).toMatchObject({
-      outcome: "report_summary_delete_rejected",
+      outcome: "report_summary_deleted",
       summaryId: secondSaved.summary.id,
+      deleted: true,
     });
+    expect(
+      store.listReportSummaries({ period: "week", date: "2026-09-17", projectId: project.id, currentOnly: false }),
+    ).toMatchObject({ summaries: [] });
 
     const cancellable = store.createReportSynthesisRequest({
       period: "week",
@@ -2616,7 +2621,7 @@ Result: PASSED
     });
   });
 
-  it("keeps the current summary first when timestamps tie and UUID order favors history", () => {
+  it("names the current summary by its records when timestamps tie and UUID order favors history", () => {
     const { store, root } = createStore();
     const project = store.addProject("Same-time summary fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -2643,16 +2648,24 @@ Result: PASSED
         promptVersion: "test",
       });
       if (saved.outcome !== "report_summary_saved") throw new Error("Missing fixture summary");
-      // Control valid UUIDs in this isolated fixture so the old ID sort deterministically favors history.
+      // Control valid UUIDs in this isolated fixture so the old ID sort deterministically favors history; the records
+      // name the same versions.
       db.prepare("UPDATE report_summaries SET id = ? WHERE id = ?").run(id, saved.summary.id);
+      const renamed = (end: string) => `CASE ${end} WHEN ?1 THEN ?2 ELSE ${end} END`;
+      db.prepare(
+        `UPDATE report_summary_replacements SET replaced_id = ${renamed("replaced_id")},
+           replaced_by_id = ${renamed("replaced_by_id")},
+           id = json_array(${renamed("replaced_id")}, ${renamed("replaced_by_id")})`,
+      ).run(saved.summary.id, id);
     }
+    // Versions list in the one order (created_at, then ID, newest first); the records, not that order, name the current one.
     expect(store.listReportSummaries({ ...query, currentOnly: false })).toMatchObject({
       summaries: [
-        { title: "Current version", isCurrent: true, createdAt: "2026-10-11T03:00:00.000Z" },
         { title: "Historical version", isCurrent: false, createdAt: "2026-10-11T03:00:00.000Z" },
+        { title: "Current version", isCurrent: true, createdAt: "2026-10-11T03:00:00.000Z" },
       ],
     });
-    expect(store.listReportSummaries({ ...query, currentOnly: false, limit: 1 })).toMatchObject({
+    expect(store.listReportSummaries({ ...query, limit: 1 })).toMatchObject({
       summaries: [{ title: "Current version", isCurrent: true }],
     });
   });

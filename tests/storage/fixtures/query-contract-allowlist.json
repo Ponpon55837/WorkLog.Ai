@@ -153,7 +153,7 @@
   },
   "packages/storage/src/report-synthesis-service.ts": {
     "selectStar": {
-      "count": 12,
+      "count": 11,
       "reason": "report request and summary rows by id or one page"
     }
   },

@@ -1,6 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalTimeZone, parseInstant } from "@work-intelligence/core";
 import { commandName, localTimeZone, nowIso } from "@work-intelligence/shared";
+import {
+  REPORT_GROUP_COLUMNS,
+  legacyReportReplacements,
+  legacyReportRequest,
+  reportGroupParameters,
+  type ReportGroup,
+} from "./report-versions.js";
 
 interface SchemaMigration {
   version: number;
@@ -1756,6 +1763,86 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC);
       DROP INDEX idx_outstanding_items_project_status_id;
       CREATE INDEX idx_outstanding_items_project_status_walk ON outstanding_items(project_id, status, walk_seq);`,
+  },
+  {
+    version: 56,
+    name: "report-summary-versions",
+    // A report synthesis request stores the calendar its days are read in (`calendar_json`, the instants of
+    // `reportCalendarInstants`) and its key; the key joins the request's group, so the same dates computed in two
+    // calendars are two groups. Requests from before this version have no calendar: their zone is not recorded, and an
+    // open one is failed with a fixed reason (`legacyReportRequest`, also used for a file without a calendar). A summary
+    // copies its request's key. `is_current` becomes records of which version replaced which
+    // (`report_summary_replacements`, `legacyReportReplacements` per group); the current version is read from the
+    // records and the group index. Records have no foreign key and no trigger besides the data revision: they outlive
+    // the versions they name, and a delete rewrites nothing.
+    before: (db) => {
+      db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN calendar_json TEXT;");
+      const update = db.prepare(
+        `UPDATE report_synthesis_requests SET time_zone = NULL, calendar_json = NULL, status = ?, failure_reason = ?
+         WHERE id = ?`,
+      );
+      const rows = db
+        .prepare("SELECT id, status, failure_reason FROM report_synthesis_requests ORDER BY id")
+        .all() as Array<{ id: string; status: string; failure_reason: string | null }>;
+      for (const row of rows) {
+        const converted = legacyReportRequest(row);
+        update.run(converted.status, converted.failure_reason, row.id);
+      }
+    },
+    sql: `ALTER TABLE report_synthesis_requests ADD COLUMN calendar_key TEXT
+        CHECK ((calendar_key IS NULL) = (calendar_json IS NULL)
+          AND (calendar_key IS NOT NULL OR status NOT IN ('pending', 'processing')));
+      ALTER TABLE report_summaries ADD COLUMN calendar_key TEXT;
+      CREATE TABLE report_summary_replacements (
+        id TEXT NOT NULL PRIMARY KEY,
+        replaced_id TEXT NOT NULL,
+        replaced_by_id TEXT NOT NULL,
+        project_id TEXT,
+        period TEXT NOT NULL CHECK (period IN ('day', 'week', 'month', 'quarter', 'year', 'custom')),
+        range_from TEXT NOT NULL,
+        range_to TEXT NOT NULL,
+        calendar_key TEXT,
+        CHECK (typeof(replaced_id) = 'text' AND typeof(replaced_by_id) = 'text'
+          AND id = json_array(replaced_id, replaced_by_id))
+      );
+      CREATE INDEX idx_report_summary_replacements_group
+        ON report_summary_replacements(project_id, period, range_from, range_to, calendar_key);
+      ${projectDataRevisionTriggersSql(["report_summary_replacements"])}`,
+    after: (db) => {
+      const versions = db
+        .prepare(
+          `SELECT id, created_at, is_current, project_id, period, range_from, range_to, calendar_key
+           FROM report_summaries ORDER BY project_id, period, range_from, range_to, calendar_key`,
+        )
+        .all() as Array<ReportGroup & { id: string; created_at: string; is_current: number }>;
+      const insert = db.prepare(
+        `INSERT INTO report_summary_replacements
+           (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
+         VALUES (json_array(?, ?), ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const groups = new Map<string, typeof versions>();
+      for (const version of versions) {
+        const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => version[column]));
+        const members = groups.get(key);
+        if (members) members.push(version);
+        else groups.set(key, [version]);
+      }
+      for (const group of groups.values()) {
+        for (const record of legacyReportReplacements(group)) {
+          insert.run(
+            record.replaced_id,
+            record.replaced_by_id,
+            record.replaced_id,
+            record.replaced_by_id,
+            ...reportGroupParameters(group[0]!),
+          );
+        }
+      }
+      db.exec(`DROP INDEX idx_report_summaries_current_scope;
+        ALTER TABLE report_summaries DROP COLUMN is_current;
+        CREATE INDEX idx_report_summaries_group
+          ON report_summaries(project_id, period, range_from, range_to, calendar_key, created_at DESC, id DESC);`);
+    },
   },
 ];
 

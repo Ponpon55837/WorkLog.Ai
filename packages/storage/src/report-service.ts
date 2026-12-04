@@ -24,9 +24,13 @@ import {
   isCalendarDate,
   isCalendarRangeIssue,
   readingZone,
+  reportCalendarInstants,
+  reportCalendarParts,
   resolveCalendarRange,
+  storedCalendarRange,
   type CalendarRangeIssue,
   type ClosedCalendarRange,
+  type ReportCalendarParts,
 } from "@work-intelligence/core";
 import { createPageInfo } from "./pagination.js";
 import { buildSourceReportEvidence } from "./report-source-evidence.js";
@@ -37,8 +41,6 @@ import {
   buildReportTimeSlots,
   buildReportTrends,
   compareReportMetric,
-  getPreviousCustomRange,
-  getPreviousReportRange,
   getReportRange,
   getReportTrendGranularity,
   type ReportEventRow,
@@ -46,16 +48,38 @@ import {
 } from "./report-utils.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 
-/** A report's period: its days and the period before, each a range of the reading zone. */
+/** A report's period: its days and the period before, and the calendar both are read from. */
 interface ReportPeriods {
   period: WorkReportPeriod;
   range: ClosedCalendarRange;
   previous: ClosedCalendarRange;
+  calendar: ReportCalendarParts;
+}
+
+/** A calendar stored on a report synthesis request, with the dates it belongs to and its zone label. */
+export interface StoredReportCalendar {
+  /** The zone the request was created in; a label only, never read for rules. */
+  timeZone: string;
+  period: WorkReportPeriod;
+  range: { from: string; to: string };
+  instants: readonly number[];
+}
+
+/** A report's periods read from a calendar: the range and the previous range end at its instants. */
+export function reportPeriodsFromCalendar(stored: StoredReportCalendar): ReportPeriods {
+  const calendar = reportCalendarParts(stored.instants, stored.period, stored.range);
+  const start = calendar.days[0]!.start;
+  return {
+    period: stored.period,
+    range: storedCalendarRange(stored.timeZone, stored.range, start, calendar.end),
+    previous: storedCalendarRange(stored.timeZone, calendar.previous, calendar.previousStart, start),
+    calendar,
+  };
 }
 
 /**
- * A report's days: a custom `from`/`to`, or the named period around `date` (today in the zone by default), and the period
- * before it, each resolved with the report rule. A date that is not a real day is refused, never thrown.
+ * A report's days: a custom `from`/`to`, or the named period around `date` (today in the zone by default), checked with
+ * the report rule, and the calendar of the zone over them. A date that is not a real day is refused, never thrown.
  */
 export function reportPeriods(options: {
   period: ReportPeriod;
@@ -63,7 +87,7 @@ export function reportPeriods(options: {
   from?: string;
   to?: string;
   timeZone?: string;
-}): ReportPeriods | CalendarRangeIssue {
+}): (ReportPeriods & { instants: number[] }) | CalendarRangeIssue {
   const zone = readingZone(options.timeZone);
   const custom = options.from && options.to ? { from: options.from, to: options.to } : undefined;
   const anchor = options.date ?? calendarDateIn(zone, Date.now());
@@ -75,13 +99,10 @@ export function reportPeriods(options: {
     CALENDAR_RANGE_RULES.report,
   );
   if (isCalendarRangeIssue(range)) return range;
-  const previous = resolveCalendarRange(
-    custom ? getPreviousCustomRange(range) : getPreviousReportRange(options.period, range),
-    zone,
-    CALENDAR_RANGE_RULES.report,
-  );
-  if (isCalendarRangeIssue(previous)) return previous;
-  return { period: custom ? "custom" : options.period, range, previous };
+  const period: WorkReportPeriod = custom ? "custom" : options.period;
+  const dates = { from: range.from, to: range.to };
+  const instants = reportCalendarInstants(range.timeZone, period, dates);
+  return { ...reportPeriodsFromCalendar({ timeZone: range.timeZone, period, range: dates, instants }), instants };
 }
 
 interface ReportStoreReader {
@@ -218,8 +239,10 @@ export class ReportReadService {
     from?: string;
     to?: string;
     projectId?: string;
-    /** IANA zone of the dates; without it, the server's zone. */
+    /** IANA zone of the dates; without it, the server's zone. Ignored with `calendar`. */
     timeZone?: string;
+    /** A stored calendar to compute in instead of a zone (a report synthesis request's). */
+    calendar?: StoredReportCalendar;
     evidencePage?: number;
     evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
@@ -237,7 +260,7 @@ export class ReportReadService {
     report: ReportQueryResult | CalendarRangeIssue;
     range?: ClosedCalendarRange;
   } {
-    const periods = reportPeriods(options);
+    const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
     if (isCalendarRangeIssue(periods)) return { report: periods };
     return { report: this.buildReport(options, periods), range: periods.range };
   }
@@ -448,8 +471,8 @@ export class ReportReadService {
     const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
     const trendGranularity = getReportTrendGranularity(period, range);
     const timeline = this.getReportTimeline(range, project?.id);
-    const trends = buildReportTrends(trendGranularity, range, timeline, timeZone);
-    const timeSlots = period === "day" ? buildReportTimeSlots(timeline, timeZone) : [];
+    const trends = buildReportTrends(trendGranularity, periods.calendar.days, timeline);
+    const timeSlots = period === "day" ? buildReportTimeSlots(periods.calendar.slotStarts, timeline) : [];
 
     const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 

@@ -257,7 +257,7 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { MetadataBackfillService } from "./metadata-backfill-service.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
-import { ReportReadService } from "./report-service.js";
+import { ReportReadService, type StoredReportCalendar } from "./report-service.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import {
@@ -1244,6 +1244,7 @@ export class WorkIntelligenceStore {
     to?: string;
     projectId?: string;
     timeZone?: string;
+    calendar?: StoredReportCalendar;
     evidencePage?: number;
     evidencePageSize?: number;
     evidenceKind?: ReportEvidenceKind;
@@ -1304,8 +1305,11 @@ export class WorkIntelligenceStore {
     return this.reportSynthesis.getReportSynthesisRequest(requestId);
   }
 
-  public retryReportSynthesisRequest(requestId: string): RetryReportSynthesisRequestResult {
-    return this.reportSynthesis.retryReportSynthesisRequest(requestId);
+  public retryReportSynthesisRequest(
+    requestId: string,
+    options: { timeZone?: string } = {},
+  ): RetryReportSynthesisRequestResult {
+    return this.reportSynthesis.retryReportSynthesisRequest(requestId, options);
   }
 
   public cancelReportSynthesisRequest(requestId: string): CancelReportSynthesisRequestResult {

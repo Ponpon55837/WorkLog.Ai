@@ -55,6 +55,8 @@ const BACKFILLED_COLUMNS = [
     "outstanding_items",
   ].map((table) => `${table}.walk_seq`),
 ];
+/** Columns a later migration dropped (56: `is_current`, read into replacement records). */
+const DROPPED_COLUMNS = ["report_summaries.is_current"];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
 const PRIVATE_TEXT = "zephyrquill";
@@ -116,6 +118,23 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
     );
   });
   expect(counter(afterPath)).toEqual({ ...before, data_revision: Math.max(Number(before.data_revision), ...stamps) });
+}
+
+/**
+ * The fingerprint of the sample before and after its upgrade over the columns that still exist. The before side is the
+ * pre-migration backup, which equals the sample (checked above).
+ */
+function survivingFingerprints(fixture: FixtureEntry, backupPath: string, databasePath: string) {
+  const columns = new Map(
+    Object.entries(fixture.fingerprint).map(([table, value]) => [
+      table,
+      value.columns.filter((column) => !DROPPED_COLUMNS.includes(`${table}.${column}`)),
+    ]),
+  );
+  return {
+    before: fingerprintDatabase(backupPath, { columnsByTable: columns }),
+    after: fingerprintDatabase(databasePath, { columnsByTable: columns }),
+  };
 }
 
 function migrationRows(path: string): unknown[] {
@@ -203,10 +222,13 @@ describe("upgrading committed samples", () => {
         fts.close();
       }
 
-      const oldColumns = new Map(Object.entries(fixture.fingerprint).map(([table, value]) => [table, value.columns]));
-      const after = fingerprintDatabase(location.databasePath, { columnsByTable: oldColumns });
+      const { before: kept, after } = survivingFingerprints(
+        fixture,
+        join(location.backupDirectory, backups[0]!),
+        location.databasePath,
+      );
       expectCounterAboveStamps(join(location.backupDirectory, backups[0]!), location.databasePath);
-      for (const [table, before] of Object.entries(fixture.fingerprint)) {
+      for (const [table, before] of Object.entries(kept)) {
         if (table === "change_revisions") continue;
         expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }, `table ${table} changed`).toEqual({
           table,
@@ -310,13 +332,10 @@ describe("upgrading committed samples", () => {
         "ux_sessions_walk_seq",
       ]),
     );
-    const oldColumns = new Map(Object.entries(fixture!.fingerprint).map(([table, value]) => [table, value.columns]));
-    const after = fingerprintDatabase(location.databasePath, { columnsByTable: oldColumns });
-    expectCounterAboveStamps(
-      join(location.backupDirectory, backupFiles(location.backupDirectory)[0]!),
-      location.databasePath,
-    );
-    for (const [table, before] of Object.entries(fixture!.fingerprint)) {
+    const backupPath = join(location.backupDirectory, backupFiles(location.backupDirectory)[0]!);
+    const { before: kept, after } = survivingFingerprints(fixture!, backupPath, location.databasePath);
+    expectCounterAboveStamps(backupPath, location.databasePath);
+    for (const [table, before] of Object.entries(kept)) {
       if (table === "change_revisions") continue;
       expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
         table,

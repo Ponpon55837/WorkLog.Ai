@@ -12,6 +12,7 @@ import type {
   ProjectDataTable,
   ProjectDataValue,
 } from "../../packages/core/src/index.js";
+import { reportCalendarInstants, serializeReportCalendar } from "../../packages/core/src/index.js";
 import {
   projectDataExportSchema,
   projectDataExportTableColumns,
@@ -23,6 +24,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { remapPathPrefix, storedProjectRoot } from "../../packages/storage/src/project-path-remap.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
+import { reportCalendarKey } from "../../packages/storage/src/report-versions.js";
 import { ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -288,7 +290,6 @@ function createSource(): {
         generated_by_model: null,
         prompt_version: "test-v1",
         created_at: "2026-09-21T11:07:02.000Z",
-        is_current: 1,
       }),
     );
     insertRow(
@@ -2215,18 +2216,24 @@ describe("two-machine portable sync", () => {
     const preview = source.store.previewProjectDataImport({ bundle, projectId: source.projectId });
     expect(total(preview.conflicts)).toBe(0);
     source.store.importProjectData({ bundle, projectId: source.projectId });
-    expect(readRows(source.store, "SELECT id, is_current FROM report_summaries WHERE project_id IS NULL")).toEqual([
-      { id: "cross-report-summary", is_current: 1 },
+    expect(readRows(source.store, "SELECT id FROM report_summaries WHERE project_id IS NULL")).toEqual([
+      { id: "cross-report-summary" },
     ]);
+    expect(source.store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all" })).toMatchObject({
+      summaries: [{ id: "cross-report-summary", isCurrent: true }],
+    });
   });
 });
 
 describe("report summary currency on import", () => {
-  it("keeps the newest summary of each zone current for the same range (C2 must-fix 4)", () => {
+  it("keeps the newest summary of each calendar current for the same range (C2 must-fix 4)", () => {
     const source = createSource();
     const db = new DatabaseSync(source.store.databasePath);
     try {
       const add = (id: string, timeZone: string, createdAt: string) => {
+        const calendar = serializeReportCalendar(
+          reportCalendarInstants(timeZone, "week", { from: "2026-09-14", to: "2026-09-20" }),
+        );
         insertRow(
           db,
           "report_synthesis_requests",
@@ -2239,6 +2246,8 @@ describe("report summary currency on import", () => {
             range_from: "2026-09-14",
             range_to: "2026-09-20",
             time_zone: timeZone,
+            calendar_json: calendar,
+            calendar_key: reportCalendarKey(calendar),
             status: "completed",
             requested_at: createdAt,
             started_at: createdAt,
@@ -2271,7 +2280,7 @@ describe("report summary currency on import", () => {
             generated_by_model: null,
             prompt_version: "test-v1",
             created_at: createdAt,
-            is_current: 1,
+            calendar_key: reportCalendarKey(calendar),
           }),
         );
       };
@@ -2284,13 +2293,9 @@ describe("report summary currency on import", () => {
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     source.store.deleteProject(source.projectId, "Portable project");
     source.store.importProjectData({ bundle, projectId: source.projectId });
-    expect(
-      readRows(source.store, "SELECT id, is_current FROM report_summaries WHERE project_id IS NULL ORDER BY id"),
-    ).toEqual([
-      { id: "taipei-week-new", is_current: 1 },
-      { id: "taipei-week-old", is_current: 0 },
-      { id: "utc-week", is_current: 1 },
-    ]);
+    const listed = source.store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all" });
+    if (listed.outcome !== "report_summaries") throw new Error("Expected summaries.");
+    expect(listed.summaries.map((summary) => summary.id).sort()).toEqual(["taipei-week-new", "utc-week"]);
   });
 });
 
@@ -2340,7 +2345,6 @@ function insertCrossProjectReport(store: WorkIntelligenceStore, sessionIds: read
         generated_by_model: null,
         prompt_version: "test-v1",
         created_at: "2026-09-21T12:00:02.000Z",
-        is_current: 1,
       }),
     );
     insertRow(

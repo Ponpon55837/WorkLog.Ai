@@ -31,6 +31,7 @@ type DeletableTable =
 
 const COUNTS_ADDED_LATER = new Set<keyof ProjectDeletionCounts>([
   "reportPresentations",
+  "reportSummaryReplacements",
   "attentionPreferences",
   "sessionDecisions",
   "knowledgePages",
@@ -65,6 +66,7 @@ const projectDeletionCountKeys = [
   "reportSynthesisRequests",
   "reportSummaries",
   "reportPresentations",
+  "reportSummaryReplacements",
   "attentionPreferences",
   "metadataBackfillRequests",
   "sessionSummaryUpdates",
@@ -275,6 +277,11 @@ function makeDeletionCounts(
       projectId,
       JSON.stringify(reportRequestIds),
       JSON.stringify(sessionIds),
+    ),
+    reportSummaryReplacements: countRows(
+      db,
+      "SELECT COUNT(*) AS count FROM report_summary_replacements WHERE project_id = ?",
+      projectId,
     ),
     attentionPreferences: countRows(
       db,
@@ -495,6 +502,9 @@ export class ProjectDeletionService {
           ),
         );
         deleteByIds(this.db, "report_synthesis_requests", reportRequestIds);
+        // A record is a fact about one group: the project's groups go with it. A record of another group keeps the IDs
+        // it names (versions removed here are passed through when that group's current version is read).
+        this.db.prepare("DELETE FROM report_summary_replacements WHERE project_id = ?").run(projectId);
         deleteByIds(this.db, "metadata_backfill_requests", metadataRequestIds);
 
         this.db

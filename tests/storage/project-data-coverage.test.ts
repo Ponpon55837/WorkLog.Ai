@@ -4,6 +4,7 @@ import { PROJECT_DATA_LOCAL_ONLY_COLUMNS, PROJECT_DATA_TABLES } from "../../pack
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
+import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
 
 const NOT_PROJECT_DATA: Record<string, string> = {
   schema_migrations: "schema version bookkeeping",
@@ -37,6 +38,7 @@ const NO_FREE_TEXT: Record<string, string> = {
   agent_review_requests:
     "ids, idempotency key, status, counts, and times only; the failure reason is a fixed system message",
   agent_review_submissions: "ids, idempotency key, payload hash, per-item outcome codes, and time only",
+  report_summary_replacements: "two version ids and the report group (project, period, dates, calendar key) only",
 };
 
 function userTables(db: DatabaseSync): string[] {
@@ -63,6 +65,13 @@ describe("project data coverage", () => {
     // A new table must join PROJECT_DATA_TABLES (plus export, import, and deletion handling) or NOT_PROJECT_DATA.
     expect(unclassified).toEqual([]);
     expect(PROJECT_DATA_TABLES.filter((table) => !userTables(db).includes(table))).toEqual([]);
+  });
+
+  it("lists only project-data tables as keeping rows that name removed data", () => {
+    expect(Object.keys(KEEPS_ROWS_NAMING_REMOVED_DATA)).toEqual(["report_summary_replacements"]);
+    for (const table of Object.keys(KEEPS_ROWS_NAMING_REMOVED_DATA)) {
+      expect(PROJECT_DATA_TABLES as readonly string[]).toContain(table);
+    }
   });
 
   it("lets db:redact scan the free text of every project data table", () => {

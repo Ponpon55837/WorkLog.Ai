@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseInitializationError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-versions.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { stampedTables } from "../helpers/stamp-invariant.js";
 
@@ -188,28 +189,52 @@ describe("schema 31 to 33 upgrade", () => {
     } finally {
       store.close();
     }
-    const afterTables = fingerprint(location.databasePath, before.columns).tables;
+    // Columns a later migration dropped or converts are compared on both sides without them (56: `is_current` is read
+    // into records, and an open report request is failed: checked below).
+    const converted = [
+      "report_summaries.is_current",
+      "report_synthesis_requests.status",
+      "report_synthesis_requests.failure_reason",
+    ];
+    const kept = new Map(
+      [...before.columns].map(([table, columns]) => [
+        table,
+        columns.filter((column) => !converted.includes(`${table}.${column}`)),
+      ]),
+    );
+    const keptBeforeTables = fingerprint(
+      join(
+        location.backupDirectory,
+        readdirSync(location.backupDirectory).find((name) => name.endsWith(".sqlite"))!,
+      ),
+      kept,
+    ).tables;
+    const afterTables = fingerprint(location.databasePath, kept).tables;
     const created = Object.keys(afterTables).filter((name) => !(name in before.tables));
     expect(created.sort()).toEqual([
       "agent_review_request_items",
       "agent_review_requests",
       "agent_review_submissions",
       "knowledge_page_deletion_audit",
+      "report_summary_replacements",
     ]);
-    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0]);
+    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0]);
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
       Object.entries(afterTables).filter(([name]) => name in before.tables),
     );
-    const { change_revisions: counterBefore, ...keptBefore } = before.tables;
+    const { change_revisions: counterBefore, ...keptBefore } = keptBeforeTables;
     expect(keptAfter).toEqual(keptBefore);
     expect(counterAfter?.rows).toBe(counterBefore?.rows);
     const reading = new DatabaseSync(location.databasePath, { readOnly: true });
     try {
+      // Then migration 56 writes each report request once (its zone is no longer recorded), one step per row.
       expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(
         reading
           .prepare(
-            `SELECT MAX(walk_seq) AS data_revision FROM (${stampedTables(reading)
+            `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS data_revision FROM (${stampedTables(
+              reading,
+            )
               .map((table) => `SELECT walk_seq FROM ${table}`)
               .join(" UNION ALL ")})`,
           )
@@ -235,7 +260,7 @@ describe("schema 31 to 33 upgrade", () => {
     } finally {
       reader.close();
     }
-    const after = fingerprint(location.databasePath, before.columns);
+    const after = fingerprint(location.databasePath, kept);
     const derived = [
       "search_chunks",
       "search_dirty",
@@ -248,11 +273,15 @@ describe("schema 31 to 33 upgrade", () => {
       // Checked above: the counter moved to the largest walk_seq of the backfill.
       "change_revisions",
     ];
-    for (const [table, value] of Object.entries(before.tables)) {
+    for (const [table, value] of Object.entries(keptBeforeTables)) {
+      if (!(table in before.tables)) continue;
       if (!derived.includes(table)) expect({ table, ...after.tables[table] }).toEqual({ table, ...value });
     }
     const upgraded = new DatabaseSync(location.databasePath, { readOnly: true });
     try {
+      expect(upgraded.prepare("SELECT status, failure_reason FROM report_synthesis_requests").all()).toEqual([
+        { status: "failed", failure_reason: LEGACY_OPEN_REQUEST_REASON },
+      ]);
       expect(
         upgraded.prepare("SELECT COUNT(*) AS count FROM knowledge_candidates WHERE overlaps_json IS NOT NULL").get(),
       ).toEqual({ count: 0 });

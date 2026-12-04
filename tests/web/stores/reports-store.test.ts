@@ -252,10 +252,31 @@ describe("reports store", () => {
     expect(store.reportSynthesisCanRetry).toBe(true);
     expect(mocks.confirmAction).toHaveBeenCalledOnce();
 
+    // Any version can be removed after a confirmation; the current one is named as such.
+    mocks.confirmAction.mockResolvedValueOnce(false);
     await store.deleteReportSynthesisVersion({ id: "current", title: "Current", isCurrent: true } as never);
     expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(0);
+    expect(mocks.confirmAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: t("reports.removeCurrentVersionMessage", { title: "Current" }),
+        danger: true,
+      }),
+    );
+    await store.deleteReportSynthesisVersion({ id: "current", title: "Current", isCurrent: true } as never);
+    expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(1);
     await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
     expect(harness.count("/api/reports/summaries/old", "DELETE")).toBe(1);
+  });
+
+  it("shows a version whose zone was not recorded as the viewer's, and offers its failed request for a retry", async () => {
+    summaryRows = [{ id: "legacy", title: "Legacy", isCurrent: true }];
+    requestRows = () => [{ ...synthesisRequest(), id: "request-legacy", timeZone: undefined, status: "failed" }];
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
+    expect(store.reportSynthesisSummary?.id).toBe("legacy");
+    expect(store.reportSynthesisForeignZone).toBe("");
+    await vi.waitFor(() => expect(store.reportSynthesisRequest?.id).toBe("request-legacy"));
   });
 
   it("shows by default only a summary written for the viewer's days, and offers another zone's (C2 must-fix 4)", async () => {

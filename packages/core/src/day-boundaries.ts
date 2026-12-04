@@ -161,7 +161,10 @@ export function dayStartIn(timeZone: string, date: string): string | undefined {
   return new Date(low * 1000).toISOString();
 }
 
-/** Every day start from `from` to `to` (inclusive) and the range's exclusive end; undefined when a date is invalid. */
+/**
+ * Every day start from `from` to `to` (inclusive) and the range's exclusive end; undefined when a date is invalid. Each
+ * day's start is computed on its own (`dayStartIn`), so it never depends on the path that reached it.
+ */
 export function dayBoundaries(timeZone: string, from: string, to: string): DayBoundaries | undefined {
   const first = parseDate(from);
   const last = parseDate(to);
@@ -169,26 +172,9 @@ export function dayBoundaries(timeZone: string, from: string, to: string): DayBo
   if (first === undefined || last === undefined || after === undefined || last < first) return undefined;
   const zone = canonicalTimeZone(timeZone);
   const days: CalendarDayStart[] = [];
-  let previous: number | undefined;
-  for (let utc = first; utc <= last + DAY_MS; utc += DAY_MS) {
+  for (let utc = first; utc <= last; utc += DAY_MS) {
     const date = new Date(utc).toISOString().slice(0, 10);
-    const start = nextDayStart(zone, date, previous);
-    if (utc <= last) days.push({ date, start: new Date(start).toISOString() });
-    previous = start;
+    days.push({ date, start: dayStartIn(zone, date)! });
   }
-  return { timeZone: zone, days, end: new Date(previous!).toISOString() };
-}
-
-/**
- * The start of `date` given the start of the day before: 24 hours later when that instant reads 00:00:00 on `date`, which
- * holds unless the offset changed in between; a day across a change falls back to the full search. A long range then
- * costs one `Intl` call a day.
- */
-function nextDayStart(timeZone: string, date: string, previousStart: number | undefined): number {
-  if (previousStart !== undefined) {
-    const candidate = previousStart + DAY_MS;
-    const clock = wallClock(timeZone, candidate);
-    if (clock.date === date && clock.utcMs % DAY_MS === 0) return candidate;
-  }
-  return Date.parse(dayStartIn(timeZone, date)!);
+  return { timeZone: zone, days, end: dayStartIn(zone, after)! };
 }

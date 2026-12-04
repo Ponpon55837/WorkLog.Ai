@@ -107,7 +107,12 @@ function openSources(sessionIds: string[]): void {
 }
 
 function versionMeta(version: ReportSummary): string {
-  const zone = version.timeZone === viewerTimeZone() ? "" : ` · ${version.timeZone}`;
+  const zone =
+    version.timeZone === undefined
+      ? ` · ${t("reports.timeZoneNotRecorded")}`
+      : version.timeZone === viewerTimeZone()
+        ? ""
+        : ` · ${version.timeZone}`;
   return `${formatRelative(version.createdAt)} · ${version.generatedByAgent}${zone}${version.isCurrent ? t("reports.currentVersion") : ""}`;
 }
 </script>
@@ -252,7 +257,6 @@ function versionMeta(version: ReportSummary): string {
                   <small>{{ versionMeta(version) }}</small>
                 </button>
                 <UiIconButton
-                  v-if="!version.isCurrent"
                   :icon="Trash2"
                   :label="t('reports.removeVersion', { title: version.title })"
                   size="sm"

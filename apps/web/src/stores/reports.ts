@@ -245,20 +245,31 @@ export const useReportsStore = defineStore("reports", () => {
     if (!report.value) return null;
     const result = synthesisQuery.data.value?.requests;
     if (result?.outcome !== "report_synthesis_requests") return null;
-    // The same dates in another zone are other days: only a request for the viewer's days is this report's.
+    // The same dates in another zone are other days: only a request for the viewer's days is this report's. A request
+    // whose zone was not recorded (made before calendars were stored) is offered after them, for a retry.
     const zone = viewerTimeZone();
-    return result.requests.find((request) => request.timeZone === zone) ?? null;
+    return (
+      result.requests.find((request) => request.timeZone === zone) ??
+      result.requests.find((request) => request.timeZone === undefined) ??
+      null
+    );
   });
   const reportSynthesisHistory = computed<ReportSummary[]>(() => {
     if (!report.value) return [];
     const result = synthesisQuery.data.value?.summaries;
     return result?.outcome === "report_summaries" ? result.summaries : [];
   });
-  /** Shown by default only when written for the viewer's days; a version of another zone is shown when picked. */
+  /**
+   * Shown by default only when written for the viewer's days, or when its zone was not recorded (a version from before
+   * calendars were stored); a version of another zone is shown when picked.
+   */
   const reportSynthesisSummary = computed<ReportSummary | null>(() => {
     const summaries = reportSynthesisHistory.value;
     const zone = viewerTimeZone();
-    const ofViewer = summaries.filter((summary) => summary.timeZone === zone);
+    const ofViewer = [
+      ...summaries.filter((summary) => summary.timeZone === zone),
+      ...summaries.filter((summary) => summary.timeZone === undefined),
+    ];
     return (
       summaries.find((summary) => summary.id === selectedSummaryId.value) ??
       ofViewer.find((summary) => summary.isCurrent) ??
@@ -273,7 +284,7 @@ export const useReportsStore = defineStore("reports", () => {
   /** The zone the shown summary was written for, when it is not the viewer's; empty otherwise. */
   const reportSynthesisForeignZone = computed(() => {
     const summary = reportSynthesisSummary.value;
-    return summary && summary.timeZone !== viewerTimeZone() ? summary.timeZone : "";
+    return summary?.timeZone !== undefined && summary.timeZone !== viewerTimeZone() ? summary.timeZone : "";
   });
   const reportSynthesisLoaded = computed(() => synthesisQuery.data.value !== undefined);
   const reportSynthesisLoading = computed(() => reportSynthesisLoadingState.value || synthesisQuery.isLoading.value);
@@ -473,11 +484,13 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   async function deleteReportSynthesisVersion(summary: ReportSummary): Promise<void> {
-    if (summary.isCurrent) return;
+    // Any version can be removed; removing the current one makes the latest version it did not replace current.
     if (
       !(await confirmAction({
         title: t("common.removeThisVersion"),
-        message: t("reports.willBeRemovedThisCannot", { title: summary.title }),
+        message: t(summary.isCurrent ? "reports.removeCurrentVersionMessage" : "reports.willBeRemovedThisCannot", {
+          title: summary.title,
+        }),
         confirmLabel: t("reports.removeVersionConfirm"),
         danger: true,
       }))

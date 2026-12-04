@@ -6,7 +6,7 @@ import {
   PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
   parseInstant,
-  readingZone,
+  serializeReportCalendar,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -34,7 +34,13 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { backupDatabaseBeforeImport, type BackupRetentionOptions } from "./backup.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
-import { summaryZoneSql } from "./report-synthesis-service.js";
+import {
+  REPORT_GROUP_COLUMNS,
+  legacyReportReplacements,
+  legacyReportRequest,
+  reportCalendarKey,
+  reportReplacementId,
+} from "./report-versions.js";
 import {
   buildProjectDataExport,
   ProjectDataTransferError,
@@ -88,6 +94,7 @@ const TABLE_ORDER: readonly ProjectDataTable[] = [
   "knowledge_candidates",
   "report_synthesis_requests",
   "report_summaries",
+  "report_summary_replacements",
   "report_presentations",
   "attention_preferences",
   "metadata_backfill_requests",
@@ -150,8 +157,6 @@ const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>>
   sessions: ["redaction_count", "content_updated_at"],
   // Import always resets hide/snooze, so the local choice is kept.
   attention_preferences: ["state", "snoozed_until"],
-  // Recomputed after import from the newest summary of each report scope.
-  report_summaries: ["is_current"],
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
   // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
@@ -226,6 +231,10 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   session_decisions: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
   session_links: ["removed_at", "changed_at"],
+  // Read before the plan: the calendar is validated and its key computed, and a request without one is converted.
+  report_synthesis_requests: ["time_zone", "calendar_json", "calendar_key", "failure_reason"],
+  report_summaries: ["calendar_key"],
+  report_summary_replacements: ["calendar_key"],
 };
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
@@ -549,6 +558,88 @@ function citesAnySession(value: ProjectDataValue | undefined, sessionIds: Readon
   }
 }
 
+/** A row's report group, as one comparable text. */
+function reportGroupKey(row: ProjectDataRow): string {
+  return JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column] ?? null));
+}
+
+/**
+ * The report rows of a file as this version stores them, before the scope is chosen. A request's calendar is stored as
+ * the one serialiser writes it and its key is computed from it; a request without a calendar is converted as the
+ * upgrade converts it (`legacyReportRequest`). A summary takes its request's calendar key (the file's request, else
+ * the local one). A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records
+ * the upgrade writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
+ */
+function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): ProjectDataExport {
+  const requests = bundle.tables.report_synthesis_requests.map((row): ProjectDataRow => {
+    if (row.calendar_json === null || row.calendar_json === undefined) return legacyReportRequest(row);
+    const text = serializeReportCalendar(JSON.parse(String(row.calendar_json)) as number[]);
+    return { ...row, calendar_json: text, calendar_key: reportCalendarKey(text) };
+  });
+  const fileKeys = new Map(requests.map((row) => [String(row.id), row.calendar_key ?? null]));
+  const outside = [
+    ...new Set(
+      bundle.tables.report_summaries.flatMap((row) =>
+        fileKeys.has(String(row.request_id)) ? [] : [String(row.request_id)],
+      ),
+    ),
+  ];
+  const localKeys = new Map(
+    outside.length === 0
+      ? []
+      : (
+          db
+            .prepare(
+              "SELECT id, calendar_key FROM report_synthesis_requests WHERE id IN (SELECT value FROM json_each(?))",
+            )
+            .all(JSON.stringify(outside)) as Array<{ id: string; calendar_key: string | null }>
+        ).map((row) => [row.id, row.calendar_key] as const),
+  );
+  const legacyGroups = new Map<
+    string,
+    Array<{ id: string; created_at: string; is_current: number; row: ProjectDataRow }>
+  >();
+  const summaries = bundle.tables.report_summaries.map((row): ProjectDataRow => {
+    const { is_current: flag, ...rest } = row;
+    const requestId = String(row.request_id);
+    const converted = { ...rest, calendar_key: fileKeys.get(requestId) ?? localKeys.get(requestId) ?? null };
+    if (flag !== undefined) {
+      // The 1.7 conversion reads the file alone: the group's key is its file request's.
+      const groupRow = { ...converted, calendar_key: fileKeys.get(requestId) ?? null };
+      const key = reportGroupKey(groupRow);
+      const entry = { id: String(row.id), created_at: String(row.created_at), is_current: Number(flag), row: groupRow };
+      const members = legacyGroups.get(key);
+      if (members) members.push(entry);
+      else legacyGroups.set(key, [entry]);
+    }
+    return converted;
+  });
+  const records = [...bundle.tables.report_summary_replacements];
+  const recordIds = new Set(records.map((row) => String(row.id)));
+  for (const members of legacyGroups.values()) {
+    for (const record of legacyReportReplacements(members)) {
+      const id = reportReplacementId(record.replaced_id, record.replaced_by_id);
+      if (recordIds.has(id)) continue;
+      recordIds.add(id);
+      records.push({
+        id,
+        replaced_id: record.replaced_id,
+        replaced_by_id: record.replaced_by_id,
+        ...Object.fromEntries(REPORT_GROUP_COLUMNS.map((column) => [column, members[0]!.row[column] ?? null])),
+      });
+    }
+  }
+  return {
+    ...bundle,
+    tables: {
+      ...bundle.tables,
+      report_synthesis_requests: requests,
+      report_summaries: summaries,
+      report_summary_replacements: records,
+    },
+  };
+}
+
 function bundleForScope(
   bundle: ProjectDataExport,
   projectId?: string,
@@ -632,6 +723,8 @@ function bundleForScope(
           return false;
         });
   const scopedSummaryIds = new Set(reportSummaries.map((summary) => String(summary.id)));
+  // A record travels with its group: it is kept when the group has a selected version.
+  const scopedReportGroups = new Set(reportSummaries.map(reportGroupKey));
   const fileSummaryIds = new Set(
     bundle.tables.report_summaries.filter((summary) => !missingRows.has(summary)).map((summary) => String(summary.id)),
   );
@@ -679,6 +772,9 @@ function bundleForScope(
       return false;
     }),
     report_summaries: reportSummaries,
+    report_summary_replacements: bundle.tables.report_summary_replacements.filter((row) =>
+      scopedReportGroups.has(reportGroupKey(row)),
+    ),
     metadata_backfill_requests: metadataRequests,
     session_summary_updates: sessionChildren("session_summary_updates"),
     session_work_summary_updates: sessionChildren("session_work_summary_updates"),
@@ -2010,6 +2106,13 @@ function keepLocalVerdict(db: DatabaseSync, current: ProjectDataRow, row: Projec
   for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
 }
 
+/** Whether one copy of a report request is completed and the other is not. */
+function compareCompletion(current: ProjectDataRow, row: ProjectDataRow): "keep" | "newer" | undefined {
+  const local = current.status === "completed";
+  const imported = row.status === "completed";
+  return local === imported ? undefined : local ? "keep" : "newer";
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2068,10 +2171,16 @@ function planExistingRow(
     addPlan(table, row, "keep");
     return;
   }
+  // A completed request stays completed: completion dominates the time order, as the void state does.
+  const completion = table === "report_synthesis_requests" ? compareCompletion(current, row) : undefined;
+  if (completion === "keep") {
+    addPlan(table, row, "keep");
+    return;
+  }
   const localRank = versionRank(table, current);
   const importedRank = versionRank(table, row);
   const order =
-    voidOrder === "update"
+    voidOrder === "update" || completion === "newer"
       ? "newer"
       : localRank !== undefined && importedRank !== undefined && localRank !== importedRank
         ? importedRank > localRank
@@ -2218,7 +2327,10 @@ function makePlan(
 ): TransferPlan {
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
-  const { bundle: selectedBundle, missingParents } = bundleForScope(input.bundle, input.projectId);
+  const { bundle: selectedBundle, missingParents } = bundleForScope(
+    normalizeReportRows(db, input.bundle),
+    input.projectId,
+  );
   const sourceRootPaths = new Map(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
@@ -2931,30 +3043,20 @@ function markAddedPagesReviewed(db: DatabaseSync, pageIds: readonly string[]): v
   ).run(dataRevision(db), JSON.stringify(pageIds));
 }
 
-function syncCurrentReportSummaries(db: DatabaseSync, summaries: readonly ProjectDataRow[]): void {
-  const scopes = new Map<string, ProjectDataValue[]>();
-  for (const summary of summaries) {
-    const scope = [
-      summary.period ?? null,
-      summary.range_from ?? null,
-      summary.range_to ?? null,
-      summary.project_id ?? null,
-    ];
-    scopes.set(JSON.stringify(scope), scope);
-  }
-  // Within a scope, the newest summary of each zone is current (see summaryZoneSql).
-  const statement = db.prepare(
-    `UPDATE report_summaries
-     SET is_current = CASE WHEN id = (
-       SELECT s.id FROM report_summaries s
-       WHERE s.period = ?1 AND s.range_from = ?2 AND s.range_to = ?3 AND s.project_id IS ?4
-         AND ${summaryZoneSql("s", "?5")} = ${summaryZoneSql("report_summaries", "?5")}
-       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
-     ) THEN 1 ELSE 0 END
-     WHERE period = ?1 AND range_from = ?2 AND range_to = ?3 AND project_id IS ?4`,
-  );
-  const fallbackZone = readingZone(undefined);
-  for (const scope of scopes.values()) statement.run(...scope, fallbackZone);
+/**
+ * A request that has a summary is completed: an import can bring a summary of a request this machine still holds open
+ * (another machine completed it).
+ */
+function completeRequestsOfSummaries(db: DatabaseSync, summaryIds: readonly string[]): void {
+  if (summaryIds.length === 0) return;
+  db.prepare(
+    `UPDATE report_synthesis_requests
+     SET status = 'completed', failure_reason = NULL,
+       completed_at = COALESCE(completed_at,
+         (SELECT MIN(s.created_at) FROM report_summaries s WHERE s.request_id = report_synthesis_requests.id))
+     WHERE status <> 'completed'
+       AND id IN (SELECT request_id FROM report_summaries WHERE id IN (SELECT value FROM json_each(?)))`,
+  ).run(JSON.stringify(summaryIds));
 }
 
 function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: TransferPlan): void {
@@ -3065,9 +3167,9 @@ export class ProjectDataTransferService {
           ...written("knowledge_pages").map((entry) => String(entry.row.id)),
         ]),
       ]);
-      syncCurrentReportSummaries(
+      completeRequestsOfSummaries(
         this.db,
-        written("report_summaries").map((entry) => entry.row),
+        written("report_summaries").map((entry) => String(entry.row.id)),
       );
       settleReversedConfirmations(
         this.db,

@@ -192,6 +192,8 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "range_from",
     "range_to",
     "time_zone",
+    "calendar_json",
+    "calendar_key",
     "status",
     "requested_at",
     "started_at",
@@ -232,7 +234,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "generated_by_model",
     "prompt_version",
     "created_at",
-    "is_current",
+    "calendar_key",
   ],
   metadata_backfill_requests: [
     "id",
@@ -373,6 +375,16 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "decided_at",
     "overturned_at",
     "decision_sequence",
+  ],
+  report_summary_replacements: [
+    "id",
+    "replaced_id",
+    "replaced_by_id",
+    "project_id",
+    "period",
+    "range_from",
+    "range_to",
+    "calendar_key",
   ],
 } as const satisfies Record<ProjectDataTable, readonly string[]>;
 

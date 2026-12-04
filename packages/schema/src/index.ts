@@ -64,6 +64,8 @@ import {
   parseInstant,
   ATTENTION_KINDS,
   isTimeZone,
+  reportCalendarIssue,
+  type WorkReportPeriod,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -908,8 +910,10 @@ export const reportSynthesisContextQuerySchema = z.object({
 
 export const mcpReportSynthesisContextQuerySchema = reportSynthesisContextQuerySchema.extend(agentReportViewShape);
 
+// The zone is used only when the request has no stored calendar (a request from before stored calendars).
 export const retryReportSynthesisRequestInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200),
+  timeZone: timeZoneSchema.optional(),
 });
 
 export const cancelReportSynthesisRequestInputSchema = z.object({
@@ -1974,6 +1978,8 @@ const projectDataTablesShape = {
   agent_review_requests: projectDataRows.default([]),
   agent_review_submissions: projectDataRows.default([]),
   agent_review_request_items: projectDataRows.default([]),
+  // Which report version replaced which; a file from before it has none (a format-1 file's flag is converted on import).
+  report_summary_replacements: projectDataRows.default([]),
 };
 
 export const PROJECT_DATA_IMPORT_TABLE_ORDER: readonly string[] = Object.keys(projectDataTablesShape);
@@ -2021,6 +2027,7 @@ const projectDataImportStatusValues: Partial<
     status: REPORT_SYNTHESIS_STATUSES,
   },
   report_summaries: { period: WORK_REPORT_PERIODS },
+  report_summary_replacements: { period: WORK_REPORT_PERIODS },
   report_presentations: { actor: ["web"] },
   attention_preferences: { kind: [...ATTENTION_KINDS, "cleanup"], state: ["visible", "hidden", "snoozed"] },
   metadata_backfill_requests: { scope_type: METADATA_BACKFILL_SCOPE_TYPES, status: METADATA_BACKFILL_REQUEST_STATUSES },
@@ -2167,8 +2174,8 @@ const projectDataRequiredColumns: Record<(typeof PROJECT_DATA_TABLES)[number], r
     "generated_by_agent",
     "prompt_version",
     "created_at",
-    "is_current",
   ],
+  report_summary_replacements: ["id", "replaced_id", "replaced_by_id", "period", "range_from", "range_to"],
   metadata_backfill_requests: [
     "id",
     "idempotency_key",
@@ -2265,7 +2272,6 @@ const projectDataRequiredColumns: Record<(typeof PROJECT_DATA_TABLES)[number], r
 };
 const projectDataNumericColumns: Partial<Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]>> = {
   knowledge_candidate_requests: ["candidate_count"],
-  report_summaries: ["is_current"],
   report_presentations: ["revision"],
   attention_preferences: ["revision"],
   sessions: ["changed_files_confirmed", "redaction_count"],
@@ -2299,8 +2305,10 @@ export const projectDataColumnDefaults: Partial<
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
   session_links: { removed_at: null, changed_at: null },
-  // A request from before 1.8 has no zone; it is read in the server's zone, as it was created.
-  report_synthesis_requests: { time_zone: null },
+  // A request from before stored calendars has none: its zone is not recorded, and the import closes it if it was open.
+  report_synthesis_requests: { time_zone: null, calendar_json: null, calendar_key: null },
+  // Taken from the summary's request on import.
+  report_summaries: { calendar_key: null },
   knowledge_feedback: { reversed_at: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
@@ -2312,6 +2320,8 @@ export const projectDataColumnDefaults: Partial<
   // Required and numeric columns still fail the row check when null, so only absent rows pass.
   agent_review_requests: omittedColumns("agent_review_requests"),
   agent_review_submissions: omittedColumns("agent_review_submissions"),
+  // A file from before records has none; its versions' `is_current` flags are read into records on import.
+  report_summary_replacements: omittedColumns("report_summary_replacements"),
   // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
   agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
   knowledge_pages: {
@@ -2375,8 +2385,19 @@ export type ProjectDataRowChecker = (
   addIssue: ProjectDataBundleIssueSink,
 ) => void;
 
+/**
+ * Columns an older file may carry that are no longer stored: read once on import and converted. `is_current` (1.7) is
+ * the flag of the current report version; the import turns each group's flags into replacement records.
+ */
+export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]>> = {
+  report_summaries: ["is_current"],
+};
+
 export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[number]): ProjectDataRowChecker {
-  const expected = new Set<string>(projectDataExportTableColumns[table]);
+  const expected = new Set<string>([
+    ...projectDataExportTableColumns[table],
+    ...(PROJECT_DATA_LEGACY_COLUMNS[table] ?? []),
+  ]);
   const defaults = projectDataColumnDefaults[table] ?? {};
   // Built once per table: the row check runs up to 200,000 times.
   const required = new Set(projectDataRequiredColumns[table]);
@@ -2462,6 +2483,39 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
         path: ["tables", table, index, "time_zone"],
         message: "report_synthesis_requests.time_zone must be an IANA time zone name or null.",
       });
+    if (table === "report_synthesis_requests" && row.calendar_json !== undefined && row.calendar_json !== null) {
+      const problem =
+        typeof row.calendar_json !== "string"
+          ? "is not text"
+          : typeof row.time_zone !== "string"
+            ? "has no zone label"
+            : typeof row.period !== "string" || typeof row.range_from !== "string" || typeof row.range_to !== "string"
+              ? "has no dates"
+              : reportCalendarIssue(row.calendar_json, row.period as WorkReportPeriod, {
+                  from: row.range_from,
+                  to: row.range_to,
+                });
+      if (problem)
+        addIssue({
+          path: ["tables", table, index, "calendar_json"],
+          message: `report_synthesis_requests.calendar_json ${problem}.`,
+        });
+    }
+    if (table === "report_summaries" && row.is_current !== undefined && row.is_current !== 0 && row.is_current !== 1)
+      addIssue({
+        path: ["tables", table, index, "is_current"],
+        message: "report_summaries.is_current must be 0 or 1.",
+      });
+    if (
+      table === "report_summary_replacements" &&
+      (typeof row.replaced_id !== "string" ||
+        typeof row.replaced_by_id !== "string" ||
+        row.id !== JSON.stringify([row.replaced_id, row.replaced_by_id]))
+    )
+      addIssue({
+        path: ["tables", table, index, "id"],
+        message: "report_summary_replacements.id must be the JSON array of replaced_id and replaced_by_id.",
+      });
     const keys = Object.keys(row);
     const missingRequired = projectDataExportTableColumns[table].some(
       (column) => !Object.hasOwn(row, column) && !(column in defaults),
@@ -2487,7 +2541,7 @@ export function createProjectDataRowChecker(table: (typeof PROJECT_DATA_TABLES)[
           typeof value !== "number" ||
           !Number.isInteger(value) ||
           value < 0 ||
-          ((column === "is_current" || column === "changed_files_confirmed") && value > 1)
+          (column === "changed_files_confirmed" && value > 1)
         ) {
           addIssue({
             path: ["tables", table, index, column],

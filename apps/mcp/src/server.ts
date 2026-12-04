@@ -1483,13 +1483,14 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_retry_report_synthesis", {
     title: "Retry a failed report synthesis request",
     description:
-      "Create a fresh pending attempt for the newest failed or cancelled report synthesis request, keeping the previous attempt as history. A still-processing request must not be duplicated. " +
+      "Create a fresh pending attempt for the newest failed or cancelled report synthesis request, keeping the previous attempt as history. A still-processing request must not be duplicated. The new attempt reads the same days as the old one; timeZone is used only when the old request has no recorded calendar (it was made before calendars were stored), and the server's zone otherwise. " +
       implementationDetail,
     inputShape: retryReportSynthesisRequestInputSchema.shape,
     schema: retryReportSynthesisRequestInputSchema,
     annotations: ADDITIVE,
     invalidMessage: "Invalid report synthesis retry payload.",
-    run: (input) => store.retryReportSynthesisRequest(input.requestId),
+    run: (input) =>
+      store.retryReportSynthesisRequest(input.requestId, input.timeZone ? { timeZone: input.timeZone } : {}),
   });
 
   registerStoreTool("work_cancel_report_synthesis", {

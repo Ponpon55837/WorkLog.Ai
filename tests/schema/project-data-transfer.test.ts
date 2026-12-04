@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_KEY_INSTANT_COLUMNS,
   PROJECT_DATA_TABLES,
+  reportCalendarInstants,
+  serializeReportCalendar,
   type ProjectDataTable,
 } from "../../packages/core/src/index.js";
 import {
@@ -98,8 +100,8 @@ const requiredColumns: Record<ProjectDataTable, readonly string[]> = {
     "generated_by_agent",
     "prompt_version",
     "created_at",
-    "is_current",
   ],
+  report_summary_replacements: ["replaced_id", "replaced_by_id", "period", "range_from", "range_to"],
   metadata_backfill_requests: ["idempotency_key", "scope_type", "status", "requested_at", "source_session_ids_json"],
   session_summary_updates: [
     "session_id",
@@ -186,6 +188,7 @@ const enumDefaults: Partial<Record<ProjectDataTable, Record<string, string>>> = 
   report_synthesis_requests: { scope_type: "project", period: "month", status: "completed" },
   report_summaries: { period: "month" },
   report_presentations: { actor: "web" },
+  report_summary_replacements: { period: "month" },
   metadata_backfill_requests: { scope_type: "project", status: "completed" },
   session_summary_updates: { mode: "replace" },
   session_work_summary_updates: { mode: "replace" },
@@ -217,7 +220,8 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
     if (row[column] !== null) row[column] = "2026-01-01T00:00:00.000Z";
   }
   for (const column of projectDataExportTableColumns[table]) {
-    if (column.endsWith("_json")) {
+    // A stored calendar is not JSON chosen by the file: it is checked against the request's period and dates.
+    if (column.endsWith("_json") && column !== "calendar_json") {
       row[column] = column === "applies_to_json" ? "[]" : "{}";
     }
   }
@@ -254,9 +258,7 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
   if (table === "knowledge_pages" || table === "knowledge_page_versions") {
     row.version = 1;
   }
-  if (table === "report_summaries") {
-    row.is_current = 1;
-  }
+  if (table === "report_summary_replacements") row.id = JSON.stringify([row.replaced_id, row.replaced_by_id]);
   if (table === "sessions") {
     row.changed_files_confirmed = 0;
     row.redaction_count = 0;
@@ -337,7 +339,7 @@ describe("project data transfer schemas", () => {
     expect(projectDataExportSchema.safeParse(missingRequired).success).toBe(false);
   });
 
-  it("takes a report synthesis request's zone as an IANA name, and reads a request without one as created before 1.8", () => {
+  it("takes a report synthesis request's zone as an IANA name, and reads a request without one as not recorded", () => {
     const zoned = validBundle();
     rowAt(zoned, "report_synthesis_requests").time_zone = "Asia/Taipei";
     expect(projectDataExportSchema.safeParse(zoned).success).toBe(true);
@@ -349,6 +351,39 @@ describe("project data transfer schemas", () => {
       rowAt(invalid, "report_synthesis_requests").time_zone = value;
       expect(projectDataExportSchema.safeParse(invalid).success, String(value)).toBe(false);
     }
+  });
+
+  it("accepts a request's stored calendar only for its own period and dates, and only with a zone label", () => {
+    const calendared = (calendar: unknown, zone: unknown = "Asia/Taipei") => {
+      const bundle = validBundle();
+      Object.assign(rowAt(bundle, "report_synthesis_requests"), {
+        period: "day",
+        range_from: "2026-01-02",
+        range_to: "2026-01-02",
+        time_zone: zone,
+        calendar_json: calendar,
+      });
+      return projectDataExportSchema.safeParse(bundle).success;
+    };
+    const instants = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" });
+    const calendar = serializeReportCalendar(instants);
+    expect(calendared(calendar)).toBe(true);
+    expect(calendared(calendar, null)).toBe(false);
+    expect(calendared(serializeReportCalendar([...instants].reverse()))).toBe(false);
+    expect(calendared(serializeReportCalendar(instants.slice(1)))).toBe(false);
+    expect(calendared(calendar.slice(1))).toBe(false);
+    expect(calendared(7)).toBe(false);
+  });
+
+  it("accepts a replacement record only with the JSON array of its two ends as its ID", () => {
+    for (const id of ['["value", "value"]', "value>value", '["value","other"]', null]) {
+      const bundle = validBundle();
+      rowAt(bundle, "report_summary_replacements").id = id;
+      expect(projectDataExportSchema.safeParse(bundle).success, String(id)).toBe(false);
+    }
+    const legacy = validBundle();
+    rowAt(legacy, "report_summaries").is_current = 0;
+    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
   });
 
   it("accepts a stored candidate overlap advisory only in its stored form", () => {

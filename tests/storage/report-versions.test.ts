@@ -1,0 +1,798 @@
+// Gate B rows of MF4 (report-summary version identity and head): B11, B12, B13, B17, B21, B26, B27.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import {
+  LEGACY_OPEN_REQUEST_REASON,
+  reportGroupUnreplaced,
+  unreplaced,
+  type ReportReplacement,
+} from "../../packages/storage/src/report-versions.js";
+
+const stores: WorkIntelligenceStore[] = [];
+const directories: string[] = [];
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 11, 1);
+
+interface Machine {
+  store: WorkIntelligenceStore;
+  db: DatabaseSync;
+  projectId: string;
+}
+
+function workspace(): string {
+  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-report-versions-"));
+  directories.push(directory);
+  return directory;
+}
+
+/** A store with one tracked project at `root` (machines that share `root` hold the same project). */
+function machine(root: string): Machine {
+  mkdirSync(root, { recursive: true });
+  const store = new WorkIntelligenceStore(":memory:");
+  stores.push(store);
+  const project = store.addProject("Report fixture", root);
+  store.updateProject(project.id, { status: "tracked" });
+  return { store, db: (store as unknown as { db: DatabaseSync }).db, projectId: project.id };
+}
+
+function clock(at: number): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(at);
+}
+
+function createRequest(
+  m: Machine,
+  options: { date?: string; timeZone?: string; period?: "day" | "year"; global?: boolean; key?: string } = {},
+): string {
+  const created = m.store.createReportSynthesisRequest({
+    period: options.period ?? "day",
+    date: options.date ?? "2026-01-02",
+    timeZone: options.timeZone ?? "UTC",
+    ...(options.global ? {} : { projectId: m.projectId }),
+    ...(options.key ? { idempotencyKey: options.key } : {}),
+  });
+  if (created.outcome !== "report_synthesis_request") throw new Error(`Expected a request, got ${created.outcome}.`);
+  return created.request.id;
+}
+
+function save(m: Machine, requestId: string, title = "Version", sources: string[] = []) {
+  return m.store.saveReportSummary({
+    requestId,
+    title,
+    executiveSummary: "A fictional period.",
+    highlights: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: sources,
+    generatedByAgent: "claude",
+    promptVersion: "report-synthesis-v2",
+  });
+}
+
+/** One publish at `at`: a new request of the default group and its summary. Returns the summary's ID. */
+function publish(m: Machine, at: number, options: Parameters<typeof createRequest>[1] = {}): string {
+  clock(at);
+  const saved = save(m, createRequest(m, options));
+  if (saved.outcome !== "report_summary_saved") throw new Error(`Expected a saved summary, got ${saved.outcome}.`);
+  return saved.summary.id;
+}
+
+function currentIds(m: Machine, filter: { date?: string; period?: "day" | "year" } = {}): string[] {
+  const result = m.store.listReportSummaries({ period: filter.period ?? "day", date: filter.date ?? "2026-01-02" });
+  if (result.outcome !== "report_summaries") throw new Error("Expected summaries.");
+  return result.summaries.map((summary) => summary.id);
+}
+
+function current(m: Machine): string | undefined {
+  const ids = currentIds(m);
+  expect(ids.length).toBeLessThanOrEqual(1);
+  return ids[0];
+}
+
+function remove(m: Machine, id: string): void {
+  expect(m.store.deleteReportSummary(id)).toMatchObject({ outcome: "report_summary_deleted" });
+}
+
+function merge(into: Machine, from: Machine | ReturnType<WorkIntelligenceStore["exportProjectData"]>): void {
+  const bundle = "store" in from ? from.store.exportProjectData({ type: "all" }) : from;
+  const result = into.store.importProjectData({ bundle });
+  expect(result.outcome).toBe("project_data_imported");
+}
+
+function records(m: Machine): string {
+  return JSON.stringify(m.db.prepare("SELECT * FROM report_summary_replacements ORDER BY id").all());
+}
+
+describe("the head function", () => {
+  const chain = (ids: string[]): ReportReplacement[] =>
+    ids.slice(1).map((id, index) => ({ replaced_id: ids[index]!, replaced_by_id: id }));
+
+  it("follows head.mjs: cycles do not replace each other, missing IDs are passed through", () => {
+    // Versions are given newest first (X at 30, Y at 20, Z at 10, P at 40).
+    expect(
+      unreplaced(
+        ["X", "Y"],
+        [
+          { replaced_id: "X", replaced_by_id: "Y" },
+          { replaced_id: "Y", replaced_by_id: "X" },
+        ],
+      ),
+    ).toEqual(["X", "Y"]);
+    const cycle = [
+      { replaced_id: "X", replaced_by_id: "Y" },
+      { replaced_id: "Y", replaced_by_id: "X" },
+    ];
+    expect(unreplaced(["X", "Y", "Z"], cycle)[0]).toBe("X");
+    const withP = [...cycle, ...["X", "Y", "Z"].map((id) => ({ replaced_id: id, replaced_by_id: "P" }))];
+    expect(unreplaced(["P", "X", "Y", "Z"], withP)).toEqual(["P"]);
+    // P deleted: its ID is passed through and the cycle is unreplaced again.
+    expect(unreplaced(["X", "Y", "Z"], withP)[0]).toBe("X");
+    // A self record on the latest leaves it the latest.
+    expect(unreplaced(["L", "K"], [{ replaced_id: "L", replaced_by_id: "L" }])[0]).toBe("L");
+    // A → gone → B: B replaces A through the missing ID.
+    expect(
+      unreplaced(
+        ["A", "B"],
+        [
+          { replaced_id: "A", replaced_by_id: "gone" },
+          { replaced_id: "gone", replaced_by_id: "B" },
+        ],
+      ),
+    ).toEqual(["B"]);
+  });
+
+  it("equals ORDER BY created_at DESC, id DESC over the unreplaced set, with text times and IDs outside the BMP", () => {
+    const m = machine(join(workspace(), "p"));
+    m.db.exec("CREATE TEMP TABLE v (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
+    const ids = ["a", "\u{1F600}", "￿", "\u{10000}b", "z"];
+    let seed = 11;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >>> 8) % n;
+    for (let round = 0; round < 300; round += 1) {
+      m.db.exec("DELETE FROM temp.v");
+      for (const id of ids) {
+        m.db.prepare("INSERT INTO temp.v VALUES (?, ?)").run(id, `2026-01-0${1 + rnd(3)}T00:00:00.000Z`);
+      }
+      const recordSet = Array.from({ length: rnd(5) }, () => ({
+        replaced_id: ids[rnd(ids.length)]!,
+        replaced_by_id: ids[rnd(ids.length)]!,
+      }));
+      const ordered = (
+        m.db.prepare("SELECT id FROM temp.v ORDER BY created_at DESC, id DESC").all() as Array<{
+          id: string;
+        }>
+      ).map((row) => row.id);
+      const free = unreplaced(ordered, recordSet);
+      const sqlHead = (
+        m.db
+          .prepare(
+            `SELECT id FROM temp.v WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, id DESC LIMIT 1`,
+          )
+          .get(JSON.stringify(free)) as { id: string } | undefined
+      )?.id;
+      expect(free[0]).toBe(sqlHead);
+    }
+  });
+
+  it("contains no sort: the order is the SQL order", () => {
+    const source = readFileSync(new URL("../../packages/storage/src/report-versions.ts", import.meta.url), "utf8");
+    const body = source.slice(source.indexOf("export function unreplaced"), source.indexOf("/** The IDs of a group"));
+    expect(body).not.toMatch(/\.sort\(|toSorted|localeCompare/);
+  });
+
+  it("reads a 5,000-version head in under 100 ms as a chain, a star, one cycle and dense-20", () => {
+    const n = 5_000;
+    const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
+    const oldestFirst = [...ids].reverse();
+    const shapes: Record<string, ReportReplacement[]> = {
+      chain: chain(oldestFirst),
+      star: oldestFirst.slice(0, -1).map((id) => ({ replaced_id: id, replaced_by_id: oldestFirst.at(-1)! })),
+      cycle: [...chain(oldestFirst), { replaced_id: oldestFirst.at(-1)!, replaced_by_id: oldestFirst[0]! }],
+      dense: oldestFirst.flatMap((id, index) =>
+        oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
+      ),
+    };
+    for (const [shape, edges] of Object.entries(shapes)) {
+      const started = performance.now();
+      const head = unreplaced(ids, edges)[0];
+      const elapsed = performance.now() - started;
+      expect(head, shape).toBe(ids[0]);
+      expect(elapsed, shape).toBeLessThan(100);
+    }
+  });
+});
+
+describe("report_summary_replacements", () => {
+  it("has no foreign key, only its three data-revision triggers, and no trigger writes to it", () => {
+    const m = machine(join(workspace(), "p"));
+    expect(m.db.prepare("SELECT * FROM pragma_foreign_key_list('report_summary_replacements')").all()).toEqual([]);
+    const triggers = (
+      m.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'report_summary_replacements'")
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name);
+    expect(triggers.sort()).toEqual([
+      "trg_data_revision_report_summary_replacements_delete",
+      "trg_data_revision_report_summary_replacements_insert",
+      "trg_data_revision_report_summary_replacements_update",
+    ]);
+    const writers = m.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%report_summary_replacements%'")
+      .all() as Array<{ name: string }>;
+    expect(writers.map((row) => row.name).sort()).toEqual(triggers.sort());
+    expect(
+      m.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'report_summaries'").all(),
+    ).toEqual(expect.not.arrayContaining([expect.objectContaining({ name: expect.stringContaining("bridge") })]));
+  });
+
+  it("stores a record's id as json_array of its ends, refusing NULL, another id and non-text ends", () => {
+    const m = machine(join(workspace(), "p"));
+    const insert = (id: unknown, a: unknown, b: unknown) =>
+      m.db
+        .prepare(
+          `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to)
+           VALUES (?, ?, ?, NULL, 'day', '2026-01-02', '2026-01-02')`,
+        )
+        .run(id as never, a as never, b as never);
+    expect(() => insert(null, "a", "b")).toThrow();
+    expect(() => insert("a>b", "a", "b")).toThrow();
+    expect(() => insert('["a",1]', "a", 1)).toThrow();
+    expect(() => insert("x", null, "b")).toThrow();
+    insert(JSON.stringify(["a", "b>c"]), "a", "b>c");
+    insert(JSON.stringify(["a>b", "c"]), "a>b", "c");
+    insert(JSON.stringify(['q"\\,', "\u{1F600}"]), 'q"\\,', "\u{1F600}");
+    expect(() => insert(JSON.stringify(["a", "b>c"]), "a", "b>c")).toThrow();
+    expect(m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get()).toEqual({ n: 3 });
+  });
+});
+
+describe("publish, delete and import (B13, B17, B26)", () => {
+  it("passes the edges.mjs cases through the real publish, delete and import", () => {
+    const root = join(workspace(), "p");
+    const fresh = () => machine(root);
+    // Clock back, local: the later publish is current; every created_at is the clock's.
+    {
+      const a = fresh();
+      const first = publish(a, T0 + 1000);
+      const second = publish(a, T0);
+      expect(current(a)).toBe(second);
+      const b = fresh();
+      merge(b, a);
+      expect(current(b)).toBe(second);
+      const times = b.db.prepare("SELECT id, created_at FROM report_summaries ORDER BY id").all();
+      expect(times).toEqual(
+        [
+          { id: first, created_at: new Date(T0 + 1000).toISOString() },
+          { id: second, created_at: new Date(T0).toISOString() },
+        ].sort((left, right) => (left.id < right.id ? -1 : 1)),
+      );
+    }
+    // Same millisecond, two publishes.
+    {
+      const a = fresh();
+      publish(a, T0);
+      const later = publish(a, T0);
+      expect(current(a)).toBe(later);
+    }
+    // M3-1: one a year ahead, 5 on B, 1 on A; both import orders.
+    {
+      const a = fresh();
+      publish(a, T0 + 365 * DAY);
+      const b = fresh();
+      merge(b, a);
+      let lastB = "";
+      for (let i = 1; i <= 5; i += 1) lastB = publish(b, T0 + i * DAY);
+      const a2 = publish(a, T0 + 90 * DAY);
+      const x = fresh();
+      merge(x, a);
+      merge(x, b);
+      const y = fresh();
+      merge(y, b);
+      merge(y, a);
+      expect(current(x)).toBe(current(y));
+      expect([a2, lastB]).toContain(current(x));
+    }
+    // Skewed row repaired by the next local publish; a publish after a merge wins on both sides.
+    {
+      const a = fresh();
+      publish(a, T0 + 365 * DAY);
+      const fix = publish(a, T0 + DAY);
+      expect(current(a)).toBe(fix);
+      const b = fresh();
+      publish(b, T0);
+      merge(b, a);
+      const after = publish(b, T0 + 2);
+      merge(a, b);
+      expect(current(a)).toBe(after);
+      expect(current(b)).toBe(after);
+    }
+    // D1: a1, a2, delete a2; B holds one 310 days older; both orders.
+    {
+      const a = fresh();
+      const a1 = publish(a, T0 + 10 * DAY);
+      remove(a, publish(a, T0 + 11 * DAY));
+      const b = fresh();
+      publish(b, T0 - 300 * DAY);
+      const x = fresh();
+      merge(x, b);
+      merge(x, a);
+      const y = fresh();
+      merge(y, a);
+      merge(y, b);
+      expect(current(x)).toBe(a1);
+      expect(current(y)).toBe(a1);
+    }
+    // D2: v1 a year ahead, v2, v3; delete v3 → v2; D2b: delete the middle → v3.
+    {
+      const a = fresh();
+      publish(a, T0 + 365 * DAY);
+      const v2 = publish(a, T0 + DAY);
+      remove(a, publish(a, T0 + 2 * DAY));
+      expect(current(a)).toBe(v2);
+      const b = fresh();
+      publish(b, T0 + 365 * DAY);
+      const w2 = publish(b, T0 + DAY);
+      const w3 = publish(b, T0 + 2 * DAY);
+      remove(b, w2);
+      expect(current(b)).toBe(w3);
+    }
+    // D3: delete v2, import the machine's own older file: v2 returns (no deletion memory until Phase 4; stated).
+    {
+      const a = fresh();
+      publish(a, T0);
+      const v2 = publish(a, T0 + DAY);
+      const backup = a.store.exportProjectData({ type: "all" });
+      remove(a, v2);
+      merge(a, backup);
+      expect(current(a)).toBe(v2);
+    }
+  });
+
+  it("deletes any version: chain p1 (a year ahead) to p5 gives p5, p5, p4, p2, then an empty group", () => {
+    const m = machine(join(workspace(), "p"));
+    const p = [publish(m, T0 + 365 * DAY), ...[2, 3, 4, 5].map((i) => publish(m, Date.UTC(2026, 11, i)))];
+    const before = records(m);
+    expect(current(m)).toBe(p[4]);
+    remove(m, p[2]!);
+    expect(current(m)).toBe(p[4]);
+    remove(m, p[4]!);
+    expect(current(m)).toBe(p[3]);
+    remove(m, p[3]!);
+    expect(current(m)).toBe(p[1]);
+    // Records are never rewritten by a delete.
+    expect(records(m)).toBe(before);
+    remove(m, p[1]!);
+    remove(m, p[0]!);
+    expect(currentIds(m)).toEqual([]);
+  });
+
+  it("keeps cross-group records byte-equal through deletes (RT's cases)", () => {
+    const m = machine(join(workspace(), "p"));
+    const g = (id: string) => [m.projectId, "day", "2026-01-02", "2026-01-02", null, id] as const;
+    const insertVersion = m.db.prepare(
+      `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
+         executive_summary, generated_by_agent, prompt_version, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 't', 's', 'a', 'v', ?)`,
+    );
+    clock(T0);
+    const requestId = createRequest(m);
+    for (const [id, day] of [
+      ["A", "2026-01-02"],
+      ["X", "2026-01-03"],
+      ["B", "2026-01-02"],
+    ] as const) {
+      insertVersion.run(
+        id,
+        requestId,
+        "day",
+        day,
+        day,
+        m.projectId,
+        null,
+        `2026-12-0${id === "A" ? 1 : id === "X" ? 2 : 3}T00:00:00.000Z`,
+      );
+    }
+    const record = m.db.prepare(
+      `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
+       VALUES (json_array(?1, ?2), ?1, ?2, ?3, 'day', ?4, ?4, NULL)`,
+    );
+    record.run("A", "X", m.projectId, "2026-01-02");
+    record.run("X", "B", m.projectId, "2026-01-02");
+    expect(currentIds(m)).toEqual(["B"]);
+    const before = records(m);
+    remove(m, "X");
+    expect(records(m)).toBe(before);
+    expect(currentIds(m)).toEqual(["B"]);
+    void g;
+  });
+
+  it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order in under 1 s each", () => {
+    for (const [shape, n] of [
+      ["chain", 5_000],
+      ["dense", 2_000],
+    ] as const) {
+      const m = machine(join(workspace(), shape));
+      clock(T0);
+      const requestId = createRequest(m);
+      m.db.exec("BEGIN");
+      const version = m.db.prepare(
+        `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
+           executive_summary, generated_by_agent, prompt_version, created_at)
+         SELECT ?, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a', 'v', ?
+         FROM report_synthesis_requests r WHERE r.id = ?`,
+      );
+      const record = m.db.prepare(
+        `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
+         SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
+         FROM report_summaries s WHERE s.id = ?2`,
+      );
+      const ids = Array.from({ length: n }, (_, index) => `v${String(index).padStart(5, "0")}`);
+      ids.forEach((id, index) => {
+        version.run(id, new Date(T0 + index).toISOString(), requestId);
+        const width = shape === "chain" ? 1 : 20;
+        for (let back = 1; back <= width && index - back >= 0; back += 1) record.run(ids[index - back]!, id);
+      });
+      m.db.exec("COMMIT");
+      const count = m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get();
+      let seed = 3;
+      const order =
+        shape === "chain"
+          ? [...ids]
+          : [...ids]
+              .map((id) => ({ id, rank: (seed = (seed * 48271) % 2147483647) }))
+              .sort((left, right) => left.rank - right.rank)
+              .map((entry) => entry.id);
+      const remaining = new Set(ids);
+      const started = performance.now();
+      for (const [step, id] of order.entries()) {
+        m.db.prepare("DELETE FROM report_summaries WHERE id = ?").run(id);
+        remaining.delete(id);
+        if (step % 250 === 249 && remaining.size > 0) {
+          expect(current(m)).toBe([...remaining].at(-1));
+        }
+      }
+      const elapsed = performance.now() - started;
+      expect(m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get()).toEqual(count);
+      expect(elapsed, shape).toBeLessThan(1_000);
+    }
+  });
+
+  it("publishes once per request: a resend is a duplicate, and after its version is deleted it says so (B17)", () => {
+    const m = machine(join(workspace(), "p"));
+    clock(T0);
+    const r1 = createRequest(m);
+    const first = save(m, r1);
+    if (first.outcome !== "report_summary_saved") throw new Error("Expected a saved summary.");
+    clock(T0 + 1000);
+    const r2 = createRequest(m);
+    const second = save(m, r2);
+    if (second.outcome !== "report_summary_saved") throw new Error("Expected a saved summary.");
+    const again = save(m, r1);
+    expect(again).toMatchObject({
+      outcome: "report_summary_saved",
+      duplicate: true,
+      summary: { id: first.summary.id },
+    });
+    expect(m.db.prepare("SELECT COUNT(*) AS n FROM report_summaries").get()).toEqual({ n: 2 });
+    expect(current(m)).toBe(second.summary.id);
+    remove(m, first.summary.id);
+    expect(save(m, r1)).toMatchObject({ outcome: "report_summary_request_not_ready", status: "completed" });
+    expect(m.db.prepare("SELECT COUNT(*) AS n FROM report_summaries").get()).toEqual({ n: 1 });
+    expect(m.store.getReportSynthesisRequest(r2)).toMatchObject({
+      summary: { id: second.summary.id, isCurrent: true },
+      summaryCount: 1,
+    });
+  });
+
+  it("merges two machines that completed one request: one current, detail with count 2, resend publishes nothing", () => {
+    const root = join(workspace(), "p");
+    const a = machine(root);
+    clock(T0);
+    const requestId = createRequest(a, { key: "shared" });
+    const b = machine(root);
+    merge(b, a);
+    const ra = save(a, requestId, "On A");
+    clock(T0 + 1000);
+    const rb = save(b, requestId, "On B");
+    if (ra.outcome !== "report_summary_saved" || rb.outcome !== "report_summary_saved")
+      throw new Error("Expected saves.");
+    for (const [into, from] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      merge(into, from);
+      expect(current(into)).toBe(rb.summary.id);
+      expect(into.store.getReportSynthesisRequest(requestId)).toMatchObject({
+        request: { status: "completed" },
+        summary: { id: rb.summary.id },
+        summaryCount: 2,
+      });
+      expect(save(into, requestId)).toMatchObject({ duplicate: true });
+    }
+  });
+
+  it("reads a 1.7 file: is_current becomes records, a calendar-less request is legacy, open ones are failed", () => {
+    const root = join(workspace(), "p");
+    const a = machine(root);
+    const older = publish(a, T0);
+    const newer = publish(a, T0 + 1000);
+    clock(T0 + 2000);
+    const open = createRequest(a, { date: "2026-01-03" });
+    const bundle = a.store.exportProjectData({ type: "all" });
+    const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
+    tables.report_summary_replacements = [];
+    for (const request of tables.report_synthesis_requests!) {
+      delete request.calendar_json;
+      delete request.calendar_key;
+      delete request.time_zone;
+    }
+    for (const summary of tables.report_summaries!) {
+      delete summary.calendar_key;
+      summary.is_current = summary.id === older ? 1 : 0;
+    }
+    const b = machine(root);
+    merge(b, bundle);
+    expect(current(b)).toBe(older);
+    expect(JSON.parse(records(b))).toEqual([
+      expect.objectContaining({ id: JSON.stringify([newer, older]), replaced_id: newer, replaced_by_id: older }),
+    ]);
+    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({
+      request: { status: "failed", failureReason: LEGACY_OPEN_REQUEST_REASON },
+    });
+    expect(
+      b.db.prepare("SELECT COUNT(*) AS n FROM report_synthesis_requests WHERE calendar_key IS NOT NULL").get(),
+    ).toEqual({ n: 0 });
+    // A file carries the records of the groups its versions are in, and only those.
+    const c = machine(root);
+    merge(c, a);
+    expect(records(c)).toBe(records(a).replaceAll(a.projectId, c.projectId));
+  });
+
+  it("publishes D over every current head after a two-way merge, and reads the same head in both after D is deleted (external review)", () => {
+    const root = join(workspace(), "p");
+    const one = machine(root);
+    // Other groups that must not move: one global group and one other project group.
+    const global = publish(one, T0 - 2000, { global: true });
+    const otherDay = publish(one, T0 - 1000, { date: "2026-01-09" });
+    const a = publish(one, T0);
+    const two = machine(root);
+    merge(two, one);
+    const b = publish(one, T0 + 1000);
+    const c = publish(two, T0 + 2000);
+    const fileB = one.store.exportProjectData({ type: "all" });
+    const fileC = two.store.exportProjectData({ type: "all" });
+    merge(two, fileB);
+    merge(one, fileC);
+    const others = (m: Machine) => ({
+      global: m.store.listReportSummaries({ period: "day", date: "2026-01-02", scopeType: "all" }),
+      day: currentIds(m, { date: "2026-01-09" }),
+      records: m.db
+        .prepare("SELECT * FROM report_summary_replacements WHERE replaced_id IN (?, ?) OR replaced_by_id IN (?, ?)")
+        .all(global, otherDay, global, otherDay),
+    });
+    const head = (m: Machine) => {
+      const listed = m.store.listReportSummaries({ period: "day", date: "2026-01-02", projectId: m.projectId });
+      if (listed.outcome !== "report_summaries") throw new Error("Expected summaries.");
+      expect(listed.summaries).toHaveLength(1);
+      return listed.summaries[0]!.id;
+    };
+    const free = (m: Machine) =>
+      reportGroupUnreplaced(m.db, {
+        project_id: m.projectId,
+        period: "day",
+        range_from: "2026-01-02",
+        range_to: "2026-01-02",
+        calendar_key: (
+          m.db.prepare("SELECT calendar_key FROM report_summaries WHERE id = ?").get(a) as {
+            calendar_key: string;
+          }
+        ).calendar_key,
+      });
+    const othersBefore = [others(one), others(two)];
+    expect(othersBefore[0]!.day).toEqual([otherDay]);
+    expect(othersBefore[0]!.global).toMatchObject({ summaries: [{ id: global }] });
+    const ids = (m: Machine) =>
+      (
+        m.db
+          .prepare("SELECT id FROM report_summaries WHERE range_from = '2026-01-02' AND project_id IS ? ORDER BY id")
+          .all(m.projectId) as Array<{ id: string }>
+      ).map((row) => row.id);
+    for (const m of [one, two]) {
+      expect(ids(m)).toEqual([a, b, c].sort());
+      expect(free(m)).toEqual([c, b]);
+      const all = m.store.listReportSummaries({
+        period: "day",
+        date: "2026-01-02",
+        projectId: m.projectId,
+        currentOnly: false,
+      });
+      if (all.outcome !== "report_summaries") throw new Error("Expected summaries.");
+      expect(all.summaries.filter((summary) => summary.isCurrent).map((summary) => summary.id)).toEqual([c]);
+      expect(head(m)).toBe(c);
+    }
+    // Records by structure: A, B and C by name, any other ID (the D of that database) as "D".
+    const shape = (m: Machine) => {
+      const name = new Map([
+        [a, "A"],
+        [b, "B"],
+        [c, "C"],
+      ]);
+      return (
+        m.db
+          .prepare(
+            "SELECT replaced_id, replaced_by_id FROM report_summary_replacements WHERE range_from = '2026-01-02' AND project_id IS ?",
+          )
+          .all(m.projectId) as Array<{ replaced_id: string; replaced_by_id: string }>
+      )
+        .map((row) => `${name.get(row.replaced_id) ?? "D"}>${name.get(row.replaced_by_id) ?? "D"}`)
+        .sort();
+    };
+    expect(shape(one)).toEqual(["A>B", "A>C"]);
+    expect(shape(two)).toEqual(["A>B", "A>C"]);
+    const d1 = publish(one, T0 + 3000);
+    const d2 = publish(two, T0 + 3001);
+    expect(head(one)).toBe(d1);
+    expect(head(two)).toBe(d2);
+    expect(shape(one)).toEqual(["A>B", "A>C", "B>D", "C>D"]);
+    expect(shape(two)).toEqual(shape(one));
+    remove(one, d1);
+    remove(two, d2);
+    // The records through the deleted D name no existing version, so B and C are unreplaced again; the head is the
+    // later of them by (created_at, id): C.
+    expect(head(one)).toBe(c);
+    expect(head(two)).toBe(c);
+    expect(free(one)).toEqual([c, b]);
+    expect(free(two)).toEqual([c, b]);
+    expect(shape(one)).toEqual(["A>B", "A>C", "B>D", "C>D"]);
+    expect(shape(two)).toEqual(shape(one));
+    expect([others(one), others(two)]).toEqual(othersBefore);
+  });
+
+  it("keeps a version current only while no later publish that saw it exists (seeded random histories)", () => {
+    const root = join(workspace(), "p");
+    let seed = 20_261_203;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let history = 0; history < 12; history += 1) {
+      const dbs = [machine(root), machine(root)];
+      const seen = new Map<string, Set<string>>();
+      const exports: Array<ReturnType<WorkIntelligenceStore["exportProjectData"]>> = [];
+      for (let step = 0; step < 14; step += 1) {
+        const index = Math.floor(rnd() * dbs.length);
+        const m = dbs[index]!;
+        const choice = rnd();
+        if (choice < 0.45) {
+          const present = (m.db.prepare("SELECT id FROM report_summaries").all() as Array<{ id: string }>).map(
+            (row) => row.id,
+          );
+          const ancestors = new Set<string>();
+          for (const id of present) {
+            ancestors.add(id);
+            for (const earlier of seen.get(id) ?? []) ancestors.add(earlier);
+          }
+          const id = publish(m, T0 + Math.floor((rnd() - 0.3) * 400) * DAY);
+          seen.set(id, ancestors);
+        } else if (choice < 0.6) {
+          const present = m.db.prepare("SELECT id FROM report_summaries ORDER BY id").all() as Array<{ id: string }>;
+          if (present.length > 0) remove(m, present[Math.floor(rnd() * present.length)]!.id);
+        } else if (choice < 0.8) {
+          merge(m, dbs[1 - index]!);
+        } else if (choice < 0.9) {
+          exports.push(m.store.exportProjectData({ type: "all" }));
+        } else if (exports.length > 0) {
+          merge(m, exports[Math.floor(rnd() * exports.length)]!);
+        }
+        for (const each of dbs) {
+          const head = current(each);
+          if (head === undefined) continue;
+          const present = (each.db.prepare("SELECT id FROM report_summaries").all() as Array<{ id: string }>).map(
+            (row) => row.id,
+          );
+          expect(present.some((id) => seen.get(id)?.has(head))).toBe(false);
+        }
+      }
+    }
+  }, 60_000);
+});
+
+describe("groups and calendars (B11, B12, B21, B27)", () => {
+  it("merges zone aliases and keeps apart zones whose calendars differ", () => {
+    const m = machine(join(workspace(), "p"));
+    const taipei = publish(m, T0, { timeZone: "asia/taipei" });
+    const taipeiAgain = publish(m, T0 + 1, { timeZone: "Asia/Taipei" });
+    const kolkata = publish(m, T0 + 2, { timeZone: "Asia/Kolkata" });
+    const calcutta = publish(m, T0 + 3, { timeZone: "Asia/Calcutta" });
+    expect(currentIds(m).sort()).toEqual([taipeiAgain, calcutta].sort());
+    expect(currentIds(m)).not.toContain(taipei);
+    expect(currentIds(m)).not.toContain(kolkata);
+    const denver = publish(m, T0 + 4, { timeZone: "America/Denver", period: "year", date: "2026-03-01" });
+    const phoenix = publish(m, T0 + 5, { timeZone: "America/Phoenix", period: "year", date: "2026-03-01" });
+    expect(currentIds(m, { period: "year", date: "2026-03-01" }).sort()).toEqual([denver, phoenix].sort());
+    const denverDay = publish(m, T0 + 6, { timeZone: "America/Denver", date: "2026-11-02" });
+    const phoenixDay = publish(m, T0 + 7, { timeZone: "America/Phoenix", date: "2026-11-02" });
+    expect(currentIds(m, { date: "2026-11-02" }).sort()).toEqual([denverDay, phoenixDay].sort());
+  });
+
+  it("reads a request's stored calendar: no zone rule is consulted after it was created", () => {
+    const m = machine(join(workspace(), "p"));
+    clock(T0);
+    const requestId = createRequest(m, { timeZone: "Asia/Taipei" });
+    const spy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
+      throw new Error("zone rules were read");
+    });
+    try {
+      expect(m.store.getReportSynthesisContext({ requestId }).outcome).toBe("report_context");
+      expect(save(m, requestId).outcome).toBe("report_summary_saved");
+      expect(currentIds(m)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("compares a reused idempotency key with what the input states (B21)", () => {
+    const m = machine(join(workspace(), "p"));
+    clock(T0);
+    const first = createRequest(m, { key: "k", timeZone: "Asia/Taipei" });
+    const again = (input: Record<string, unknown>) =>
+      m.store.createReportSynthesisRequest({ period: "day", idempotencyKey: "k", ...input } as never);
+    expect(again({ date: "2026-01-02", timeZone: "Asia/Taipei", projectId: m.projectId })).toMatchObject({
+      duplicate: true,
+      request: { id: first },
+    });
+    expect(again({ projectId: m.projectId })).toMatchObject({ duplicate: true });
+    expect(again({ date: "2026-01-03", projectId: m.projectId }).outcome).toBe("idempotency_conflict");
+    expect(again({ date: "2026-01-02", timeZone: "UTC", projectId: m.projectId }).outcome).toBe("idempotency_conflict");
+    expect(again({ date: "2026-01-02", timeZone: "Asia/Taipei" }).outcome).toBe("idempotency_conflict");
+    expect(
+      m.store.createReportSynthesisRequest({
+        period: "week",
+        date: "2026-01-02",
+        idempotencyKey: "k",
+        projectId: m.projectId,
+      }).outcome,
+    ).toBe("idempotency_conflict");
+  });
+
+  it("refuses an open request without a calendar at the database (B12)", () => {
+    const m = machine(join(workspace(), "p"));
+    expect(() =>
+      m.db
+        .prepare(
+          `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, period, range_from, range_to, status,
+             requested_at, source_session_ids_json)
+           VALUES ('r', 'r', 'all', 'day', '2026-01-02', '2026-01-02', 'pending', '2026-01-02T00:00:00.000Z', '[]')`,
+        )
+        .run(),
+    ).toThrow();
+  });
+
+  it("shows the Denver pending request in attention beside a Phoenix completed one of the same dates (B27)", () => {
+    const m = machine(join(workspace(), "p"));
+    clock(T0);
+    const denver = createRequest(m, { timeZone: "America/Denver", period: "year", date: "2026-03-01" });
+    clock(T0 + 1000);
+    publish(m, T0 + 1000, { timeZone: "America/Phoenix", period: "year", date: "2026-03-01" });
+    const ids = JSON.stringify(m.store.getAttention());
+    expect(ids).toContain(denver);
+  });
+
+  it("names no other spelling of the group: every SQL group filter goes through REPORT_GROUP_COLUMNS", () => {
+    const files = ["report-synthesis-service.ts", "attention-service.ts", "project-data-export.ts"].map((name) =>
+      readFileSync(new URL(`../../packages/storage/src/${name}`, import.meta.url), "utf8"),
+    );
+    for (const source of files) {
+      expect(source).not.toMatch(/PARTITION BY[^)]*range_from[^)]*range_to/);
+      expect(source).not.toMatch(/GROUP BY[^)]*range_from[^)]*range_to/);
+    }
+  });
+});

@@ -305,11 +305,26 @@ function seedWorld(): Seeded {
           generated_by_agent: "test-agent",
           prompt_version: "test-v1",
           created_at: "2026-09-27T12:00:02.000Z",
-          is_current: 1,
         }),
       );
     reportRequest("report-request-alpha", "project", projectIds[0], [alpha1, alpha2]);
     reportSummary("report-summary-alpha", "report-request-alpha", projectIds[0]);
+    reportRequest("report-request-alpha-again", "project", projectIds[0], [alpha1, alpha2]);
+    reportSummary("report-summary-alpha-again", "report-request-alpha-again", projectIds[0]);
+    insertRow(
+      db,
+      "report_summary_replacements",
+      row("report_summary_replacements", {
+        id: JSON.stringify(["report-summary-alpha", "report-summary-alpha-again"]),
+        replaced_id: "report-summary-alpha",
+        replaced_by_id: "report-summary-alpha-again",
+        project_id: projectIds[0],
+        period: "week",
+        range_from: "2026-09-14",
+        range_to: "2026-09-27",
+        calendar_key: null,
+      }),
+    );
     reportRequest("report-request-all", "all", null, [alpha1, beta1]);
     reportSummary("report-summary-all", "report-request-all", null);
     insertRow(

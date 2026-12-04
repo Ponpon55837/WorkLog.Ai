@@ -30,6 +30,7 @@ const deletionCounts: ProjectDeletionCounts = {
   reportSynthesisRequests: 0,
   reportSummaries: 0,
   reportPresentations: 0,
+  reportSummaryReplacements: 0,
   attentionPreferences: 0,
   metadataBackfillRequests: 0,
   sessionSummaryUpdates: 0,

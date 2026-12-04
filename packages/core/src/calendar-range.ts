@@ -144,12 +144,31 @@ export function resolveCalendarRange<Rule extends CalendarRangeRule>(
   } as RangeOf<Rule>;
 }
 
+/**
+ * A closed range whose instants were resolved once and stored (a report synthesis request's calendar): the dates and
+ * their instants as stored, with the zone as a label only. Nothing here reads zone rules.
+ */
+export function storedCalendarRange(
+  timeZone: string,
+  dates: { from: string; to: string },
+  start: number,
+  end: number,
+): ClosedCalendarRange {
+  return {
+    timeZone,
+    from: dates.from,
+    to: dates.to,
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+  } as ClosedCalendarRange;
+}
+
 /** True when `value` is a range refusal rather than what was asked for. */
 export function isCalendarRangeIssue<T extends object>(value: T | CalendarRangeIssue): value is CalendarRangeIssue {
   return (value as { outcome?: unknown }).outcome === "invalid_range";
 }
 
-/** Every day of a closed range with its start, for per-day buckets: one `Intl` call a day, at most `maxDays`. */
+/** Every day of a closed range with its start, for per-day buckets: one `dayStartIn` a day, at most `maxDays`. */
 export function calendarRangeDays(range: ClosedCalendarRange): DayBoundaries {
   return dayBoundaries(range.timeZone, range.from, range.to)!;
 }

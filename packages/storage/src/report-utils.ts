@@ -1,4 +1,4 @@
-import { calendarDateIn, hourIn, isCalendarDate, utcMilliseconds } from "@work-intelligence/core";
+import { isCalendarDate, utcMilliseconds, type ReportCalendarParts } from "@work-intelligence/core";
 import type {
   ReportMetricComparison,
   ReportPeriod,
@@ -81,63 +81,6 @@ export function getReportRange(period: ReportPeriod, anchorValue: string): { fro
   return { from: formatUtcCalendarDate(from), to: formatUtcCalendarDate(to) };
 }
 
-export function getPreviousReportRange(period: ReportPeriod, range: ReportRange): ReportRange {
-  const from = parseUtcCalendarDate(range.from);
-  if (period === "day") {
-    from.setUTCDate(from.getUTCDate() - 1);
-    const previousDay = formatUtcCalendarDate(from);
-    return { from: previousDay, to: previousDay };
-  }
-
-  if (period === "year") {
-    const previousFrom = utcDate(from.getUTCFullYear() - 1, 0, 1);
-    const previousTo = utcDate(from.getUTCFullYear() - 1, 11, 31);
-    return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
-  }
-
-  if (period === "quarter") {
-    const previousFrom = utcDate(from.getUTCFullYear(), from.getUTCMonth() - 3, 1);
-    const previousTo = utcDate(from.getUTCFullYear(), from.getUTCMonth(), 0);
-    return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
-  }
-
-  if (period === "month") {
-    const previousFrom = utcDate(from.getUTCFullYear(), from.getUTCMonth() - 1, 1);
-    const previousTo = utcDate(from.getUTCFullYear(), from.getUTCMonth(), 0);
-    return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
-  }
-
-  const previousFrom = new Date(from);
-  previousFrom.setUTCDate(previousFrom.getUTCDate() - 7);
-  const previousTo = new Date(previousFrom);
-  previousTo.setUTCDate(previousTo.getUTCDate() + 6);
-  return { from: formatUtcCalendarDate(previousFrom), to: formatUtcCalendarDate(previousTo) };
-}
-
-function listCalendarDates(range: ReportRange): string[] {
-  const current = parseUtcCalendarDate(range.from);
-  const end = parseUtcCalendarDate(range.to);
-  const dates: string[] = [];
-  while (current <= end) {
-    dates.push(formatUtcCalendarDate(current));
-    current.setUTCDate(current.getUTCDate() + 1);
-  }
-  return dates;
-}
-
-function listCalendarMonths(range: ReportRange): string[] {
-  const current = parseUtcCalendarDate(range.from);
-  current.setUTCDate(1);
-  const end = parseUtcCalendarDate(range.to);
-  end.setUTCDate(1);
-  const dates: string[] = [];
-  while (current <= end) {
-    dates.push(formatUtcCalendarDate(current));
-    current.setUTCMonth(current.getUTCMonth() + 1);
-  }
-  return dates;
-}
-
 function reportRangeDays(range: ReportRange): number {
   return (parseUtcCalendarDate(range.to).getTime() - parseUtcCalendarDate(range.from).getTime()) / 86_400_000 + 1;
 }
@@ -149,50 +92,55 @@ export function getReportTrendGranularity(period: WorkReportPeriod, range: Repor
   return period === "quarter" || period === "year" ? "month" : "day";
 }
 
-export function getPreviousCustomRange(range: ReportRange): ReportRange {
-  const days = reportRangeDays(range);
-  const to = parseUtcCalendarDate(range.from);
-  to.setUTCDate(to.getUTCDate() - 1);
-  const from = new Date(to);
-  from.setUTCDate(from.getUTCDate() - (days - 1));
-  return { from: formatUtcCalendarDate(from), to: formatUtcCalendarDate(to) };
+/** The index of the last start not after `instant`, by binary search; `starts` is ascending and begins at or before it. */
+function lastStartAtOrBefore(starts: readonly number[], instant: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (starts[middle]! <= instant) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
+/**
+ * Per-day or per-month counts of the report's Sessions. A Session falls on the day whose start is the last one not
+ * after its completion, from the report's calendar; a month is the union of its days. No zone rule is read here, so the
+ * buckets add up to the period's total by construction.
+ */
 export function buildReportTrends(
   granularity: ReportTrendGranularity,
-  range: ReportRange,
+  days: ReportCalendarParts["days"],
   timeline: ReportTimelineRow[],
-  timeZone: string,
 ): ReportTrendPoint[] {
-  const dates = granularity === "month" ? listCalendarMonths(range) : listCalendarDates(range);
   const keyLength = granularity === "month" ? 7 : 10;
+  const starts = days.map((day) => day.start);
   const buckets = new Map<string, { sessions: number; events: number }>();
   for (const row of timeline) {
-    const bucketKey = calendarDateIn(timeZone, row.completedAt).slice(0, keyLength);
+    const bucketKey = days[lastStartAtOrBefore(starts, Date.parse(row.completedAt))]!.date.slice(0, keyLength);
     const bucket = buckets.get(bucketKey) ?? { sessions: 0, events: 0 };
     bucket.sessions += 1;
     bucket.events += row.events;
     buckets.set(bucketKey, bucket);
   }
+  const dates =
+    granularity === "month"
+      ? [...new Set(days.map((day) => `${day.date.slice(0, 7)}-01`))]
+      : days.map((day) => day.date);
   return dates.map((date) => {
     const bucket = buckets.get(date.slice(0, keyLength));
     return { date, sessions: bucket?.sessions ?? 0, events: bucket?.events ?? 0 };
   });
 }
 
-/** Six four-hour slots of the day in the report's zone, counted by Session completion time. */
-export function buildReportTimeSlots(timeline: ReportTimelineRow[], timeZone: string): ReportTimeSlot[] {
-  const slots: ReportTimeSlot[] = Array.from({ length: 6 }, (_, index) => ({
-    startHour: index * 4,
-    sessions: 0,
-    events: 0,
-  }));
+/** Six four-hour slots of a day report, counted by Session completion against the calendar's slot starts. */
+export function buildReportTimeSlots(slotStarts: readonly number[], timeline: ReportTimelineRow[]): ReportTimeSlot[] {
+  const slots: ReportTimeSlot[] = slotStarts.map((_, index) => ({ startHour: index * 4, sessions: 0, events: 0 }));
   for (const row of timeline) {
-    const slot = slots[Math.floor(hourIn(timeZone, row.completedAt) / 4)];
-    if (slot) {
-      slot.sessions += 1;
-      slot.events += row.events;
-    }
+    const slot = slots[lastStartAtOrBefore(slotStarts, Date.parse(row.completedAt))]!;
+    slot.sessions += 1;
+    slot.events += row.events;
   }
   return slots;
 }

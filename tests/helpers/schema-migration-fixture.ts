@@ -67,6 +67,13 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   }
   const sql = schemaMigrationSql(version, db);
   if (!sql) throw new RangeError(`Unknown schema migration: ${version}`);
+  if (version === 56) {
+    // Its `after` step replaced `is_current` by the group index; its `before` step added `calendar_json`. Every version
+    // is flagged current again (the records it read them into are dropped below).
+    db.exec(`DROP INDEX idx_report_summaries_group;
+    ALTER TABLE report_summaries ADD COLUMN is_current INTEGER NOT NULL DEFAULT 1 CHECK (is_current IN (0, 1));
+    ${earlierDefinitionSql(db, version, "INDEX", "idx_report_summaries_current_scope")}`);
+  }
 
   for (const [, name] of sql.matchAll(/CREATE\s+TRIGGER\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) {
     db.exec(`DROP TRIGGER IF EXISTS "${name}"`);
@@ -85,6 +92,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   for (const [, kind, name] of sql.matchAll(/DROP\s+(TRIGGER|INDEX)\s+(?:IF EXISTS\s+)?(\w+)/gi)) {
     db.exec(earlierDefinitionSql(db, version, kind!.toUpperCase() as "TRIGGER" | "INDEX", name!));
   }
+  if (version === 56) db.exec("ALTER TABLE report_synthesis_requests DROP COLUMN calendar_json");
   db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
 }
 

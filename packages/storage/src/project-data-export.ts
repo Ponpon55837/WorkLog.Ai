@@ -11,6 +11,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { sameReportGroupSql } from "./report-versions.js";
 import { combineRedactionSummaries, redactJsonText, redactText } from "./secret-redaction.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): the backup worker loads this module on its own.
@@ -274,6 +275,17 @@ export function exportRowSources(
   const reportSummaries: ExportRowSource = all
     ? { table: "report_summaries", collate: false }
     : byIds("report_summaries", "request_id", sourceIds(db, reportRequests));
+  // A record travels with its group: the records of every group that has a version in the file, and no other.
+  const summaryIds = all ? [] : sourceIds(db, reportSummaries);
+  const reportRecords: ExportRowSource = {
+    table: "report_summary_replacements",
+    where: `EXISTS (SELECT 1 FROM report_summaries s WHERE ${sameReportGroupSql("s", "report_summary_replacements")}${
+      all ? "" : ` AND s.id IN ${JSON_IDS}`
+    })`,
+    values: all ? [] : [JSON.stringify(summaryIds)],
+    collate: true,
+    empty: !all && summaryIds.length === 0,
+  };
   const knowledgeCandidates: ExportRowSource = {
     ...(all
       ? { table: "knowledge_candidates", collate: false }
@@ -307,6 +319,7 @@ export function exportRowSources(
     knowledge_candidates: knowledgeCandidates,
     report_synthesis_requests: reportRequests,
     report_summaries: reportSummaries,
+    report_summary_replacements: reportRecords,
     report_presentations: byIds("report_presentations", "summary_id", sourceIds(db, reportSummaries)),
     attention_preferences: byProject("attention_preferences"),
     metadata_backfill_requests: scopedRequests("metadata_backfill_requests"),

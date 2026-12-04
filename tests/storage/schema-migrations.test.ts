@@ -162,6 +162,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (55, 'keyset-walk-seq', 'fixture')",
   ).run();
+  // Migration 56 writes replacement records, whose data-revision triggers need that counter; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (56, 'report-summary-versions', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db);
 }
 
@@ -1002,17 +1006,32 @@ describe("database change revision migration", () => {
       expect(normalizeSql(changeRevisionsSql?.sql)).toBe(
         "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) )",
       );
-      const actualRevisionTriggers = db
-        .prepare(
-          "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND (name GLOB 'trg_data_revision_*' OR name GLOB 'trg_agent_read_revision_*') ORDER BY name",
-        )
-        .all() as Array<{ name: string; sql: string }>;
+      const laterSql = Array.from(
+        { length: LATEST_SCHEMA_VERSION - 31 },
+        (_, index) => schemaMigrationSql(32 + index, db) ?? "",
+      );
+      // A later migration may add a project-data table migration 31 did not know, with its own revision triggers (56:
+      // report_summary_replacements).
+      const addedLater = new Set(
+        laterSql.flatMap((sql) =>
+          [...sql.matchAll(/CREATE\s+TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)].map(([, table]) => table),
+        ),
+      );
+      const actualRevisionTriggers = (
+        db
+          .prepare(
+            "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='trigger' AND (name GLOB 'trg_data_revision_*' OR name GLOB 'trg_agent_read_revision_*') ORDER BY name",
+          )
+          .all() as Array<{ name: string; tbl_name: string; sql: string }>
+      ).filter(
+        ({ tbl_name }) =>
+          !addedLater.has(tbl_name) || (migration31ProjectDataTables as readonly string[]).includes(tbl_name),
+      );
       // Later migrations may replace a revision trigger with a stamping one (53: Knowledge insert and update).
       const replacedLater = new Set(
-        Array.from(
-          { length: LATEST_SCHEMA_VERSION - 31 },
-          (_, index) => schemaMigrationSql(32 + index, db) ?? "",
-        ).flatMap((sql) => [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name)),
+        laterSql.flatMap((sql) =>
+          [...sql.matchAll(/DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?(\w+)/gi)].map(([, name]) => name),
+        ),
       );
       const expectedRevisionTriggers = expectedMigration31RevisionTriggers().filter(
         ({ name }) => !replacedLater.has(name),

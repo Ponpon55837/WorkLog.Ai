@@ -6,6 +6,7 @@ import type { Completeness, Page } from "./query-contract.js";
 export * from "./applies-to.js";
 export * from "./calendar-range.js";
 export * from "./day-boundaries.js";
+export * from "./report-calendar.js";
 export * from "./attention.js";
 export * from "./file-history.js";
 export * from "./instant.js";
@@ -180,6 +181,8 @@ export interface ProjectDeletionCounts {
   reportSynthesisRequests: number;
   reportSummaries: number;
   reportPresentations: number;
+  /** Records of which report version replaced which, in the project's report groups. */
+  reportSummaryReplacements: number;
   attentionPreferences: number;
   metadataBackfillRequests: number;
   sessionSummaryUpdates: number;
@@ -1448,8 +1451,11 @@ export interface ReportSynthesisRequest {
   projectName?: string;
   period: WorkReportPeriod;
   range: ReportRange;
-  /** The zone the range's calendar days belong to, stored when the request was created; every later read uses it. */
-  timeZone: string;
+  /**
+   * The zone the request's calendar was computed in when it was created: a label. Every later read uses the stored
+   * calendar, never this zone's rules. Absent when not recorded (a request from before stored calendars).
+   */
+  timeZone?: string;
   status: ReportSynthesisStatus;
   requestedAt: string;
   startedAt?: string;
@@ -1486,10 +1492,11 @@ export interface ReportSummary {
   promptVersion: string;
   createdAt: string;
   /**
-   * The zone whose calendar days the range names: the zone stored on the request. The same dates in another zone are
-   * other days, so a summary is current per (scope, project, period, range, zone).
+   * The zone label of its request's calendar; absent when not recorded. A summary is a version of the group (project,
+   * period, dates, calendar) of its request, and at most one version of a group is current.
    */
-  timeZone: string;
+  timeZone?: string;
+  /** No later version of the group replaces it, and it is the newest such version. */
   isCurrent: boolean;
 }
 
@@ -1547,7 +1554,10 @@ export type CreateReportSynthesisRequestResult =
 export interface ReportSynthesisRequestDetailResult {
   outcome: "report_synthesis_request_detail";
   request: ReportSynthesisRequest;
+  /** The newest version the request published, when it still exists. */
   summary?: ReportSummary;
+  /** How many versions of the request exist. */
+  summaryCount: number;
 }
 
 export type ReportSynthesisRequestLookupResult =
@@ -1717,12 +1727,6 @@ export interface ReportSummaryDeletedResult {
   deleted: true;
 }
 
-export interface ReportSummaryDeleteRejectedResult {
-  outcome: "report_summary_delete_rejected";
-  summaryId: string;
-  reason: string;
-}
-
 export interface ReportSummaryDeleteNotFoundResult {
   outcome: "not_found";
   summaryId: string;
@@ -1731,10 +1735,7 @@ export interface ReportSummaryDeleteNotFoundResult {
 export type ReportSummaryQueryResult = ReportSummaryListResult | SkippedReportResult;
 
 export type DeleteReportSummaryResult =
-  | ReportSummaryDeletedResult
-  | ReportSummaryDeleteRejectedResult
-  | ReportSummaryDeleteNotFoundResult
-  | SkippedReportResult;
+  ReportSummaryDeletedResult | ReportSummaryDeleteNotFoundResult | SkippedReportResult;
 
 export interface FinalizeEventInput {
   type: WorkEventType;
@@ -4258,6 +4259,7 @@ export const PROJECT_DATA_TABLES = [
   "agent_review_requests",
   "agent_review_submissions",
   "agent_review_request_items",
+  "report_summary_replacements",
 ] as const;
 
 export type ProjectDataTable = (typeof PROJECT_DATA_TABLES)[number];

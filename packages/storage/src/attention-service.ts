@@ -19,6 +19,7 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { answersReportRequestSql } from "./report-versions.js";
 
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -336,15 +337,23 @@ export class AttentionService {
     let sql: string;
     if (kind === "synthesis" || kind === "backfill") {
       this.dependencies.refreshRequests(kind);
-      const table = kind === "synthesis" ? "report_synthesis_requests" : "metadata_backfill_requests";
-      const partition =
-        kind === "synthesis" ? "scope_type, project_id, period, range_from, range_to" : "scope_type, project_id";
-      sql = `WITH ranked AS (SELECT r.*, ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY requested_at DESC, id DESC) AS rank FROM ${table} r), eligible AS (
+      // A report request is shown unless a later request answers it (`answersReportRequestSql`); a backfill request
+      // unless it is not the latest of its scope.
+      const columns = `r.id, r.project_id, r.status, r.source_session_ids_json, r.requested_at${
+        kind === "synthesis" ? ", r.period, r.range_from, r.range_to" : ""
+      }`;
+      const ranked =
+        kind === "synthesis"
+          ? `SELECT ${columns} FROM report_synthesis_requests r
+             WHERE NOT EXISTS (SELECT 1 FROM report_synthesis_requests b WHERE ${answersReportRequestSql("b", "r")})`
+          : `SELECT ${columns} FROM (SELECT r.*, ROW_NUMBER() OVER (PARTITION BY scope_type, project_id ORDER BY requested_at DESC, id DESC) AS rank
+             FROM metadata_backfill_requests r) r WHERE r.rank = 1`;
+      sql = `WITH ranked AS (${ranked}), eligible AS (
         SELECT r.id AS source_id, r.project_id, p.name AS project_name, '' AS title, r.status AS reason,
           json_array_length(r.source_session_ids_json) AS count, r.requested_at AS updated_at
           ${kind === "synthesis" ? ", r.period, r.range_from, r.range_to" : ""}
         FROM ranked r LEFT JOIN projects p ON p.id = r.project_id
-        WHERE r.rank = 1 AND r.status IN ('pending','processing','failed') AND (r.project_id IS NULL OR p.status = 'tracked') ${scope}
+        WHERE r.status IN ('pending','processing','failed') AND (r.project_id IS NULL OR p.status = 'tracked') ${scope}
           AND NOT EXISTS (SELECT 1 FROM json_each(r.source_session_ids_json) j LEFT JOIN sessions s ON s.id = j.value LEFT JOIN projects sp ON sp.id = s.project_id WHERE s.id IS NULL OR sp.id IS NULL OR sp.status != 'tracked' OR s.voided_at IS NOT NULL OR (r.project_id IS NOT NULL AND s.project_id != r.project_id))
       ) SELECT *, COUNT(*) OVER () AS total FROM eligible ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else if (kind === "decision") {

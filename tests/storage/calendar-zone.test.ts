@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-versions.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { inRange } from "../helpers/calendar-range.js";
@@ -126,15 +127,23 @@ describe("calendar dates are days of the reading zone", () => {
     expect(f.db.prepare("SELECT time_zone FROM report_synthesis_requests").get()).toEqual({ time_zone: "UTC" });
     // The zone is an exported value: the trigger moves the counter once for the one request.
     expect(revision()).toEqual({ value: (before as { value: number }).value + 1 });
+    // Schema 56 stores calendars; a request from before it has none, so its zone is not recorded and, still open, it is
+    // closed with the fixed reason: its days cannot be read back as they were computed.
     applyMigrationsThrough(f.db, LATEST_SCHEMA_VERSION);
-    const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
+    expect(f.store.getReportSynthesisRequest(created.request.id)).toMatchObject({
+      request: { status: "failed", failureReason: LEGACY_OPEN_REQUEST_REASON },
+    });
+    const legacy = f.store.getReportSynthesisRequest(created.request.id);
+    if (legacy.outcome !== "report_synthesis_request_detail") throw new Error("Expected a request.");
+    expect(legacy.request.timeZone).toBeUndefined();
+    expect(f.store.getReportSynthesisContext({ requestId: created.request.id }).outcome).not.toBe("report_context");
+    // A retry computes the calendar anew, in the zone it is given (the Web's) or the server's.
+    const retried = f.store.retryReportSynthesisRequest(created.request.id, { timeZone: "Asia/Taipei" });
+    if (retried.outcome !== "report_synthesis_request_retried") throw new Error("Expected a retried request.");
+    expect(retried.request.timeZone).toBe("Asia/Taipei");
+    const context = f.store.getReportSynthesisContext({ requestId: retried.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
-    expect(context.report.timezone).toBe("UTC");
-    expect(context.sessions.map((item) => item.id)).toEqual(created.request.sourceSessionIds);
-    // A row a format-1 file brings has no zone and is read in the server's zone.
-    f.db.prepare("UPDATE report_synthesis_requests SET time_zone = NULL").run();
-    const imported = f.store.getReportSynthesisRequest(created.request.id);
-    expect(imported).toMatchObject({ request: { timeZone: "UTC" } });
+    expect(context.report.timezone).toBe("Asia/Taipei");
   });
 
   it("dates recall in the server's zone for Agents and echoes the zone only when a range was given", () => {

@@ -92,8 +92,15 @@ export const reportRoutes: Route[] = [
     handler: validatedRoute(
       retryReportSynthesisRequestInputSchema,
       "Invalid report synthesis retry request.",
-      ({ params }) => ({ requestId: params.requestId }),
-      ({ store }, data) => store.retryReportSynthesisRequest(data.requestId),
+      async ({ request, params }) => {
+        // The body names the viewer's zone, used when the request has no stored calendar; anything else fails validation.
+        const body = await readJsonBody(request);
+        return typeof body === "object" && body !== null && !Array.isArray(body)
+          ? { ...body, requestId: params.requestId }
+          : { body, requestId: params.requestId };
+      },
+      ({ store }, data) =>
+        store.retryReportSynthesisRequest(data.requestId, data.timeZone ? { timeZone: data.timeZone } : {}),
     ),
   },
   {

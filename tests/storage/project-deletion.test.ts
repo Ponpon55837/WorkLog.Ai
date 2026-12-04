@@ -2,17 +2,20 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import {
   databaseUnavailableReason,
   ProjectDeletionError,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const store of stores.splice(0)) {
     store.close();
   }
@@ -707,5 +710,133 @@ describe("project deletion", () => {
       expect(backups.backups.some((backup) => backup.fileName.includes("pre-delete-"))).toBe(true);
     }
     expect(store.getProjectByRootPath(otherRoot)?.id).toBe(otherProject.id);
+  });
+
+  it("removes the project's report records, keeps a global group's record naming a removed version, and leaves no project-data row naming removed project data outside the listed tables", () => {
+    const { store, directory, databasePath } = createDiskStore();
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const roots = { p: join(directory, "p-root"), q: join(directory, "q-root") };
+    mkdirSync(roots.p);
+    mkdirSync(roots.q);
+    const p = store.addProject("Report Deletion Fixture", roots.p);
+    const q = store.addProject("Report Survivor Fixture", roots.q);
+    for (const project of [p, q]) store.updateProject(project.id, { status: "tracked" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = (hour: number) => vi.setSystemTime(Date.UTC(2026, 0, 2, hour));
+    const finalize = (root: string, key: string) => {
+      const session = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: key,
+        title: `Report deletion session ${key}`,
+        summary: "Synthetic Session for report deletion.",
+      });
+      if (session.outcome !== "finalized") throw new Error("Expected the Session to finalize.");
+      return session.session.id;
+    };
+    const publish = (projectId: string | undefined, sources: string[]) => {
+      const created = store.createReportSynthesisRequest({
+        period: "day",
+        date: "2026-01-02",
+        timeZone: "UTC",
+        ...(projectId ? { projectId } : {}),
+      });
+      if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+      const saved = store.saveReportSummary({
+        requestId: created.request.id,
+        title: "Fictional report",
+        executiveSummary: "A fictional day.",
+        highlights: [],
+        risks: [],
+        decisions: [],
+        nextSteps: [],
+        sourceSessionIds: sources,
+        generatedByAgent: "claude",
+        promptVersion: "report-synthesis-v2",
+      });
+      if (saved.outcome !== "report_summary_saved") throw new Error(`Expected a saved summary, got ${saved.outcome}.`);
+      return saved.summary.id;
+    };
+    at(1);
+    const qSession = finalize(roots.q, "report-deletion-q");
+    at(2);
+    const globalA = publish(undefined, [qSession]);
+    at(3);
+    const pSession = finalize(roots.p, "report-deletion-p");
+    at(4);
+    const globalB = publish(undefined, [pSession]);
+    at(5);
+    publish(p.id, [pSession]);
+    at(6);
+    publish(p.id, [pSession]);
+    publish(q.id, [qSession]);
+    at(7);
+    publish(q.id, [qSession]);
+
+    const recordRows = () =>
+      (db.prepare("SELECT * FROM report_summary_replacements ORDER BY id").all() as Array<Record<string, unknown>>).map(
+        (row) => JSON.stringify(row),
+      );
+    const globalRecord = JSON.stringify([globalA, globalB]);
+    const before = recordRows();
+    const ofP = (
+      db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements WHERE project_id = ?").get(p.id) as {
+        n: number;
+      }
+    ).n;
+    expect(ofP).toBeGreaterThan(0);
+    const globalRecordRow = () =>
+      db.prepare("SELECT * FROM report_summary_replacements WHERE id = ?").get(globalRecord);
+    expect(globalRecordRow()).toMatchObject({ project_id: null });
+    const globalRecordBefore = JSON.stringify(globalRecordRow());
+    const rowsBefore = new Map<string, Set<string>>();
+    for (const table of PROJECT_DATA_TABLES) {
+      const rows = db.prepare(`SELECT * FROM "${table}"`).all() as Array<Record<string, unknown>>;
+      rowsBefore.set(table, new Set(rows.flatMap((row) => (typeof row.id === "string" ? [row.id] : []))));
+    }
+    vi.useRealTimers();
+
+    const result = store.deleteProject(p.id, p.name);
+    expect(result.outcome).toBe("project_deleted");
+    expect(result.deletedCounts.reportSummaryReplacements).toBe(ofP);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements WHERE project_id = ?").get(p.id)).toEqual({
+      n: 0,
+    });
+    const after = recordRows();
+    expect(after).toEqual(before.filter((row) => !row.includes(`"project_id":"${p.id}"`)));
+    expect(JSON.stringify(globalRecordRow())).toBe(globalRecordBefore);
+    const listed = store.listReportSummaries({ period: "day", date: "2026-01-02", timeZone: "UTC" } as never);
+    expect(listed).toMatchObject({ outcome: "report_summaries" });
+    if (listed.outcome === "report_summaries") {
+      const global = listed.summaries.filter(
+        (summary) => summary.projectId === undefined || summary.projectId === null,
+      );
+      expect(global.map((summary) => summary.id)).toEqual([globalA]);
+    }
+
+    // The scan.
+    const removed = new Set<string>([p.id]);
+    for (const table of PROJECT_DATA_TABLES) {
+      const present = new Set(
+        (db.prepare(`SELECT id FROM "${table}"`).all() as Array<{ id: unknown }>).flatMap((row) =>
+          typeof row.id === "string" ? [row.id] : [],
+        ),
+      );
+      for (const id of rowsBefore.get(table)!) if (!present.has(id)) removed.add(id);
+    }
+    expect(removed.size).toBeGreaterThan(1);
+    for (const id of removed) expect(id.length, id).toBeGreaterThanOrEqual(16);
+    const hits = new Map<string, number>();
+    for (const table of PROJECT_DATA_TABLES) {
+      for (const row of db.prepare(`SELECT * FROM "${table}"`).all() as Array<Record<string, unknown>>) {
+        for (const [column, value] of Object.entries(row)) {
+          if (column === "id" || typeof value !== "string") continue;
+          for (const run of value.match(/[0-9A-Za-z_-]+/g) ?? []) {
+            if (removed.has(run)) hits.set(table, (hits.get(table) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    expect([...hits.keys()].sort()).toEqual(Object.keys(KEEPS_ROWS_NAMING_REMOVED_DATA).sort());
+    void databasePath;
   });
 });

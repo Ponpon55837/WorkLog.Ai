@@ -156,7 +156,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
       return client.write<RetryReportSynthesisRequestResult>(
         `/api/reports/synthesis-requests/${encodeURIComponent(requestId)}/retry`,
         "POST",
-        {},
+        { timeZone: viewerTimeZone() },
         signal,
       );
     },
