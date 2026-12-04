@@ -154,6 +154,8 @@ const zhTW: ShellMessages = {
     "upgrade-interrupted": "上次更新資料庫時 App 被結束或中斷，更新沒有完成。資料庫仍是更新前的版本，資料沒有被改動。",
     "upgrade-finished":
       "上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷。資料庫已經是新版本，不需要再更新一次。",
+    "upgrade-other-service":
+      "上次更新資料庫時 App 被結束或中斷，更新沒有完成，資料庫仍是更新前的版本。舊的登入服務仍在執行並使用這個資料庫，所以 App 沒有接手服務，也沒有自動啟動。",
     "needs-repair":
       "上次{operation}時 App 被中斷，無法確認資料目前處於哪個狀態，所以 App 先沒有自動啟動服務，也沒有改動任何資料。",
   },
@@ -170,6 +172,8 @@ const zhTW: ShellMessages = {
     "agent-interrupted": "請到「Agent」分頁確認各 Agent 的狀態，需要時再設定一次。",
     "upgrade-interrupted": "準備好時，在「狀態」分頁按「先備份再更新資料庫」再更新一次。",
     "upgrade-finished": "不需要再做任何事，服務會照常啟動。",
+    "upgrade-other-service":
+      "想改由 App 執行服務並更新資料庫，先在「狀態」分頁按「停用舊的登入服務…」，再按「重試啟動」。",
     "needs-repair": "請在「狀態」分頁按「重試啟動」；若仍無法啟動，可以到「資料」分頁選擇資料庫。",
   },
   recoveryOperationNames: {
@@ -450,6 +454,8 @@ const en: ShellMessages = {
       "The App was quit or interrupted while updating the database last time, so the update did not finish. The database is still the version from before the update, and your data was not changed.",
     "upgrade-finished":
       "The App was quit or interrupted last time after the database update finished and before the service started. The database is already the new version and does not need another update.",
+    "upgrade-other-service":
+      "The App was quit or interrupted while updating the database last time, so the update did not finish and the database is still the version from before the update. The old login service is still running and using this database, so the App did not take over the service or start it by itself.",
     "needs-repair":
       "The App was interrupted during the last attempt to {operation}, and it cannot confirm what state your data is in. So the App did not start the service by itself and did not change any data.",
   },
@@ -467,6 +473,8 @@ const en: ShellMessages = {
     "upgrade-interrupted":
       'When you are ready, choose "Back up and update database" on the Status tab to update again.',
     "upgrade-finished": "There is nothing more to do; the service starts as usual.",
+    "upgrade-other-service":
+      'To have the App run the service and update the database, choose "Turn off the old login service…" on the Status tab, then "Retry start".',
     "needs-repair":
       'Choose "Retry start" on the Status tab; if it still cannot start, choose a database on the Data tab.',
   },

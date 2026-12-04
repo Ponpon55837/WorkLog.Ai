@@ -286,7 +286,12 @@ export async function recover(recorded: OperationRecord, probe: StateProbe): Pro
   }
   // A database switch whose settings still name the previous database never switched (S-2): its upgrade ran on the
   // target only, which the App does not use, whatever that file holds now or whether it is still there.
-  if (record.kind === "change-db" && report.upgradeTargetInSettings === false && !report.desktopChild.running) {
+  if (
+    record.kind === "change-db" &&
+    report.upgradeTargetInSettings === false &&
+    !report.desktopChild.running &&
+    !report.oldServiceRunning
+  ) {
     return untouched(record, "the database switch never committed; the settings name the previous database");
   }
   const ending = upgradeEnding(record, report);
@@ -308,7 +313,12 @@ export async function recover(recorded: OperationRecord, probe: StateProbe): Pro
   // whoever owned the service before (S-2): the start is undone and the App owns the service, as after a committed one.
   // The App never restarts a service it stopped, so an external previous owner is not handed back; the next start asks
   // before it updates, from the Status tab's update button, which is there because the App owns the service.
-  if (ending === "rolled-back" && !report.oldServiceRunning) {
+  // While the old service still runs it holds the database, so the App neither takes the service over nor offers its
+  // update button; the start is held until the old service is turned off (S-5).
+  if (ending === "rolled-back" && report.oldServiceRunning) {
+    return repair(record, false, "the upgrade never committed, and the old service still runs on the database");
+  }
+  if (ending === "rolled-back") {
     return untouched(record, "the upgrade never committed; the file is as it was before the start");
   }
   // The old service never runs on a migrated file (ADR-22), so a committed upgrade only goes on to the start it was in.

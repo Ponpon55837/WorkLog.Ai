@@ -531,8 +531,11 @@ describe("start-up recovery after an upgrade the App was quit in (M2)", () => {
   });
 });
 
-describe("the M2 ending is classified the same for every operation (B32 S-2)", () => {
-  const UPGRADING_KINDS = ["takeover", "restart", "change-db", "restore", "maintenance"] as const;
+describe("the M2 ending is classified the same for every operation (B32 S-2, S-5)", () => {
+  // Restore and maintenance are left out: their starts never carry allowSchemaMigration (apps/desktop/src/main/backend.ts,
+  // `startOnce("restore" | "maintenance", undefined, ...)`), so no such record awaits an upgrade's ending (B32 round 3,
+  // N-8: the 36 cases round 2 listed for them could not happen).
+  const UPGRADING_KINDS = ["takeover", "restart", "change-db"] as const;
   const OWNERS = ["UNCONFIGURED", "MANAGED", "EXTERNAL"] as const;
   const SETTINGS = ["absent", "active", "no-active"] as const;
   const ENDINGS = [
@@ -547,17 +550,22 @@ describe("the M2 ending is classified the same for every operation (B32 S-2)", (
     ),
   );
 
+  async function upgradeQuitBy(kind: (typeof UPGRADING_KINDS)[number], previousOwner: (typeof OWNERS)[number]) {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin(newInput({ kind, previousOwner, schemaVersionAtStart: null }));
+    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+    await journal.markMigrationStarted("op-1", 46);
+    return journal;
+  }
+
   // An upgrade that never committed is as if its start never ran: the App owns the service and offers the update again
   // from the Status tab, whoever owned the service before. A committed one goes on to the start it was in.
   const NOTICE = { "rolled-back": "upgrade-interrupted", committed: "upgrade-finished" } as const;
 
   it.each(cases)(
-    "$kind from $previousOwner with settings $settingsState, $ending: no repair, one consistent notice",
+    "$kind from $previousOwner with settings $settingsState, $ending, no other service running: no repair, one consistent notice",
     async ({ kind, previousOwner, settingsState, ending, version }) => {
-      const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
-      await journal.begin(newInput({ kind, previousOwner, schemaVersionAtStart: null }));
-      for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
-      await journal.markMigrationStarted("op-1", 46);
+      const journal = await upgradeQuitBy(kind, previousOwner);
       const report = probe({
         desktopChild: { running: false, identityVerified: false },
         dbSchemaVersion: version,
@@ -570,6 +578,30 @@ describe("the M2 ending is classified the same for every operation (B32 S-2)", (
       const closed = await journal.get("op-1");
       expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
       expect(closed?.recoveryNotice).toMatchObject({ kind: NOTICE[ending], operation: kind });
+    },
+  );
+
+  // S-5: while a service the App did not start still runs, the App does not own the service, so it neither says so nor
+  // points to its update button. The file is closed as needing a look, the start is held, and the notice names why.
+  it.each(cases)(
+    "$kind from $previousOwner with settings $settingsState, $ending, the other service still running: not taken over",
+    async ({ kind, previousOwner, settingsState, ending, version }) => {
+      const journal = await upgradeQuitBy(kind, previousOwner);
+      const report = probe({
+        desktopChild: { running: false, identityVerified: false },
+        dbSchemaVersion: version,
+        oldServiceRunning: true,
+        oldServiceRegistered: true,
+        settingsState,
+      })();
+
+      expect(await run(journal, report).result).toEqual({ closed: 1, holdStart: true });
+      const closed = await journal.get("op-1");
+      expect(closed).toMatchObject({ status: "failed", phase: "NEEDS_REPAIR" });
+      expect(closed?.recoveryNotice).toMatchObject({
+        kind: ending === "rolled-back" ? "upgrade-other-service" : "needs-repair",
+        operation: kind,
+      });
     },
   );
 

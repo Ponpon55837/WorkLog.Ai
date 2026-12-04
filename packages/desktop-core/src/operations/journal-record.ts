@@ -39,6 +39,7 @@ export const RECOVERY_NOTICE_KINDS = [
   "agent-interrupted",
   "upgrade-interrupted",
   "upgrade-finished",
+  "upgrade-other-service",
   "needs-repair",
   "journal-unreadable",
 ] as const;
