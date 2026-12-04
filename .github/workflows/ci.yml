@@ -247,6 +247,22 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+      # A raise in work-baseline.json against the base commit needs a matching `raised` entry with a reason and an
+      # issue (scripts/check-work-baseline.mjs), so a hand edit cannot widen the baseline. The base is the PR's base
+      # commit, or the commit before the push; a new branch, or a force push whose old commit is gone, compares with
+      # the integration branch.
+      - name: Work baseline raises carry a reason
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] \
+            || ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            git fetch --no-tags --depth=1 origin claude/backend-redesign-1.8
+            BASE_SHA=$(git rev-parse FETCH_HEAD)
+          fi
+          echo "Comparing work-baseline.json with $BASE_SHA"
+          node scripts/check-work-baseline.mjs --base "$BASE_SHA"
+
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from
   # the TypeScript sources (a build step below still runs for the shared workspace packages). Only correctness is

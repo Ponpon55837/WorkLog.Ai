@@ -86,7 +86,7 @@ function sortedPageCounter(
 }
 
 /** How a plan reads, from the `detail` column of its EXPLAIN QUERY PLAN rows. */
-export interface PlanClass {
+interface PlanClass {
   /** A temporary B-tree sorts every match before the LIMIT ("RIGHT PART OF" and "LAST n TERMS OF" tie sorts do not count). */
   fullSort: boolean;
   /** Steps no index bounds; see `classifyPlan`. */
