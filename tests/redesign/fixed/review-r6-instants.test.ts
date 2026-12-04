@@ -26,7 +26,7 @@ const completedAt = (db: DatabaseSync, id: string) =>
 function upgrade(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    applySchemaMigrations(db);
+    applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

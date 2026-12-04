@@ -27,11 +27,12 @@ export interface SchemaMigrationContext {
   /** Text → stored instant, from `db:repair-instants --read=<text> --as=<instant>`. */
   instantReadings?: ReadonlyMap<string, string>;
   /**
-   * The stored hashes over time text that the respelling keeps current (`stored-time-hashes.ts`). Passed in by the
-   * entries that upgrade a user's file (the store, `db:maintain`, `db:repair-instants`), so the migrations do not import
-   * the services that compute them.
+   * The stored hashes over time text that the respelling keeps current (`stored-time-hashes.ts`). Required, so no caller
+   * leaves them out by omission: `initializeWorkIntelligenceDatabase`, the one entry that upgrades a file, always passes
+   * `STORED_TIME_HASHES` (B32 round 4, MF-B); null is for a test that runs the migrations on bare tables. Passed in, so the
+   * migrations do not import the services that compute them.
    */
-  timeHashes?: StoredTimeHashCarrier;
+  timeHashes: StoredTimeHashCarrier | null;
 }
 
 export interface StoredTimeHashCarrier {
@@ -42,7 +43,7 @@ export interface StoredTimeHashCarrier {
 }
 
 /** What a migration recorded about its own run, stored on its `schema_migrations` row (`report`, from migration 57). */
-type SchemaMigrationReport = Readonly<Record<string, number>>;
+type SchemaMigrationReport = Readonly<Record<string, number | Readonly<Record<string, number>>>>;
 
 interface SchemaMigration {
   version: number;
@@ -389,29 +390,39 @@ function storedTimesSql(db: DatabaseSync): string {
   ].join("\n");
 }
 
-/** The Sessions whose row order the respelling changed (`storedTimeOrderMarks`), rebuilt by the indexer, then the list dropped. */
-function reindexReorderedSessions(db: DatabaseSync): void {
+/**
+ * The Sessions whose row order the respelling changed (`storedTimeOrderMarks`), rebuilt by the indexer, then the list
+ * dropped. Returns how many were rebuilt.
+ */
+function reindexReorderedSessions(db: DatabaseSync): number {
   const listed = db.prepare("SELECT 1 FROM sqlite_temp_master WHERE name = 'stored_time_reordered'").get();
-  if (!listed) return;
+  if (!listed) return 0;
   const sessions = db.prepare("SELECT session_id FROM temp.stored_time_reordered").all() as Array<{
     session_id: string;
   }>;
   new SearchRepository(db).reindexSessions(sessions.map((row) => row.session_id));
   db.exec("DROP TABLE temp.stored_time_reordered");
+  return sessions.length;
 }
 
-/** Migration 57's step after its SQL: the saved triggers back, unchanged; the report is the rewrites per column. */
+/**
+ * Migration 57's step after its SQL: the saved triggers back, unchanged. The report is the rewrites per column and the
+ * Sessions the index rebuilt.
+ */
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   // Before the held triggers are back, so neither step stamps a revision.
   const hashes = timeHashes.get(db);
   hashes?.carrier.carry(db, hashes.current);
   timeHashes.delete(db);
-  reindexReorderedSessions(db);
+  const reindexedSessions = reindexReorderedSessions(db);
   for (const trigger of heldTriggers.get(db) ?? []) db.exec(trigger.sql);
   heldTriggers.delete(db);
   const rewritten = storedTimeRewrites.get(db) ?? new Map<string, number>();
   storedTimeRewrites.delete(db);
-  return Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1)));
+  return {
+    rewritten: Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
+    reindexedSessions,
+  };
 }
 
 const MIGRATIONS: SchemaMigration[] = [
@@ -1884,8 +1895,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision and stamps stay as they were; the index
     // copies of a respelled time follow it in the same transaction, and a Session whose indexed row order changes is
-    // marked for rebuilding (`storedTimesSql`).
-    // The report on this row counts the values rewritten per column.
+    // rebuilt by the indexer in that transaction too (`storedTimesSql`, `reindexReorderedSessions`), so nothing is left
+    // for the first read. The stored hashes over time text are carried (`SchemaMigrationContext.timeHashes`).
+    // The report on this row counts the values rewritten per column (`rewritten`) and the Sessions rebuilt
+    // (`reindexedSessions`).
     before: beforeStoredTimes,
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
@@ -1917,7 +1930,7 @@ export function getNextPendingSchemaMigrationVersion(db: DatabaseSync): number |
   return MIGRATIONS.find((migration) => !applied.has(migration.version))?.version;
 }
 
-export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigrationContext): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1972,7 +1985,7 @@ export function storedTimesPending(db: DatabaseSync): boolean {
  * They are made again as migration 57 makes them, and a value written while they were missing is respelled, or stops
  * the upgrade like migration 57 (the preflight has listed such a value before anything was written).
  */
-export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext): void {
   if (!getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimesPending(db)) return;
   beforeStoredTimes(db, context);
   db.exec(storedTimesSql(db));

@@ -6,6 +6,7 @@ import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
+import { quoteIdentifier } from "./stored-times.js";
 
 /*
  * Three hashes are stored over the text of stored times: an Attention preference's `source_revision` (it applies while
@@ -140,3 +141,37 @@ export const STORED_TIME_HASHES: StoredTimeHashCarrier = {
     });
   },
 };
+
+/** A stored value spelled back to the text it had before a respelling. */
+export interface SpelledValue {
+  readonly table: string;
+  readonly id: string;
+  readonly column: string;
+  readonly value: string;
+}
+
+/**
+ * The import's respelling (`canonicalizeStoredTimes`) happens on the bundle before its rows are written, so the same
+ * carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the values are spelled back
+ * as the bundle had them and the current hashes are read; the savepoint is rolled back, and the hashes that were current
+ * are set to what the stored spelling gives (B32 round 4, MF-B). Nothing else changes.
+ */
+export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: readonly SpelledValue[]): void {
+  if (spelledBefore.length === 0) return;
+  let current: unknown;
+  db.exec("SAVEPOINT carry_time_hashes");
+  try {
+    const tables = [...new Set(spelledBefore.map((value) => value.table))];
+    const triggers = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(tables)) as Array<{ name: string }>;
+    for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+    for (const { table, id, column, value } of spelledBefore) {
+      db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${quoteIdentifier(column)} = ? WHERE id = ?`).run(value, id);
+    }
+    current = STORED_TIME_HASHES.current(db);
+  } finally {
+    db.exec("ROLLBACK TO carry_time_hashes; RELEASE carry_time_hashes");
+  }
+  STORED_TIME_HASHES.carry(db, current);
+}

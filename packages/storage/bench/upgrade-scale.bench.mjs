@@ -747,9 +747,11 @@ async function runParent() {
         values,
         respelled,
         indexCopiesRespelled: indexCopies.respelled,
-        rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
+        rewrittenByMigration57: Object.values(plain.report?.rewritten ?? {}).reduce((sum, count) => sum + count, 0),
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
-        eventOrderMarks: plain.dirtyAfterUpgrade.search - plain.dirtyBeforeUpgrade,
+        // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
+        // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
+        reindexedSessions: plain.report?.reindexedSessions,
         eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
         digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),

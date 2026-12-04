@@ -70,7 +70,7 @@ export const operationRecordSchema = z.strictObject({
   /**
    * The upgrade run this operation's start is about to make (M-1, B32 round 3): its fence id, the file it upgrades, and
    * whether start-up recovery revoked it. The child migrates only while it is recorded here and not revoked
-   * (`upgradeRunAllowed`). Defaults to null so journals written before this field still load (version 1).
+   * (`upgradeRunVerdict`). Defaults to null so journals written before this field still load (version 1).
    */
   upgradeRun: upgradeRunSchema.nullable().default(null),
   /**

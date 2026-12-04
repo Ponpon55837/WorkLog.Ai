@@ -5,12 +5,12 @@ import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
-import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+import { DatabaseInitializationError } from "./database-connection.js";
+import { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
-import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 
 export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
@@ -151,7 +151,7 @@ export function maintainDatabase(options: {
     }
     assertDatabaseIntegrity(database);
 
-    initializeWorkIntelligenceDatabase(database, databasePath, options.backup, { timeHashes: STORED_TIME_HASHES });
+    initializeWorkIntelligenceDatabase(database, databasePath, options.backup);
 
     let backupFileName: string;
     try {
@@ -351,13 +351,12 @@ export function repairStoredTimes(options: {
     initializeWorkIntelligenceDatabase(database, databasePath, options.backup, {
       instantReadings: given,
       storedTimePreflight: preflight,
-      timeHashes: STORED_TIME_HASHES,
     });
     const row = database.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as
       { report: string | null } | undefined;
     return {
       upgraded: true,
-      rewritten: row?.report ? (JSON.parse(row.report) as Record<string, number>) : {},
+      rewritten: row?.report ? (JSON.parse(row.report) as { rewritten: Record<string, number> }).rewritten : {},
       remaining: [],
       warnings: readingWarnings(database, touched),
     };

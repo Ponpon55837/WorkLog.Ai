@@ -273,8 +273,8 @@ import {
   assertDatabaseSchemaVersion,
   configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
-  initializeWorkIntelligenceDatabase,
-} from "./database-initialization.js";
+} from "./database-connection.js";
+import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
@@ -376,7 +376,6 @@ import {
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
-import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -500,7 +499,7 @@ export interface WorkIntelligenceStoreOptions {
   /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
   migrationLockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
-  upgradeFence?: () => boolean;
+  upgradeFence?: () => UpgradeFenceVerdict;
 }
 
 const REPORT_HOTSPOT_LIMIT = 5;
@@ -595,7 +594,6 @@ export class WorkIntelligenceStore {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
           ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
           ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
-          timeHashes: STORED_TIME_HASHES,
         });
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);

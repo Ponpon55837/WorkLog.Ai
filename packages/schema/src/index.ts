@@ -133,7 +133,7 @@ export {
   type DesktopStartMessage,
   type ParsedDesktopMessage,
 } from "./desktop-child-protocol.js";
-export { upgradeRunAllowed, upgradeRunIdSchema, upgradeRunSchema, type UpgradeRun } from "./upgrade-fence.js";
+export { upgradeRunVerdict, upgradeRunIdSchema, upgradeRunSchema, type UpgradeRun } from "./upgrade-fence.js";
 export {
   MAX_HANDOFF_ROUTE_LENGTH,
   PORT_HANDOFF_FRAGMENT_KEY,

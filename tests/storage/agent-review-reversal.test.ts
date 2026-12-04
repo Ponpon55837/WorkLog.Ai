@@ -244,7 +244,7 @@ describe("one effective Agent decision", () => {
     ]);
     insertLegacyDecisions(f.db, f.projectId, other, [{ id: "d", verdict: "confirm", decidedAt: time }]);
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(f.db.prepare("SELECT id, decision_sequence FROM agent_review_request_items ORDER BY id").all()).toEqual([
       { id: "a", decision_sequence: 1 },

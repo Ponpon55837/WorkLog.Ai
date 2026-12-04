@@ -97,7 +97,7 @@ describe("Agent filter options by a loose index scan", () => {
     undoMigrationsAfter(f.db, 50);
     expect(indexes()).toEqual([]);
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(indexes().sort()).toEqual(["idx_agent_read_audit_client_project", "idx_sessions_agent_client_project"]);
   });

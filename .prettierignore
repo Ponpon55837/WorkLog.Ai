@@ -12,3 +12,5 @@ pnpm-lock.yaml
 docs/
 README.md
 README.zh-TW.md
+# Written by tests/fixtures/time-hashes/generate.mjs with the released 1.7.28 build, kept as it wrote them.
+tests/fixtures/time-hashes/*.json

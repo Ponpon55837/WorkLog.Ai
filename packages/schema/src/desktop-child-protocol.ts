@@ -117,7 +117,7 @@ const startRequestSchema = z.strictObject({
   desktop: desktopFactsSchema.optional(),
   /**
    * Sent with a start that upgrades the file: the child migrates only while the journal at `journalPath` records run
-   * `runId` unrevoked (`upgradeRunAllowed`), checked under the write lock before it changes anything.
+   * `runId` unrevoked (`upgradeRunVerdict`), checked under the write lock before it changes anything.
    */
   upgradeFence: z.strictObject({ journalPath: pathSchema, runId: upgradeRunIdSchema }).optional(),
 });

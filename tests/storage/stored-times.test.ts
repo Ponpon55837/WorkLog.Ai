@@ -15,10 +15,8 @@ import {
   type TimeColumn,
 } from "../../packages/core/src/index.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
-import {
-  DatabaseInitializationError,
-  initializeWorkIntelligenceDatabase,
-} from "../../packages/storage/src/database-initialization.js";
+import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import {
   applySchemaMigrations,
   getAppliedSchemaVersions,
@@ -459,10 +457,12 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
     });
     const before = state(here.db);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     expect(state(here.db)).toEqual(before);
-    expect(here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get()).toEqual({ report: "{}" });
+    expect(here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get()).toEqual({
+      report: JSON.stringify({ rewritten: {}, reindexedSessions: 0 }),
+    });
     // The trigger set is the generated one: two per listed table, whatever an earlier build left.
     const triggers = (
       here.db
@@ -484,15 +484,15 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       )
       .run();
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     expect(
       JSON.parse(
         (here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as { report: string }).report,
       ),
     ).toEqual({
-      "sessions.completed_at": 1,
-      "sessions.started_at": 1,
+      rewritten: { "sessions.completed_at": 1, "sessions.started_at": 1 },
+      reindexedSessions: 0,
     });
     expect(sessionTimes(here.db)[0]).toMatchObject({
       started_at: "2026-01-01T00:00:00.999Z",
@@ -631,7 +631,7 @@ describe("import and export of stored times (B20)", () => {
   it("refuses a file holding a time outside the range or not a time, with the upgrade's lines, streamed or not", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     const edited = structuredClone(bundle);
@@ -669,7 +669,7 @@ describe("import and export of stored times (B20)", () => {
   it("stores the truncated instant of a longer fraction and an offset, and a re-export holds the same values", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     bundle.tables.sessions[0]!.completed_at = "2026-12-31T23:59:59.9999Z";
@@ -692,7 +692,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
   function written() {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     const { store, root } = here;
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
@@ -797,7 +797,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
         )
         .run(time, id, page.id);
       raw.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(raw);
+      applySchemaMigrations(raw, { timeHashes: null });
       raw.exec("COMMIT");
       kept.push(
         raw
@@ -820,7 +820,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
 function seededWithPage() {
   const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
   here.db.exec("BEGIN IMMEDIATE");
-  applySchemaMigrations(here.db);
+  applySchemaMigrations(here.db, { timeHashes: null });
   here.db.exec("COMMIT");
   here.store.requestKnowledgePageUpdate({ projectRoot: here.root, slug: "architecture" });
   const read = here.store.getKnowledgePageContext({ projectRoot: here.root, slug: "architecture" }) as {
@@ -1108,7 +1108,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
     const report = handle(store).prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as {
       report: string;
     };
-    expect(JSON.parse(report.report)).toMatchObject({ "knowledge_pages.sections_json[].sourcedThrough": 1 });
+    expect(JSON.parse(report.report).rewritten).toMatchObject({ "knowledge_pages.sections_json[].sourcedThrough": 1 });
   });
 
   it("joins the preflight's list when it is not a time or outside the range, and a reading repairs it", () => {
@@ -1178,7 +1178,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
   it("is respelled by import and refused with the upgrade's line when it is not a time", () => {
     const here = seededWithPage();
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db);
+    applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     const withBaselines = (values: string[]) => {
@@ -1481,6 +1481,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       content: string;
     };
     expect(event.content).not.toBe(textOrder);
+    // The report says how many Sessions the upgrade rebuilt, for the bench and support to read (S-d).
+    const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as { report: string };
+    expect(JSON.parse(report.report).reindexedSessions).toBe(1);
     const upgraded = searchIndexDigest(db);
     new SearchRepository(db).rebuildIndex();
     expect(searchIndexDigest(db)).toBe(upgraded);

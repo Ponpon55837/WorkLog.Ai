@@ -5,7 +5,7 @@ import {
   parseDesktopParentMessage,
   sanitizeBrowserPreferences,
   sanitizeHandoffRoute,
-  upgradeRunAllowed,
+  upgradeRunVerdict,
   type DesktopBackendErrorCode,
   type DesktopChildMessage,
   type DesktopFacts,
@@ -100,12 +100,26 @@ const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
     "DATABASE_UPGRADE_REVOKED",
     { code: "SCHEMA_MIGRATION_BLOCKED", detail: "start-up recovery revoked this upgrade before it changed anything" },
   ],
+  [
+    "DATABASE_UPGRADE_UNCONFIRMED",
+    {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      detail:
+        "the App's journal could not be read to confirm this upgrade, so nothing changed; the update can be retried",
+    },
+  ],
 ]);
 
 const PORT_ERRNO_CODES = new Set(["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"]);
 
-/** Reads the App's journal at the moment the store asks, under the write lock (M-1); an unreadable one means no. */
-function fenceOf(fence: { readonly journalPath: string; readonly runId: string }): () => boolean {
+/**
+ * Reads the App's journal at the moment the store asks, under the write lock (M-1). One it cannot read gives no answer
+ * ("unconfirmed"), which refuses the upgrade without calling it revoked (S-c).
+ */
+function fenceOf(fence: {
+  readonly journalPath: string;
+  readonly runId: string;
+}): () => "allowed" | "revoked" | "unconfirmed" {
   return () => {
     let text: string | undefined;
     try {
@@ -113,7 +127,7 @@ function fenceOf(fence: { readonly journalPath: string; readonly runId: string }
     } catch {
       text = undefined;
     }
-    return upgradeRunAllowed(text, fence.runId);
+    return upgradeRunVerdict(text, fence.runId);
   };
 }
 
