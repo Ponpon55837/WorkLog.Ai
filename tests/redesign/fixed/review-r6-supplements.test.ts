@@ -51,12 +51,14 @@ const sessionSupplements = (context: ContextResult) =>
   (context.relevant?.supplements ?? []).filter((item) => item.type === "session").map((item) => item.id);
 
 describe("review r6 F5a: supplement slots go to distinct Sessions", () => {
+  // Gate B6 (one source).
   it("review r6 F5a: A → B, B → A and A → C related through the import: A's context lists B and C", () => {
     const { context, b, c } = importedTriangle("related");
     expect(sessionSupplements(context)).toEqual([b, c]);
     expect(context.completeness).toEqual({ state: "complete" });
   });
 
+  // Gate B6 (across sources, r6b).
   it("review r6 F5a: A → B continues, B → A and A → C related through the import: parent B and related C", () => {
     const { context, b, c } = importedTriangle("continues");
     expect(sessionSupplements(context)).toEqual([b, c]);

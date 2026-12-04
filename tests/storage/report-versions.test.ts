@@ -115,6 +115,7 @@ function records(m: Machine): string {
   return JSON.stringify(m.db.prepare("SELECT * FROM report_summary_replacements ORDER BY id").all());
 }
 
+// Gate B13 (head).
 describe("the head function", () => {
   const chain = (ids: string[]): ReportReplacement[] =>
     ids.slice(1).map((id, index) => ({ replaced_id: ids[index]!, replaced_by_id: id }));
@@ -213,6 +214,7 @@ describe("the head function", () => {
   });
 });
 
+// Gate B13 (records).
 describe("report_summary_replacements", () => {
   it("has no foreign key, only its three data-revision triggers, and no trigger writes to it", () => {
     const m = machine(join(workspace(), "p"));
@@ -359,6 +361,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     }
   });
 
+  // Gate B26 (any version can be deleted).
   it("deletes any version: chain p1 (a year ahead) to p5 gives p5, p5, p4, p2, then an empty group", () => {
     const m = machine(join(workspace(), "p"));
     const p = [publish(m, T0 + 365 * DAY), ...[2, 3, 4, 5].map((i) => publish(m, Date.UTC(2026, 11, i)))];
@@ -377,6 +380,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(currentIds(m)).toEqual([]);
   });
 
+  // Gate B13 and B26 (cross-group records).
   it("keeps cross-group records byte-equal through deletes (RT's cases)", () => {
     const m = machine(join(workspace(), "p"));
     const g = (id: string) => [m.projectId, "day", "2026-01-02", "2026-01-02", null, id] as const;
@@ -418,6 +422,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
   });
 
   // Bounded by work, not wall clock: each delete is one keyed row change, nothing scans or rewrites the records.
+  // Gate B13 (5,000-chain and dense-20 delete cost).
   it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order with keyed work per row", () => {
     for (const [shape, n] of [
       ["chain", 5_000],
@@ -525,6 +530,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     });
   });
 
+  // Gate B13 (merge).
   it("merges two machines that completed one request: one current, detail with count 2, resend publishes nothing", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -552,6 +558,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     }
   });
 
+  // Gate B12 and B13 (format-1 file conversion).
   it("reads a 1.7 file: is_current becomes records, a calendar-less request is legacy, open ones are failed", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -589,6 +596,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(records(c)).toBe(records(a).replaceAll(a.projectId, c.projectId));
   });
 
+  // Gate B13 (stated limit of the format-1 conversion).
   it("imports a 1.7 file again after its legacy-open request was retried, reporting one content conflict (stated limit)", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -616,6 +624,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open))).toBe(before);
   });
 
+  // Gate B13 (import).
   it("publishes D over every current head after a two-way merge, and reads the same head in both after D is deleted (external review)", () => {
     const root = join(workspace(), "p");
     const one = machine(root);
@@ -716,6 +725,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect([others(one), others(two)]).toEqual(othersBefore);
   });
 
+  // Gate B13 (seeded random histories).
   it("keeps a version current only while no later publish that saw it exists (seeded random histories)", () => {
     const root = join(workspace(), "p");
     let seed = 20_261_203;
@@ -763,6 +773,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
 });
 
 describe("groups and calendars (B11, B12, B21, B27)", () => {
+  // Gate B11.
   it("merges zone aliases and keeps apart zones whose calendars differ", () => {
     const m = machine(join(workspace(), "p"));
     const taipei = publish(m, T0, { timeZone: "asia/taipei" });
@@ -780,6 +791,7 @@ describe("groups and calendars (B11, B12, B21, B27)", () => {
     expect(currentIds(m, { date: "2026-11-02" }).sort()).toEqual([denverDay, phoenixDay].sort());
   });
 
+  // Gate B24 (zone functions throw: context read and publish of a stored request succeed) and the B12 rule that no read calls a host-zone function.
   it("reads a request's stored calendar: no zone rule is consulted after it was created", () => {
     const m = machine(join(workspace(), "p"));
     clock(T0);
@@ -959,6 +971,7 @@ describe("the report synthesis state: the viewer's group by its calendar (B15, B
   });
 });
 
+// Gate B14 (current-only list half: statements do not grow with groups, no sort). The import VM-step half has no test.
 describe("the current-only list reads by the page (F2)", () => {
   function seedGroups(m: Machine, groups: number): void {
     const request = m.db.prepare(

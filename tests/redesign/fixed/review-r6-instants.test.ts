@@ -35,6 +35,7 @@ function upgrade(db: DatabaseSync): void {
 }
 
 describe("review r6 K: one contract for key times", () => {
+  // Gate B1.
   it("review r6 K: Sessions completed in years 0050 and 0000 are imported again by the build that exported them", () => {
     const f = fixture();
     const owner = f.project("ancient");
@@ -47,6 +48,7 @@ describe("review r6 K: one contract for key times", () => {
     expect(completedAt(target.db, zero)).toBe("0000-01-01T00:00:00.000Z");
   });
 
+  // Gate B2: .1239 ends as .123Z in an upgrade and an import; the year -1 form is refused alike, never moved (r7n).
   it("review r6 K: an upgrade and an import store the same value for .1239 and refuse the year -1 form alike", () => {
     const f = fixture();
     const owner = f.project("legacy");
@@ -76,6 +78,7 @@ describe("review r6 K: one contract for key times", () => {
     expect(completedAt(f.db, expanded)).toBe("-000001-12-31T23:00:00.000Z");
   });
 
+  // Gate B3: an unreadable completed_at stops the upgrade, the row is named, nothing is lost.
   it("review r6 K: an upgrade meeting a stored time it cannot keep stops, names the value and changes nothing", () => {
     const f = fixture();
     const owner = f.project("edited");

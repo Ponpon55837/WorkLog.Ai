@@ -278,6 +278,7 @@ describe("keyset helper", () => {
     expect(finishKeyset(makeSpec(), plan, rows, { filter: FILTER }, SCOPE).completeness).toEqual({ state: "complete" });
   });
 
+  // Gate B3 (cursor half): a key time that is not a canonical instant is refused, so no page ends on a row whose cursor cannot be written.
   it("never puts text in a cursor", () => {
     const spec = makeSpec();
     const row = { id: "s1", project_id: "p1", completed_at: "2026-01-01T00:00:00.000Z", position: 0, seq: 1 };
