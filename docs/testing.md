@@ -335,19 +335,21 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 - **staged**：在 `node:sqlite` 上掛探針，記錄每個語句的階段、時間與查詢計畫，報告每一段的時間、持鎖時間（`BEGIN IMMEDIATE` 到 `COMMIT`）、提交後的 WAL 大小、每個 migration 記錄完成時的 WAL 大小（`walBytesAfterMigration`；還在頁面快取、沒寫進 WAL 的頁不算），以及每一段整表掃描了哪些表幾次（計畫中的 `SCAN`、建索引、刪欄重寫、備份的複製與檢查；觸發器內的語句不在計畫中，不計）。
 - **desktop**：每種寫法再用新的冷複本跑一次，方式和 App 相同：以 IPC 啟動這個建置的真正桌面子行程（`apps/server/dist/desktop-child.js`），預檢、`start`，等 `database-opened` 與 `ready`，再經 HTTP 做第一次一般搜尋（`/api/search`）。報告行程啟動到 `ready`（升級成本）、第一次搜尋與緊接的第二次搜尋（兩者的差是第一次讀取付的重建成本）、行程啟動到第一次搜尋結束（使用者的總等待），以及 `ready` 時和搜尋後 `search_dirty`、`related_work_dirty` 的筆數；有標記的相關工作時，再量第一次相關工作讀取（它只重建該專案）。最後把同一個檔案的搜尋索引整個重建，再做同一個搜尋，結果必須和第一次搜尋相同，不同就失敗。
 
-搜尋索引與相關工作索引複製文件的時間（`doc_date`，不在 `TIME_COLUMNS`，見 `NOT_TIME_COLUMNS`）。產生變體時這些複本跟著來源的新寫法（`indexCopiesRespelled`，1.7 的索引在下一次讀取時就是這樣），所以升級會標記改寫過的文件，plain 量法升級後接著量第一次搜尋（`firstSearchMs`）與標記筆數（`dirtyAfterUpgrade`）。
+搜尋索引與相關工作索引複製文件的時間（`doc_date`，宣告在 core 的 `TIME_COLUMN_COPIES`）。產生變體時這些複本跟著來源的新寫法（`indexCopiesRespelled`，由同一份宣告產生的 SQL 更新；1.7 的索引在下一次讀取時就是這樣），升級時 migration 57 以暫時 trigger 把複本一起改寫。plain 量法升級後接著量第一次搜尋（`firstSearchMs`）與標記筆數（`dirtyAfterUpgrade`）。`eventOrderMarks` 是升級標記的事件順序改變的 Session 數，`eventOrderCheckMs` 是這個檢查（`stored_time_order` 暫時表的建立、比對與刪除）的語句時間。每種寫法另有一個 digest 子行程：升級、同步待更新文件後，對 `search_chunks`、`search_paths`、FTS 字彙（`fts5vocab`）與 `related_work_paths` 取 SHA，再 `rebuildIndex()` 並重建每個專案的相關工作後重取，兩者不同就失敗；它也報告複本與來源不同的列數（每個 `TIME_COLUMN_COPIES` 一個數字，必須都是 0）。
 
 ```bash
 pnpm build
 pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 本機約 7 分鐘、暫存約 10 GiB
 ```
 
-CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；唯一會讓它失敗的檢查是第一次搜尋與完整重建的結果不同。
+CI 在提交訊息含 `[scale-l]` 時以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；會讓它失敗的檢查是第一次搜尋與完整重建的結果不同，以及 digest 與完整重建不同。
 
 升級的正確性由下列測試把關（合成資料）：
 
-- `tests/storage/stored-times.test.ts`「derived index copies of stored times across the upgrade (B32 R1)」：79 個欄位、40 張表、80 個 instant 觸發器，索引表上沒有；schema 46 樣本升級後標記的文件正好是改寫過的那些（`related_work_dirty` 的 `project_id` 跟著 Session 更新），同步後沒有過時的複本，結果和完整重建相同；觸發器被刪掉時（T2 路徑）也一樣；舊分支留下的觸發器收斂到 80 個。標記放在改寫之後、只放在 migration 57、少標一種文件，或用 `INSERT OR IGNORE` 寫相關工作，都會被這些測試抓到。
-- `tests/desktop-core/upgrade-kill-process.test.ts`：以 SIGKILL 結束真正的桌面子行程，一次在升級交易提交前（檔案仍是完整的舊版本，`user_version` 不變；啟動復原不進入修復，再次核准時升級跑一次），一次在提交後、App 讀到 `ready` 前（檔案是完整的新版本；啟動復原接受它，不再升級，也不再備份）。
+- `tests/storage/stored-times.test.ts`「derived index copies of stored times across the upgrade (B32 S-1, F-1)」：79 個欄位、40 張表、80 個 instant 觸發器，索引表上沒有；樣本由 1.8 的索引器在 schema 56 寫好複本，所以複本是索引器自己寫的，不是由宣告產生的；升級後 `TIME_COLUMN_COPIES` 的每個複本都等於來源，三張索引表與 FTS 字彙的 SHA 等於 `rebuildIndex()` 與完整相關工作重建的結果，`search_dirty` 只多了事件順序改變的 Session（`…10:00:00Z` 與 `…10:00:00.500Z` 對調的例子只標記對調的那一個），完整重建後所有複本比對查詢都是 0；觸發器被刪掉時（T2 路徑）也一樣；暫時 trigger 在交易 rollback 後不存在；舊分支留下的觸發器收斂到 80 個。突變檢查（`WHEN 0` 關掉複製、宣告少一種複本、不做順序標記、比對時 rowid 反向、暫時 trigger 沒刪、標記每個改寫過的 Session）都會讓這些測試失敗。
+- `tests/desktop-core/upgrade-kill-process.test.ts`：以 SIGKILL 結束真正的桌面子行程，一次在升級交易提交前（檔案仍是完整的舊版本，`user_version` 不變；啟動復原不進入修復，再次核准時升級跑一次），一次在提交後、App 讀到 `ready` 前（檔案是完整的新版本；啟動復原接受它，不再升級，也不再備份）。另有 M-1 的兩個情境：App 結束（IPC 斷線）但子行程還在交易內、之後繼續提交，啟動復原以持寫入鎖的讀取（`settled` 預檢）等它，結果是 committed，有記錄子行程 pid 與沒有 pid 兩種都測；另一個程序（代表 MCP 的寫入）持寫入鎖 1.5 秒，啟動復原等它放開後照常結束，不進入修復，檔案不變。
+- `tests/desktop-core/startup-recovery.test.ts`「the M2 ending is classified the same for every operation (B32 S-2)」：五種會升級的操作 × 三種原本擁有者 × 三種設定狀態 × rolled-back／committed，共 90 個案例，都不進入修復、App 接管服務，通知各一種。`tests/desktop-core/operations-recovery.test.ts`「settledSchemaVersion」：子行程活著時重讀、結束後採用，最多等 `ORPHAN_UPGRADE_WAIT_MS`（pid 可能被重用）。`tests/server/database-preflight.test.ts`「the settled preflight」：等寫入者提交、讀到提交後的版本，主檔與 WAL 逐位元組不變。
+- `tests/storage/upgrade-space.test.ts`：可用空間的公式涵蓋量到的 WAL 峰值，空間不夠時在備份與任何變更之前以 `DATABASE_DISK_FULL` 停止。
 - `tests/desktop-core/backend-supervisor.test.ts`「while an approved upgrade runs (G1)」：升級進行時不計時；`database-opened` 之後，到 `ready` 的步驟又受 `readyMs` 限制，卡住時以 `CHILD_START_TIMEOUT` 結束並停止子行程。
 - `tests/desktop-core/startup-recovery.test.ts`（M2）、`tests/storage/backup.test.ts` 與 `tests/storage/migration-interruption.test.ts`（升級備份自己的保留數 `MIGRATION_BACKUP_KEEP`）。
 
