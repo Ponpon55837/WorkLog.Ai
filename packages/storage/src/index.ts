@@ -74,12 +74,6 @@ export {
   initializeWorkIntelligenceDatabase,
 } from "./database-initialization.js";
 export {
-  UPGRADE_WAL_PEAK_FRACTION,
-  upgradeSpaceNeeded,
-  upgradeSpaceShortfall,
-  type UpgradeSpaceNeed,
-} from "./upgrade-space.js";
-export {
   DATABASE_SCHEMA_CHANGED_CODE,
   DatabaseSchemaChangedError,
   isDatabaseSchemaChangedError,

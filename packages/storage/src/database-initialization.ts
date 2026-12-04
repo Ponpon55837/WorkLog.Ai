@@ -23,7 +23,7 @@ import {
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { type FreeBytes, upgradeSpaceShortfall } from "./upgrade-space.js";
+import { backupSpaceShortfall, type FreeBytes, journalBytesAtFailure } from "./upgrade-space.js";
 
 export type DatabaseInitializationErrorCode =
   | "DATABASE_SCHEMA_VERSION_TOO_NEW"
@@ -323,6 +323,13 @@ function readBusyTimeout(db: DatabaseSync): number {
 }
 
 function backupFailed(error: unknown): DatabaseInitializationError {
+  if (databaseUnavailableReason(error) === "disk_full") {
+    return new DatabaseInitializationError(
+      "DATABASE_DISK_FULL",
+      "磁碟空間不足，寫不下更新前的備份；Work Intelligence 尚未修改資料庫。請釋放備份資料夾所在磁碟的空間後再試。",
+      { cause: error },
+    );
+  }
   return new DatabaseInitializationError(
     "DATABASE_MIGRATION_BACKUP_FAILED",
     "migration 前自動備份失敗；為保護資料，Work Intelligence 已停止開啟這個資料庫。請檢查備份目錄後再試。",
@@ -441,17 +448,40 @@ function gibibytes(bytes: number): string {
   return (bytes / 1024 ** 3).toFixed(2);
 }
 
-/** Refused before the lock and the backup, so a disk the upgrade would fill is not filled first and then rolled back. */
-function assertUpgradeSpace(databasePath: string, backupOptions: BackupRetentionOptions, freeBytes?: FreeBytes): void {
-  const shortfall = upgradeSpaceShortfall(
-    databasePath,
+/** Refused before the lock and the backup when the backup copy itself cannot fit: that much is certainly written. */
+function assertBackupSpace(
+  db: DatabaseSync,
+  databasePath: string,
+  backupOptions: BackupRetentionOptions,
+  freeBytes?: FreeBytes,
+): void {
+  const shortfall = backupSpaceShortfall(
+    db,
     backupOptions.directory ?? defaultBackupDirectory(databasePath),
     freeBytes,
   );
   if (!shortfall) return;
   throw new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，無法安全更新資料庫：更新需要約 ${gibibytes(shortfall.neededBytes)} GiB 可用空間（備份加上更新過程的暫存），目前只有 ${gibibytes(shortfall.freeBytes)} GiB。Work Intelligence 尚未修改資料庫；請釋放空間後再試。`,
+    `磁碟空間不足，無法安全更新資料庫：更新前的備份需要約 ${gibibytes(shortfall.neededBytes)} GiB 可用空間，備份資料夾所在磁碟只有 ${gibibytes(shortfall.freeBytes)} GiB。Work Intelligence 尚未修改資料庫；請釋放空間後再試。`,
+  );
+}
+
+/**
+ * A disk that filled during the upgrade's transaction: SQLite rolled the whole upgrade back, so the file is as it was.
+ * The message says how far the update had got (its journal's size when the write failed); how much more it needed is
+ * not known, so it says no more than that.
+ */
+function upgradeDiskFull(databasePath: string, error: unknown): DatabaseInitializationError {
+  const written = databasePath === ":memory:" ? undefined : journalBytesAtFailure(databasePath);
+  const reached =
+    written === undefined
+      ? "更新需要的可用空間比目前可用的多"
+      : `更新過程的暫存寫到約 ${gibibytes(written)} GiB 時磁碟已滿，完成更新需要比這更多的可用空間`;
+  return new DatabaseInitializationError(
+    "DATABASE_DISK_FULL",
+    `磁碟空間不足，資料庫更新沒有完成：${reached}。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更；請釋放資料庫所在磁碟的空間後再試。`,
+    { cause: error },
   );
 }
 
@@ -484,7 +514,7 @@ export function initializeWorkIntelligenceDatabase(
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
-    if (waitsForMigrationLock) assertUpgradeSpace(databasePath, backupOptions, freeBytes);
+    if (waitsForMigrationLock) assertBackupSpace(db, databasePath, backupOptions, freeBytes);
   } catch (error) {
     throw knownInitializationError(error) ?? error;
   }
@@ -515,6 +545,9 @@ export function initializeWorkIntelligenceDatabase(
     });
     useWriteAheadLog(db);
   } catch (error) {
+    if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
+      throw upgradeDiskFull(databasePath, error);
+    }
     throw (
       knownInitializationError(error) ??
       new DatabaseInitializationError(
