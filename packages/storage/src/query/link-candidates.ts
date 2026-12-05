@@ -138,7 +138,10 @@ export const LINK_READS: Readonly<Record<LinkRead, string>> = {
   related: rangesSql(LINK_RANGES.related),
 };
 
-/** The ranges of the `all` read for a page's anchor list, one statement each (`anchoredLinkCandidates`). */
+/**
+ * The ranges of the `all` read for a page's anchor list, one statement each: the production reads of
+ * `anchoredLinkCandidates`. @internal test-only export: only the plan test imports it, to plan these exact texts.
+ */
 export const ANCHORED_LINK_READS: readonly string[] = LINK_RANGES.all.map(anchoredRange);
 
 /**

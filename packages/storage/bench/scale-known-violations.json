@@ -111,7 +111,7 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window"
+      "note": "Reads every Session of the range up to the 2,000 window; the first page's Session source and completedAfterRange also check the effective start of each Session completed after the range (bench:timeline-range-in-history-vmsteps)"
     },
     {
       "gate": "rows",
