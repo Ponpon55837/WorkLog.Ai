@@ -636,7 +636,8 @@ describe("a hot rollback journal left by an upgrade that was cut off (#677 M1)",
       db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO half_done SELECT randomblob(600) FROM c");
       process.kill(process.pid, "SIGKILL");`;
     const killed = spawnSync(process.execPath, ["-e", script]);
-    expect(killed.signal).toBe("SIGKILL");
+    // Killed, not exited: POSIX reports the signal, Windows (TerminateProcess) only an exit code of 1.
+    expect(killed.signal ?? killed.status).toBe(process.platform === "win32" ? 1 : "SIGKILL");
     expect(existsSync(`${path}-journal`)).toBe(true);
     return path;
   }
