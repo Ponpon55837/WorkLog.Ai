@@ -98,15 +98,6 @@ export function mergeOverWriteLimits(parts: readonly (OverWriteLimits | undefine
   };
 }
 
-function sameOverWriteLimits(left: OverWriteLimits | undefined, right: OverWriteLimits): boolean {
-  return (
-    left !== undefined &&
-    left.more === right.more &&
-    left.knowledgeIds.length === right.knowledgeIds.length &&
-    left.knowledgeIds.every((id, index) => id === right.knowledgeIds[index])
-  );
-}
-
 function withWindows(paged: Completeness, hit: readonly ScanCompleteness[]): Completeness {
   const windows = [...windowsOf(paged), ...hit.flatMap(windowsOf)].filter(
     (window, index, all) => all.findIndex((other) => other.window === window.window) === index,
@@ -138,7 +129,7 @@ export function combineCompleteness(paged: Completeness, scans: readonly ScanCom
   const onlyRows = paged.state === "partial" && paged.reason === "over_write_limits";
   const combined = withWindows(onlyRows ? COMPLETE : paged, hit);
   const rows = mergeOverWriteLimits([overWriteLimitsOf(paged), ...hit.map(overWriteLimitsOf)]);
-  if (rows === undefined || sameOverWriteLimits(overWriteLimitsOf(combined), rows)) return combined;
+  if (rows === undefined) return combined;
   if (combined.state === "complete") return { state: "partial", reason: "over_write_limits", overWriteLimits: rows };
   return { ...combined, overWriteLimits: rows } as Completeness;
 }
