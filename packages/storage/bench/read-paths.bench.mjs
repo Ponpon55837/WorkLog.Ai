@@ -103,7 +103,19 @@ const [
 const { evaluateRecallQuestions, parseRecallEvaluationQuestions } = recallEvaluation;
 const { getMcpRuntimeDirectory, getMcpRuntimeStatus, readMcpBuildIdentity, registerMcpProcess } = mcpRuntime;
 const runs = 15;
-const root = mkdtempSync(join(tmpdir(), "wi-bench-"));
+// The fixture's project paths are part of the rows the work baseline measures (`bytes`) and of the appliesTo matching
+// it counts (`appliesToUnits`), so the root has the same length whatever the temporary directory: a padding segment
+// fills it up to FIXTURE_ROOT_LENGTH characters. Before, `--work --check` passed only where os.tmpdir() was as long as
+// /tmp (red team gates round 3, L4: a longer TMPDIR, as on macOS, moved 180 values).
+const FIXTURE_ROOT_LENGTH = 128;
+const fixtureDirectory = mkdtempSync(join(tmpdir(), "wi-bench-"));
+const fixturePadding = FIXTURE_ROOT_LENGTH - join(fixtureDirectory, "p").length + 1;
+if (fixturePadding < 1)
+  throw new Error(
+    `The temporary directory ${fixtureDirectory} leaves no room for a ${FIXTURE_ROOT_LENGTH}-character fixture root; set TMPDIR to a shorter directory.`,
+  );
+const root = join(fixtureDirectory, "p".repeat(fixturePadding));
+mkdirSync(root);
 const alphaRoot = join(root, "alpha");
 const betaRoot = join(root, "beta");
 mkdirSync(alphaRoot);
@@ -2403,5 +2415,5 @@ try {
     // Already closed.
   }
   rmSync(getMcpRuntimeDirectory(join(root, "synthetic-runtime")), { recursive: true, force: true });
-  rmSync(root, { recursive: true, force: true });
+  rmSync(fixtureDirectory, { recursive: true, force: true });
 }

@@ -11,42 +11,87 @@
     "getContext (large report source request)": {
       "executions": 42,
       "rows": 2572,
-      "bytes": 335019,
+      "bytes": 336207,
       "vmSteps": 206616,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 335019,
+          "to": 336207,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report fixed-source context page": {
       "executions": 31,
       "rows": 4979,
-      "bytes": 395366,
+      "bytes": 396230,
       "vmSteps": 1103588,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 395366,
+          "to": 396230,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report Agent context budget": {
       "executions": 31,
       "rows": 4977,
-      "bytes": 394595,
+      "bytes": 395459,
       "vmSteps": 1102758,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 394595,
+          "to": 395459,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report Agent context later page": {
       "executions": 31,
       "rows": 4979,
-      "bytes": 395366,
+      "bytes": 396230,
       "vmSteps": 1103588,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 395366,
+          "to": 396230,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getAttention (suppressed preferences)": {
       "executions": 4,
       "rows": 4,
-      "bytes": 694,
+      "bytes": 910,
       "vmSteps": 21566,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 694,
+          "to": 910,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "exportReportPresentation (snapshot and Markdown)": {
       "executions": 8,
@@ -67,10 +112,19 @@
     "getRelatedWork (file overlap)": {
       "executions": 4,
       "rows": 346,
-      "bytes": 32006,
+      "bytes": 32114,
       "vmSteps": 35052,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 32006,
+          "to": 32114,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getAttention (mixed sources)": {
       "executions": 23,
@@ -83,58 +137,128 @@
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
       "executions": 10,
       "rows": 6207,
-      "bytes": 1999619,
+      "bytes": 1999943,
       "vmSteps": 117837,
       "changes": 0,
-      "appliesToUnits": 58323846
+      "appliesToUnits": 84762678,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1999619,
+          "to": 1999943,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 58323846,
+          "to": 84762678,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetail (200 architecture nodes)": {
       "executions": 13,
       "rows": 6,
-      "bytes": 24176,
+      "bytes": 24284,
       "vmSteps": 298,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24176,
+          "to": 24284,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetailForAgent (full + revision, 200 nodes)": {
       "executions": 15,
       "rows": 8,
-      "bytes": 24734,
+      "bytes": 25058,
       "vmSteps": 360,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24734,
+          "to": 25058,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": {
       "executions": 15,
       "rows": 8,
-      "bytes": 24734,
+      "bytes": 25058,
       "vmSteps": 360,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24734,
+          "to": 25058,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (completion, 200 nodes omitted)": {
       "executions": 19,
       "rows": 10,
-      "bytes": 24691,
+      "bytes": 25015,
       "vmSteps": 471,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24691,
+          "to": 25015,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (handoff, 200 nodes omitted)": {
       "executions": 20,
       "rows": 10,
-      "bytes": 24705,
+      "bytes": 25029,
       "vmSteps": 500,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24705,
+          "to": 25029,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (selected native source)": {
       "executions": 17,
       "rows": 10,
-      "bytes": 48121,
+      "bytes": 48445,
       "vmSteps": 377,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 48121,
+          "to": 48445,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listSessionsPage (default)": {
       "executions": 2,
@@ -211,50 +335,104 @@
     "getReport week": {
       "executions": 18,
       "rows": 516,
-      "bytes": 117754,
+      "bytes": 118294,
       "vmSteps": 179873,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 117754,
+          "to": 118294,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport (in-progress verification)": {
       "executions": 19,
       "rows": 273,
-      "bytes": 61703,
+      "bytes": 62351,
       "vmSteps": 99266,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 61703,
+          "to": 62351,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport month": {
       "executions": 18,
       "rows": 1309,
-      "bytes": 251743,
+      "bytes": 252283,
       "vmSteps": 373498,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 251743,
+          "to": 252283,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport year": {
       "executions": 18,
       "rows": 4951,
-      "bytes": 356777,
+      "bytes": 357317,
       "vmSteps": 1770670,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 356777,
+          "to": 357317,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport year (after ANALYZE)": {
       "executions": 18,
       "rows": 4951,
-      "bytes": 356777,
+      "bytes": 357317,
       "vmSteps": 1770670,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 356777,
+          "to": 357317,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext": {
       "executions": 32,
       "rows": 3469,
-      "bytes": 334182,
+      "bytes": 334614,
       "vmSteps": 230095,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 334182,
+          "to": 334614,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "metadata follow-up counts": {
       "executions": 1,
@@ -275,7 +453,7 @@
     "first read after 5,000 dirty documents": {
       "executions": 131482,
       "rows": 60493,
-      "bytes": 2454692,
+      "bytes": 2455124,
       "vmSteps": 4320858,
       "changes": 274224,
       "appliesToUnits": 0,
@@ -294,81 +472,204 @@
           "to": 4320858,
           "issue": "#659",
           "reason": "the probe now counts work it could not see: statements that ran through exec (search index deletes, the rowid reset, connection pragmas)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2454692,
+          "to": 2455124,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
     "requestKnowledgeCandidates selection": {
       "executions": 8,
       "rows": 2507,
-      "bytes": 341085,
+      "bytes": 341193,
       "vmSteps": 292170,
       "changes": 2,
       "appliesToUnits": 0,
-      "ftsSegments": 1
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 341085,
+          "to": 341193,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext with knowledge backlog (cold token)": {
       "executions": 50,
       "rows": 7595,
-      "bytes": 1010556,
+      "bytes": 1011852,
       "vmSteps": 902628,
       "changes": 0,
-      "appliesToUnits": 6429574
+      "appliesToUnits": 6468022,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1010556,
+          "to": 1011852,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6429574,
+          "to": 6468022,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext with knowledge backlog (warm token)": {
       "executions": 42,
       "rows": 2572,
-      "bytes": 335019,
+      "bytes": 336207,
       "vmSteps": 198117,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 335019,
+          "to": 336207,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (project with pages)": {
       "executions": 42,
       "rows": 2572,
-      "bytes": 335019,
+      "bytes": 336207,
       "vmSteps": 206616,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 335019,
+          "to": 336207,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (related pending items)": {
       "executions": 129,
       "rows": 22850,
-      "bytes": 1388527,
+      "bytes": 1392847,
       "vmSteps": 715091,
       "changes": 0,
-      "appliesToUnits": 12690
+      "appliesToUnits": 29970,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1388527,
+          "to": 1392847,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 12690,
+          "to": 29970,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (paths, appliesTo-matched Knowledge)": {
       "executions": 109,
       "rows": 10950,
-      "bytes": 1601566,
+      "bytes": 1605886,
       "vmSteps": 857035,
       "changes": 0,
-      "appliesToUnits": 14900
+      "appliesToUnits": 32180,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1601566,
+          "to": 1605886,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 14900,
+          "to": 32180,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
       "executions": 117,
       "rows": 15981,
-      "bytes": 2278063,
+      "bytes": 2282491,
       "vmSteps": 1559664,
       "changes": 0,
-      "appliesToUnits": 6622572
+      "appliesToUnits": 6685212,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 2278063,
+          "to": 2282491,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6622572,
+          "to": 6685212,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (task only, no inference)": {
       "executions": 116,
       "rows": 19801,
-      "bytes": 1371859,
+      "bytes": 1373803,
       "vmSteps": 530567,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1371859,
+          "to": 1373803,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (task only, inferred-path Knowledge)": {
       "executions": 123,
       "rows": 19853,
-      "bytes": 1379476,
+      "bytes": 1383688,
       "vmSteps": 532286,
       "changes": 0,
-      "appliesToUnits": 15854
+      "appliesToUnits": 33134,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1379476,
+          "to": 1383688,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 15854,
+          "to": 33134,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": {
       "executions": 4,
@@ -381,20 +682,45 @@
     "finalizeSession (related pending reminder)": {
       "executions": 27,
       "rows": 2900,
-      "bytes": 308165,
+      "bytes": 308813,
       "vmSteps": 206369,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 1
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 308165,
+          "to": 308813,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "finalizeSession (changed files, Knowledge review)": {
       "executions": 32,
       "rows": 5814,
-      "bytes": 608455,
+      "bytes": 609211,
       "vmSteps": 289113,
       "changes": 9,
-      "appliesToUnits": 1734904,
-      "ftsSegments": 1
+      "appliesToUnits": 3921688,
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 608455,
+          "to": 609211,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 1734904,
+          "to": 3921688,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listKnowledgePages (staleness)": {
       "executions": 9,
@@ -407,20 +733,38 @@
     "finalizeSession (knowledge page reminder)": {
       "executions": 27,
       "rows": 2904,
-      "bytes": 307716,
+      "bytes": 308364,
       "vmSteps": 206653,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 1
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 307716,
+          "to": 308364,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "MCP guarded finalize (schema check)": {
       "executions": 27,
       "rows": 2906,
-      "bytes": 307836,
+      "bytes": 308484,
       "vmSteps": 206795,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 1
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 307836,
+          "to": 308484,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getMcpRuntimeStatus (cached identity)": {
       "executions": 0,
@@ -449,26 +793,53 @@
     "getKnowledgePageContext (review)": {
       "executions": 13,
       "rows": 2638,
-      "bytes": 181108,
+      "bytes": 181216,
       "vmSteps": 167493,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 181108,
+          "to": 181216,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getKnowledgePageContext (review-only)": {
       "executions": 19,
       "rows": 2762,
-      "bytes": 199300,
+      "bytes": 199408,
       "vmSteps": 233284,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 199300,
+          "to": 199408,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getKnowledgePageContext (not_found diagnostics)": {
       "executions": 3,
       "rows": 4,
-      "bytes": 285,
+      "bytes": 393,
       "vmSteps": 59,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 285,
+          "to": 393,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listSessionDecisions (pending)": {
       "executions": 2,
@@ -481,98 +852,218 @@
     "listOutstandingItems (pending)": {
       "executions": 4,
       "rows": 23,
-      "bytes": 5509,
+      "bytes": 5725,
       "vmSteps": 15238,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5509,
+          "to": 5725,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingItems (source date range)": {
       "executions": 4,
       "rows": 23,
-      "bytes": 5511,
+      "bytes": 5727,
       "vmSteps": 5068,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5511,
+          "to": 5727,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingCleanupRequests (page 5)": {
       "executions": 4,
       "rows": 8,
-      "bytes": 1197,
+      "bytes": 1413,
       "vmSteps": 3427,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1197,
+          "to": 1413,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getOutstandingCleanupContext (5 items + 10 Sessions)": {
       "executions": 11,
       "rows": 35,
-      "bytes": 13370,
+      "bytes": 13586,
       "vmSteps": 30512,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 13370,
+          "to": 13586,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingCleanupProposals (page 100)": {
       "executions": 7,
       "rows": 304,
-      "bytes": 103027,
+      "bytes": 103243,
       "vmSteps": 12664,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 103027,
+          "to": 103243,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "search": {
       "executions": 67,
       "rows": 801,
-      "bytes": 115020,
+      "bytes": 115236,
       "vmSteps": 34514,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 115020,
+          "to": 115236,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (month range)": {
       "executions": 25,
       "rows": 8963,
-      "bytes": 120288,
+      "bytes": 120504,
       "vmSteps": 83495,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 120288,
+          "to": 120504,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (synonym expansion)": {
       "executions": 10,
       "rows": 8,
-      "bytes": 350,
+      "bytes": 566,
       "vmSteps": 180,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 350,
+          "to": 566,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (20 Knowledge hits with staleness)": {
       "executions": 81,
       "rows": 11314,
-      "bytes": 834721,
+      "bytes": 835045,
       "vmSteps": 205753,
       "changes": 0,
-      "appliesToUnits": 6668227
+      "appliesToUnits": 6719203,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 834721,
+          "to": 835045,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6668227,
+          "to": 6719203,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (paths, appliesTo)": {
       "executions": 28,
       "rows": 2575,
-      "bytes": 343927,
+      "bytes": 346519,
       "vmSteps": 330049,
       "changes": 0,
-      "appliesToUnits": 15738
+      "appliesToUnits": 33882,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 343927,
+          "to": 346519,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 15738,
+          "to": 33882,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (paths, appliesTo, after a write)": {
       "executions": 32,
       "rows": 5094,
-      "bytes": 680603,
+      "bytes": 683303,
       "vmSteps": 369297,
       "changes": 0,
-      "appliesToUnits": 6362638
+      "appliesToUnits": 6418798,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 680603,
+          "to": 683303,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6362638,
+          "to": 6418798,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 274,
       "rows": 32713,
-      "bytes": 2430846,
+      "bytes": 2436030,
       "vmSteps": 3461387,
       "changes": 10039,
-      "appliesToUnits": 12895481,
+      "appliesToUnits": 12996569,
       "raised": [
         {
           "measure": "executions",
@@ -580,72 +1071,165 @@
           "to": 274,
           "issue": "#659",
           "reason": "the probe now counts work it could not see: statements that ran through exec (search index deletes, the rowid reset, connection pragmas)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2430846,
+          "to": 2436030,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 12895481,
+          "to": 12996569,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
     "searchKnowledge (staleness)": {
       "executions": 8,
       "rows": 27,
-      "bytes": 6814,
+      "bytes": 7354,
       "vmSteps": 1103,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 6814,
+          "to": 7354,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledgeForAgent (relaxed fallback)": {
       "executions": 31,
       "rows": 35700,
-      "bytes": 297447,
+      "bytes": 300471,
       "vmSteps": 278134,
       "changes": 0,
-      "appliesToUnits": 14476
+      "appliesToUnits": 32620,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 297447,
+          "to": 300471,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 14476,
+          "to": 32620,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "matchingProjects (unregistered subfolder)": {
       "executions": 1,
       "rows": 2,
-      "bytes": 74,
+      "bytes": 290,
       "vmSteps": 41,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 74,
+          "to": 290,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "previewMetadataBackfill": {
       "executions": 2,
       "rows": 1001,
-      "bytes": 678437,
+      "bytes": 786437,
       "vmSteps": 385928,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 678437,
+          "to": 786437,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph": {
       "executions": 8,
       "rows": 5137,
-      "bytes": 209415,
+      "bytes": 209631,
       "vmSteps": 550307,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 209415,
+          "to": 209631,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph (default 180 nodes)": {
       "executions": 8,
       "rows": 5137,
-      "bytes": 209415,
+      "bytes": 209631,
       "vmSteps": 550307,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 209415,
+          "to": 209631,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph (with derived)": {
       "executions": 9,
       "rows": 10148,
-      "bytes": 618879,
+      "bytes": 619095,
       "vmSteps": 580409,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 618879,
+          "to": 619095,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraphPath (500 nodes)": {
       "executions": 12,
       "rows": 64,
-      "bytes": 2964,
+      "bytes": 3396,
       "vmSteps": 61079,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 2964,
+          "to": 3396,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getTimeline (month)": {
       "pending": {
@@ -655,10 +1239,19 @@
       },
       "executions": 441,
       "rows": 464,
-      "bytes": 67734,
+      "bytes": 67950,
       "vmSteps": 112821,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 67734,
+          "to": 67950,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getTimeline (year)": {
       "pending": {
@@ -668,42 +1261,94 @@
       },
       "executions": 515,
       "rows": 874,
-      "bytes": 93538,
+      "bytes": 93754,
       "vmSteps": 329159,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 93538,
+          "to": 93754,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getActivity (year)": {
       "executions": 2,
       "rows": 367,
-      "bytes": 6860,
+      "bytes": 7076,
       "vmSteps": 63653,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 6860,
+          "to": 7076,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getHotspots (files)": {
       "executions": 3,
       "rows": 116,
-      "bytes": 22006,
+      "bytes": 23734,
       "vmSteps": 836100,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 22006,
+          "to": 23734,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getHotspots (directories, month)": {
       "executions": 3,
       "rows": 118,
-      "bytes": 21548,
+      "bytes": 23492,
       "vmSteps": 108010,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 21548,
+          "to": 23492,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getFileHistory (3 paths)": {
       "executions": 12,
       "rows": 401,
-      "bytes": 36754,
+      "bytes": 36862,
       "vmSteps": 56115,
       "changes": 0,
-      "appliesToUnits": 17000
+      "appliesToUnits": 35144,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 36754,
+          "to": 36862,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 17000,
+          "to": 35144,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "appliesTo glob (star-heavy pattern, 500-char paths)": {
       "executions": 0,
@@ -756,20 +1401,45 @@
     "agentReview (500 pending decisions: snapshot, first context page)": {
       "executions": 543,
       "rows": 561,
-      "bytes": 102976,
+      "bytes": 103732,
       "vmSteps": 313040,
       "changes": 1506,
       "appliesToUnits": 0,
-      "ftsSegments": 0
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 102976,
+          "to": 103732,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
       "executions": 252,
       "rows": 1460,
-      "bytes": 197543,
+      "bytes": 198623,
       "vmSteps": 155075,
       "changes": 606,
-      "appliesToUnits": 2995710,
-      "ftsSegments": 0
+      "appliesToUnits": 3349950,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 197543,
+          "to": 198623,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 2995710,
+          "to": 3349950,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": {
       "executions": 2,
@@ -790,26 +1460,60 @@
     "listAgentReviewedKnowledge (200 standing verdicts)": {
       "executions": 7,
       "rows": 404,
-      "bytes": 91216,
+      "bytes": 91324,
       "vmSteps": 29138,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 91216,
+          "to": 91324,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": {
       "executions": 11,
       "rows": 257,
-      "bytes": 1517334,
+      "bytes": 1517982,
       "vmSteps": 76170,
       "changes": 0,
-      "appliesToUnits": 2290750
+      "appliesToUnits": 2528350,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1517334,
+          "to": 1517982,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 2290750,
+          "to": 2528350,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": {
       "executions": 6,
       "rows": 106,
-      "bytes": 14492,
+      "bytes": 15032,
       "vmSteps": 3928,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 14492,
+          "to": 15032,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "knowledgeToReview (200 candidates, 5,000 later Sessions)": {
       "executions": 2,
@@ -817,7 +1521,16 @@
       "bytes": 28842,
       "vmSteps": 85220,
       "changes": 0,
-      "appliesToUnits": 79659
+      "appliesToUnits": 167355,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 79659,
+          "to": 167355,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": {
       "executions": 1,
@@ -833,47 +1546,108 @@
       "bytes": 426461,
       "vmSteps": 4841,
       "changes": 0,
-      "appliesToUnits": 11092768
+      "appliesToUnits": 12805216,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 11092768,
+          "to": 12805216,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": {
       "executions": 8,
       "rows": 8,
-      "bytes": 1050,
+      "bytes": 1590,
       "vmSteps": 2242,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1050,
+          "to": 1590,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": {
       "executions": 8,
       "rows": 8,
-      "bytes": 1092,
+      "bytes": 1632,
       "vmSteps": 15253,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1092,
+          "to": 1632,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": {
       "executions": 12,
       "rows": 211,
-      "bytes": 425700,
+      "bytes": 426348,
       "vmSteps": 155433,
       "changes": 0,
-      "appliesToUnits": 10241242
+      "appliesToUnits": 11953258,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 425700,
+          "to": 426348,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 10241242,
+          "to": 11953258,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20)": {
       "executions": 8,
       "rows": 27,
-      "bytes": 7166,
+      "bytes": 7706,
       "vmSteps": 1638,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 7166,
+          "to": 7706,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": {
       "executions": 8,
       "rows": 27,
-      "bytes": 5796,
+      "bytes": 6336,
       "vmSteps": 1077,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5796,
+          "to": 6336,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "summarizeAgentReads (5,000 rows)": {
       "executions": 1,
@@ -886,42 +1660,87 @@
     "getContext (large report source request) [analyzed]": {
       "executions": 42,
       "rows": 2580,
-      "bytes": 338292,
+      "bytes": 339480,
       "vmSteps": 212133,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 338292,
+          "to": 339480,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report fixed-source context page [analyzed]": {
       "executions": 31,
       "rows": 4967,
-      "bytes": 395772,
+      "bytes": 396204,
       "vmSteps": 1138972,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 395772,
+          "to": 396204,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report Agent context budget [analyzed]": {
       "executions": 31,
       "rows": 4965,
-      "bytes": 395001,
+      "bytes": 395433,
       "vmSteps": 1138134,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 395001,
+          "to": 395433,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "report Agent context later page [analyzed]": {
       "executions": 31,
       "rows": 4967,
-      "bytes": 395772,
+      "bytes": 396204,
       "vmSteps": 1138972,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 395772,
+          "to": 396204,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getAttention (suppressed preferences) [analyzed]": {
       "executions": 4,
       "rows": 4,
-      "bytes": 694,
+      "bytes": 910,
       "vmSteps": 27880,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 694,
+          "to": 910,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "exportReportPresentation (snapshot and Markdown) [analyzed]": {
       "executions": 8,
@@ -942,10 +1761,19 @@
     "getRelatedWork (file overlap) [analyzed]": {
       "executions": 4,
       "rows": 346,
-      "bytes": 32006,
+      "bytes": 32114,
       "vmSteps": 14185,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 32006,
+          "to": 32114,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getAttention (mixed sources) [analyzed]": {
       "executions": 23,
@@ -958,58 +1786,128 @@
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
       "executions": 10,
       "rows": 6207,
-      "bytes": 1999619,
+      "bytes": 1999943,
       "vmSteps": 111842,
       "changes": 0,
-      "appliesToUnits": 58288900
+      "appliesToUnits": 84727732,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1999619,
+          "to": 1999943,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 58288900,
+          "to": 84727732,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetail (200 architecture nodes) [analyzed]": {
       "executions": 13,
       "rows": 6,
-      "bytes": 24176,
+      "bytes": 24284,
       "vmSteps": 355,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24176,
+          "to": 24284,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetailForAgent (full + revision, 200 nodes) [analyzed]": {
       "executions": 15,
       "rows": 8,
-      "bytes": 24734,
+      "bytes": 25058,
       "vmSteps": 417,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24734,
+          "to": 25058,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionDetailForAgent (unchanged knownRevision, 200 nodes) [analyzed]": {
       "executions": 15,
       "rows": 8,
-      "bytes": 24734,
+      "bytes": 25058,
       "vmSteps": 417,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24734,
+          "to": 25058,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (completion, 200 nodes omitted) [analyzed]": {
       "executions": 19,
       "rows": 10,
-      "bytes": 24691,
+      "bytes": 25015,
       "vmSteps": 524,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24691,
+          "to": 25015,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (handoff, 200 nodes omitted) [analyzed]": {
       "executions": 20,
       "rows": 10,
-      "bytes": 24705,
+      "bytes": 25029,
       "vmSteps": 553,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 24705,
+          "to": 25029,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getSessionProjection (selected native source) [analyzed]": {
       "executions": 17,
       "rows": 10,
-      "bytes": 48121,
+      "bytes": 48445,
       "vmSteps": 434,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 48121,
+          "to": 48445,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listSessionsPage (default) [analyzed]": {
       "executions": 2,
@@ -1086,50 +1984,104 @@
     "getReport week [analyzed]": {
       "executions": 18,
       "rows": 516,
-      "bytes": 117754,
+      "bytes": 118294,
       "vmSteps": 185879,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 117754,
+          "to": 118294,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport (in-progress verification) [analyzed]": {
       "executions": 19,
       "rows": 273,
-      "bytes": 61703,
+      "bytes": 62351,
       "vmSteps": 105380,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 61703,
+          "to": 62351,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport month [analyzed]": {
       "executions": 18,
       "rows": 1309,
-      "bytes": 251743,
+      "bytes": 252283,
       "vmSteps": 385164,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 251743,
+          "to": 252283,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport year [analyzed]": {
       "executions": 18,
       "rows": 4939,
-      "bytes": 357259,
+      "bytes": 357367,
       "vmSteps": 1846539,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 357259,
+          "to": 357367,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getReport year (after ANALYZE) [analyzed]": {
       "executions": 18,
       "rows": 4951,
-      "bytes": 356777,
+      "bytes": 357317,
       "vmSteps": 1841724,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 356777,
+          "to": 357317,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext [analyzed]": {
       "executions": 32,
       "rows": 3478,
-      "bytes": 337233,
+      "bytes": 337665,
       "vmSteps": 229603,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 337233,
+          "to": 337665,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "metadata follow-up counts [analyzed]": {
       "executions": 1,
@@ -1150,7 +2102,7 @@
     "first read after 5,000 dirty documents [analyzed]": {
       "executions": 131482,
       "rows": 60493,
-      "bytes": 2454692,
+      "bytes": 2455124,
       "vmSteps": 4320859,
       "changes": 274224,
       "appliesToUnits": 0,
@@ -1169,81 +2121,204 @@
           "to": 4320859,
           "issue": "#659",
           "reason": "the probe now counts work it could not see: statements that ran through exec (search index deletes, the rowid reset, connection pragmas)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2454692,
+          "to": 2455124,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
     "requestKnowledgeCandidates selection [analyzed]": {
       "executions": 8,
       "rows": 2507,
-      "bytes": 341085,
+      "bytes": 341193,
       "vmSteps": 292290,
       "changes": 2,
       "appliesToUnits": 0,
-      "ftsSegments": 1
+      "ftsSegments": 1,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 341085,
+          "to": 341193,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext with knowledge backlog (cold token) [analyzed]": {
       "executions": 50,
       "rows": 7595,
-      "bytes": 1010556,
+      "bytes": 1011852,
       "vmSteps": 895071,
       "changes": 0,
-      "appliesToUnits": 6429574
+      "appliesToUnits": 6468022,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1010556,
+          "to": 1011852,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6429574,
+          "to": 6468022,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext with knowledge backlog (warm token) [analyzed]": {
       "executions": 42,
       "rows": 2572,
-      "bytes": 335019,
+      "bytes": 336207,
       "vmSteps": 205357,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 335019,
+          "to": 336207,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (project with pages) [analyzed]": {
       "executions": 42,
       "rows": 2580,
-      "bytes": 338292,
+      "bytes": 339480,
       "vmSteps": 212133,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 338292,
+          "to": 339480,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (related pending items) [analyzed]": {
       "executions": 129,
       "rows": 22894,
-      "bytes": 1394742,
+      "bytes": 1399278,
       "vmSteps": 746799,
       "changes": 0,
-      "appliesToUnits": 13462
+      "appliesToUnits": 31606,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1394742,
+          "to": 1399278,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 13462,
+          "to": 31606,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (paths, appliesTo-matched Knowledge) [analyzed]": {
       "executions": 121,
       "rows": 10992,
-      "bytes": 1617156,
+      "bytes": 1621692,
       "vmSteps": 878661,
       "changes": 0,
-      "appliesToUnits": 15738
+      "appliesToUnits": 33882,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1617156,
+          "to": 1621692,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 15738,
+          "to": 33882,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write) [analyzed]": {
       "executions": 129,
       "rows": 16039,
-      "bytes": 2297061,
+      "bytes": 2301705,
       "vmSteps": 1568903,
       "changes": 0,
-      "appliesToUnits": 6682549
+      "appliesToUnits": 6750805,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 2297061,
+          "to": 2301705,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6682549,
+          "to": 6750805,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (task only, no inference) [analyzed]": {
       "executions": 116,
       "rows": 19821,
-      "bytes": 1376038,
+      "bytes": 1377982,
       "vmSteps": 565899,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1376038,
+          "to": 1377982,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getContext (task only, inferred-path Knowledge) [analyzed]": {
       "executions": 123,
       "rows": 19875,
-      "bytes": 1383839,
+      "bytes": 1388267,
       "vmSteps": 602180,
       "changes": 0,
-      "appliesToUnits": 16516
+      "appliesToUnits": 34660,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1383839,
+          "to": 1388267,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 16516,
+          "to": 34660,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files) [analyzed]": {
       "executions": 4,
@@ -1256,20 +2331,45 @@
     "finalizeSession (related pending reminder) [analyzed]": {
       "executions": 27,
       "rows": 2908,
-      "bytes": 308646,
+      "bytes": 309294,
       "vmSteps": 204282,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 2
+      "ftsSegments": 2,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 308646,
+          "to": 309294,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "finalizeSession (changed files, Knowledge review) [analyzed]": {
       "executions": 32,
       "rows": 5832,
-      "bytes": 610565,
+      "bytes": 611321,
       "vmSteps": 288130,
       "changes": 9,
-      "appliesToUnits": 1748584,
-      "ftsSegments": 2
+      "appliesToUnits": 3953512,
+      "ftsSegments": 2,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 610565,
+          "to": 611321,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 1748584,
+          "to": 3953512,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listKnowledgePages (staleness) [analyzed]": {
       "executions": 9,
@@ -1282,20 +2382,38 @@
     "finalizeSession (knowledge page reminder) [analyzed]": {
       "executions": 27,
       "rows": 2912,
-      "bytes": 308198,
+      "bytes": 308846,
       "vmSteps": 204566,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 2
+      "ftsSegments": 2,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 308198,
+          "to": 308846,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "MCP guarded finalize (schema check) [analyzed]": {
       "executions": 27,
       "rows": 2914,
-      "bytes": 308318,
+      "bytes": 308966,
       "vmSteps": 204708,
       "changes": 9,
       "appliesToUnits": 0,
-      "ftsSegments": 2
+      "ftsSegments": 2,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 308318,
+          "to": 308966,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getMcpRuntimeStatus (cached identity) [analyzed]": {
       "executions": 0,
@@ -1324,26 +2442,53 @@
     "getKnowledgePageContext (review) [analyzed]": {
       "executions": 13,
       "rows": 7561,
-      "bytes": 181588,
+      "bytes": 181696,
       "vmSteps": 272677,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 181588,
+          "to": 181696,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getKnowledgePageContext (review-only) [analyzed]": {
       "executions": 19,
       "rows": 10142,
-      "bytes": 199780,
+      "bytes": 199888,
       "vmSteps": 379641,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 199780,
+          "to": 199888,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getKnowledgePageContext (not_found diagnostics) [analyzed]": {
       "executions": 3,
       "rows": 4,
-      "bytes": 285,
+      "bytes": 393,
       "vmSteps": 59,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 285,
+          "to": 393,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listSessionDecisions (pending) [analyzed]": {
       "executions": 2,
@@ -1356,98 +2501,218 @@
     "listOutstandingItems (pending) [analyzed]": {
       "executions": 4,
       "rows": 23,
-      "bytes": 5509,
+      "bytes": 5725,
       "vmSteps": 19389,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5509,
+          "to": 5725,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingItems (source date range) [analyzed]": {
       "executions": 4,
       "rows": 23,
-      "bytes": 5511,
+      "bytes": 5727,
       "vmSteps": 4825,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5511,
+          "to": 5727,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingCleanupRequests (page 5) [analyzed]": {
       "executions": 4,
       "rows": 104,
-      "bytes": 1197,
+      "bytes": 1413,
       "vmSteps": 11674,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1197,
+          "to": 1413,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getOutstandingCleanupContext (5 items + 10 Sessions) [analyzed]": {
       "executions": 11,
       "rows": 36,
-      "bytes": 13476,
+      "bytes": 13692,
       "vmSteps": 31030,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 13476,
+          "to": 13692,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listOutstandingCleanupProposals (page 100) [analyzed]": {
       "executions": 7,
       "rows": 304,
-      "bytes": 103027,
+      "bytes": 103243,
       "vmSteps": 13344,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 103027,
+          "to": 103243,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "search [analyzed]": {
       "executions": 67,
       "rows": 801,
-      "bytes": 115020,
+      "bytes": 115236,
       "vmSteps": 42296,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 115020,
+          "to": 115236,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (month range) [analyzed]": {
       "executions": 25,
       "rows": 8963,
-      "bytes": 120288,
+      "bytes": 120504,
       "vmSteps": 127632,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 120288,
+          "to": 120504,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (synonym expansion) [analyzed]": {
       "executions": 10,
       "rows": 8,
-      "bytes": 350,
+      "bytes": 566,
       "vmSteps": 190,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 350,
+          "to": 566,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (20 Knowledge hits with staleness) [analyzed]": {
       "executions": 81,
       "rows": 11360,
-      "bytes": 839506,
+      "bytes": 839830,
       "vmSteps": 222021,
       "changes": 0,
-      "appliesToUnits": 6698785
+      "appliesToUnits": 6750625,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 839506,
+          "to": 839830,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6698785,
+          "to": 6750625,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (paths, appliesTo) [analyzed]": {
       "executions": 28,
       "rows": 2595,
-      "bytes": 346349,
+      "bytes": 349157,
       "vmSteps": 316386,
       "changes": 0,
-      "appliesToUnits": 16576
+      "appliesToUnits": 35584,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 346349,
+          "to": 349157,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 16576,
+          "to": 35584,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall (paths, appliesTo, after a write) [analyzed]": {
       "executions": 32,
       "rows": 5120,
-      "bytes": 685109,
+      "bytes": 688025,
       "vmSteps": 355973,
       "changes": 0,
-      "appliesToUnits": 6347095
+      "appliesToUnits": 6403255,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 685109,
+          "to": 688025,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 6347095,
+          "to": 6403255,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 274,
       "rows": 32748,
-      "bytes": 2436972,
+      "bytes": 2442372,
       "vmSteps": 3515620,
       "changes": 10039,
-      "appliesToUnits": 12955321,
+      "appliesToUnits": 13059001,
       "raised": [
         {
           "measure": "executions",
@@ -1455,72 +2720,165 @@
           "to": 274,
           "issue": "#659",
           "reason": "the probe now counts work it could not see: statements that ran through exec (search index deletes, the rowid reset, connection pragmas)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2436972,
+          "to": 2442372,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 12955321,
+          "to": 13059001,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
     "searchKnowledge (staleness) [analyzed]": {
       "executions": 8,
       "rows": 27,
-      "bytes": 6814,
+      "bytes": 7354,
       "vmSteps": 1263,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 6814,
+          "to": 7354,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledgeForAgent (relaxed fallback) [analyzed]": {
       "executions": 31,
       "rows": 35734,
-      "bytes": 298609,
+      "bytes": 301849,
       "vmSteps": 482981,
       "changes": 0,
-      "appliesToUnits": 15162
+      "appliesToUnits": 34170,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 298609,
+          "to": 301849,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 15162,
+          "to": 34170,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "matchingProjects (unregistered subfolder) [analyzed]": {
       "executions": 1,
       "rows": 2,
-      "bytes": 74,
+      "bytes": 290,
       "vmSteps": 22,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 74,
+          "to": 290,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "previewMetadataBackfill [analyzed]": {
       "executions": 2,
       "rows": 1001,
-      "bytes": 678437,
+      "bytes": 786437,
       "vmSteps": 369590,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 678437,
+          "to": 786437,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph [analyzed]": {
       "executions": 8,
       "rows": 5147,
-      "bytes": 211405,
+      "bytes": 211621,
       "vmSteps": 551391,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 211405,
+          "to": 211621,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph (default 180 nodes) [analyzed]": {
       "executions": 8,
       "rows": 5147,
-      "bytes": 211405,
+      "bytes": 211621,
       "vmSteps": 551391,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 211405,
+          "to": 211621,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraph (with derived) [analyzed]": {
       "executions": 9,
       "rows": 10166,
-      "bytes": 622029,
+      "bytes": 622245,
       "vmSteps": 611643,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 622029,
+          "to": 622245,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getGraphPath (500 nodes) [analyzed]": {
       "executions": 12,
       "rows": 64,
-      "bytes": 2964,
+      "bytes": 3396,
       "vmSteps": 61509,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 2964,
+          "to": 3396,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getTimeline (month) [analyzed]": {
       "pending": {
@@ -1530,10 +2888,19 @@
       },
       "executions": 441,
       "rows": 464,
-      "bytes": 67734,
+      "bytes": 67950,
       "vmSteps": 153068,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 67734,
+          "to": 67950,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getTimeline (year) [analyzed]": {
       "pending": {
@@ -1543,42 +2910,94 @@
       },
       "executions": 515,
       "rows": 874,
-      "bytes": 93538,
+      "bytes": 93754,
       "vmSteps": 6724590,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 93538,
+          "to": 93754,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getActivity (year) [analyzed]": {
       "executions": 2,
       "rows": 367,
-      "bytes": 6860,
+      "bytes": 7076,
       "vmSteps": 63653,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 6860,
+          "to": 7076,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getHotspots (files) [analyzed]": {
       "executions": 3,
       "rows": 116,
-      "bytes": 22006,
+      "bytes": 23734,
       "vmSteps": 915153,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 22006,
+          "to": 23734,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getHotspots (directories, month) [analyzed]": {
       "executions": 3,
       "rows": 118,
-      "bytes": 21548,
+      "bytes": 23492,
       "vmSteps": 121682,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 21548,
+          "to": 23492,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "getFileHistory (3 paths) [analyzed]": {
       "executions": 12,
       "rows": 405,
-      "bytes": 36551,
+      "bytes": 36659,
       "vmSteps": 56737,
       "changes": 0,
-      "appliesToUnits": 17990
+      "appliesToUnits": 36998,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 36551,
+          "to": 36659,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 17990,
+          "to": 36998,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "appliesTo glob (star-heavy pattern, 500-char paths) [analyzed]": {
       "executions": 0,
@@ -1631,20 +3050,45 @@
     "agentReview (500 pending decisions: snapshot, first context page) [analyzed]": {
       "executions": 543,
       "rows": 561,
-      "bytes": 102976,
+      "bytes": 103732,
       "vmSteps": 325209,
       "changes": 1506,
       "appliesToUnits": 0,
-      "ftsSegments": 0
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 102976,
+          "to": 103732,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page) [analyzed]": {
       "executions": 252,
       "rows": 1460,
-      "bytes": 197543,
+      "bytes": 198623,
       "vmSteps": 152147,
       "changes": 606,
-      "appliesToUnits": 2995710,
-      "ftsSegments": 0
+      "appliesToUnits": 3349950,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 197543,
+          "to": 198623,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 2995710,
+          "to": 3349950,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only) [analyzed]": {
       "executions": 2,
@@ -1665,26 +3109,60 @@
     "listAgentReviewedKnowledge (200 standing verdicts) [analyzed]": {
       "executions": 7,
       "rows": 404,
-      "bytes": 91216,
+      "bytes": 91324,
       "vmSteps": 27539,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 91216,
+          "to": 91324,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words) [analyzed]": {
       "executions": 11,
       "rows": 257,
-      "bytes": 1517334,
+      "bytes": 1517982,
       "vmSteps": 76378,
       "changes": 0,
-      "appliesToUnits": 2290750
+      "appliesToUnits": 2528350,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1517334,
+          "to": 1517982,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 2290750,
+          "to": 2528350,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100) [analyzed]": {
       "executions": 6,
       "rows": 106,
-      "bytes": 14492,
+      "bytes": 15032,
       "vmSteps": 4729,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 14492,
+          "to": 15032,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "knowledgeToReview (200 candidates, 5,000 later Sessions) [analyzed]": {
       "executions": 2,
@@ -1692,7 +3170,16 @@
       "bytes": 28842,
       "vmSteps": 85220,
       "changes": 0,
-      "appliesToUnits": 79659
+      "appliesToUnits": 167355,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 79659,
+          "to": 167355,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "unreportedKnowledge (5,000 reads x 50 Knowledge, one client) [analyzed]": {
       "executions": 1,
@@ -1708,47 +3195,108 @@
       "bytes": 426461,
       "vmSteps": 4841,
       "changes": 0,
-      "appliesToUnits": 11092768
+      "appliesToUnits": 12805216,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 11092768,
+          "to": 12805216,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files) [analyzed]": {
       "executions": 8,
       "rows": 8,
-      "bytes": 1050,
+      "bytes": 1590,
       "vmSteps": 2251,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1050,
+          "to": 1590,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth) [analyzed]": {
       "executions": 8,
       "rows": 8,
-      "bytes": 1092,
+      "bytes": 1632,
       "vmSteps": 15262,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 1092,
+          "to": 1632,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write) [analyzed]": {
       "executions": 12,
       "rows": 211,
-      "bytes": 425700,
+      "bytes": 426348,
       "vmSteps": 155442,
       "changes": 0,
-      "appliesToUnits": 10241242
+      "appliesToUnits": 11953258,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 425700,
+          "to": 426348,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 10241242,
+          "to": 11953258,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20) [analyzed]": {
       "executions": 8,
       "rows": 27,
-      "bytes": 7166,
+      "bytes": 7706,
       "vmSteps": 1792,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 7166,
+          "to": 7706,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling) [analyzed]": {
       "executions": 8,
       "rows": 27,
-      "bytes": 5796,
+      "bytes": 6336,
       "vmSteps": 1257,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 5796,
+          "to": 6336,
+          "issue": "#659",
+          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ]
     },
     "summarizeAgentReads (5,000 rows) [analyzed]": {
       "executions": 1,
