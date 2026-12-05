@@ -4,11 +4,7 @@ import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
   PROJECT_DATA_TABLES,
-  readStoredJsonTimes,
-  readStoredTime,
   serializeReportCalendar,
-  TIME_COLUMNS,
-  TIME_JSON_FIELDS,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -48,7 +44,7 @@ import {
   ProjectDataTransferError,
   readProjectDataRows,
   REDACTABLE_FIELDS,
-  redactProjectDataRows as redactRowsWith,
+  SessionRedactionTally,
   redactRow as redactRowWith,
   rowsByIds,
   runReadTransaction,
@@ -65,7 +61,7 @@ import {
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
-import { importedForm, storedRowIssue } from "./project-data-stored-lists.js";
+import { importedForm, importedRow } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -304,10 +300,6 @@ function redactRow(table: ProjectDataTable, row: ProjectDataRow): ReturnType<typ
   return redactRowWith(table, row, redactArchitectureDiagramSource);
 }
 
-function redactProjectDataRows(rows: Record<ProjectDataTable, ProjectDataRow[]>): ReturnType<typeof redactRowsWith> {
-  return redactRowsWith(rows, redactArchitectureDiagramSource);
-}
-
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
 }
@@ -354,6 +346,8 @@ export class ValidatedProjectDataImport {
   private constructor(
     public readonly input: ProjectDataImportInput,
     public readonly redactions: RedactionSummary,
+    /** Stored times the file wrote another way, counted over the whole file as `redactions` are (`importedRow`). */
+    public readonly instantsRewritten: number,
     private readonly spill?: ProjectDataSpill,
     private readonly content: { digest?: string } = {},
   ) {}
@@ -362,9 +356,10 @@ export class ValidatedProjectDataImport {
   public static fromStream(
     input: ProjectDataImportInput,
     redactions: RedactionSummary,
+    instantsRewritten: number,
     spill: ProjectDataSpill,
   ): ValidatedProjectDataImport {
-    return new ValidatedProjectDataImport(input, redactions, spill);
+    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, spill);
   }
 
   public static validate(value: unknown): ValidatedProjectDataImport {
@@ -384,22 +379,27 @@ export class ValidatedProjectDataImport {
     }
     assertImportableSchemaVersion(parsed.data.bundle.schemaVersion);
     const input = parsed.data.bundle.tables;
-    const sanitized = redactProjectDataRows(input);
-    // After redaction, as the streamed import does, so both store and digest the same text.
+    // Each row through the one row pipeline the streamed import runs, so both store and digest the same text.
+    const tally = new SessionRedactionTally();
+    let instantsRewritten = 0;
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [
         table,
-        sanitized.rows[table].map((row, index) => {
-          const stored = importedForm(table, input[table][index]!, row);
-          const issue = storedRowIssue(table, stored, index);
-          if (issue) throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${issue.message}`);
-          return stored!;
+        input[table].map((row, index) => {
+          const imported = importedRow(table, row, index);
+          if (imported.issue)
+            throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${imported.issue.message}`);
+          tally.add(table, row, imported.row, imported.redactions);
+          instantsRewritten += imported.instantsRewritten;
+          return imported.row;
         }),
       ]),
-    ) as unknown as typeof sanitized.rows;
+    ) as unknown as Record<ProjectDataTable, ProjectDataRow[]>;
+    tables.sessions = tables.sessions.map((session) => tally.session(session));
     return new ValidatedProjectDataImport(
       { ...parsed.data, bundle: { ...parsed.data.bundle, tables } },
-      sanitized.redactions,
+      tally.total,
+      instantsRewritten,
     );
   }
 
@@ -418,6 +418,7 @@ export class ValidatedProjectDataImport {
     return new ValidatedProjectDataImport(
       { bundle: this.input.bundle, ...parsed.data },
       this.redactions,
+      this.instantsRewritten,
       this.spill,
       this.content,
     );
@@ -2026,40 +2027,6 @@ function fillStateChangedAt(
   }
 }
 
-/**
- * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`, and `TIME_JSON_FIELDS` inside their JSON) to their
- * stored value: the instant's one spelling, or by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
- * file and the upgraded database of its source hold equal values, stored keys compare as text, newer-wins and
- * "content differs" compare instants, and importing the same old file again changes nothing. Runs before the plan.
- * Returns how many values it rewrote. The row checker has already refused a value with no stored value.
- */
-function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
-  let rewritten = 0;
-  for (const table of PROJECT_DATA_TABLES) {
-    const columns = Object.entries(TIME_COLUMNS[table] ?? {});
-    const jsonFields = TIME_JSON_FIELDS.filter((field) => field.table === table);
-    if (columns.length === 0 && jsonFields.length === 0) continue;
-    for (const row of tables[table]) {
-      for (const [column, entry] of columns) {
-        const value = row[column];
-        if (typeof value !== "string") continue;
-        const read = readStoredTime(entry, value);
-        if (read.kind !== "stored" || read.value === value) continue;
-        row[column] = read.value;
-        rewritten += 1;
-      }
-      for (const field of jsonFields) {
-        const value = row[field.column];
-        if (typeof value !== "string") continue;
-        const read = readStoredJsonTimes(field, value);
-        row[field.column] = read.value;
-        rewritten += read.rewritten;
-      }
-    }
-  }
-  return rewritten;
-}
-
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
@@ -2363,7 +2330,6 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
-  const instantsRewritten = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>
@@ -2955,7 +2921,7 @@ function makePlan(
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
         : {},
     conventionsWithdrawn,
-    instantsRewritten,
+    instantsRewritten: validated.instantsRewritten,
   };
 }
 

@@ -5,9 +5,10 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 // #659 mcp-a round 7 (red team round 6 L-1): an import refuses a row whose redaction does not settle, and changes
-// nothing. No input makes the real redaction run more than three rounds (fuzzed), so this file makes the loop's
-// second and later redaction never settle by replacing `redactRow` for a title that starts with "Never settles"; the
-// first redaction, inside the file's own pass, is the real one. Nothing in the product is added for the test. The
+// nothing. No input makes the real redaction run more than three rounds (fuzzed), so this file makes redaction never
+// settle by replacing `redactRow` for a title that starts with "Never settles". Both import paths run each row through
+// the one row pipeline (`importedRow`), so on both the first redaction is replaced too and every round changes the
+// row; the credential in the title is not what starts the loop. Nothing in the product is added for the test. The
 // branch goes with the loop when #675 makes redaction idempotent.
 vi.mock("../../packages/storage/src/project-data-export.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../packages/storage/src/project-data-export.js")>();

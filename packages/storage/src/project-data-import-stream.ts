@@ -20,10 +20,8 @@ import {
   type ProjectDataBundleIssue,
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
-import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedForm, storedRowIssue } from "./project-data-stored-lists.js";
-import { redactRow } from "./project-data-export.js";
+import { importedRow } from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -164,6 +162,7 @@ class TableState {
   public readonly ids = new Set<string>();
   public readonly redactedRows: Array<[ProjectDataRow, number]> = [];
   public readonly redactions = combineRedactionSummaries();
+  public instantsRewritten = 0;
 
   public constructor(table: ProjectDataTable, times: ProjectDataTimeFindings) {
     this.checkRow = createProjectDataRowChecker(table, times);
@@ -594,19 +593,19 @@ class ProjectDataImportStreamReader {
     }
     if (frame.table === "projects") state.ids.add(String(row.id));
     if (this.contentFailure) return;
-    const redacted = redactRow(frame.table, row, redactArchitectureDiagramSource);
-    const stored = importedForm(frame.table, row, redacted.row);
-    const listIssue = storedRowIssue(frame.table, stored, index);
-    if (stored === undefined || listIssue) {
-      state.contentIssue ??= listIssue;
+    // Before any value is set aside below, so the pipeline sees every value as the whole-file import does.
+    const imported = importedRow(frame.table, row, index);
+    if (imported.issue) {
+      state.contentIssue ??= imported.issue;
       this.contentFailure = true;
       return;
     }
-    const rowCount = redacted.redactions.total;
+    state.instantsRewritten += imported.instantsRewritten;
+    const rowCount = imported.redactions.total;
     if (rowCount > 0) {
       const totals = state.redactions;
       totals.total += rowCount;
-      for (const [kind, count] of Object.entries(redacted.redactions.byKind)) {
+      for (const [kind, count] of Object.entries(imported.redactions.byKind)) {
         const key = kind as keyof typeof totals.byKind;
         totals.byKind[key] = (totals.byKind[key] ?? 0) + (count ?? 0);
       }
@@ -614,7 +613,7 @@ class ProjectDataImportStreamReader {
     const keep = plannerColumns(frame.table);
     const light = this.spill.split(
       frame.table,
-      stored,
+      imported.row,
       (column, value) => typeof value !== "string" || keep.has(column) || value.length <= this.inlineCharacters,
     );
     state.rows.push(light);
@@ -676,15 +675,17 @@ class ProjectDataImportStreamReader {
     if (!options.success) throw invalidFormat(options.error.issues[0] as ZodIssueLike);
     assertImportableSchemaVersion(bundle.schemaVersion);
 
-    // Table order as redactProjectDataRows builds it, so the import audit's source digest matches the bundle path.
+    // Table order as the whole-file validation builds it, so the import audit's source digest matches the bundle path.
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [table, this.tableStates.get(table)?.rows ?? []]),
     ) as unknown as Record<ProjectDataTable, ProjectDataRow[]>;
     this.addRedactionCounts(tables);
     this.spill.flush();
     const input: ProjectDataImportInput = { ...data, bundle: { ...bundle, tables } };
-    const redactions = combineRedactionSummaries(...[...this.tableStates.values()].map((state) => state.redactions));
-    return ValidatedProjectDataImport.fromStream(input, redactions, this.spill);
+    const states = [...this.tableStates.values()];
+    const redactions = combineRedactionSummaries(...states.map((state) => state.redactions));
+    const instantsRewritten = states.reduce((sum, state) => sum + state.instantsRewritten, 0);
+    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, this.spill);
   }
 
   /** A Session's rows can come later in the file than the Session, so counts are added once every row is in. */

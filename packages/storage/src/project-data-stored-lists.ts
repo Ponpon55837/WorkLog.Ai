@@ -1,8 +1,15 @@
 import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  readStoredJsonTimes,
+  readStoredTime,
+  TIME_COLUMNS,
+  TIME_JSON_FIELDS,
   type ProjectDataRow,
   type ProjectDataTable,
+  type RedactionSummary,
+  type TimeColumnEntry,
+  type TimeJsonField,
 } from "@work-intelligence/core";
 import {
   MAX_PROJECT_DATA_VALUE_LENGTH,
@@ -12,10 +19,15 @@ import {
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { redactRow } from "./project-data-export.js";
 
-export interface StoredListIssue {
+interface StoredListIssue {
   path: (string | number)[];
   message: string;
 }
+
+/** What `importedRow` gives a file's row: the row to store, or why the import refuses it. */
+export type ImportedRow =
+  | { row: ProjectDataRow; redactions: RedactionSummary; instantsRewritten: number; issue?: undefined }
+  | { issue: StoredListIssue };
 
 /**
  * Stored lists an import writes in one spelling. The reads' byte bounds are derived from the compact form, so an
@@ -25,14 +37,60 @@ export interface StoredListIssue {
  *
  * An import may refuse a stored value only by a bound at or above the largest value any write path of any version
  * stores; otherwise it would refuse a file the product wrote. `sessions.changed_files_json` has no such bound (a
- * metadata merge adds to it with no total), so it is compacted and never refused here; a read that meets a list above
- * its load bound says so instead.
+ * metadata merge adds to it with no total), so it is compacted and has no bound of its own here, only the 2,000,000
+ * characters every stored value has (`storedRowIssue`); a read that meets a list above its load bound says so instead.
  */
 const STORED_LISTS: Partial<Record<ProjectDataTable, string>> = {
   knowledge: "applies_to_json",
   knowledge_candidates: "applies_to_json",
   sessions: "changed_files_json",
 };
+
+/** Per table, its stored times (`TIME_COLUMNS`) and the stored times inside its JSON (`TIME_JSON_FIELDS`). */
+const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>; json: TimeJsonField[] }>(
+  [...new Set([...Object.keys(TIME_COLUMNS), ...TIME_JSON_FIELDS.map((field) => field.table)])].map((table) => [
+    table,
+    {
+      columns: Object.entries(TIME_COLUMNS[table] ?? {}),
+      json: TIME_JSON_FIELDS.filter((field) => field.table === table),
+    },
+  ]),
+);
+
+/**
+ * The row with its stored times in their stored value: the instant's one spelling, or by the column's entry NULL or the
+ * kept empty text, and how many values that changed. The same function of the value alone as migration 57, so an old
+ * file and the upgraded database of its source hold equal values, stored keys compare as text, newer-wins and "content
+ * differs" compare instants, and importing the same old file again changes nothing. The same row when nothing changes.
+ * The row checker has already refused a value with no stored value, so one it leaves stays for that refusal.
+ */
+function storedTimesForm(table: ProjectDataTable, row: ProjectDataRow): { row: ProjectDataRow; rewritten: number } {
+  const times = TABLE_TIMES.get(table);
+  if (times === undefined) return { row, rewritten: 0 };
+  let stored = row;
+  let rewritten = 0;
+  const set = (column: string, value: ProjectDataRow[string]) => {
+    if (stored === row) stored = { ...row };
+    stored[column] = value;
+  };
+  for (const [column, entry] of times.columns) {
+    const value = row[column];
+    if (typeof value !== "string") continue;
+    const read = readStoredTime(entry, value);
+    if (read.kind !== "stored" || read.value === value) continue;
+    set(column, read.value);
+    rewritten += 1;
+  }
+  for (const field of times.json) {
+    const value = row[field.column];
+    if (typeof value !== "string") continue;
+    const read = readStoredJsonTimes(field, value);
+    if (read.rewritten === 0) continue;
+    set(field.column, read.value);
+    rewritten += read.rewritten;
+  }
+  return { row: stored, rewritten };
+}
 
 /**
  * Redaction is not idempotent (a marker inside a URL is masked again), but it settles in at most three rounds as
@@ -98,6 +156,22 @@ export function importedForm(
 }
 
 /**
+ * The one row pipeline of both import paths (the whole file and the stream), run on each row of the file as read, before
+ * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then redaction to its
+ * fixed point (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions` counts the
+ * first redaction, as an export of the file's row would. The respelling runs first so that the refusal bounds see the
+ * stored text: a respelled baseline lengthens a page's sections by seven characters each.
+ */
+export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
+  const timed = storedTimesForm(table, input);
+  const redacted = redactRow(table, timed.row, redactArchitectureDiagramSource);
+  const stored = importedForm(table, timed.row, redacted.row);
+  const issue = storedRowIssue(table, stored, index);
+  if (issue) return { issue };
+  return { row: stored!, redactions: redacted.redactions, instantsRewritten: timed.rewritten };
+}
+
+/**
  * Why an import refuses the row it would store (`importedForm`'s result), or undefined. Three checks, all on the stored
  * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
  * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
@@ -110,6 +184,8 @@ export function importedForm(
  * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
  * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
  * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.
+ *
+ * @internal test-only (the import paths call it through `importedRow`)
  */
 export function storedRowIssue(
   table: ProjectDataTable,
