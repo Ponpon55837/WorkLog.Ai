@@ -86,7 +86,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     const claudeBefore = readFileSync(fixture.paths.claudeJson);
 
     const refused = createAgentSetupPlan(launcher(fixture));
-    expect(refused.conflicts.join("\n")).toContain("未支援的 mcp_servers 結構");
+    expect(refused.conflicts.join("\n")).toContain("已有手動寫的 mcp_servers.work-intelligence");
     expect(refused.conflicts.join("\n")).toContain("已有不同設定");
 
     const found = findCheckoutRegistrations(fixture.options, { appDatabase: database });

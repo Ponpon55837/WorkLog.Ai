@@ -188,9 +188,7 @@ describe("undoAgentSetupOperation", () => {
     const written = readFileSync(fixture.paths.codexConfig);
     writeFileSync(
       fixture.paths.codexConfig,
-      written
-        .toString("utf8")
-        .replace("[mcp_servers.work-intelligence]", "[mcp_servers.work-intelligence]\nstartup_timeout_sec = 5"),
+      written.toString("utf8").replace('command = "node"', 'command = "fixture-node"'),
     );
 
     expect(undoAt(fixture).status).toBe("needs-manual-repair");
@@ -388,7 +386,7 @@ describe("undoAgentSetupOperation", () => {
     expect(plan.adopted?.length).toBe(3);
     commit(fixture, plan);
     expect(readFileSync(fixture.paths.claudeJson, "utf8")).toContain(JSON.stringify(HOST_SHIM).slice(1, -1));
-    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toContain("# >>> Work Intelligence setup:agents >>>");
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toContain(`command = ${JSON.stringify(HOST_SHIM)}`);
 
     const result = undoAt(fixture);
 
@@ -455,7 +453,8 @@ describe("undoAgentSetupOperation after an Agent rewrote its config", () => {
     const fixture = createFixture();
     commit(fixture);
     const written = readFileSync(fixture.paths.codexConfig, "utf8");
-    expect(written).toContain("# >>> Work Intelligence setup:agents >>>");
+    expect(written).toContain("[mcp_servers.work-intelligence]");
+    expect(written).not.toContain("# >>> Work Intelligence setup:agents >>>");
     writeFileSync(
       fixture.paths.codexConfig,
       `# rewritten by the Agent\n${written}\n[projects."/synthetic/project"]\ntrust_level = "trusted"\n`,

@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.30] - 2026-12-05
+
+[繁體中文更新說明](docs/releases/1.7.30.md).
+
+### Fixed
+
+- Set up Agents no longer reports "Codex MCP 的安裝區塊已被修改" when Codex has only rewritten `~/.codex/config.toml` (#681). Setup treated what it wrote as one byte-exact block between two comment markers, so the reported file (start marker present, `command` and `args` exactly as written, a Codex-added `[marketplaces.…]` table after them, end marker gone) was a conflict and the whole plan, SKILL.md files included, wrote nothing. Codex rewrites the file with `toml_edit` and keeps neither the markers nor the quoting, array layout or key order. Setup now owns only the values of `mcp_servers.work-intelligence.command` and `.args`, compared after parsing: an absent value is added, the desired value is kept, the value setup last wrote is replaced in place (only that value's span; the whole file is re-parsed and must differ only in those keys, otherwise "無法安全改寫" and nothing is written), and any other value is a conflict naming the key. Every other key under the server (tool approvals as tables or dotted keys, `enabled`, `startup_timeout_sec`, `env`) is kept wherever it is. An unparseable `config.toml` is a conflict instead of getting a block appended. Uninstall removes the whole server subtree, approvals included, only while both values are what setup wrote; undo after Codex rewrote the file removes only the owned keys. A hand-written direct registration is upgraded by replacing the `args` value, now also when a comment repeats its path. The markers are retired: no longer read, no longer written, and deleted only when setup rewrites the file anyway. The setup record stores `{ kind: "toml-keys", expected: { command, args } }`; a `toml-block` record from 1.7.29 and earlier is read by parsing its block and rewritten in the new format on the next write. An App of 1.7.29 or earlier reads the new record as an unknown entry and refuses to modify anything, so do not downgrade after running setup on 1.7.30. A conflict still blocks the whole plan; scoping it to its own unit is #682. No API, MCP or schema change (schema stays 46).
+
 ## [1.7.29] - 2026-12-05
 
 [繁體中文更新說明](docs/releases/1.7.29.md).

@@ -28,6 +28,17 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 | 執行環境不相容 | 本機的執行環境版本不符合要求 | 依卡片說明更新執行環境，再預覽並套用 |
 | 尚未設定 | 還沒有寫入 | 按「預覽變更」再「套用變更」 |
 
+### App 在 Codex 設定檔裡管理的內容
+
+Codex 的 MCP 註冊寫在 `~/.codex/config.toml` 的 `[mcp_servers.work-intelligence]`。App 只管理其中 `command` 與 `args` 兩個值，判斷時看的是值本身，不看寫法。
+
+- Codex 改寫 `config.toml` 時會重新排列內容：換引號、陣列換行、調整鍵的順序、刪掉註解，或在後面加上自己的表格（例如工具核准或 `marketplaces`）。只要這兩個值沒變，App 就不會改動這個檔案，也不會回報衝突。
+- 你或 Codex 在這個伺服器底下加的其他設定（例如 `startup_timeout_sec`、`enabled`、`env`、工具核准）一律保留。
+- App 更新路徑時，只替換這兩個值，其他文字原樣保留。
+- `command` 或 `args` 被改成 App 沒有寫過的值時，App 不會覆蓋，衝突訊息會指出是哪一個值。
+- 「移除 Agent 設定」會移除整個 `[mcp_servers.work-intelligence]`，包含它底下的工具核准；這兩個值被改過時則保留不動。
+- 1.7.29 以前的版本在這段設定前後加了 `# >>> Work Intelligence setup:agents >>>` 與 `# <<< … <<<` 兩行註解。1.7.30 起不再寫入，也不再用來判斷；App 改寫這個檔案時會順手刪掉這兩行，不需要改寫時就留著，沒有影響。
+
 ### 手動加入的設定
 
 如果你曾自己在 Agent 的設定檔裡加入 Work Intelligence（例如指向原始碼資料夾的啟動方式），卡片會顯示「由其他方式管理」或「設定衝突」，並提供「改由桌面 App 管理…」。

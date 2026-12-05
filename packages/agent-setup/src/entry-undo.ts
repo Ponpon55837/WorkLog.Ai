@@ -1,10 +1,12 @@
 import { basename, dirname, resolve } from "node:path";
-import { MANIFEST_FILENAME, TOML_BLOCK_END, TOML_BLOCK_START } from "./constants.js";
+import { undoCodexMcpValues } from "./codex-mcp.js";
+import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
 import { parseManifest } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
+import { codexOwnedValuesOf, codexWorkIntelligenceServer } from "./toml.js";
 import type { AgentSetupPlanOptions, ManagedEntry } from "./types.js";
 
 export interface EntryUndoItem {
@@ -130,20 +132,19 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
   return "restored";
 }
 
-function undoToml(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "toml-block" }>): EntryUndoOutcome {
+function undoToml(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "toml-keys" }>): EntryUndoOutcome {
   const bytes = readCurrent(item.path);
   if (bytes === null) return "unsafe";
-  const text = bytes.toString("utf8");
-  const open = text.split(TOML_BLOCK_START).length - 1;
-  const close = text.split(TOML_BLOCK_END).length - 1;
-  if (open !== 1 || close !== 1 || !text.includes(entry.expected)) return "unsafe";
-  const next = text.replace(entry.expected, "");
+  const next = undoCodexMcpValues(bytes.toString("utf8"), entry.expected);
+  if (next === undefined) return "unsafe";
   const createdByUs = item.beforeFingerprint === "absent" && next.trim() === "";
   const expected = fingerprintOf(bytes);
   if (createdByUs) removeAtomically(item.path, expected);
   else writeAtomically(item.path, Buffer.from(next, "utf8"), item.mode, expected);
   const after = readCurrent(item.path);
-  return after === null || !after.toString("utf8").includes(TOML_BLOCK_START) ? "restored" : "unsafe";
+  return after === null || codexOwnedValuesOf(codexWorkIntelligenceServer(after.toString("utf8"))) === undefined
+    ? "restored"
+    : "unsafe";
 }
 
 function undoFile(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "file" }>): EntryUndoOutcome {
@@ -166,7 +167,7 @@ export function undoOwnedEntries(
     const first = owned.entries[0];
     if (!first) return "unsafe";
     if (first.kind === "file") return owned.entries.length === 1 ? undoFile(item, first) : "unsafe";
-    if (first.kind === "toml-block") return owned.entries.length === 1 ? undoToml(item, first) : "unsafe";
+    if (first.kind === "toml-keys") return owned.entries.length === 1 ? undoToml(item, first) : "unsafe";
     return undoJson(item, owned.entries, owned.options);
   } catch {
     return "unsafe";

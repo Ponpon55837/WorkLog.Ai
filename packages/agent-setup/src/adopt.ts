@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
-import { parse as parseToml } from "smol-toml";
 import {
   commandForLauncherHook,
   commandWords,
@@ -17,14 +16,23 @@ import {
   LAUNCHER_MCP_ARGUMENT,
   MCP_LAUNCHER_RELATIVE_PATH,
   MCP_SERVER_RELATIVE_PATH,
-  TOML_BLOCK_END,
-  TOML_BLOCK_START,
 } from "./constants.js";
 import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
 import { equalValue, stableJson } from "./json-config.js";
 import { entryIndex, manifestPath, parseManifest, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
-import { codexToolApprovalLeftover, parseTomlKeyPath } from "./toml.js";
+import {
+  applyTomlEdits,
+  codexOwnedValuesOf,
+  codexServer,
+  parseTomlDocument,
+  samePath,
+  scanTomlStatements,
+  startsWithPath,
+  withMarkerRemoval,
+  type TomlEdit,
+  type TomlStatement,
+} from "./toml.js";
 import type { AgentInspectOptions, RegistrationKind } from "./inspect.js";
 import type {
   AgentSetupAdoptedRegistration,
@@ -111,31 +119,11 @@ interface HookHit {
   hook: Record<string, unknown>;
 }
 
-interface TomlStatement {
-  kind: "header" | "pair";
-  start: number;
-  eolEnd: number;
-  path?: string[];
-  array?: boolean;
-  keyPath?: string[];
-  valueStart?: number;
-  valueEnd?: number;
-}
-
-interface TomlEdit {
-  start: number;
-  end: number;
-  text: string;
-}
-
 interface TomlServerLayout {
   header: TomlStatement;
   body: TomlStatement[];
   envPairs: TomlStatement[];
   envHeader?: TomlStatement;
-  otherHeaderStarts: number[];
-  subHeaderStarts: number[];
-  blockEnd: number;
 }
 
 interface TomlHit {
@@ -481,155 +469,11 @@ function scanHooks(
   return hits;
 }
 
-function skipBlanks(text: string, position: number): number {
-  let index = position;
-  while (text[index] === " " || text[index] === "\t") index += 1;
-  return index;
-}
-
-function afterLine(text: string, position: number): number {
-  const newline = text.indexOf("\n", position);
-  return newline < 0 ? text.length : newline + 1;
-}
-
-function scanTomlValue(text: string, start: number): number {
-  const first = text[start];
-  if (first === '"' || first === "'") {
-    const triple = text.startsWith(first.repeat(3), start);
-    if (!triple) {
-      let index = start + 1;
-      while (index < text.length) {
-        const char = text[index];
-        if (char === "\n") return -1;
-        if (first === '"' && char === "\\") index += 2;
-        else if (char === first) return index + 1;
-        else index += 1;
-      }
-      return -1;
-    }
-    let index = start + 3;
-    while (index < text.length) {
-      if (first === '"' && text[index] === "\\") index += 2;
-      else if (text.startsWith(first.repeat(3), index)) {
-        index += 3;
-        while (text[index] === first) index += 1;
-        return index;
-      } else index += 1;
-    }
-    return -1;
-  }
-  if (first === "[" || first === "{") {
-    let depth = 0;
-    let index = start;
-    while (index < text.length) {
-      const char = text[index];
-      if (char === '"' || char === "'") {
-        const end = scanTomlValue(text, index);
-        if (end < 0) return -1;
-        index = end;
-        continue;
-      }
-      if (char === "#") {
-        index = afterLine(text, index);
-        continue;
-      }
-      if (char === "[" || char === "{") depth += 1;
-      if (char === "]" || char === "}") {
-        depth -= 1;
-        if (depth === 0) return index + 1;
-      }
-      index += 1;
-    }
-    return -1;
-  }
-  let index = start;
-  while (index < text.length && text[index] !== "\n" && text[index] !== "#") index += 1;
-  while (index > start && /\s/.test(text[index - 1] ?? "")) index -= 1;
-  return index > start ? index : -1;
-}
-
-function findHeaderClose(text: string, open: number, array: boolean): number {
-  let index = open;
-  while (index < text.length) {
-    const char = text[index];
-    if (char === "\n") return -1;
-    if (char === '"' || char === "'") {
-      const end = scanTomlValue(text, index);
-      if (end < 0) return -1;
-      index = end;
-      continue;
-    }
-    if (char === "]" && (!array || text[index + 1] === "]")) return index;
-    index += 1;
-  }
-  return -1;
-}
-
-function scanTomlStatements(text: string): TomlStatement[] | undefined {
-  const statements: TomlStatement[] = [];
-  let position = 0;
-  while (position < text.length) {
-    const lineStart = position;
-    position = skipBlanks(text, position);
-    const char = text[position];
-    if (char === undefined) break;
-    if (char === "\r" || char === "\n" || char === "#") {
-      position = afterLine(text, position);
-      continue;
-    }
-    if (char === "[") {
-      const array = text[position + 1] === "[";
-      const open = position + (array ? 2 : 1);
-      const close = findHeaderClose(text, open, array);
-      const path = close < 0 ? undefined : parseTomlKeyPath(text.slice(open, close));
-      if (close < 0 || !path) return undefined;
-      const contentEnd = close + (array ? 2 : 1);
-      const lineEnd = afterLine(text, contentEnd);
-      const rest = text.slice(contentEnd, lineEnd).trim();
-      if (rest !== "" && !rest.startsWith("#")) return undefined;
-      statements.push({ kind: "header", start: lineStart, eolEnd: lineEnd, path, array });
-      position = lineEnd;
-      continue;
-    }
-    let index = position;
-    while (index < text.length && text[index] !== "=") {
-      const current = text[index];
-      if (current === "\n") return undefined;
-      if (current === '"' || current === "'") {
-        const end = scanTomlValue(text, index);
-        if (end < 0) return undefined;
-        index = end;
-      } else index += 1;
-    }
-    const keyPath = index < text.length ? parseTomlKeyPath(text.slice(position, index)) : undefined;
-    if (!keyPath) return undefined;
-    const valueStart = skipBlanks(text, index + 1);
-    const valueEnd = scanTomlValue(text, valueStart);
-    if (valueEnd < 0) return undefined;
-    const lineEnd = afterLine(text, valueEnd);
-    const rest = text.slice(valueEnd, lineEnd).trim();
-    if (rest !== "" && !rest.startsWith("#")) return undefined;
-    statements.push({ kind: "pair", start: lineStart, eolEnd: lineEnd, keyPath, valueStart, valueEnd });
-    position = lineEnd;
-  }
-  return statements;
-}
-
-function startsWithPath(path: readonly string[], prefix: readonly string[]): boolean {
-  return prefix.every((key, index) => path[index] === key);
-}
-
-function samePath(path: readonly string[], other: readonly string[]): boolean {
-  return path.length === other.length && startsWithPath(path, other);
-}
-
 function layoutTomlServer(statements: readonly TomlStatement[]): TomlServerLayout | undefined {
   let header: TomlStatement | undefined;
   let envHeader: TomlStatement | undefined;
   const body: TomlStatement[] = [];
   const envPairs: TomlStatement[] = [];
-  const otherHeaderStarts: number[] = [];
-  const subHeaderStarts: number[] = [];
   let current: string[] = [];
   for (const statement of statements) {
     if (statement.kind === "header") {
@@ -642,9 +486,7 @@ function layoutTomlServer(statements: readonly TomlStatement[]): TomlServerLayou
       } else if (samePath(path, [...MAIN_TABLE, "env"])) {
         if (envHeader) return undefined;
         envHeader = statement;
-        subHeaderStarts.push(statement.start);
-      } else if (startsWithPath(path, MAIN_TABLE)) subHeaderStarts.push(statement.start);
-      else otherHeaderStarts.push(statement.start);
+      }
       continue;
     }
     const full = [...current, ...(statement.keyPath ?? [])];
@@ -653,20 +495,7 @@ function layoutTomlServer(statements: readonly TomlStatement[]): TomlServerLayou
     else if (samePath(current, [...MAIN_TABLE, "env"])) envPairs.push(statement);
     else if (!startsWithPath(current, MAIN_TABLE)) return undefined;
   }
-  if (!header) return undefined;
-  // The block must cover the sub-tables that directly follow the main table, or uninstall would orphan them.
-  let blockEnd = header.eolEnd;
-  let after = false;
-  for (const statement of statements) {
-    if (statement === header) {
-      after = true;
-      continue;
-    }
-    if (!after) continue;
-    if (statement.kind === "header" && !startsWithPath(statement.path ?? [], MAIN_TABLE)) break;
-    blockEnd = statement.eolEnd;
-  }
-  return { header, body, envPairs, envHeader, otherHeaderStarts, subHeaderStarts, blockEnd };
+  return header ? { header, body, envPairs, envHeader } : undefined;
 }
 
 function pairValue(text: string, statement: TomlStatement): string {
@@ -728,10 +557,6 @@ function databaseRemoval(text: string, layout: TomlServerLayout): TomlEdit | und
   return { start, end: start + match[0].length, text: "" };
 }
 
-function sectionEnd(layout: TomlServerLayout): number {
-  return layout.blockEnd;
-}
-
 function databaseInsertion(text: string, layout: TomlServerLayout, database: string): TomlEdit | undefined {
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const line = (key: string) => `${key} = ${JSON.stringify(database)}`;
@@ -762,15 +587,9 @@ function databaseInsertion(text: string, layout: TomlServerLayout, database: str
 }
 
 function scanCodexToml(text: string, context: ScanContext, location: string): TomlHit | undefined {
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw" }) as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
-  const servers = parsed.mcp_servers;
-  const server = JSON_OBJECT(servers) ? servers[SERVER_NAME] : undefined;
-  if (server === undefined || codexToolApprovalLeftover(text)) return undefined;
+  const parsed = parseTomlDocument(text);
+  const server = parsed ? codexServer(parsed) : undefined;
+  if (!parsed || server === undefined) return undefined;
   const analysis = analyseMcpServer(server, context.platform);
   if (!analysis) return undefined;
 
@@ -797,16 +616,11 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
         reason = `${DATABASE_ENV} 不是可安全改寫的單純寫法`;
       } else if (analysis.missingDatabase && !databaseInsertion(text, layout, analysis.effectiveDatabase ?? "")) {
         reason = `env 不是可安全補上 ${DATABASE_ENV} 的單純寫法`;
-      } else if (layout.subHeaderStarts.some((start) => start >= layout.blockEnd)) {
-        reason = "MCP 註冊的子表格與主表格不相連";
-      } else {
-        const markers = markerRange(text);
-        if (markers === "invalid") reason = "安裝區塊標記不完整";
-        else if (markers && !blockHoldsOnlyServer(markers, layout)) reason = "安裝區塊內含 MCP 註冊以外的內容";
       }
     }
   }
-  const expected = ownedTomlBlock(context.components);
+  const record = context.components[entryIndex(context.components as ManagedEntry[], "codexMcp")];
+  const owned = record?.kind === "toml-keys" && equalValue(codexOwnedValuesOf(server), record.expected);
   return {
     analysis,
     layout,
@@ -819,34 +633,12 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
       location,
       ...(analysis.root ? { repositoryRoot: analysis.root } : {}),
       rootExists: analysis.root ? existsSync(analysis.root) : false,
-      owned: expected !== undefined && text.includes(expected),
+      owned,
       recognised: analysis.recognised && reason === undefined,
       ...(reason ? { reason } : {}),
       ...(analysis.effectiveDatabase ? { effectiveDatabase: analysis.effectiveDatabase } : {}),
     },
   };
-}
-
-function ownedTomlBlock(components: readonly ManagedEntry[]): string | undefined {
-  const entry = components[entryIndex(components as ManagedEntry[], "codexMcp")];
-  return entry?.kind === "toml-block" ? entry.expected : undefined;
-}
-
-function markerRange(text: string): { start: number; end: number } | undefined | "invalid" {
-  const starts = text.split(TOML_BLOCK_START).length - 1;
-  const ends = text.split(TOML_BLOCK_END).length - 1;
-  if (starts === 0 && ends === 0) return undefined;
-  const start = text.indexOf(TOML_BLOCK_START);
-  const end = text.indexOf(TOML_BLOCK_END);
-  return starts === 1 && ends === 1 && start < end ? { start, end } : "invalid";
-}
-
-function blockHoldsOnlyServer(markers: { start: number; end: number }, layout: TomlServerLayout): boolean {
-  const insideStart = layout.header.start >= markers.start && sectionEnd(layout) <= markers.end;
-  const inside = (start: number) => start >= markers.start && start <= markers.end;
-  return (
-    insideStart && layout.otherHeaderStarts.every((start) => !inside(start)) && layout.subHeaderStarts.every(inside)
-  );
 }
 
 function readJsonObject(path: string): Record<string, unknown> | undefined {
@@ -1117,7 +909,7 @@ export function adoptHooks(
   return changed;
 }
 
-// Only `command`, `args` and a relative WORK_INTELLIGENCE_DB change; every other byte stays, line endings included.
+// Only `command`, `args` and a relative WORK_INTELLIGENCE_DB change, and retired setup marker lines go; every other byte stays.
 export function adoptCodexToml(text: string, context: AdoptContext, location: string): string | undefined {
   const hit = scanCodexToml(text, context, location);
   if (!hit || !shouldAdopt(hit.info, context) || !hit.layout) return undefined;
@@ -1125,7 +917,6 @@ export function adoptCodexToml(text: string, context: AdoptContext, location: st
   const command = findBodyPair(layout, "command");
   const args = findBodyPair(layout, "args");
   if (!command || !args || command.valueStart === undefined || args.valueStart === undefined) return undefined;
-  const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const edits: TomlEdit[] = [
     { start: command.valueStart, end: command.valueEnd!, text: JSON.stringify(context.shimPath) },
     { start: args.valueStart, end: args.valueEnd!, text: `[${JSON.stringify(LAUNCHER_MCP_ARGUMENT)}]` },
@@ -1150,25 +941,12 @@ export function adoptCodexToml(text: string, context: AdoptContext, location: st
     if (!token) return undefined;
     edits.push({ ...token, text: JSON.stringify(analysis.effectiveDatabase) });
   }
-  if (!markerRange(text)) {
-    const end = sectionEnd(layout);
-    edits.push({ start: layout.header.start, end: layout.header.start, text: TOML_BLOCK_START + newline });
-    edits.push({
-      start: end,
-      end,
-      text: (text.slice(0, end).endsWith("\n") ? "" : newline) + TOML_BLOCK_END + newline,
-    });
-  }
   if (analysis.missingDatabase && !follows) {
-    // Pushed after the end marker, which sorts first at the same offset, so the new line lands inside the block.
     const insertion = databaseInsertion(text, layout, analysis.effectiveDatabase ?? "");
     if (!insertion) return undefined;
     edits.push(insertion);
   }
-  let next = text;
-  for (const edit of [...edits].sort((left, right) => right.start - left.start || right.end - left.end)) {
-    next = next.slice(0, edit.start) + edit.text + next.slice(edit.end);
-  }
+  const next = applyTomlEdits(text, withMarkerRemoval(text, edits));
 
   const expected = structuredClone(hit.parsed);
   const expectedServer = JSON_OBJECT(expected.mcp_servers) ? expected.mcp_servers[SERVER_NAME] : undefined;
@@ -1189,24 +967,18 @@ export function adoptCodexToml(text: string, context: AdoptContext, location: st
       [DATABASE_ENV]: analysis.effectiveDatabase,
     };
   }
-  try {
-    const reparsed = parseToml(next, { maxDepth: 128, unsafeKeyBehaviour: "throw" });
-    if (stableJson(reparsed) !== stableJson(expected)) throw new Error("mismatch");
-  } catch {
+  const reparsed = parseTomlDocument(next);
+  if (!reparsed || stableJson(reparsed) !== stableJson(expected)) {
     conflictOnce(
       context.plan,
       `${context.labelOf("codexMcp")}（${displayPath(location, context.homeDirectory)}）：改寫後的內容與預期不符；保留且拒絕修改。`,
     );
     return undefined;
   }
-  const blockStart = next.indexOf(TOML_BLOCK_START);
-  let blockEnd = next.indexOf(TOML_BLOCK_END, blockStart) + TOML_BLOCK_END.length;
-  if (next.startsWith("\r\n", blockEnd)) blockEnd += 2;
-  else if (next[blockEnd] === "\n") blockEnd += 1;
   setEntry(context.components, {
     id: "codexMcp",
-    kind: "toml-block",
-    expected: next.slice(blockStart, blockEnd),
+    kind: "toml-keys",
+    expected: { command: context.shimPath, args: [LAUNCHER_MCP_ARGUMENT] },
     adopted: true,
   });
   recordAdoption(context, info, analysis.root!);

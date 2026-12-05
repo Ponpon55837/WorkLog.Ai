@@ -83,11 +83,17 @@ export interface AgentSetupPlan {
   adopted?: AgentSetupAdoptedRegistration[];
 }
 
+/** What setup last wrote to `mcp_servers.work-intelligence` in Codex's config.toml; no other key there is setup's. */
+export interface CodexOwnedValues {
+  command: string;
+  args: string[];
+}
+
 export type HookComponentId = Extract<AgentSetupComponentId, `${string}Hook`>;
 
 export type ManagedEntry = (
   | { id: "codexSkill" | "codexLegacySkill" | "claudeSkill"; kind: "file"; expected: string }
-  | { id: "codexMcp"; kind: "toml-block"; expected: string }
+  | { id: "codexMcp"; kind: "toml-keys"; expected: CodexOwnedValues }
   | { id: "claudeMcp"; kind: "json-property"; expected: unknown }
   | {
       id: HookComponentId;

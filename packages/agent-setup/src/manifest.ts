@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { JSON_OBJECT } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";
-import type { AgentSetupComponentId, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
+import { codexOwnedValuesOf, codexServer, parseTomlDocument } from "./toml.js";
+import type { AgentSetupComponentId, CodexOwnedValues, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
 
 const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookComponentId>([
   "claudeStopHook",
@@ -14,6 +15,12 @@ const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookCompo
   "codexPreToolUseHook",
   "codexSessionStartHook",
 ]);
+
+/** Records written before 1.7.30 held the whole marked block; only its `command` and `args` are setup's. */
+function ownedValuesFromBlock(block: string): CodexOwnedValues | undefined {
+  const config = parseTomlDocument(block);
+  return config ? codexOwnedValuesOf(codexServer(config)) : undefined;
+}
 
 export function manifestPath(homeDirectory: string): string {
   return join(homeDirectory, MANIFEST_FILENAME);
@@ -57,6 +64,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
         ((id === "codexSkill" || id === "codexLegacySkill" || id === "claudeSkill") &&
           item.kind === "file" &&
           typeof item.expected === "string") ||
+        (id === "codexMcp" && item.kind === "toml-keys" && codexOwnedValuesOf(item.expected) !== undefined) ||
         (id === "codexMcp" && item.kind === "toml-block" && typeof item.expected === "string") ||
         (id === "claudeMcp" && item.kind === "json-property" && "expected" in item) ||
         (HOOK_COMPONENT_IDS.has(id) && item.kind === "json-array-item" && "expected" in item);
@@ -65,6 +73,17 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
           manifest: { version: 2, components: [] },
           conflict: "Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。",
         };
+      }
+      if (id === "codexMcp") {
+        // An old block that no longer parses counts as no record, so the rules for a hand-written entry apply.
+        const expected =
+          item.kind === "toml-block"
+            ? ownedValuesFromBlock(item.expected as string)
+            : codexOwnedValuesOf(item.expected);
+        if (expected) {
+          components.push({ id, kind: "toml-keys", expected, ...(item.adopted === true ? { adopted: true } : {}) });
+        }
+        continue;
       }
       components.push({ ...item, id } as ManagedEntry);
     }
