@@ -503,6 +503,7 @@
     "knowledgeChangeHistoryList": "Knowledge change history list",
     "knowledgeCreatedAndLinkedTo": "Knowledge created and linked to its source Session.",
     "knowledgeGone": "This Knowledge no longer exists.",
+    "knowledgeIsArchived": "This Knowledge is archived, so the active list does not show it. To use it again, choose Restore in the Archived list.",
     "knowledgeOnlyAcceptsConfirmedContent": "Knowledge only accepts confirmed content the Agent explicitly submits; it never reads source on its own or replaces evidence with guesses.",
     "knowledgePageList": "Knowledge page list",
     "knowledgePages": "{length} Knowledge page|{length} Knowledge pages",

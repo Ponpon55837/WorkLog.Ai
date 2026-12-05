@@ -246,6 +246,7 @@ async function openSelectedKnowledge(): Promise<void> {
   if (!id || !projectsStore.projectsLoaded) return;
   const project = projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
   if (!project) {
+    knowledgeProjectId.value = "";
     rejectSelectedKnowledge(t("knowledge.knowledgeProjectNotFound"));
     return;
   }

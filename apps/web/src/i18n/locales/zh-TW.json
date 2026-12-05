@@ -503,6 +503,7 @@
     "knowledgeChangeHistoryList": "Knowledge 變更紀錄清單",
     "knowledgeCreatedAndLinkedTo": "已建立 Knowledge 並連結來源 Session。",
     "knowledgeGone": "這筆 Knowledge 已不存在。",
+    "knowledgeIsArchived": "這筆 Knowledge 已封存，使用中的清單不會列出它。要再使用，請在「已封存」清單中選「恢復使用」。",
     "knowledgeOnlyAcceptsConfirmedContent": "Knowledge 只接受 Agent 明確提交、已確認的內容，不會自行讀取 source 或用猜測取代證據。",
     "knowledgePageList": "知識頁清單",
     "knowledgePages": "{length} 個知識頁",

@@ -1,5 +1,6 @@
 import type { RouteLocationRaw } from "vue-router";
 import type { AttentionItem, AttentionKind } from "@work-intelligence/core";
+import { knowledgeRoute } from "./knowledge-route";
 import type { MessageKey } from "../i18n";
 
 export type GroupedAttentionKind = "decision" | "knowledge" | "knowledge_page";
@@ -59,7 +60,7 @@ export function attentionRoute(item: AttentionItem): RouteLocationRaw {
     case "decision":
       return { name: "knowledge", params: { tab: "decisions" }, query: { ...project, decision: target.sourceId } };
     case "knowledge":
-      return { name: "knowledge", params: { tab: "list" }, query: { ...project, knowledge: target.sourceId } };
+      return knowledgeRoute(target.projectId, target.sourceId);
     case "knowledge_page":
       return { name: "knowledge", params: { tab: "pages" }, query: { ...project, knowledgePage: target.sourceId } };
     case "outstanding":

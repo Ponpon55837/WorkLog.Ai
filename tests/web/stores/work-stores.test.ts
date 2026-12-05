@@ -338,6 +338,35 @@ describe("the previous and next list of an open Session", () => {
     await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
     expect(store.position).toEqual({ index: 1, total: 2 });
   });
+
+  it("drops a Session deleted since the list was opened and moves on to the one after it", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "bad", "session-2"] });
+    store.openAdjacentSession(1);
+    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    expect(store.position).toEqual({ index: 1, total: 2 });
+    expect(toastMocks.showToast).not.toHaveBeenCalled();
+  });
+
+  it("keeps the shown Session selected until the next one has loaded, and a close cancels a load in flight", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    const loading = store.openSessionDetail("session-2");
+    expect(store.selectedDetail?.session.id).toBe("session-1");
+    expect(store.position).toEqual({ index: 0, total: 2 });
+    store.closeSessionDetail();
+    await loading;
+    expect(store.selectedDetail).toBeNull();
+  });
+
+  it("stays on the shown Session when the only Session after it was deleted", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "bad"] });
+    store.openAdjacentSession(1);
+    await vi.waitFor(() => expect(store.position).toEqual({ index: 0, total: 1 }));
+    expect(store.selectedDetail?.session.id).toBe("session-1");
+    expect(toastMocks.showToast).not.toHaveBeenCalled();
+  });
 });
 
 describe("a Session's links pages", () => {

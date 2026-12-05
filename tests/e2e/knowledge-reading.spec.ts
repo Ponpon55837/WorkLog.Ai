@@ -376,5 +376,6 @@ test("a link to one Knowledge whose project is no longer tracked says so and ope
   await page.goto(`/knowledge/list?project=${id}&knowledge=${knowledge.id}`);
   await expect(page.getByText(tt("knowledge.knowledgeProjectNotFound"))).toBeVisible();
   await expect(page).not.toHaveURL(/knowledge=/);
+  await expect(page).not.toHaveURL(/project=/);
   await expect(page.getByRole("dialog").filter({ hasText: "Body of the paused rule." })).toHaveCount(0);
 });

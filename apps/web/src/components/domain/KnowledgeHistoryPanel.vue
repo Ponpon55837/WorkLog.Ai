@@ -65,6 +65,9 @@ function openFeedbackSession(sessionId: string): void {
       </UiSidePanelHeader>
     </template>
 
+    <UiFlash v-if="knowledgeHistoryItem?.status === 'archived'" class="history__archived">{{
+      t("knowledge.knowledgeIsArchived")
+    }}</UiFlash>
     <UiDisclosure
       v-if="!knowledgeHistoryLoading && knowledgeFeedback.length > 0"
       class="history__feedback"
@@ -174,6 +177,7 @@ function openFeedbackSession(sessionId: string): void {
   font-size: var(--text-sm);
 }
 
+.history__archived,
 .history__feedback {
   margin-bottom: var(--space-3);
 }

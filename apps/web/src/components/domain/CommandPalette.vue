@@ -11,6 +11,7 @@ import { useDesktopLanguageStore } from "../../stores/desktop-language";
 import { usePreferencesStore } from "../../stores/preferences";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatRelative } from "../../utils/format";
+import { knowledgeRoute } from "../../utils/knowledge-route";
 import { LOCALE_OPTIONS, t } from "../../i18n";
 
 type PaletteItem = { id: string; group: string; label: string; hint?: string; icon: IconComponent; run: () => void };
@@ -86,12 +87,7 @@ const items = computed<PaletteItem[]>(() => {
     label: item.title,
     hint: item.projectName,
     icon: BookOpen,
-    run: () =>
-      void router.push({
-        name: "knowledge",
-        params: { tab: "list" },
-        query: { project: item.projectId, knowledge: item.id },
-      }),
+    run: () => void router.push(knowledgeRoute(item.projectId, item.id)),
   }));
   return [...pages, ...preferences, ...sessionItems, ...knowledgeItems];
 });
