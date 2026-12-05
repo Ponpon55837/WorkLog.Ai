@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll } from "vitest";
 
 export const FORBIDDEN_PORT = 3210;
@@ -23,7 +22,8 @@ export interface IsolatedEnvironment {
 // From the passwd entry, which HOME/USERPROFILE do not influence.
 const REAL_HOME = os.userInfo().homedir;
 const REAL_APPDATA = process.env.APPDATA;
-const CHECKOUT_DATA = fileURLToPath(new URL("../../data", import.meta.url));
+// import.meta.dirname, not a URL from import.meta.url, which the web suite's browser-like environment rewrites.
+const CHECKOUT_DATA = join(import.meta.dirname, "..", "..", "data");
 
 const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
 const home = join(root, "home");
