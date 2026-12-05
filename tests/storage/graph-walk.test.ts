@@ -430,10 +430,12 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
     const owner = f.project("tail-plans");
     const ids = [0, 1, 2].map((index) => f.finalize(owner, `t-${index}`, { completedAt: at(1, index), files: [] }));
     for (const [index, id] of ids.entries()) {
-      for (const sessionId of [id, undefined]) {
+      // Four under the newest voided Session: a page of three nodes ends inside it, so a page resumes there.
+      const cited = index === 2 ? [id, id, id, id, undefined] : [id, undefined];
+      for (const [item, sessionId] of cited.entries()) {
         const result = f.store.recordKnowledge({
           projectRoot: owner.root,
-          idempotencyKey: `k-${index}-${sessionId ?? "none"}`,
+          idempotencyKey: `k-${index}-${item}-${sessionId ?? "none"}`,
           kind: "gotcha",
           title: `K ${index}`,
           body: "Tail.",
@@ -453,7 +455,12 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
       const plans = calls.map((call) => explain(f.db, call)).join("\n");
       expect(plans, state).toMatch(/idx_knowledge_project_unattached/);
       expect(plans, state).toMatch(/idx_sessions_project_voided_walk/);
-      expect(plans, state).not.toMatch(/USE TEMP B-TREE|SCAN (sessions|knowledge)\b(?! USING)/);
+      // The read that resumes inside a voided Session ran, by its unique stamp.
+      const resumed = calls.filter((call) => /s\.walk_seq = \? AND s\.voided_at IS NOT NULL/.test(call.sql));
+      expect(resumed.length, state).toBeGreaterThan(0);
+      for (const call of resumed) expect(explain(f.db, call), state).toMatch(/ux_sessions_walk_seq/);
+      // EXPLAIN names a table by its alias in these reads.
+      expect(plans, state).not.toMatch(/USE TEMP B-TREE|SCAN (sessions|knowledge|s|k)\b(?! USING)/);
     });
   });
 });
@@ -590,7 +597,7 @@ describe("migration 59", () => {
 });
 
 describe("Knowledge under its Session", () => {
-  it("is refused when the Session belongs to another project, so the walk never meets one", () => {
+  it("is refused when the Session belongs to another project", () => {
     const f = fixture();
     const alpha = f.project("alpha");
     const beta = f.project("beta");
@@ -607,13 +614,125 @@ describe("Knowledge under its Session", () => {
     expect(f.db.prepare("SELECT COUNT(*) AS count FROM knowledge WHERE session_id = ?").get(alphaSession)).toEqual({
       count: 0,
     });
-    // Every write and import path keeps the two projects equal; the database holds no row that breaks it.
-    expect(
-      f.db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM knowledge k JOIN sessions s ON s.id = k.session_id WHERE s.project_id <> k.project_id",
-        )
-        .get(),
-    ).toEqual({ count: 0 });
+  });
+});
+
+describe("Knowledge that cites another project's Session (M1 of the graph red team, round 2)", () => {
+  /**
+   * Project B's Knowledge citing project A's Session, as an import of 1.4-1.6 could leave it (those imports did not check
+   * the Session's project, and `knowledge.session_id` is a single-column key), beside each project's own Knowledge.
+   */
+  function crossWorld() {
+    const f = fixture();
+    const alpha = f.project("alpha");
+    const beta = f.project("beta");
+    const record = (owner: { root: string }, key: string, sessionId?: string) => {
+      const result = f.store.recordKnowledge({
+        projectRoot: owner.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: "Cross.",
+        ...(sessionId ? { sessionId } : {}),
+      });
+      if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      return result.knowledge.id;
+    };
+    const alphaSessions = [0, 1, 2].map((index) =>
+      f.finalize(alpha, `a-${index}`, { completedAt: at(1, index), files: [] }),
+    );
+    const betaSessions = [0, 1].map((index) =>
+      f.finalize(beta, `b-${index}`, { completedAt: at(2, index), files: [] }),
+    );
+    const shared = alphaSessions[1]!;
+    record(alpha, "alpha-own", shared);
+    record(alpha, "alpha-unattached");
+    record(beta, "beta-own", betaSessions[0]);
+    record(beta, "beta-unattached");
+    // Four of B's items moved onto A's Session, so a page of three nodes ends among them.
+    const crossing = [0, 1, 2, 3].map((index) => record(beta, `beta-on-alpha-${index}`));
+    const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
+    for (const id of crossing) move.run(shared, id);
+    return { f, alpha, beta, shared, crossing };
+  }
+
+  function knowledgeCount(pages: readonly GraphResult[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const page of pages)
+      for (const node of page.nodes) if (node.kind === "knowledge") counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
+    return counts;
+  }
+
+  /** Every active Knowledge item of a tracked project in the scope, by the item's own project. */
+  function expected(db: DatabaseSync, projectId?: string): string[] {
+    const rows = db
+      .prepare(
+        `SELECT k.id FROM knowledge k JOIN projects p ON p.id = k.project_id
+         WHERE k.status = 'active' AND p.status = 'tracked' AND (?1 IS NULL OR p.id = ?1) ORDER BY k.id`,
+      )
+      .all(projectId ?? null) as Array<{ id: string }>;
+    return rows.map((row) => `knowledge:${row.id}`);
+  }
+
+  it("lists each item once in its own project's scope, never stalls, and counts what it lists", () => {
+    const { f, alpha, beta, shared, crossing } = crossWorld();
+    for (const voided of [false, true]) {
+      f.store.setSessionVoid({ sessionId: shared, voided, reason: "synthetic" });
+      const scopes: Array<[string, Record<string, unknown>, string | undefined, () => void]> = [
+        ["A", { projectId: alpha.id }, alpha.id, () => {}],
+        ["B", { projectId: beta.id }, beta.id, () => {}],
+        ["all", {}, undefined, () => {}],
+        ["all, B paused", {}, undefined, () => f.store.updateProject(beta.id, { status: "paused" })],
+        [
+          "all, A paused",
+          {},
+          undefined,
+          () => {
+            f.store.updateProject(beta.id, { status: "tracked" });
+            f.store.updateProject(alpha.id, { status: "paused" });
+          },
+        ],
+      ];
+      for (const [name, options, projectId, enter] of scopes) {
+        enter();
+        for (const pageSize of [3, 4, 180]) {
+          const label = `${voided ? "voided" : "live"} Session, scope ${name}, pageSize ${pageSize}`;
+          const pages = pagesOf(f.store, { ...options, pageSize, maxEdges: 2 });
+          const counts = knowledgeCount(pages);
+          expect(
+            [...counts.values()].every((count) => count === 1),
+            label,
+          ).toBe(true);
+          expect([...counts.keys()].sort(), label).toEqual(expected(f.db, projectId));
+          expect(pages[0]!.totalNodesByKind?.knowledge, label).toBe(counts.size);
+        }
+      }
+      f.store.updateProject(alpha.id, { status: "tracked" });
+      // In B's scope the items hang from B's project node; with both projects tracked, under A's live Session.
+      const edgesOf = (options: Record<string, unknown>) =>
+        new Set(pagesOf(f.store, options).flatMap((page) => page.edges.map((edge) => edge.id)));
+      const inBeta = edgesOf({ projectId: beta.id });
+      const inAll = edgesOf({});
+      for (const id of crossing) {
+        expect(inBeta.has(`has-knowledge:project:${beta.id}:${id}`)).toBe(true);
+        expect(
+          inAll.has(voided ? `has-knowledge:project:${beta.id}:${id}` : `has-knowledge:session:${shared}:${id}`),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("reads the scope's attached Knowledge for them only on pages of the project phase", () => {
+    const { f, beta } = crossWorld();
+    const options = { projectId: beta.id, pageSize: 3, maxEdges: 2 };
+    const pages = pagesOf(f.store, options);
+    const later = capture(f.db, /knowledge/, () => {
+      for (const page of pages.slice(0, -1)) {
+        // Pages that resume after the project phase do not repeat the read.
+        const cursor = page.nextCursor!;
+        if (page.pageInfo.phase !== "projects") f.store.getGraph({ ...options, cursor });
+      }
+    });
+    expect(later.some((call) => /NOT EXISTS/.test(call.sql))).toBe(false);
   });
 });

@@ -1220,7 +1220,7 @@
       ]
     },
     "getGraph": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -1240,11 +1240,18 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     },
     "getGraph (with derived)": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -1264,6 +1271,13 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     },
@@ -2922,7 +2936,7 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -2942,11 +2956,18 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -2966,6 +2987,13 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     },
@@ -3420,7 +3448,7 @@
       "appliesToUnits": 0
     },
     "getGraph (default first page)": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -3433,11 +3461,18 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open reads the seven named read indexes migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     },
     "getGraph (default first page) [analyzed]": {
-      "executions": 37,
+      "executions": 38,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3450,6 +3485,13 @@
           "to": 37,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5147 -> 110); renamed from getGraph (default 180 nodes) [analyzed]"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
         }
       ]
     }

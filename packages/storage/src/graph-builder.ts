@@ -62,7 +62,9 @@ interface PageSession {
 }
 
 /**
- * A place in the walk. `phase` 0 lists projects (`projectOffset` is the next project's place in the scope's list), 1
+ * A place in the walk. `phase` 0 lists projects (`projectOffset` is the next project's place in the scope's list), then,
+ * with `projectOffset` past the list, the scope's Knowledge whose Session lies outside the scope by `(at, seq)` =
+ * `(updated_at, walk_seq)` descending, 1
  * walks Sessions newest first by `(at, seq)` = `(completed_at, walk_seq)`, 2 walks Knowledge without a Session newest
  * first by `(at, seq)` = `(updated_at, walk_seq)`, 3 walks voided Sessions by `seq` = `walk_seq` descending for the
  * Knowledge still active under them. Inside a Session, `stage` names the part the next page resumes in and `(subAt,
@@ -196,10 +198,28 @@ const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.proj
   WHERE e.session_id = a.value AND e.voided_at IS NULL AND (e.captured_at, e.walk_seq) > (?2, ?3)
   ORDER BY a.rowid`;
 /*
- * Knowledge without a live Session has one of two causes: it cites no Session, or its Session is voided (a Session is
- * never deleted while Knowledge cites it, and both belong to the same project: the write and import paths refuse
- * anything else). Each cause is one exact index range, so every row read is a row the page lists.
+ * A Knowledge item belongs to the scope when its own project does; every phase decides by that alone. It is listed
+ * once: under its Session when that is a live Session of the scope (the Session phase), else under its project node.
+ * The project node lists it when it cites no Session or a voided Session of the scope (the tail, each one exact index
+ * range, so every row read is a row the page lists), or a Session outside the scope (the project phase, below). A
+ * Session is never deleted while Knowledge cites it (its `session_id` becomes NULL).
  */
+/**
+ * The scope's active Knowledge whose Session lies outside the scope, after `(updated_at, walk_seq)`, newest first.
+ * Writes and imports since 1.7 keep a Knowledge item and its Session in one project, but imports of 1.4-1.6 did not
+ * check it and `knowledge.session_id` is a single-column key, so in one project's scope such an item is reached by no
+ * Session. Deciding it needs each attached item's Session, so this read examines the scope's attached Knowledge once
+ * per walk, on the first page, as the totals there count it (P2-6d). Parameters: scope project IDs (JSON), at, seq,
+ * limit.
+ */
+const FOREIGN_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
+    k.updated_at, k.walk_seq
+  FROM knowledge k
+  WHERE k.project_id IN (SELECT value FROM json_each(?1)) AND k.status = 'active' AND k.session_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sessions s
+      WHERE s.id = k.session_id AND s.project_id IN (SELECT value FROM json_each(?1)))
+    AND (k.updated_at, k.walk_seq) < (?2, ?3)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?4`;
 /** One project's active Knowledge that cites no Session, after `(updated_at, walk_seq)`, newest first. */
 const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
@@ -565,15 +585,49 @@ export class GraphBuilder {
       return true;
     };
 
+    /** Adds `row` under its project node; false when the page has no room for it (the page then ends). */
+    const addUnderProject = (row: Omit<KnowledgeRow, "anchor">): boolean => {
+      addProjectContext(row.project_id);
+      if (!nodeIds.has(`project:${row.project_id}`)) {
+        nodesCut = true;
+        cut = "page_limit";
+        return false;
+      }
+      if (!addKnowledge(row, `project:${row.project_id}`)) {
+        cut = "page_limit";
+        return false;
+      }
+      return true;
+    };
+
     if (phase === PROJECTS) {
+      const resumed = position.projectOffset >= projects.length;
       let offset = Math.min(position.projectOffset, projects.length);
       while (offset < projects.length && addNode(projectNode(projects[offset]!))) offset += 1;
-      if (offset >= projects.length) {
-        phase = SESSIONS;
-        position = { ...START, phase: SESSIONS };
-      } else {
+      if (offset < projects.length) {
         position = { ...START, projectOffset: offset };
         cut = "page_limit";
+      } else {
+        // Every row read is listed, or is the one look-ahead row.
+        const [at, seq] = resumed ? [position.at, position.seq] : [NEWEST, LAST];
+        position = { ...START, projectOffset: offset, at, seq };
+        const rows = this.db
+          .prepare(FOREIGN_KNOWLEDGE_SQL)
+          .iterate(JSON.stringify([...projectIds]), at, seq, nodeLimit - nodes.length + 1) as Iterator<
+          Omit<KnowledgeRow, "anchor">
+        >;
+        try {
+          for (let next = rows.next(); !next.done && !cut; next = rows.next()) {
+            if (addUnderProject(next.value))
+              position = { ...position, at: next.value.updated_at, seq: next.value.walk_seq };
+          }
+        } finally {
+          rows.return?.();
+        }
+        if (!cut) {
+          phase = SESSIONS;
+          position = { ...START, phase: SESSIONS };
+        }
       }
     }
 
@@ -845,21 +899,6 @@ export class GraphBuilder {
       }
     }
 
-    /** Adds `row` under its project node; false when the page has no room for it (the page then ends). */
-    const addUnderProject = (row: Omit<KnowledgeRow, "anchor">): boolean => {
-      addProjectContext(row.project_id);
-      if (!nodeIds.has(`project:${row.project_id}`)) {
-        nodesCut = true;
-        cut = "page_limit";
-        return false;
-      }
-      if (!addKnowledge(row, `project:${row.project_id}`)) {
-        cut = "page_limit";
-        return false;
-      }
-      return true;
-    };
-
     if (phase === PROJECT_KNOWLEDGE && !cut) {
       // Knowledge that cites no Session, newest first: every row read is listed, or is the one look-ahead row.
       const room = nodeLimit - nodes.length;
@@ -904,7 +943,8 @@ export class GraphBuilder {
       /** Lists the active Knowledge of `key`, the anchor at `ordinal` of `knowledge`; false when the page ends inside. */
       const walkVoided = (key: SessionKey, knowledge: AnchoredRows<KnowledgeRow>, ordinal: number): boolean => {
         for (let row = knowledge.peek(ordinal); row; row = knowledge.peek(ordinal)) {
-          if (!addUnderProject(row)) return false;
+          // The same scope rule as the Session phase: Knowledge of a project outside the scope is passed over.
+          if (projectIds.has(row.project_id) && !addUnderProject(row)) return false;
           knowledge.take();
           position = here(key, KNOWLEDGE, row.updated_at, row.walk_seq);
         }
@@ -948,8 +988,14 @@ export class GraphBuilder {
           for (;;) {
             if (batch === undefined || ordinal >= batch.keys.length) {
               batch?.knowledge.close();
+              batch = undefined;
+              // A spent meter only asks whether a voided Session remains; it opens no Knowledge read for it.
+              if (meter.remaining <= 0) {
+                if (!keys.next().done) cut = "work_budget";
+                break;
+              }
               const batchKeys: SessionKey[] = [];
-              while (batchKeys.length < Math.min(batchSize, Math.max(1, meter.remaining))) {
+              while (batchKeys.length < Math.min(batchSize, meter.remaining)) {
                 const next = keys.next();
                 if (next.done) break;
                 batchKeys.push(next.value);
@@ -959,10 +1005,7 @@ export class GraphBuilder {
               ordinal = 0;
               batchSize *= 2;
             }
-            if (meter.remaining <= 0) {
-              cut = "work_budget";
-              break;
-            }
+            // A batch holds no more keys than the meter has left: each key costs one.
             meter.remaining -= 1;
             if (!walkVoided(batch.keys[ordinal]!, batch.knowledge, ordinal)) break;
             ordinal += 1;
