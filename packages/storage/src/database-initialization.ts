@@ -267,6 +267,13 @@ interface BeforeUpgrade {
   writeAheadLog: boolean;
 }
 
+/** What became of a failed upgrade's backup, and whether the file was shown to be as before it. */
+interface SettledBackup {
+  backup: PendingMigrationBackup | undefined;
+  unchanged: boolean;
+  discarded: boolean;
+}
+
 interface MigrationState {
   isFreshDatabase: boolean;
   nextMigrationVersion: number | undefined;
@@ -525,24 +532,37 @@ function upgradeSpaceOrRefuse(
 
 /**
  * A disk that filled during the upgrade's transaction, or a migration that needed more pages than the room allowed
- * (`max_page_count`): SQLite rolled the whole upgrade back, so the file is as it was. What the attempt took is given
- * back first: its backup copies the unchanged file and is removed, and the WAL is emptied unless a reader still needs it.
+ * (`max_page_count`). The error only names the cause: whether the backup went was decided as for any upgrade that did
+ * not commit (`settleBackup`, B32 round 9), so a disk that filled near COMMIT, where the rollback cannot be shown, keeps
+ * it and the message does not claim the file is as it was. A file shown unchanged has its WAL emptied unless a reader
+ * still needs it.
  */
 function upgradeDiskFull(
   db: DatabaseSync,
   databasePath: string,
-  backup: PendingMigrationBackup | undefined,
+  settled: SettledBackup,
   backupDirectory: string,
   disk: UpgradeDisk | undefined,
   error: unknown,
 ): DatabaseInitializationError {
-  const written = databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
-  backup?.discard();
-  const emptied = databasePath === ":memory:" || reclaimJournal(db, databasePath);
+  const { backup, unchanged, discarded } = settled;
+  // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
+  // connection may be in SQLite's error state, where reading the journal mode fails too.
+  const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
+  const emptied = written === 0 || reclaimJournal(db, databasePath);
   const returned = [
-    ...(backup ? [`刪除了這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB，內容與現在的資料庫相同）`] : []),
+    ...(backup && discarded
+      ? [`刪除了這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB，內容與現在的資料庫相同）`]
+      : []),
     ...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : []),
   ];
+  const state = unchanged
+    ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
+        backup && !discarded ? `這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）沒能刪除，已保留。` : ""
+      }`
+    : `更新已取消，但無法確認資料庫仍是更新前的版本${
+        backup ? `；這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）已保留` : ""
+      }。SQLite 開啟時會先還原沒有完成的變更；仍然無法開啟時，請從備份還原。`;
   const kept =
     written > 0 && !emptied
       ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
@@ -550,7 +570,7 @@ function upgradeDiskFull(
   const { short, free } = filledVolume(databasePath, backupDirectory, disk);
   return new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，資料庫更新沒有完成：${short}。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
+    `磁碟空間不足，資料庫更新沒有完成：${short}。${state}${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
     }${kept}${free}`,
     { cause: error },
@@ -646,19 +666,24 @@ function discardBackup(backup: PendingMigrationBackup): boolean {
 }
 
 /**
- * An upgrade that ended before it committed, for a reason other than space. Its backup is removed only when the file is
- * shown unchanged; otherwise it stays, and the message does not claim the file is as before (B32 round 9).
+ * The backup of an upgrade that ended before it committed, whatever the cause (B32 round 9): removed only when the file
+ * is shown unchanged, kept otherwise. The cause only shapes the message.
  */
-function upgradeNotCommitted(
+function settleBackup(
   db: DatabaseSync,
   backup: PendingMigrationBackup | undefined,
   before: BeforeUpgrade,
   reachedCommit: boolean,
-  error: unknown,
-): DatabaseInitializationError {
+): SettledBackup {
   const unchanged = unchangedSinceBackup(db, before, reachedCommit);
   const discarded = unchanged && backup !== undefined && discardBackup(backup);
   if (backup && !unchanged) keepBackup(backup);
+  return { backup, unchanged, discarded };
+}
+
+/** An upgrade that ended before it committed, for a reason other than space; the message follows `settleBackup`. */
+function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
+  const { backup, unchanged, discarded } = settled;
   const known = knownInitializationError(error);
   if (known) return known;
   const disk = isDiskIoError(error)
@@ -782,17 +807,18 @@ export function initializeWorkIntelligenceDatabase(
       keepBackup(backup);
       throw failedAfterCommit(error);
     }
+    const settled = settleBackup(db, backup, before, reachedCommit);
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
       throw upgradeDiskFull(
         db,
         databasePath,
-        backup,
+        settled,
         backupOptions.directory ?? defaultBackupDirectory(databasePath),
         disk,
         error,
       );
     }
-    throw upgradeNotCommitted(db, backup, before, reachedCommit, error);
+    throw upgradeNotCommitted(settled, error);
   } finally {
     restoreBusyTimeout();
   }

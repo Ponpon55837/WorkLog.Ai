@@ -479,18 +479,22 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     });
 
     // A volume that over-reports its free space lets the write reach the real end of the disk: SQLite's own
-    // SQLITE_FULL then rolls the upgrade back, and what it took is given back the same way.
-    it("a disk that fills for real: rolled back, the WAL and the backup given back", () => {
+    // SQLITE_FULL then rolls the upgrade back. Here the WAL fills at COMMIT, and an error from a WAL COMMIT does not say
+    // whether the commit frame reached the disk (B32 round 9), so the backup stays and the message says it cannot tell;
+    // the file is unchanged, and the next open finds schema 56.
+    it("a disk that fills for real at COMMIT: the file unchanged, the backup kept, the message as it is", () => {
       // Room for the backup and a little more, far less than the upgrade's WAL.
-      const { mount, databasePath, backupDirectory, before } = onFullDisk(
+      const { databasePath, backupDirectory, before } = onFullDisk(
         ({ databasePath: path }) => pagesOf(path).backup + 256 * 1024,
       );
-      const freeBefore = freeOn(mount);
       const lying: UpgradeDisk = { ...SYSTEM_DISK, free: () => 1024 ** 4 };
       const thrown = initializeError(databasePath, backupDirectory, lying);
-      expectRolledBack(databasePath, before, thrown);
-      expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
-      expect(sqliteFiles(backupDirectory)).toEqual([]);
+      expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+      expect((thrown as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+      expect((thrown as Error).message).not.toContain("沒有任何變更");
+      expect(readFileSync(databasePath).equals(before)).toBe(true);
+      expect(version(databasePath)).toBe(DEFAULT_OLD_SCHEMA_VERSION);
+      expect(sqliteFiles(backupDirectory)).toHaveLength(1);
     });
 
     // A reader inside a read transaction on the WAL keeps SQLite from emptying it. The message says so; the next

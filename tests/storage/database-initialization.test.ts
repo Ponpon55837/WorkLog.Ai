@@ -743,6 +743,75 @@ describe("database initialization", () => {
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
   });
 
+  // External red team on B32 round 9: a full disk went straight to removing the backup. It follows the same decision
+  // now; the error only names the cause. A disk that fills at COMMIT, where the rollback cannot be shown (a WAL commit
+  // frame may be on disk; a rollback-journal file keeps a hot journal SQLite cannot delete), keeps the backup, and the
+  // message does not say the file is unchanged.
+  const diskFull = (): Error =>
+    Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+  for (const mode of ["wal", "rollback journal"] as const) {
+    it(`keeps the backup when the disk fills at COMMIT and the rollback cannot be shown (${mode})`, (context) => {
+      const paths = mode === "wal" ? createDatabasePaths() : rollbackJournalDatabaseBehind();
+      if (mode === "wal") {
+        new WorkIntelligenceStore(paths.databasePath).close();
+        removePendingMigration(paths.databasePath);
+      }
+      const db = new DatabaseSync(paths.databasePath);
+      const exec = db.exec.bind(db);
+      let unlock: (() => void) | undefined;
+      let locked = true;
+      db.exec = (sql: string) => {
+        if (sql !== "COMMIT") return exec(sql);
+        if (mode === "wal") exec("ROLLBACK");
+        else {
+          unlock = lockFolder(paths.root);
+          locked = unlock !== undefined;
+          try {
+            exec("COMMIT");
+          } catch {
+            // The journal cannot be deleted; the error reported is the full disk's.
+          }
+        }
+        throw diskFull();
+      };
+      let failure: unknown;
+      try {
+        failure = openFailure(() =>
+          initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+        );
+      } finally {
+        unlock?.();
+      }
+      if (!locked) context.skip();
+      db.close();
+      expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+      expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+      expect((failure as Error).message).toContain("已保留");
+      expect((failure as Error).message).not.toContain("沒有任何變更");
+      expect((failure as Error).message).not.toContain("刪除了這次寫出的更新前備份");
+      expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+      expect(readVersionsAfterReopen(paths.databasePath)).toMatchObject({
+        pending: true,
+        integrity: { quick_check: "ok" },
+      });
+    });
+  }
+
+  // A full disk whose rollback is shown still gives the backup's space back.
+  it("removes the backup when the disk fills inside the upgrade and the rollback is shown", () => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    interceptUpgrade(db, { failure: diskFull() });
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    db.close();
+    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+    expect((failure as Error).message).toContain("沒有任何變更");
+    expect((failure as Error).message).toContain("刪除了這次寫出的更新前備份");
+    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
+  });
+
   // L-2 (B32 round 9): a backup that cannot be removed (a scanner reading the file it just wrote) is kept, and the
   // upgrade still answers DATABASE_MIGRATION_FAILED, not the file system's error.
   it("keeps the backup, and its own error, when the rolled-back upgrade's backup cannot be removed", (context) => {
