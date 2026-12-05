@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { bindsPositionalParameters, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
 
 /*
@@ -38,27 +39,21 @@ export class DatabaseInitializationError extends Error {
 const DEFAULT_CACHE_SIZE_KIB = 16_000;
 
 /**
- * Checks that `node:sqlite` can bind `?NNN` parameters by position (the capability that 24.7.0 added); it is not a
- * Node.js version check. The version minimum lives in `engines.node`, checked by bootstrap and the standalone launcher.
- * Every connection the store configures below passes through here, and the stored-time repair calls it directly, so an
- * older `node:sqlite` fails the open with a clear message instead of `column index out of range` later; the MCP server
- * reports it on each tool call rather than exiting. Code that opens `node:sqlite` itself (redaction, restore, preflight,
- * inspection, copy, backup) does not pass through here and must not use `?NNN`.
- * The probe runs on its own in-memory connection (about 20 µs): preparing it on the file's connection reads the schema,
- * so a locked or damaged file would be misreported as an old Node.js.
+ * The Node.js minimum, enforced where every database open meets: each connection the store configures below (every
+ * open mode, initialize, the backup-export store) and the stored-time repair. So the MCP server (also through the
+ * plugin's launcher and `.mcpb`), the API server, `pnpm start`, the background service and the desktop backend refuse
+ * a Node.js below `MINIMUM_NODE_VERSION`; the MCP server reports it on each tool call rather than exiting. The
+ * comparison is the one `engines.node` is checked with by bootstrap, the standalone launcher and doctor. At the
+ * minimum every `node:sqlite` capability the store uses is present (`?NNN` binding from 24.7.0, the WAL-reset-fixed
+ * SQLite 3.54.1), so the version is checked, not each capability. Code that opens `node:sqlite` itself (redaction,
+ * restore, preflight, inspection, copy, backup) does not pass through here.
  */
 export function assertNodeSqliteSupported(): void {
-  const probe = new DatabaseSync(":memory:");
-  let bound: boolean;
-  try {
-    bound = bindsPositionalParameters(probe);
-  } finally {
-    probe.close();
-  }
-  if (bound) return;
+  const nodeVersion = process.versions.node;
+  if (satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, nodeVersion)) return;
   throw new DatabaseInitializationError(
     "NODE_SQLITE_UNSUPPORTED",
-    `Node.js ${process.versions.node} 的 node:sqlite 無法依位置綁定 ?NNN 參數；Work Intelligence 需要 Node.js ${MINIMUM_NODE_VERSION} 以上，請升級後再啟動。`,
+    `目前的 Node.js ${nodeVersion} 低於 Work Intelligence 需要的版本；需要 Node.js ${MINIMUM_NODE_VERSION} 以上，請升級後再啟動。`,
   );
 }
 

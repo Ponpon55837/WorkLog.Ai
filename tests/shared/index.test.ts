@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
-  bindsPositionalParameters,
   localTimeZone,
   nowIso,
   serverClock,
@@ -51,30 +49,5 @@ describe("shared runtime helpers", () => {
     expect(truncateAtCodeUnitLimit("abcdefgh", 5)).toEqual({ text: "abcd…", truncated: true });
     expect(truncateAtCodeUnitLimit("abc🐝defg", 5)).toEqual({ text: "abc…", truncated: true });
     expect(truncateAtCodeUnitLimit("abcdefgh", 0)).toEqual({ text: "", truncated: true });
-  });
-});
-
-describe("bindsPositionalParameters", () => {
-  it("passes on the running node:sqlite, which binds ?NNN by position", () => {
-    const db = new DatabaseSync(":memory:");
-    try {
-      expect(bindsPositionalParameters(db)).toBe(true);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("fails on a binding that throws or maps ?2 to another value", () => {
-    // Node.js 24.0–24.6 throw this exact error on `?1`.
-    const throwing = {
-      prepare: () => ({
-        get: () => {
-          throw new Error("column index out of range");
-        },
-      }),
-    };
-    const misbinding = { prepare: () => ({ get: (...values: number[]) => ({ second: values[0] }) }) };
-    expect(bindsPositionalParameters(throwing)).toBe(false);
-    expect(bindsPositionalParameters(misbinding)).toBe(false);
   });
 });

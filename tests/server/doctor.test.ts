@@ -25,6 +25,7 @@ import {
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 
 const temporaryDirectories: string[] = [];
@@ -90,32 +91,42 @@ describe("pnpm doctor read-only checks", () => {
     expect(findings.find((item) => item.title === "SQLite")).toBeUndefined();
     expect(findings.find((item) => item.title === "Node.js")).toMatchObject({
       severity: "ok",
-      detail: expect.stringContaining(`內建 SQLite ${process.versions.sqlite}`),
+      detail: expect.stringContaining(`，SQLite ${process.versions.sqlite}；`),
     });
   });
 
   it("names the missing node:sqlite capability, or the minimum, as the reason Node.js is unsupported", () => {
-    const capable = { sqlite: true, fts5: true, positionalParameters: true, version: "3.54.1" };
+    const capable = { sqlite: true, fts5: true, version: "3.54.1" };
     expect(nodeFinding(MINIMUM_NODE_VERSION, capable)).toMatchObject({ severity: "ok", recommendation: undefined });
     expect(nodeFinding("26.14.0", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
 
-    // Node.js 24.7–24.22.2 have every capability but are below the minimum (24.7–24.14 bundle a WAL-reset-affected SQLite).
-    expect(nodeFinding("24.14.0", { ...capable, version: "3.50.4" })).toMatchObject({
-      severity: "error",
-      recommendation: `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：目前版本低於 ${MINIMUM_NODE_VERSION}）。`,
-    });
-
-    // Node.js 24.0–24.6: FTS5 is present, ?NNN binding is not.
-    const old = nodeFinding("24.6.0", { ...capable, positionalParameters: false });
-    expect(old.severity).toBe("error");
-    expect(old.recommendation).toBe(
-      `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：node:sqlite 無法依位置綁定 ?NNN 參數）。`,
-    );
-    expect(old.recommendation).not.toContain("FTS5");
+    // Below the minimum: the store refuses to open on the same comparison (tests/storage/node-sqlite-gate.test.ts).
+    for (const version of ["24.14.0", "24.22.2", "24.6.0"]) {
+      expect(nodeFinding(version, capable)).toMatchObject({
+        severity: "error",
+        recommendation: `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：目前版本低於 ${MINIMUM_NODE_VERSION}）。`,
+      });
+    }
     expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }).recommendation).toContain("FTS5");
-    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false, positionalParameters: false }).recommendation).toContain(
-      "缺少內建的 node:sqlite",
-    );
+    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false }).recommendation).toContain("缺少內建的 node:sqlite");
+  });
+
+  it("warns about a WAL-reset-affected SQLite with the same verdict as /api/health", () => {
+    // A Node.js at the minimum built against an older system SQLite (`--shared-sqlite`).
+    const finding = nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "3.46.1" });
+    expect(getSqliteRuntimeStatus("3.46.1")).toEqual({ version: "3.46.1", walResetFixed: false, fixedIn: "3.50.7" });
+    expect(getSqliteRuntimeStatus()).toEqual(getSqliteRuntimeStatus(process.versions.sqlite));
+    expect(finding.severity).toBe("warning");
+    expect(finding.detail).toContain("SQLite 3.46.1（可能受 WAL-reset 資料庫損毀問題影響）");
+    expect(finding.recommendation).toContain("若 Node.js 使用系統的 SQLite，請讓它達到 3.50.7 以上。");
+    expect(finding.detail).not.toContain("內建 SQLite");
+
+    // Below the minimum the error wins; an unparsable version is affected but has no single fix to name.
+    expect(nodeFinding("24.14.0", { sqlite: true, fts5: true, version: "3.50.4" }).severity).toBe("error");
+    expect(nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "unknown" })).toMatchObject({
+      severity: "warning",
+      recommendation: expect.stringContaining("請升級到已修正 WAL-reset 的版本。"),
+    });
   });
 
   it("warns about top-level SQLite files in the repository root without reading or removing them", async () => {
@@ -1430,5 +1441,6 @@ describe("pnpm requirement", () => {
     expect(versionRequirementSatisfied("11.17.0", "11.16.0")).toBe(false);
     expect(versionRequirementSatisfied(undefined, ">=11.16.0")).toBe(false);
     expect(versionRequirementSatisfied("11.16.0", "未知")).toBe(false);
+    expect(versionRequirementSatisfied("11.16.0", ">=未知")).toBe(false);
   });
 });

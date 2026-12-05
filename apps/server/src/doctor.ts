@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { bindsPositionalParameters, commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -17,7 +17,9 @@ import type {
   SystemAgentConnections,
   UserServiceStatus,
 } from "@work-intelligence/core";
+import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
+import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
 import { getUserServiceStatus } from "./user-service.js";
 
@@ -564,29 +566,20 @@ function readPackageManagerVersion(): { required: string; installed?: string } {
   }
 }
 
-function versionParts(version: string): number[] | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  return match ? match.slice(1, 4).map(Number) : undefined;
-}
-
+/** `>=` bounds use the same comparison as `engines.node` and the store's Node.js check; any other form must match exactly. */
 export function versionRequirementSatisfied(installed: string | undefined, required: string): boolean {
   if (!installed) return false;
-  const minimum = /^>=\s*(\S+)$/.exec(required.trim())?.[1];
-  if (!minimum) return installed === required;
-  const have = versionParts(installed);
-  const need = versionParts(minimum);
-  if (!have || !need) return false;
-  for (let index = 0; index < 3; index += 1) {
-    if (have[index]! !== need[index]!) return have[index]! > need[index]!;
+  if (!required.trim().startsWith(">=")) return installed === required;
+  try {
+    return satisfiesNodeRange(required, installed);
+  } catch {
+    return false;
   }
-  return true;
 }
 
 interface SqliteProbe {
   sqlite: boolean;
   fts5: boolean;
-  /** The same probe the storage layer runs on every connection it opens. */
-  positionalParameters: boolean;
   version?: string;
 }
 
@@ -597,40 +590,47 @@ async function probeSqlite(): Promise<SqliteProbe> {
     const db = new DatabaseSync(":memory:");
     try {
       const version = String((db.prepare("SELECT sqlite_version() AS version").get() as { version: unknown }).version);
-      const positionalParameters = bindsPositionalParameters(db);
       try {
         db.exec("CREATE VIRTUAL TABLE fts5_probe USING fts5(tokens, content = '', contentless_delete = 1)");
-        return { sqlite: true, fts5: true, positionalParameters, version };
+        return { sqlite: true, fts5: true, version };
       } catch {
-        return { sqlite: true, fts5: false, positionalParameters, version };
+        return { sqlite: true, fts5: false, version };
       }
     } finally {
       db.close();
     }
   } catch {
-    return { sqlite: false, fts5: false, positionalParameters: false };
+    return { sqlite: false, fts5: false };
   }
 }
 
-/** Says why Node.js is unsupported: a missing capability first, so the reason matches the Node.js the user runs. */
+/**
+ * An error when Node.js cannot run the store (no node:sqlite, no FTS5, below the minimum: the store refuses to open on
+ * the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
+ * `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
+ */
 export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFinding {
   const missing = !sqlite.sqlite
     ? "缺少內建的 node:sqlite"
-    : !sqlite.positionalParameters
-      ? "node:sqlite 無法依位置綁定 ?NNN 參數"
-      : !sqlite.fts5
-        ? "內建 SQLite 缺少搜尋索引需要的 FTS5"
-        : !versionRequirementSatisfied(nodeVersion, `>=${MINIMUM_NODE_VERSION}`)
-          ? `目前版本低於 ${MINIMUM_NODE_VERSION}`
-          : undefined;
+    : !sqlite.fts5
+      ? "SQLite 缺少搜尋索引需要的 FTS5"
+      : !versionRequirementSatisfied(nodeVersion, `>=${MINIMUM_NODE_VERSION}`)
+        ? `目前版本低於 ${MINIMUM_NODE_VERSION}`
+        : undefined;
+  const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
+  const walResetAffected = walReset !== undefined && !walReset.walResetFixed;
   return {
-    severity: missing ? "error" : "ok",
+    severity: missing ? "error" : walResetAffected ? "warning" : "ok",
     title: "Node.js",
     detail:
-      `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，` +
-      `?NNN 位置參數 ${sqlite.positionalParameters ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}` +
-      `${sqlite.version ? `，內建 SQLite ${sqlite.version}` : ""}；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
-    recommendation: missing ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：${missing}）。` : undefined,
+      `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}` +
+      `${walReset ? `，SQLite ${walReset.version}${walResetAffected ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
+      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+    recommendation: missing
+      ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：${missing}）。`
+      : walResetAffected
+        ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的官方版本，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${walReset.fixedIn ? `請讓它達到 ${walReset.fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`
+        : undefined,
   };
 }
 
