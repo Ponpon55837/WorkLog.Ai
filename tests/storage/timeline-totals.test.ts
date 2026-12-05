@@ -10,6 +10,7 @@ import {
   type TimelineSessionCounts,
   type TimelineTotals,
 } from "../../packages/core/src/index.js";
+import { effectiveStart } from "../../packages/storage/src/query/validity.js";
 import { capture } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -124,10 +125,7 @@ function counted(
     f.db
       .prepare("SELECT project_id, started_at, completed_at, voided_at, verification_json FROM sessions")
       .all() as Row[]
-  ).filter(
-    (row) =>
-      projectIds.includes(row.project_id) && row.voided_at === null && (row.started_at ?? row.completed_at) < end,
-  );
+  ).filter((row) => projectIds.includes(row.project_id) && row.voided_at === null && effectiveStart(row) < end);
   const counts = (selected: Row[]): TimelineSessionCounts => {
     const shape = (row: Row) => {
       const verification =
@@ -194,4 +192,49 @@ describe("timeline totals (review F3b B2)", () => {
       expect(call.sql).not.toMatch(/\?\d/);
     }
   });
+});
+
+describe("a Session stored with its start after its completion (review F3b C1)", () => {
+  // The repro of review F3b 3.3: completed on 10 March, stored with a start on 12 March (an import or the time repair
+  // keeps such a start as read). It counts as started at its completion, so every range holding 10 March lists it, with
+  // its link, and the day's count does not depend on the range.
+  const RANGES = [
+    { from: "2031-03-10", to: "2031-03-10", listed: true },
+    { from: "2031-03-11", to: "2031-03-11", listed: false },
+    { from: "2031-03-12", to: "2031-03-12", listed: false },
+    { from: "2031-03-10", to: "2031-03-11", listed: true },
+    { from: "2031-03-10", to: "2031-03-12", listed: true },
+    { from: "2031-03-01", to: "2031-03-31", listed: true },
+  ];
+
+  it.each(RANGES)(
+    "lists it on its completion day from $from to $to, with the same count for that day",
+    ({ from, to, listed }) => {
+      const f = fixture();
+      const main = f.project("main");
+      const before = f.finalize(main, "before", { completedAt: "2031-03-10T10:00:00.000Z", files: [] });
+      const reversed = f.finalize(main, "reversed", { completedAt: "2031-03-10T12:00:00.000Z", files: [] });
+      f.db.prepare("UPDATE sessions SET started_at = ? WHERE id = ?").run("2031-03-12T09:00:00.000Z", reversed);
+      f.db
+        .prepare(
+          `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+         VALUES ('reversed-link', ?, ?, 'related', 'web', '2031-03-10T12:00:00.000Z')`,
+        )
+        .run(before, reversed);
+      const result = f.store.getTimeline({ from, to, timeZone: "UTC", limit: 10 });
+      if (result.outcome !== "timeline") throw new Error(`Expected a timeline: ${result.outcome}`);
+      const tenth = result.totals!.days.find((day) => day.date === "2031-03-10");
+      expect({
+        sessions: result.sessions.map((session) => session.id),
+        links: result.links.map((link) => [link.sessionId, link.relatedSessionId]),
+        tenth: tenth?.sessions,
+      }).toEqual(
+        listed
+          ? { sessions: [reversed, before], links: [[before, reversed]], tenth: 2 }
+          : { sessions: [], links: [], tenth: undefined },
+      );
+      // Shown without a start, as `toSession` already did.
+      expect(result.sessions.find((session) => session.id === reversed)?.startedAt).toBeUndefined();
+    },
+  );
 });

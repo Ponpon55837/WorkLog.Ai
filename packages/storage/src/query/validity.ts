@@ -32,3 +32,17 @@ export function LIVE_LINK_SQL(alias: string): string {
 export function isLiveLink(row: { removed_at?: StateValue }): boolean {
   return row.removed_at === null || row.removed_at === undefined;
 }
+
+/**
+ * When a Session counts as started, for every range rule: its stored start, unless that is missing or not before its
+ * completion, then its completion. A start is stored as read (an import or the time repair can keep one after the
+ * completion), so a reader never takes it raw: with this, every Session lies within [start, completion] and a range that
+ * holds its completion also holds its start.
+ */
+export function EFFECTIVE_START_SQL(alias: string): string {
+  return `CASE WHEN ${alias}.started_at < ${alias}.completed_at THEN ${alias}.started_at ELSE ${alias}.completed_at END`;
+}
+
+export function effectiveStart(row: { started_at: string | null; completed_at: string }): string {
+  return row.started_at !== null && row.started_at < row.completed_at ? row.started_at : row.completed_at;
+}

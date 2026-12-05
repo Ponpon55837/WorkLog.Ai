@@ -2,6 +2,7 @@
 // candidates as all its live links in walk order, and the page rules (meter, page-end Session, cursor) simulated.
 import { describe, expect, it } from "vitest";
 import type { TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
+import { effectiveStart } from "../../packages/storage/src/query/validity.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
@@ -74,6 +75,8 @@ function world(seed: number) {
       started = rnd() < 0.5 ? instant(1440 + pick(instants) * 7) : null;
     }
     if (started !== null && started > completed) started = completed;
+    // Stored with a start after its completion, past the range's end: listed by its completion (review F3b C1).
+    if (where >= 0.2 && where < 0.26) started = "2031-04-05T10:00:00.000Z";
     addSession({
       id,
       idempotency_key: id,
@@ -167,7 +170,7 @@ function modelStream(f: Fixture, scope: readonly string[]) {
     row.completed_at !== null &&
     inScope.has(row.project_id) &&
     row.completed_at >= START &&
-    (row.started_at ?? row.completed_at) < END;
+    effectiveStart({ started_at: row.started_at, completed_at: row.completed_at }) < END;
   const inRange = (at: string) => at >= START && at < END;
   const rows: StreamRow[] = [];
   for (const row of sessions.values())

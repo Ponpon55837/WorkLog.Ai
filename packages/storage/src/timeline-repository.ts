@@ -36,7 +36,7 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { EFFECTIVE_START_SQL, LIVE_FEEDBACK_SQL, effectiveStart } from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -171,7 +171,7 @@ function sourceSql(source: Source, bounds: string): string {
                 ${GAPS} AS gaps
               FROM sessions s INDEXED BY idx_sessions_project_voided_completed
               WHERE s.project_id = ? AND s.voided_at IS NULL
-                AND COALESCE(s.started_at, s.completed_at) < ? ${bounds} ${orderBySql} LIMIT ?`;
+                AND ${EFFECTIVE_START_SQL("s")} < ? ${bounds} ${orderBySql} LIMIT ?`;
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
@@ -366,7 +366,7 @@ export class TimelineRepository {
       .prepare(
         `SELECT s.id, s.completed_at AS at, s.walk_seq FROM sessions s
          WHERE s.walk_seq = ? AND s.voided_at IS NULL AND s.completed_at = ? AND s.completed_at >= ?
-           AND COALESCE(s.started_at, s.completed_at) < ? AND s.project_id IN (SELECT value FROM json_each(?))`,
+           AND ${EFFECTIVE_START_SQL("s")} < ? AND s.project_id IN (SELECT value FROM json_each(?))`,
       )
       .get(walkSeq, at, options.range.start, options.range.end, JSON.stringify(options.projectIds)) as
       Anchor | undefined;
@@ -410,7 +410,8 @@ export class TimelineRepository {
       if (candidate.other_id === null || candidate.voided_at !== null || candidate.completed_at === null)
         return undefined;
       if (candidate.project_id === null || !projects.has(candidate.project_id)) return undefined;
-      if (candidate.completed_at < start || (candidate.started_at ?? candidate.completed_at) >= end) return undefined;
+      const { started_at, completed_at } = candidate;
+      if (completed_at < start || effectiveStart({ started_at, completed_at }) >= end) return undefined;
       const newer =
         candidate.completed_at > anchor.at ||
         (candidate.completed_at === anchor.at && candidate.other_walk_seq! > anchor.walk_seq);
@@ -434,10 +435,10 @@ export class TimelineRepository {
     const { range } = options;
     const { start, end } = range;
     const projects = JSON.stringify(options.projectIds);
-    // Which Sessions count: live ones of the scope that started before the range's end. Where each counts is a bound on
-    // `completed_at` alone: a day bucket, or the range's end onwards.
-    const eligible = `s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL
-      AND COALESCE(s.started_at, s.completed_at) < ?`;
+    // Which Sessions count: live ones of the scope. A day bucket bounds `completed_at` before the range's end, which
+    // holds the start too (a Session starts no later than it completes); one completed from the end on counts when it
+    // started before it.
+    const eligible = `s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL`;
     const days = this.db
       .prepare(
         `SELECT day.value ->> 0 AS date, ${COUNTS_SQL}
@@ -445,12 +446,14 @@ export class TimelineRepository {
            CROSS JOIN sessions s ON ${eligible} AND ${dayBucketSql("s.completed_at", "day")}
            GROUP BY day.key ORDER BY day.key`,
       )
-      .all(dayBucketsJson(calendarRangeDays(range)), projects, end) as unknown as Array<
+      .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
     >;
     const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
     const completedAfterRange = this.db
-      .prepare(`SELECT ${COUNTS_SQL} FROM sessions s WHERE ${eligible} ${after.sql}`)
+      .prepare(
+        `SELECT ${COUNTS_SQL} FROM sessions s WHERE ${eligible} AND ${EFFECTIVE_START_SQL("s")} < ? ${after.sql}`,
+      )
       .get(projects, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
