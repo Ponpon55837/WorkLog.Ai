@@ -34,21 +34,6 @@ const NEXT_STEPS = [
   "     之後更新不必重新連線：已連線的 MCP 會自動切換到新版；只有 Agent 回報 restartRequired 時才重新連線一次",
 ].join("\n");
 
-function versionParts(value) {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? "").trim());
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
-}
-
-function atLeast(installed, minimum) {
-  const have = versionParts(installed);
-  const need = versionParts(minimum);
-  if (!have || !need) return false;
-  for (let index = 0; index < 3; index += 1) {
-    if (have[index] !== need[index]) return have[index] > need[index];
-  }
-  return true;
-}
-
 function readEngines() {
   try {
     const manifest = JSON.parse(readFileSync(resolve(repositoryRoot, "package.json"), "utf8"));
@@ -141,7 +126,7 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   }
   const requiredPnpm = dependencies.requiredPnpm;
   const installedPnpm = dependencies.pnpmVersion();
-  if (requiredPnpm && !atLeast(installedPnpm, requiredPnpm)) {
+  if (requiredPnpm && !satisfiesNodeRange(`>=${requiredPnpm}`, installedPnpm)) {
     error(`pnpm 版本不符：目前 ${installedPnpm ?? "無法取得"}，需要 ${requiredPnpm} 以上。`);
     error("請執行 corepack enable 或 npm install -g pnpm 更新，再重新執行 pnpm bootstrap。");
     return 1;

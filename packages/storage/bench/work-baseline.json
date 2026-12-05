@@ -134,7 +134,7 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
+    "getAttention (600 Knowledge with appliesTo \u00d7 5,000 Sessions, cache miss after a write)": {
       "executions": 10,
       "rows": 6207,
       "bytes": 1999943,
@@ -1065,9 +1065,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 275,
-      "rows": 32726,
-      "bytes": 2437754,
+      "executions": 274,
+      "rows": 32725,
+      "bytes": 2437746,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1141,6 +1141,20 @@
           "to": 2437754,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "rows",
+          "from": 32717,
+          "to": 32725,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2436826,
+          "to": 2437746,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
         }
       ]
     },
@@ -1850,7 +1864,7 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
+    "getAttention (600 Knowledge with appliesTo \u00d7 5,000 Sessions, cache miss after a write) [analyzed]": {
       "executions": 10,
       "rows": 6207,
       "bytes": 1999943,
@@ -2781,9 +2795,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 275,
-      "rows": 32761,
-      "bytes": 2444096,
+      "executions": 274,
+      "rows": 32760,
+      "bytes": 2444088,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2857,6 +2871,20 @@
           "to": 2444096,
           "issue": "#649",
           "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "rows",
+          "from": 32752,
+          "to": 32760,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2443168,
+          "to": 2444088,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
         }
       ]
     },

@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
-import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence/storage";
+import { assertNodeSqliteSupported, LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence/storage";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 
 type RecallConfidence = "none" | "low" | "high";
@@ -349,6 +349,8 @@ export async function evaluateRecallQuestions(
   questions: RecallEvaluationQuestion[],
   options: RecallEvaluationOptions = {},
 ): Promise<RecallEvaluationReport> {
+  // The source is opened and copied before the store would check the Node.js minimum, so it is checked first here.
+  assertNodeSqliteSupported();
   const temporaryRoot = mkdtempSync(join(options.temporaryParent ?? tmpdir(), "wi-recall-eval-"));
   const snapshotPath = join(temporaryRoot, "evaluation.sqlite");
   let store: WorkIntelligenceStore | undefined;

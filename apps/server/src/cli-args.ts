@@ -17,6 +17,11 @@ export function isHelpFlag(arg: string | undefined): boolean {
   return arg !== undefined && HELP_FLAGS.has(arg);
 }
 
+/** A help flag anywhere among a command's arguments asks for its help text instead of running it. */
+export function asksForHelp(args: readonly string[]): boolean {
+  return args.some(isHelpFlag);
+}
+
 export interface ParsedCliArgs {
   kind: "ok";
   flags: ReadonlySet<string>;
@@ -78,6 +83,6 @@ export function parseCliArgs(
 }
 
 export function checkCliArgs(args: readonly string[], spec: CliOptionSpec): CliArgsCheck {
-  if (args.some(isHelpFlag)) return { kind: "help" };
+  if (asksForHelp(args)) return { kind: "help" };
   return parseCliArgs(args, spec);
 }
