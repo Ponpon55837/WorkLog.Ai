@@ -191,20 +191,25 @@ describe("read budgets", () => {
       raw.close();
       const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
       try {
-        const read = (run: () => unknown, root?: string) => {
+        // The applied, not overturned decisions the count reads: of the listed project (named by its rows, since the
+        // stored root is the normalized path), or of every tracked project.
+        const read = (run: () => unknown, oneProject = false) => {
           const { result, reads } = observeReads(store.databaseHandle, run);
+          const page = result as { total?: number; items?: Array<{ knowledge: { projectId: string } }> };
+          const project = oneProject ? page.items?.[0]?.knowledge.projectId : undefined;
+          if (oneProject && !project) throw new Error("the one-project page listed nothing");
           const { applied } = store.databaseHandle
             .prepare(
               `SELECT COUNT(*) AS applied FROM agent_review_request_items i JOIN projects p ON p.id = i.project_id
-               WHERE p.status = 'tracked' AND (? IS NULL OR p.root_path = ?) AND i.item_kind = 'knowledge'
+               WHERE p.status = 'tracked' AND (? IS NULL OR p.id = ?) AND i.item_kind = 'knowledge'
                  AND i.outcome = 'applied' AND i.overturned_at IS NULL`,
             )
-            .get(root ?? null, root ?? null) as { applied: number };
-          return { total: (result as { total?: number }).total ?? 0, applied, reads };
+            .get(project ?? null, project ?? null) as { applied: number };
+          return { total: page.total ?? 0, applied, reads };
         };
         const root = roots.get(history)!;
         return {
-          one: read(() => store.listAgentReviewedKnowledge({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE }), root),
+          one: read(() => store.listAgentReviewedKnowledge({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE }), true),
           all: read(() => store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE })),
         };
       } finally {
