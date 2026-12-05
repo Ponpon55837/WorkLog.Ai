@@ -115,7 +115,7 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 
 1. 在乾淨的 clone（或另一個使用者帳號）執行 `pnpm bootstrap`。確認 Node.js／pnpm 版本預檢通過，並印出 ①～⑤ 的計畫；確認後依序完成 ① 安裝依賴與 ② 建置，且這兩步只寫入此 repo。
 2. 在 ③ 閱讀 `pnpm setup:agents` 的預覽，由使用者本人決定是否輸入 `yes`。已啟用 Work Intelligence plugin 的 Agent 應顯示「略過手動註冊」，不會寫入重複的 MCP、skill 或 hook。
-3. ④ 登入自動啟動：尚未安裝服務時會詢問是否設定；已安裝時不再詢問，只提醒重新執行 `pnpm service:install` 重啟。
+3. ④ 登入自動啟動：尚未安裝服務時會詢問是否設定；已安裝時不再詢問，只提醒執行 `pnpm service:restart` 重啟服務。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），會說明要執行 `pnpm service:install` 重新寫入，互動終端並詢問是否現在重新寫入。
 4. ⑤ 執行 `pnpm check` 並顯示下一步；診斷有警告時不影響 bootstrap 結果。
 5. `git pull` 取得新版後重跑 `pnpm bootstrap`，確認行為等同更新：重新安裝、建置、同步 Agent 設定，且不會要求重新做已完成的選擇。
 

@@ -7,9 +7,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createUserServicePlan,
   formatUserServicePreview,
+  formatUserServiceStatus,
   getUserServiceStatus,
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
+  resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
   type UserServicePlatform,
@@ -280,6 +282,7 @@ describe("systemd unit quoting", () => {
   it.each([
     ["a working directory ending in a backslash", "/srv/repo\\", "/usr/bin/node", "工作目錄"],
     ["a working directory with trailing whitespace", "/srv/repo ", "/usr/bin/node", "工作目錄"],
+    ["a working directory with a leading tab", "\t/srv/repo", "/usr/bin/node", "工作目錄"],
     ["a working directory with a line break", "/srv/re\npo", "/usr/bin/node", "工作目錄"],
     ["a Node path with a double quote", "/srv/repo", '/opt/node "24"/bin/node', "Node 路徑"],
     ["a Node path with a single quote", "/srv/repo", "/opt/node '24'/bin/node", "Node 路徑"],
@@ -289,6 +292,14 @@ describe("systemd unit quoting", () => {
     const homeDirectory = temporaryDirectory();
     expect(() => linuxPlan(repositoryRoot, nodeExecutable, homeDirectory)).toThrow(message);
     expect(existsSync(join(homeDirectory, ".config"))).toBe(false);
+  });
+
+  it("keeps non-ASCII spaces at either end of the working directory, which systemd does not trim", () => {
+    const contents = linuxPlan("/srv/repo\u00a0", "/usr/bin/node").files[0]?.contents ?? "";
+    expect(unitLine(contents, "WorkingDirectory")).toBe("WorkingDirectory=/srv/repo\u00a0");
+    expect(unitLine(linuxPlan("/srv/repo\u3000", "/usr/bin/node").files[0]?.contents ?? "", "WorkingDirectory")).toBe(
+      "WorkingDirectory=/srv/repo\u3000",
+    );
   });
 
   it("refuses an argument with a line break", () => {
@@ -335,6 +346,44 @@ describe("systemd unit quoting", () => {
 });
 
 describe("login service restart", () => {
+  // Writes the unit at its real POSIX path under the temporary home, so it runs where that path is a POSIX path.
+  it.skipIf(process.platform === "win32").each([
+    ["a working directory with trailing whitespace", "/srv/repo ", "/usr/bin/node"],
+    ["a Node path with a single quote", "/srv/repo", "/home/u/O'Neil/node/bin/node"],
+  ])(
+    "restarts and uninstalls a Linux unit even with %s, without generating unit contents",
+    (_case, repositoryRoot, nodeExecutable) => {
+      const homeDirectory = temporaryDirectory();
+      const options = {
+        platform: "linux" as const,
+        homeDirectory,
+        repositoryRoot,
+        environment: { HOME: homeDirectory },
+        nodeExecutable,
+        packageManagerExecutable: "/usr/bin/pnpm",
+      };
+      expect(() => createUserServicePlan(options)).toThrow("無法為 systemd 寫入");
+      const target = resolveUserServiceTarget(options);
+      mkdirSync(dirname(target.configPath), { recursive: true });
+      writeFileSync(target.configPath, '[Service]\nWorkingDirectory="/srv/repo"\n');
+      const commands: string[] = [];
+      const runCommand = (command: string, args: string[]) => {
+        commands.push(`${command} ${args.join(" ")}`);
+        return "";
+      };
+
+      restartUserService(target, runCommand);
+      uninstallUserService(target, runCommand);
+
+      expect(existsSync(target.configPath)).toBe(false);
+      expect(commands).toEqual([
+        "systemctl --user restart work-intelligence.service",
+        "systemctl --user disable --now work-intelligence.service",
+        "systemctl --user daemon-reload",
+      ]);
+    },
+  );
+
   it.each([
     ["darwin", ["launchctl kickstart -k"]],
     ["linux", ["systemctl --user restart work-intelligence.service"]],
@@ -432,6 +481,20 @@ describe("read-only login service status", () => {
     expect(commands.length).toBe(1);
     if (platform === "win32") expect(commands[0]).toContain(String.raw`-TaskPath '\'`);
   });
+
+  it.each(["bad-setting", "error"])(
+    "reports a Linux unit systemd cannot load (LoadState=%s) as invalid, not as a stopped service",
+    (loadState) => {
+      const options = makeStatusOptions("linux", temporaryDirectory());
+      const status = getUserServiceStatus({
+        ...options,
+        configFileExists: () => true,
+        runCommand: () => `LoadState=${loadState}\nActiveState=inactive\nUnitFileState=bad\n`,
+      });
+      expect(status).toMatchObject({ state: "invalid", running: false, enabled: false });
+      expect(formatUserServiceStatus(status)).toContain("pnpm service:install");
+    },
+  );
 
   it("reports an absent macOS or Linux config as not installed without calling the manager", () => {
     for (const platform of ["darwin", "linux"] as const) {

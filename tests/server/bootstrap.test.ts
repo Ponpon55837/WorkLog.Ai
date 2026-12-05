@@ -24,7 +24,7 @@ function createHarness(
     pnpmVersion: () => "11.16.0",
     requiredPnpm: "11.16.0",
     interactive: true,
-    serviceInstalled: async () => false,
+    serviceState: async () => "not_installed",
     log: (message) => output.push(message),
     error: (message) => errors.push(message),
     ask: async (question) => {
@@ -150,20 +150,39 @@ describe("pnpm bootstrap", () => {
   });
 
   it("does not ask about the login service when it is already installed and reminds to restart it", async () => {
-    const harness = createHarness({ serviceInstalled: async () => true }, { answers: [""] });
+    const harness = createHarness({ serviceState: async () => "stopped" }, { answers: [""] });
     expect(await runBootstrap([], harness.dependencies)).toBe(0);
     expect(harness.steps).toEqual(["install", "build", "setup:agents", "check"]);
     expect(harness.questions).toHaveLength(1);
     expect(harness.output.join(" ")).toContain("pnpm service:restart 重啟服務");
 
-    const quiet = createHarness({ interactive: false, serviceInstalled: async () => true });
+    const quiet = createHarness({ interactive: false, serviceState: async () => "stopped" });
     await runBootstrap(["--yes"], quiet.dependencies);
     expect(quiet.steps).not.toContain("service:install");
     expect(quiet.output.join(" ")).toContain("pnpm service:restart 重啟服務");
   });
 
+  it("sends a login service config the manager cannot load to service:install, not service:restart", async () => {
+    const accepted = createHarness({ serviceState: async () => "invalid" }, { answers: ["", ""] });
+    expect(await runBootstrap([], accepted.dependencies)).toBe(0);
+    expect(accepted.steps).toEqual(["install", "build", "setup:agents", "service:install", "check"]);
+    const reminder = accepted.output.find((line) => line.includes("無法被服務管理器載入")) ?? "";
+    expect(reminder).toContain("pnpm service:install");
+    expect(accepted.output).not.toContain("更新後請執行 pnpm service:restart 重啟服務，讓新版生效。");
+
+    const declined = createHarness({ serviceState: async () => "invalid" }, { answers: ["", "n"] });
+    await runBootstrap([], declined.dependencies);
+    expect(declined.steps).not.toContain("service:install");
+
+    const quiet = createHarness({ interactive: false, serviceState: async () => "invalid" });
+    await runBootstrap(["--yes"], quiet.dependencies);
+    expect(quiet.steps).not.toContain("service:install");
+    expect(quiet.output.join(" ")).toContain("請執行 pnpm service:install 重新寫入");
+    expect(quiet.output).not.toContain("更新後請執行 pnpm service:restart 重啟服務，讓新版生效。");
+  });
+
   it("still runs the service step with --service even when it is already installed", async () => {
-    const harness = createHarness({ interactive: false, serviceInstalled: async () => true });
+    const harness = createHarness({ interactive: false, serviceState: async () => "stopped" });
     await runBootstrap(["--yes", "--service"], harness.dependencies);
     expect(harness.steps).toContain("service:install");
   });

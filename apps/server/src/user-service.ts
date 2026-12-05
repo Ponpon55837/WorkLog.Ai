@@ -48,6 +48,11 @@ export interface UserServiceOptions {
 }
 
 type SupportedPlatform = Exclude<UserServicePlatform, "unsupported">;
+/** What restart and uninstall act on: the registered service and its config file, never newly generated contents. */
+type UserServiceTarget = Pick<
+  UserServicePlan,
+  "platform" | "serviceName" | "serviceTarget" | "configPath" | "repositoryRoot"
+>;
 type PathApi = typeof posix | typeof win32;
 type RenderServicePlan = Omit<UserServicePlan, "files" | "directories">;
 
@@ -249,8 +254,9 @@ function quoteWindowsArgument(value: string): string {
  * file is written. `$` is replaced with a function: in a replacement string "$$" means a single "$".
  */
 function systemdWorkingDirectory(value: string): string {
-  // Not unquoted by systemd: a quoted value is read as a relative path and the unit fails to load.
-  if (/[\r\n]/.test(value) || value !== value.trim() || value.endsWith("\\")) {
+  // Not unquoted by systemd: a quoted value is read as a relative path and the unit fails to load. systemd trims only
+  // ASCII whitespace (space, tab, CR, LF), so other Unicode spaces at either end are kept and allowed.
+  if (/[\r\n]/.test(value) || /^[ \t]|[ \t]$/.test(value) || value.endsWith("\\")) {
     throw new Error(
       `無法為 systemd 寫入工作目錄：路徑含換行、開頭或結尾有空白，或以反斜線結尾（${JSON.stringify(value)}）。請把 checkout 移到一般路徑後再安裝。`,
     );
@@ -407,11 +413,18 @@ function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceO
   return userId;
 }
 
-function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
+function supportedServicePaths(
+  options: UserServiceOptions,
+): ServicePaths & { platform: SupportedPlatform; manager: UserServiceManager; configPath: string } {
   const paths = resolveServicePaths(options);
   if (paths.platform === "unsupported" || !paths.manager || !paths.configPath) {
     throw new Error("開機自動啟動目前支援 macOS、Windows 與 Linux。");
   }
+  return { ...paths, platform: paths.platform, manager: paths.manager, configPath: paths.configPath };
+}
+
+function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
+  const paths = supportedServicePaths(options);
   const environment = options.environment ?? process.env;
   const path = pathApi(paths.platform);
   const repositoryRoot = options.repositoryRoot ?? resolve(ROOT_DIRECTORY);
@@ -454,7 +467,7 @@ function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
 }
 
 function findWindowsRunnerProcesses(
-  plan: UserServicePlan,
+  plan: UserServiceTarget,
   runCommand: (command: string, args: string[]) => string,
 ): string[] {
   const runnerPath = win32.join(plan.repositoryRoot, RUNNER_RELATIVE_PATH).toLowerCase().replaceAll("'", "''");
@@ -471,7 +484,7 @@ function findWindowsRunnerProcesses(
 }
 
 /** schtasks /End only stops the task's own conhost, so the runner trees are ended too or the old server keeps the port. */
-function stopWindowsTask(plan: UserServicePlan, runCommand: (command: string, args: string[]) => string): void {
+function stopWindowsTask(plan: UserServiceTarget, runCommand: (command: string, args: string[]) => string): void {
   try {
     runCommand("schtasks.exe", ["/End", "/TN", plan.serviceTarget]);
   } catch {
@@ -534,15 +547,29 @@ function serviceState(
   installed: boolean,
   running: boolean | null,
   unavailable: boolean,
+  unloadable = false,
 ): UserServiceState {
   if (!supported) return "unsupported";
   if (running === true) return "running";
   if (unavailable) return "unavailable";
+  if (unloadable) return "invalid";
   return installed ? "stopped" : "not_installed";
 }
 
 export function createUserServicePlan(options: UserServiceOptions = {}): UserServicePlan {
   return buildPlan(options);
+}
+
+/** Resolves the registered service without generating its config, so a path the writer refuses can still be removed. */
+export function resolveUserServiceTarget(options: UserServiceOptions = {}): UserServiceTarget {
+  const paths = supportedServicePaths(options);
+  return {
+    platform: paths.platform,
+    serviceName: paths.serviceName,
+    serviceTarget: paths.serviceTarget,
+    configPath: paths.configPath,
+    repositoryRoot: options.repositoryRoot ?? resolve(ROOT_DIRECTORY),
+  };
 }
 
 /** @internal test-only */
@@ -579,6 +606,7 @@ export function formatUserServiceStatus(status: UserServiceStatus): string {
   const stateLabel = {
     running: "執行中",
     stopped: "已安裝，未執行",
+    invalid: "已安裝，但服務設定無法載入；請執行 pnpm service:install 重新寫入",
     not_installed: "尚未安裝",
     unavailable: "無法判定",
     unsupported: "此平台不支援",
@@ -605,7 +633,7 @@ export function installUserService(plan: UserServicePlan, runCommand = runSystem
   managerCommand(plan, runCommand);
 }
 
-export function restartUserService(plan: UserServicePlan, runCommand = runSystemCommand): void {
+export function restartUserService(plan: UserServiceTarget, runCommand = runSystemCommand): void {
   if (plan.platform === "darwin") {
     runCommand("launchctl", ["kickstart", "-k", plan.serviceTarget]);
     return;
@@ -618,7 +646,7 @@ export function restartUserService(plan: UserServicePlan, runCommand = runSystem
   runCommand("schtasks.exe", ["/Run", "/TN", plan.serviceTarget]);
 }
 
-export function uninstallUserService(plan: UserServicePlan, runCommand = runSystemCommand): void {
+export function uninstallUserService(plan: UserServiceTarget, runCommand = runSystemCommand): void {
   if (plan.platform === "darwin") {
     try {
       runCommand("launchctl", ["bootout", plan.serviceTarget]);
@@ -635,7 +663,7 @@ export function uninstallUserService(plan: UserServicePlan, runCommand = runSyst
     stopWindowsTask(plan, runCommand);
     runCommand("schtasks.exe", ["/Delete", "/TN", plan.serviceTarget, "/F"]);
   }
-  for (const file of plan.files) rmSync(file.path, { force: true });
+  rmSync(plan.configPath, { force: true });
   if (plan.platform === "linux") runCommand("systemctl", ["--user", "daemon-reload"]);
 }
 
@@ -649,6 +677,7 @@ function* inspectUserServiceStatus(
   let enabled: boolean | null = installedFromFile ? true : false;
   let running: boolean | null = installedFromFile ? false : false;
   let unavailable = false;
+  let unloadable = false;
 
   if ((paths.platform === "darwin" || paths.platform === "linux") && !installedFromFile) {
     return {
@@ -684,6 +713,9 @@ function* inspectUserServiceStatus(
       ];
       const values = parseKeyValues(output);
       if (values.LoadState !== "not-found") installed = true;
+      // A unit file systemd cannot parse (for example the quoted WorkingDirectory written before 1.7.31) is not a stopped
+      // service: restarting it fails until the file is rewritten.
+      unloadable = values.LoadState === "bad-setting" || values.LoadState === "error";
       enabled = values.UnitFileState
         ? values.UnitFileState === "enabled" || values.UnitFileState === "enabled-runtime"
         : null;
@@ -712,7 +744,7 @@ function* inspectUserServiceStatus(
     }
   }
 
-  const state = serviceState(supported, installed, running, unavailable);
+  const state = serviceState(supported, installed, running, unavailable, unloadable);
   return {
     supported,
     state,

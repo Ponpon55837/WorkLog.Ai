@@ -889,6 +889,7 @@ export async function collectDoctorFindings(
     const userServiceLabel = {
       running: "正在執行",
       stopped: "已安裝但目前未執行",
+      invalid: "已安裝，但服務管理器無法載入服務設定",
       not_installed: "尚未安裝",
       unavailable: "無法判定服務管理器狀態",
       unsupported: "此作業系統不支援自動啟動服務",
@@ -904,9 +905,11 @@ export async function collectDoctorFindings(
       `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}。`,
       userService.state === "not_installed"
         ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
-        : userServiceHealthy
-          ? undefined
-          : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
+        : userService.state === "invalid"
+          ? `執行 ${cmd("service:install")} 重新寫入服務設定；${cmd("service:restart")} 不會改寫設定，修不好這個狀態。`
+          : userServiceHealthy
+            ? undefined
+            : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
     );
   }
 

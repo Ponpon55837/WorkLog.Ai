@@ -11,6 +11,7 @@ import {
   formatUserServiceStatus,
   getUserServiceStatus,
   installUserServiceWithConfirmation,
+  resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
 } from "./user-service.js";
@@ -57,7 +58,15 @@ async function restart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  restartUserService(createUserServicePlan());
+  // Restart never rewrites the config, so a config the manager cannot load is sent to install instead of failing there.
+  if (status.state === "invalid") {
+    console.log(
+      `服務設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），重新啟動修不好；請執行 pnpm service:install 重新寫入：${status.configPath}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  restartUserService(resolveUserServiceTarget());
   const port = resolveServerPort();
   console.log(`已重新啟動服務，等待 http://127.0.0.1:${port} 回應…`);
   let version: string | undefined;
@@ -78,19 +87,19 @@ async function restart(): Promise<void> {
 }
 
 async function uninstall(): Promise<void> {
-  const plan = createUserServicePlan();
+  const target = resolveUserServiceTarget();
   const status = getUserServiceStatus();
   if (status.state === "not_installed") {
     console.log("目前沒有已安裝的 Work Intelligence 登入啟動服務。");
     return;
   }
-  console.log(`將停用並移除服務設定：${plan.configPath}`);
+  console.log(`將停用並移除服務設定：${target.configPath}`);
   console.log("資料庫、備份與日誌會保留。");
   if (!(await confirm("確認移除目前使用者的登入啟動服務？"))) {
     console.log("已取消，服務設定沒有變更。");
     return;
   }
-  uninstallUserService(plan);
+  uninstallUserService(target);
   console.log("登入啟動服務已移除；資料庫、備份與日誌已保留。");
 }
 

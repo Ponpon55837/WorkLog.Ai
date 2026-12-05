@@ -8,7 +8,7 @@
 
 ## 1.7.31（Linux 登入服務可以載入；測試不再寫入 checkout 的 data/）
 
-- Linux 的 `pnpm service:install` 產生的 systemd 設定檔可以載入了：`WorkingDirectory=` 不再加引號，`ExecStart` 依欄位跳脫 `$` 與 `%`，systemd 無法表示的路徑在寫入前拒絕（#691）。1.7.30 以前的 Linux 使用者請重新執行 `pnpm service:install`。測試的隔離設定把資料庫指到暫存目錄，checkout 的 `data/` 有任何變動時 CI 會失敗（#690）。資料庫維持 schema 46。詳見 [1.7.31 更新說明](releases/1.7.31.md)。
+- Linux 的 `pnpm service:install` 產生的 systemd 設定檔可以載入了：`WorkingDirectory=` 不再加引號，`ExecStart` 依欄位跳脫 `$` 與 `%`，systemd 無法表示的路徑在寫入前拒絕（#691）。1.7.30 以前的 Linux 使用者請重新執行 `pnpm service:install`；systemd 無法載入的設定檔現在顯示為「已安裝，但服務設定無法載入」，`pnpm bootstrap` 與 `service:restart` 會改引導到 `service:install`。測試的隔離設定把資料庫指到暫存目錄，checkout 的 `data/` 有任何變動時 CI 會失敗（#690）。資料庫維持 schema 46。詳見 [1.7.31 更新說明](releases/1.7.31.md)。
 
 ## 1.7.30（Codex 改寫 config.toml 不再被當成衝突）
 
