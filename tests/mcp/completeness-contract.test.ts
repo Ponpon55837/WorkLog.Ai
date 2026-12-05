@@ -237,34 +237,58 @@ describe("MCP completeness contract", () => {
     }
   });
 
-  it("names Knowledge over the write limits on a context read, with its own reason and action (#659 mcp-a round 3, N1)", async () => {
+  it("compares an imported list above the write limits and names only a hand-edited row above the load bound (#659 mcp-a round 4)", async () => {
     const { client, store, root } = await connect();
-    const recorded = store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "legacy",
-      kind: "gotcha",
-      title: "Synthetic legacy rule",
-      body: "Fictional body.",
-      appliesTo: ["docs/legacy/**"],
-    });
-    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-    // An imported or pre-limit list: 31 entries, one more than the write limit.
-    (store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db
-      .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
-      .run(JSON.stringify(Array.from({ length: 31 }, (_, index) => `docs/legacy/x${index}.md`)), recorded.knowledge.id);
+    const db = (store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db;
+    const record = (key: string) => {
+      const recorded = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: `Synthetic ${key} rule`,
+        body: "Fictional body.",
+        appliesTo: ["docs/legacy/**"],
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      return recorded.knowledge.id;
+    };
+    const imported = record("imported");
+    // An imported list: 31 entries, one more than the write limit, the last one naming the path read below.
+    db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(
+      JSON.stringify([...Array.from({ length: 30 }, (_, index) => `docs/legacy/x${index}.md`), "src/other.ts"]),
+      imported,
+    );
 
+    for (const [operation, args] of [
+      ["work_get_context", { projectRoot: root, paths: ["src/other.ts"] }],
+      ["work_recall", { projectRoot: root, paths: ["src/other.ts"] }],
+      ["work_recall", { paths: ["src/other.ts"] }],
+      ["work_get_file_history", { projectRoot: root, paths: ["src/other.ts"] }],
+    ] as const) {
+      const read = await call(client, "work_read", operation, args);
+      expect(read.text).toContain(imported);
+      expect(JSON.parse(read.text)).not.toHaveProperty("completeness");
+      expect(JSON.parse(read.text)).not.toHaveProperty("warnings");
+    }
+
+    const handEdited = record("hand-edited");
+    db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(
+      JSON.stringify(["src/other.ts", "b".repeat(2_500_000)]),
+      handEdited,
+    );
     const read = await call(client, "work_read", "work_get_context", { projectRoot: root, paths: ["src/other.ts"] });
-    const resource = await readText(client, COMPLETENESS_RESOURCE_URI);
-
-    expect(JSON.parse(read.text).completeness).toEqual({
+    expect(JSON.parse(read.text).completeness).toMatchObject({
       state: "partial",
-      reason: "over_write_limits",
-      overWriteLimits: { knowledgeIds: [recorded.knowledge.id], more: false },
+      reason: "work_budget",
+      unresumable: { window: "knowledge.appliesToRowBytes", examined: 1 },
     });
-    expect(resource).toContain("reason over_write_limits");
-    expect(resource).toContain("work_update_knowledge");
-    // The query-dependent advice is for a spent budget only; it does not help a stored entry over the limits.
-    expect(COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.scan"]).not.toMatch(/write limits/);
+    const matched = (JSON.parse(read.text).relevant?.knowledge ?? []) as Array<{ id: string }>;
+    expect(matched.map((item) => item.id)).toEqual([imported]);
+    const resource = await readText(client, COMPLETENESS_RESOURCE_URI);
+    expect(resource).toContain(
+      `- knowledge.appliesToRowBytes: ${COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesToRowBytes"]}`,
+    );
+    expect(resource).not.toMatch(/overWriteLimits|over_write_limits|work_update_knowledge/);
     expect(resource.length).toBeLessThanOrEqual(COMPLETENESS_RESOURCE_CHARACTER_LIMIT);
   });
 

@@ -1114,8 +1114,7 @@ export const knowledgeStatusSchema = z.enum(KNOWLEDGE_STATUSES);
 
 const appliesToEntrySchema = z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH);
 
-// An update may keep an entry already stored above the star bound, so editing other fields never fails on it;
-// storage answers with a warning.
+// An update may keep an entry already stored above the star bound, so editing other fields never fails on it.
 const knowledgeAppliesToSchema = z
   .array(
     appliesToEntrySchema.refine((pattern) => !isOverComplexAppliesToGlob(pattern), {

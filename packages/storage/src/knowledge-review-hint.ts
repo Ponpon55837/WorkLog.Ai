@@ -262,5 +262,5 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
-  return { hints, truncated: truncated || window.completeness().state === "partial" };
+  return { hints, truncated: truncated || window.cut || budget.exhausted };
 }

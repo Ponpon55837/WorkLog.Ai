@@ -72,8 +72,8 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | 路徑 | 呼叫端上限 | 儲存端上限 | 計費與停止訊號 |
 | --- | --- | --- | --- |
 | Knowledge／Session 列表 `q`（REST 列表、`work_search_knowledge` 嚴格搜尋與其他狀態計數、`work_list_sessions`） | 8 詞 × 200 字元 | 每筆被搜尋欄位最多 256 KiB（Knowledge）／4 MiB（Session），高於寫入上限允許的最大列 | `instr()` 取代 `LIKE`，每詞每位元組成本固定；總量隨筆數線性。超過單筆上限的列不讀，`warnings` 與 `searchSkippedRecords`（Web 列表顯示提示） |
-| `work_recall`／`work_get_context` 路徑、寬鬆搜尋的路徑詞（`search_paths`） | 20 個 × 1,000 字元（寬鬆搜尋 5 個） | 每筆儲存路徑最多 4 KiB | `instr()`；超過的路徑不比對，recall `warnings`、寬鬆搜尋 `completeness`（`search.pathRowBytes`） |
-| `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 最新 2,000 筆；讀入前 SQL 擋掉超過 `MAX_STORED_APPLIES_TO_JSON_BYTES` 的列；30 項 × 1,000 字元進入比對 | 每個字元操作計費，固定 20M 單位（有筆數上限）；JSON 解析 4 單位／字元；`completeness`（`knowledge.appliesTo.scan`；已存的項目超過寫入上限時為 `overWriteLimits`，列出該 Knowledge）／`knowledgeToReviewTruncated` |
+| `work_recall`／`work_get_context` 路徑、寬鬆搜尋的路徑詞（`search_paths`） | 20 個 × 1,000 字元（寬鬆搜尋 5 個） | 每筆儲存路徑最多 4 KiB | `instr()`；超過的路徑不比對，recall 與寬鬆搜尋的 `completeness`（`search.pathRowBytes`；1.8.0 起 recall 不再另帶 `warnings`） |
+| `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 最新 2,000 筆；讀入前 SQL 擋掉超過 `MAX_STORED_APPLIES_TO_JSON_BYTES` 的列；讀入的項目不論筆數、長度、星號數都比對 | 每個字元操作計費，固定 20M 單位（有筆數上限）；JSON 解析 4 單位／字元；`completeness`（`knowledge.appliesTo.scan`；大於讀入上限的列為 `knowledge.appliesToRowBytes`）／`knowledgeToReviewTruncated`（只在視窗截斷或預算用完時） |
 | `knowledgeToReview` 第二階段（之後的 Session） | 本次 changed files | 同專案之後的 Session；每筆 changed files 讀入上限約 1.2 MB | 所有候選共用一次掃描，每個不同樣式對每個 Session 比一次；每讀一筆先授予 3 倍一般成本（每 Session 最多 32 個不同樣式），總量隨 Session 數線性；`knowledgeToReviewTruncated` |
 | 過時判斷讀取之後的 Session（1.6.28 起以索引解析） | —（儲存資料對儲存資料） | 同上 | 每次呼叫、每個專案建一次「之後改過的不同路徑」索引（重複的儲存路徑只正規化一次；要解析超過兩個樣式時再依路徑段歸檔），每個 `appliesTo` 項目每次呼叫只解析一次：一般路徑只測試含其最少見路徑段的路徑與其尾段本身，glob 只測試含其前綴或後綴完整路徑段的路徑（沒有時才測試所有不同路徑），判斷仍用原本的比對規則。兩個固定上限：讀入索引 2,200,000,000 單位（合法最大 5,000 × 50 個不同路徑用 7.1 億，開發機到上限最多約 2.4 秒、380 MB；1.6.29 實測最長的 1,000 字元路徑：每個 Session 200 個不同路徑，約 800 個 Session 到上限，1.6 秒、行程峰值 RSS 330 MB）、解析樣式 300,000,000 單位（一般約 1M；含大量候選的目錄項目，一頁 50 筆在 2,000 × 50 個不同路徑上需要 5,000 萬到 1.5 億；以每單位約 4 ns 估計到上限約 1.2 秒）；到上限時受影響的項目標 `stalenessUnchecked` |
 | 送出 Knowledge 候選時的重疊提示（`work_submit_knowledge_candidates`、REST 候選送出） | 本次送出的候選 | 同專案最新 1,000 筆 Knowledge 與 1,000 筆候選，內文各取前 4,000 字元 | 每筆既有記錄只斷詞一次；筆數與每筆長度都有上限，不另設預算；只寫提示，不改其他資料 |
@@ -87,7 +87,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；目前沒有這樣的視窗：推論路徑的 Knowledge 有三處截斷，都併入 context 的 `completeness`，分別是 `search.weightedPaths`（只比對權重最高的 100 條路徑）、`knowledge.appliesTo.scan`（最新 2,000 筆 appliesTo，比對預算用完時為 `work_budget`）與 `search.weightedReferences`（多讀一筆）。`search.weightedPaths` 目前無法從 `work_get_context` 觸發：推論最多讀 5 個 Session、每個最多 20 個變更檔案。
 
-已存的 `appliesTo` 項目超過寫入上限（30 項、每項 1,000 字元；匯入檔允許到 100 項、4,096 字元，因為遮蔽憑證會讓文字變長）時，比對會略過這些項目。這是資料本身的狀態，與查詢無關，所以不算任何視窗的截斷，也不是 `work_budget`：`AppliesToScanWindow` 逐列記下哪一筆 Knowledge 有項目被略過，`completeness` 帶 `overWriteLimits { knowledgeIds, more }`（最多 `OVER_WRITE_LIMITS_ID_LIMIT` = 5 個 ID）。沒有其他原因時 `reason` 是 `over_write_limits`，不帶 `unresumable`；有視窗截斷或預算用完時，`reason` 仍是那個原因，`overWriteLimits` 附在旁邊，因為只有那個原因會隨查詢改變。唯一有效的動作是更新那筆 Knowledge 的 `appliesTo`。匯入時不截斷也不拒絕這種資料：拒絕會讓 Work Intelligence 自己產生的匯出檔無法匯入；截斷第 31 項以後的路徑，則會無聲地丟掉使用者寫的範圍。Agent 審查同一種原因的計數是 `unchecked.entriesOverWriteLimits`；歷史讀取預算用完的群組一律算在 `comparisonBudget`，因為只修正項目不會讓下一次請求檢查到它們。
+已存的 `appliesTo` 只要讀得進來就全部比對，不再套用寫入上限（30 項、每項 1,000 字元）或星號上限（1.8.0 起）。比對的每一步都先扣預算，所以成本的上界是預算，不是項目的筆數或長度：以合成的最壞情況量測（100 項 × 4,096 字元、超過星號上限的 glob、100 項各會走到模擬比對的 glob），context、召回與檔案歷史的預算單位都不超過上限，實際比對步數不超過單位數，SQL 執行次數與讀入列數不比原本多。所以寫入時遮蔽憑證讓項目變長、`İ` 小寫後變長，或匯入檔存了較多較長的項目，都照常比對，不會有「資料超過上限、怎麼查都一樣」的狀態。唯一不讀的是大於讀入上限 `MAX_STORED_APPLIES_TO_JSON_BYTES` 的列：任何寫入或匯入都存不出這種列，只有手動改過資料庫才會有；它以登錄視窗 `knowledge.appliesToRowBytes` 列在 `completeness`（`examined` 為這類列數），與 `search.pathRowBytes` 同一種處理。Agent 審查的 `unchecked` 因此只剩比對預算用完一種原因。
 
 <!-- window-registry:start -->
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
@@ -119,6 +119,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
+| `knowledge.appliesToRowBytes` | `applies-to-match.ts` `MAX_STORED_APPLIES_TO_JSON_BYTES` | 2,457,902 | completeness | 否 | 保留 |
 <!-- window-registry:end -->
 
 欄位說明：

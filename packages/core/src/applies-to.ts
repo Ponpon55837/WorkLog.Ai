@@ -2,21 +2,18 @@ export type AppliesToGlobToken =
   { kind: "literal"; char: string } | { kind: "one" } | { kind: "segment" } | { kind: "any" };
 
 /**
- * Cost bound: each star keeps a pattern position active across many characters. Writes above it are rejected; stored
- * or imported entries still load and never match.
+ * Writes above it are rejected: compiling a glob allocates per literal run, so a star-heavy glob costs several times
+ * the measured compile weight per character. A stored or imported entry above it still matches, charged like any other.
  */
 export const MAX_APPLIES_TO_GLOB_STARS = 16;
 
-/**
- * Write limits. Matching applies them again to stored data, so a longer or surplus entry never matches but still loads
- * unchanged.
- */
+/** Write limits; matching compares whatever is stored and charges each step to the match budget instead. */
 export const MAX_APPLIES_TO_ENTRY_LENGTH = 1_000;
 export const MAX_APPLIES_TO_ENTRIES = 30;
 
 /**
- * Import bound, wider than the write limits: credential redaction can lengthen an entry (up to about 2.7 times). Such
- * entries import unchanged and never match.
+ * Import bound, wider than the write limits: credential redaction can lengthen an entry (up to about 2.7 times), so
+ * every list a write stores stays importable.
  */
 export const MAX_STORED_APPLIES_TO_ENTRIES = 100;
 export const MAX_STORED_APPLIES_TO_ENTRY_LENGTH = 4_096;

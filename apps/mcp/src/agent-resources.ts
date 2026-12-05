@@ -132,7 +132,7 @@ function requiredInputKeys(schema: z.ZodType): string[] {
 }
 
 /** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
-const COMPLETENESS_RULE = `Completeness: a result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass it as cursor to read that list's next page alone; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window and for overWriteLimits: ${COMPLETENESS_RESOURCE_URI}.`;
+const COMPLETENESS_RULE = `Completeness: a result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass it as cursor to read that list's next page alone; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
 function buildToolContractIndex(operations: readonly AgentToolContractOperation[]): string {
   const dispatchers = [...new Set(operations.map((operation) => operation.dispatcherName))];
@@ -209,8 +209,7 @@ export function registerAgentResources(server: McpServer): void {
     {
       title: "Completeness windows",
       mimeType: "text/markdown",
-      description:
-        "For a partial completeness with unresumable or overWriteLimits: what each window left unread, which Knowledge to fix, and what to do.",
+      description: "For a partial completeness with unresumable: what each window left unread and what to do.",
     },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: completenessResource() }] }),
   );

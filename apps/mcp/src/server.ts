@@ -999,7 +999,6 @@ export function createWorkIntelligenceMcpServer(
         hits: hits.map(withoutProjectFields),
         ...(result.termHits ? { termHits: result.termHits } : {}),
         ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
-        ...(result.warnings ? { warnings: result.warnings } : {}),
         completeness: result.completeness,
       };
     },

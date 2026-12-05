@@ -1,6 +1,6 @@
 export type CompletenessState = "complete" | "partial" | "pending";
 
-export type PartialReason = "page_limit" | "response_budget" | "work_budget" | "scan_window" | "over_write_limits";
+export type PartialReason = "page_limit" | "response_budget" | "work_budget" | "scan_window";
 
 export type WindowId = string;
 
@@ -10,18 +10,6 @@ export interface UnresumableWindow {
   limit: number;
 }
 
-/** At most this many Knowledge IDs are named in `overWriteLimits`; `more` tells that others exist. */
-export const OVER_WRITE_LIMITS_ID_LIMIT = 5;
-
-/**
- * Knowledge whose stored appliesTo has entries over the write limits (imported or older data): those entries are never
- * compared, whatever the query, until the Knowledge is updated within the limits. Not a window: nothing was left unread.
- */
-export interface OverWriteLimits {
-  knowledgeIds: string[];
-  more: boolean;
-}
-
 export type ScanCompleteness =
   | { state: "complete" }
   | {
@@ -29,9 +17,7 @@ export type ScanCompleteness =
       reason: "scan_window" | "work_budget";
       unresumable: UnresumableWindow;
       alsoUnresumable?: readonly UnresumableWindow[];
-      overWriteLimits?: OverWriteLimits;
-    }
-  | { state: "partial"; reason: "over_write_limits"; overWriteLimits: OverWriteLimits };
+    };
 
 export type Completeness =
   | { state: "complete" }
@@ -41,16 +27,13 @@ export type Completeness =
       nextCursor: string;
       unresumable?: UnresumableWindow;
       alsoUnresumable?: readonly UnresumableWindow[];
-      overWriteLimits?: OverWriteLimits;
     }
   | {
       state: "partial";
       reason: "scan_window" | "work_budget";
       unresumable: UnresumableWindow;
       alsoUnresumable?: readonly UnresumableWindow[];
-      overWriteLimits?: OverWriteLimits;
     }
-  | { state: "partial"; reason: "over_write_limits"; overWriteLimits: OverWriteLimits }
   | { state: "pending"; projection: string };
 
 /**
@@ -83,55 +66,22 @@ export function windowCut(
   return value === undefined ? undefined : windowsOf(value).find((cut) => cut.window === window);
 }
 
-function overWriteLimitsOf(value: Completeness | ScanCompleteness): OverWriteLimits | undefined {
-  return value.state === "partial" && "overWriteLimits" in value ? value.overWriteLimits : undefined;
-}
-
-/** One list of the Knowledge over the write limits named by several reads, still capped at OVER_WRITE_LIMITS_ID_LIMIT. */
-export function mergeOverWriteLimits(parts: readonly (OverWriteLimits | undefined)[]): OverWriteLimits | undefined {
-  const present = parts.filter((part): part is OverWriteLimits => part !== undefined);
-  if (present.length === 0) return undefined;
-  const ids = [...new Set(present.flatMap((part) => part.knowledgeIds))];
-  return {
-    knowledgeIds: ids.slice(0, OVER_WRITE_LIMITS_ID_LIMIT),
-    more: ids.length > OVER_WRITE_LIMITS_ID_LIMIT || present.some((part) => part.more),
-  };
-}
-
-function withWindows(paged: Completeness, hit: readonly ScanCompleteness[]): Completeness {
-  const windows = [...windowsOf(paged), ...hit.flatMap(windowsOf)].filter(
-    (window, index, all) => all.findIndex((other) => other.window === window.window) === index,
-  );
-  const [first, ...rest] = windows;
-  if (first === undefined) return paged;
-  const unresumable = rest.length > 0 ? { unresumable: first, alsoUnresumable: rest } : { unresumable: first };
-  if (paged.state === "complete") {
-    const scan = hit.find((part) => windowsOf(part).length > 0) as Extract<
-      ScanCompleteness,
-      { reason: "scan_window" | "work_budget" }
-    >;
-    if (windows.length === 1) return scan;
-    return { state: "partial", reason: scan.reason, ...unresumable };
-  }
-  if (windows.length === windowsOf(paged).length) return paged;
-  return { ...paged, ...unresumable } as Completeness;
-}
-
-/**
- * The page's own completeness plus every scan hit on the way; at most one cursor exists, so this never throws. The
- * reason is the first window's (a cause another query can change); Knowledge over the write limits rides beside it, and
- * is the reason only when nothing else made the answer partial.
- */
+/** The page's own completeness plus every scan window hit on the way; at most one cursor exists, so this never throws. */
 export function combineCompleteness(paged: Completeness, scans: readonly ScanCompleteness[]): Completeness {
   if (paged.state === "pending") return paged;
   const hit = scans.filter((part) => part.state === "partial");
   if (hit.length === 0) return paged;
-  const onlyRows = paged.state === "partial" && paged.reason === "over_write_limits";
-  const combined = withWindows(onlyRows ? COMPLETE : paged, hit);
-  const rows = mergeOverWriteLimits([overWriteLimitsOf(paged), ...hit.map(overWriteLimitsOf)]);
-  if (rows === undefined) return combined;
-  if (combined.state === "complete") return { state: "partial", reason: "over_write_limits", overWriteLimits: rows };
-  return { ...combined, overWriteLimits: rows } as Completeness;
+  const windows = [...windowsOf(paged), ...hit.flatMap(windowsOf)].filter(
+    (window, index, all) => all.findIndex((other) => other.window === window.window) === index,
+  );
+  const [first, ...rest] = windows as [UnresumableWindow, ...UnresumableWindow[]];
+  const unresumable = rest.length > 0 ? { unresumable: first, alsoUnresumable: rest } : { unresumable: first };
+  if (paged.state === "complete") {
+    const scan = hit[0] as Extract<ScanCompleteness, { state: "partial" }>;
+    return windows.length === 1 ? scan : { state: "partial", reason: scan.reason, ...unresumable };
+  }
+  if (windows.length === windowsOf(paged).length) return paged;
+  return { ...paged, ...unresumable };
 }
 
 function isCompleteState(value: unknown): boolean {

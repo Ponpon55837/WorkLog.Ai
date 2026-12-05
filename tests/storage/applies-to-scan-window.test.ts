@@ -27,7 +27,8 @@ describe("knowledge.appliesTo.scan window (#612)", () => {
     if (cut) {
       expect(result.completeness).toEqual(CUT);
       expect(result).not.toHaveProperty("appliesToScanTruncated");
-      expect(result.warnings?.join(" ")).toContain("newest 2,000");
+      // The completeness says it once; recall repeats it in no other field.
+      expect(result).not.toHaveProperty("warnings");
       expect(found).toBe(false);
     } else {
       expect(result.completeness).toEqual({ state: "complete" });

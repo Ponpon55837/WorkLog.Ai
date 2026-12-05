@@ -44,16 +44,9 @@ function overturnedMessage(result: OverturnedResult): string {
   return t("knowledge.overturned");
 }
 
-/** What a person can do about unchecked Knowledge, per cause; `unchecked.reason` is written for the Agent and is not shown. */
-function uncheckedMessages(unchecked: AgentReviewUnchecked): string[] {
-  return [
-    ...(unchecked.comparisonBudget > 0
-      ? [t("knowledge.agentReviewUncheckedBudget", { count: unchecked.comparisonBudget })]
-      : []),
-    ...(unchecked.entriesOverWriteLimits > 0
-      ? [t("knowledge.agentReviewUncheckedOverLimits", { count: unchecked.entriesOverWriteLimits })]
-      : []),
-  ];
+/** `unchecked.reason` is written for the Agent and is not shown. */
+function uncheckedMessage(unchecked: AgentReviewUnchecked): string {
+  return t("knowledge.agentReviewUncheckedBudget", { count: unchecked.comparisonBudget });
 }
 
 /** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
@@ -73,10 +66,10 @@ export function useAgentReviewActions() {
       const result = await store.createRequest(projectId);
       if (result.outcome === "agent_review_request") {
         showToast(result.duplicate ? t("knowledge.agentReviewAlreadyOpen") : t("knowledge.agentReviewRequested"));
-        if (result.unchecked) for (const message of uncheckedMessages(result.unchecked)) showToast(message);
+        if (result.unchecked) showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_unchecked") {
         // Not "nothing to review": staleness of some Knowledge was not computed.
-        for (const message of uncheckedMessages(result.unchecked)) showToast(message);
+        showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_not_needed" || result.outcome === "skipped") {
         showToast(result.reason ?? t("common.trackingIsNotEnabledFor"));
       } else {

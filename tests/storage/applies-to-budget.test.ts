@@ -262,22 +262,23 @@ describe("appliesTo accounting invariant", () => {
     }
   }, 60_000);
 
-  it("never tokenizes or normalizes an entry above the length or count limit, and counts it as skipped", () => {
-    const budget = createAppliesToBudget();
+  it("compares entries above the write limits, charged before any work, so a huge entry stops at the budget", () => {
     const counter = { examined: 0 };
     setAppliesToWorkCounter(counter);
+    const budget = createAppliesToBudget();
     const huge = `src/*${"a".repeat(5_000_000)}*.ts`;
     expect(compileAppliesTo(huge, budget)("src/a.ts", budget)).toBe(false);
+    expect(budget.exhausted).toBe(true);
+    expect(budget.units).toBeLessThanOrEqual(budget.limit);
     expect(appliesToStrength(huge, "src/a.ts", budget)).toBe(0);
-    expect(appliesToEntries(JSON.stringify([`${"b".repeat(MAX_PATTERN + 1)}*`, "src/*.ts"]), [], budget)).toEqual([
-      "src/*.ts",
-    ]);
-    const listed = Array.from({ length: MAX_ENTRIES + 5 }, (_, item) => `src/${item}/*.ts`);
-    expect(appliesToEntries(JSON.stringify(listed), [], budget)).toHaveLength(MAX_ENTRIES);
     setAppliesToWorkCounter(undefined);
     expect(counter.examined).toBe(0);
-    expect(budget.skippedEntries).toBe(3 + 5);
-    expect(budget.exhausted).toBe(false);
+    const fresh = createAppliesToBudget();
+    const long = `${"b".repeat(MAX_PATTERN + 1)}*`;
+    expect(appliesToEntries(JSON.stringify([long, "src/*.ts"]), [], fresh)).toEqual([long, "src/*.ts"]);
+    const listed = Array.from({ length: MAX_ENTRIES + 5 }, (_, item) => `src/${item}/*.ts`);
+    expect(appliesToEntries(JSON.stringify(listed), [], fresh)).toHaveLength(MAX_ENTRIES + 5);
+    expect(fresh).toMatchObject({ exhausted: false, unloadedRows: 0 });
     // Every case runs a scan until its budget is spent; under coverage instrumentation that is many seconds.
   }, 120_000);
 
@@ -334,7 +335,7 @@ describe("path normalization", () => {
 });
 
 describe("stored appliesTo above the write-time limits", () => {
-  it("loads and shows unchanged, never matches, and marks every scan that skipped it", () => {
+  it("loads, shows unchanged and matches like any other list, so every read is complete", () => {
     const { store, root, db } = trackedStore();
     const recorded = store.recordKnowledge({
       projectRoot: root,
@@ -353,15 +354,14 @@ describe("stored appliesTo above the write-time limits", () => {
       recorded.knowledge.id,
     );
     const listed = store.searchKnowledge({ projectRoot: root, limit: 10 });
-    expect(listed).toMatchObject({
-      items: [{ id: recorded.knowledge.id, appliesTo: stored, stalenessUnchecked: true }],
-    });
+    expect(listed).toMatchObject({ items: [{ id: recorded.knowledge.id, appliesTo: stored }] });
+    expect(listed.outcome === "knowledge" ? listed.items[0] : undefined).not.toHaveProperty("stalenessUnchecked");
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/a.ts"] })).toMatchObject({
-      knowledge: [],
-      completeness: { state: "partial" },
+      knowledge: [{ id: recorded.knowledge.id }],
+      completeness: { state: "complete" },
     });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "src/a.ts zzyzx" })).toMatchObject({
-      completeness: { state: "partial" },
+      completeness: { state: "complete" },
     });
   });
 
@@ -403,7 +403,7 @@ describe("stored appliesTo above the write-time limits", () => {
     });
     expect(destination.getFileHistory({ projectRoot: imported.rootPath, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [{ id: recorded.knowledge.id }],
-      completeness: { state: "partial" },
+      completeness: { state: "complete" },
     });
   });
 
@@ -446,18 +446,17 @@ describe("stored appliesTo above the write-time limits", () => {
     const imported = destination.listProjects().find((candidate) => candidate.id === project.id);
     if (!imported) throw new Error("Expected the imported project.");
     destination.updateProject(imported.id, { status: "tracked" });
-    expect(destination.searchKnowledge({ projectRoot: imported.rootPath, limit: 10 })).toMatchObject({
-      items: [{ appliesTo: atBound, stalenessUnchecked: true }],
-    });
+    const listedAtBound = destination.searchKnowledge({ projectRoot: imported.rootPath, limit: 10 });
+    expect(listedAtBound).toMatchObject({ items: [{ appliesTo: atBound }] });
+    expect(listedAtBound.outcome === "knowledge" ? listedAtBound.items[0] : undefined).not.toHaveProperty(
+      "stalenessUnchecked",
+    );
     expect(destination.getFileHistory({ projectRoot: imported.rootPath, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [],
-      completeness: { state: "partial" },
+      completeness: { state: "complete" },
     });
     const budget = createAppliesToBudget();
-    expect(appliesToEntries(JSON.stringify(atBound), [], budget)).toEqual([]);
-    expect(budget.exhausted).toBe(false);
-    // JSON.parse is charged four units per character, its measured cost against a plain character read.
-    expect(budget.units).toBeLessThanOrEqual(4 * JSON.stringify(atBound).length + 1);
-    expect(budget.skippedEntries).toBe(100);
+    expect(appliesToEntries(JSON.stringify(atBound), [], budget)).toHaveLength(100);
+    expect(budget).toMatchObject({ exhausted: false, unloadedRows: 0 });
   });
 });

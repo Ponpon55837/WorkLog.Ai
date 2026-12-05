@@ -72,12 +72,6 @@ const WEIGHTED_REFERENCE_ROW_LIMIT = 2_000;
 const RECENCY_DAYS = 180;
 const MAX_QUERY_TERMS = 32;
 const MAX_QUERY_PATH_WORDS = 5;
-const PATH_SCAN_TRUNCATED_WARNING =
-  "Some stored paths are longer than the 4 KB a path comparison reads and were not compared, so path matches may be incomplete.";
-const APPLIES_TO_TRUNCATED_WARNING =
-  "Some Knowledge appliesTo entries were not compared within the match budget, so file-scope matches may be incomplete.";
-const APPLIES_TO_WINDOW_WARNING =
-  "Only the newest 2,000 Knowledge with appliesTo were compared; an older record that applies to these paths was not read, so file-scope matches may be incomplete.";
 const RECALL_APPLIES_TO_SHARE = 0.85;
 const EXCERPT_LENGTH = 220;
 
@@ -268,7 +262,6 @@ export interface RecallComputation {
   knowledgeConfidence: RecallConfidence;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
-  warnings?: string[];
   /** Partial when the appliesTo scan (window or match budget) or the path comparison left records unread. */
   completeness: Completeness;
 }
@@ -396,12 +389,6 @@ function scanCompleteness(appliesToScan: ScanCompleteness, pathScanSkipped: numb
   ]);
 }
 
-function appliesToWarning(scan: ScanCompleteness): string {
-  return scan.state === "partial" && scan.reason === "scan_window"
-    ? APPLIES_TO_WINDOW_WARNING
-    : APPLIES_TO_TRUNCATED_WARNING;
-}
-
 export class SearchRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
@@ -469,7 +456,6 @@ export class SearchRepository {
   public recall(options: RecallOptions): RecallComputation {
     this.syncIndexForRead();
     const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(options);
-    const appliesToScanCut = appliesToScan.state === "partial";
     const excerptTerms = terms
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
@@ -502,14 +488,6 @@ export class SearchRepository {
       knowledgeConfidence,
       ...(termHits.some((entry) => entry.count === 0) ? { termHits } : {}),
       ...(termsTruncated ? { termHitsTruncated: true as const } : {}),
-      ...(pathScanSkipped > 0 || appliesToScanCut
-        ? {
-            warnings: [
-              ...(pathScanSkipped > 0 ? [PATH_SCAN_TRUNCATED_WARNING] : []),
-              ...(appliesToScanCut ? [appliesToWarning(appliesToScan)] : []),
-            ],
-          }
-        : {}),
       completeness: scanCompleteness(appliesToScan, pathScanSkipped),
     };
   }

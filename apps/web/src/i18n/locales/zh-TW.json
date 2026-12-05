@@ -607,7 +607,6 @@
     "agentReviewSnapshot": "快照 {itemCount} 筆（決策 {decisionCount}、候選 {candidateCount}、Knowledge {knowledgeCount}）",
     "agentReviewTotals": "已處理 {applied}、略過 {skipped}、仍待處理 {open}",
     "agentReviewUncheckedBudget": "有 {count} 筆 Knowledge 這次無法比對完是否過時，沒有放進審查。它們在 Knowledge 頁標示為「過時未檢查」。",
-    "agentReviewUncheckedOverLimits": "有 {count} 筆 Knowledge 的適用路徑超過上限（30 筆、每筆 1,000 字元），無法檢查是否過時。在 Knowledge 頁把它們的適用路徑改到上限內，再開一次請求就會檢查。",
     "agentReviewOmitted": "{count} 筆超過上限未納入，完成後可再開一次請求。",
     "agentReviewFailed": "處理中斷：{reason}",
     "agentReviewRequested": "已建立 Agent 審查請求。",

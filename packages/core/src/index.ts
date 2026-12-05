@@ -3176,7 +3176,6 @@ export interface RecallResult {
   knowledgeConfidence: RecallConfidence;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
-  warnings?: string[];
   /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
   completeness: Completeness;
 }
@@ -3577,15 +3576,11 @@ export type AgentReviewFailure =
 /**
  * Active Knowledge whose staleness was not computed, so nothing tells whether it needs a review. It is never in a
  * snapshot, and another request does not take it while the cause stays: `comparisonBudget` ran out of the budget for
- * comparing its appliesTo with later Sessions, `entriesOverWriteLimits` has appliesTo entries over the write limits
- * (30 entries, 1,000 characters each) that cannot be compared.
+ * comparing its appliesTo with later Sessions.
  */
 export interface AgentReviewUnchecked {
   comparisonBudget: number;
-  entriesOverWriteLimits: number;
-  /** The Knowledge counted in `entriesOverWriteLimits` (at most 20), to fix or split. */
-  knowledgeIds: string[];
-  /** Per cause, what was not done and the one thing that helps; never retry or page with the same arguments. */
+  /** What was not done and why; never retry or page with the same arguments. */
   reason: string;
 }
 

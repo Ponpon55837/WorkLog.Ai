@@ -66,7 +66,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
     markerIn: 1,
     reason:
-      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. A stored entry above the write limits is not a cut of this window: its Knowledge is named in `overWriteLimits` (reason `over_write_limits` when nothing else cut the read).",
+      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. Every entry a write or an import stores is compared; there is no per-entry skip.",
   },
   {
     id: "outstanding.relatedPending",
@@ -314,5 +314,17 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: "kept",
     reason:
       "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a warning and a partial completeness on a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
+  },
+  {
+    id: "knowledge.appliesToRowBytes",
+    file: "packages/storage/src/applies-to-match.ts",
+    constant: "MAX_STORED_APPLIES_TO_JSON_BYTES",
+    expression: "MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2",
+    limit: 2457902,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The load bound of a stored appliesTo list; every list a write or an import stores fits, so only a hand-edited row above it is not loaded, beside whatever cut the appliesTo scan. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
 ];

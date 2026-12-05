@@ -1,6 +1,14 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OVER_WRITE_LIMITS_ID_LIMIT, windowCut, type ContextResult } from "../../packages/core/src/index.js";
+import {
+  MAX_APPLIES_TO_ENTRIES,
+  MAX_APPLIES_TO_ENTRY_LENGTH,
+  MAX_APPLIES_TO_GLOB_STARS,
+  MAX_STORED_APPLIES_TO_ENTRIES,
+  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  windowCut,
+  type ContextResult,
+} from "../../packages/core/src/index.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -364,66 +372,86 @@ describe("work_get_context inferred-path completeness", () => {
   });
 });
 
-describe("stored appliesTo over the write limits (#659 mcp-a round 3, N1)", () => {
-  function legacyFixture(count = 1) {
+describe("stored appliesTo above the write limits (#659 mcp-a round 4)", () => {
+  function storedFixture(list: string[]) {
     const fixture = lanternFixture();
-    const db = (fixture.store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } })
-      .db;
-    const legacy = Array.from({ length: count }, (_, index) => {
-      const knowledge = fixture.record(`legacy-${index}`, `Legacy wide rule ${index}`, "Fictional.", [
-        "docs/legacy/**",
-      ]);
-      // An imported or pre-limit list: 31 entries, one more than the write limit, stored unchanged.
-      db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(
-        JSON.stringify(["docs/legacy/**", ...Array.from({ length: 30 }, (_, entry) => `docs/legacy/x${entry}.md`)]),
-        knowledge.id,
-      );
-      return knowledge;
-    });
-    return { ...fixture, legacy };
+    const knowledge = fixture.record("stored", "Stored wide rule", "Fictional.", ["docs/legacy/**"]);
+    // An imported list stored unchanged: the import bound is wider than the write limits.
+    (fixture.store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db
+      .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+      .run(JSON.stringify(list), knowledge.id);
+    return { ...fixture, knowledge };
   }
 
-  it("names the Knowledge on every read without calling it a spent budget, whatever the query", () => {
-    const { store, root, legacy } = legacyFixture();
-    const expected = {
-      state: "partial",
-      reason: "over_write_limits",
-      overWriteLimits: { knowledgeIds: [legacy[0]!.id], more: false },
-    };
-
-    expect(contextOf(store, root, { task: TASK }).completeness).toEqual(expected);
-    expect(contextOf(store, root, { task: TASK, paths: ["src/burner/valve.ts"] }).completeness).toEqual(expected);
-    expect(contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness).toEqual(expected);
-    const history = store.getFileHistory({ projectRoot: root, paths: ["zzz/none.txt"] });
+  function expectFound(fixture: { store: WorkIntelligenceStore; root: string }, id: string, path: string) {
+    const context = contextOf(fixture.store, fixture.root, { paths: [path] });
+    expect(context.completeness).toEqual({ state: "complete" });
+    expect(context.relevant?.knowledge.map((item) => item.id)).toContain(id);
+    const history = fixture.store.getFileHistory({ projectRoot: fixture.root, paths: [path] });
     if (history.outcome !== "file_history") throw new Error("Expected file history.");
-    expect(history.completeness).toEqual(expected);
-    const recall = store.recall({ projectRoot: root, paths: ["zzz/none.txt"], limit: 8 });
-    if (recall.outcome !== "recall") throw new Error("Expected recall.");
-    expect(recall.completeness).toEqual(expected);
-  });
-
-  it("is complete again once the named Knowledge is updated within the limits", () => {
-    const { store, root, legacy } = legacyFixture();
-    const updated = store.updateKnowledge({
-      projectRoot: root,
-      knowledgeId: legacy[0]!.id,
-      appliesTo: ["docs/legacy/**"],
-    });
-    expect(updated.outcome).toBe("knowledge_updated");
-
-    expect(contextOf(store, root, { task: TASK }).completeness).toEqual({ state: "complete" });
-    expect(contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness).toEqual({ state: "complete" });
-  });
-
-  it("names at most OVER_WRITE_LIMITS_ID_LIMIT Knowledge and says that more exist", () => {
-    const { store, root, legacy } = legacyFixture(OVER_WRITE_LIMITS_ID_LIMIT + 1);
-    const completeness = contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness;
-    if (completeness.state !== "partial" || !("overWriteLimits" in completeness) || !completeness.overWriteLimits) {
-      throw new Error("Expected Knowledge over the write limits.");
+    expect(history.completeness).toEqual({ state: "complete" });
+    expect(history.knowledge.map((item) => item.id)).toContain(id);
+    for (const recall of [
+      fixture.store.recall({ projectRoot: fixture.root, paths: [path], limit: 8 }),
+      fixture.store.recall({ paths: [path], limit: 8 }),
+    ]) {
+      if (recall.outcome !== "recall") throw new Error("Expected recall.");
+      expect(recall.completeness).toEqual({ state: "complete" });
+      expect(recall.hits.map((hit) => hit.id)).toContain(id);
+      expect(recall).not.toHaveProperty("warnings");
     }
-    expect(completeness.reason).toBe("over_write_limits");
-    expect(completeness.overWriteLimits.knowledgeIds).toHaveLength(OVER_WRITE_LIMITS_ID_LIMIT);
-    expect(completeness.overWriteLimits.more).toBe(true);
-    for (const id of completeness.overWriteLimits.knowledgeIds) expect(legacy.map((item) => item.id)).toContain(id);
+  }
+
+  it("compares every entry an import can store: 100 entries, one of 4,096 characters, the last one matching", () => {
+    const list = [
+      `docs/legacy/${"l".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH - 15)}.md`,
+      ...Array.from({ length: MAX_STORED_APPLIES_TO_ENTRIES - 2 }, (_, entry) => `docs/legacy/x${entry}.md`),
+      "src/legacy/last.md",
+    ];
+    expect(list[0]).toHaveLength(MAX_STORED_APPLIES_TO_ENTRY_LENGTH);
+    const fixture = storedFixture(list);
+
+    expectFound(fixture, fixture.knowledge.id, "src/legacy/last.md");
+    expect(contextOf(fixture.store, fixture.root, { task: TASK }).completeness).toEqual({ state: "complete" });
+  });
+
+  it("matches a stored glob above the star bound, so a complete read never hides it", () => {
+    const fixture = storedFixture([`src/${"*a".repeat(MAX_APPLIES_TO_GLOB_STARS + 1)}/**`]);
+
+    expectFound(fixture, fixture.knowledge.id, `src/${"a".repeat(2 * MAX_APPLIES_TO_GLOB_STARS + 2)}/x.ts`);
+  });
+
+  it("matches entries the write path lengthened: credential redaction and lowercasing", () => {
+    const fixture = lanternFixture();
+    const dotted = `docs/${"İ".repeat(600)}/x.md`;
+    const credentials = `src/${Array.from({ length: 45 }, () => "AKIAABCDEFGHIJKLMNOP").join("/")}/x.ts`;
+    const lowered = fixture.record("dotted", "Dotted rule", "Fictional.", [dotted]);
+    const redacted = fixture.record("redacted", "Redacted rule", "Fictional.", [credentials]);
+    expect(dotted.toLowerCase().length).toBeGreaterThan(MAX_APPLIES_TO_ENTRY_LENGTH);
+    expect(redacted.appliesTo[0]!.length).toBeGreaterThan(MAX_APPLIES_TO_ENTRY_LENGTH);
+
+    expectFound(fixture, lowered.id, dotted);
+    expect(contextOf(fixture.store, fixture.root, { paths: ["zzz/none.txt"] }).completeness).toEqual({
+      state: "complete",
+    });
+  });
+
+  it("leaves the finalize hint complete when a stored list is above the write limits", () => {
+    const fixture = storedFixture([
+      "docs/legacy/**",
+      ...Array.from({ length: MAX_APPLIES_TO_ENTRIES }, (_, entry) => `docs/legacy/x${entry}.md`),
+    ]);
+    for (const key of ["g0", "g1"]) {
+      const result = fixture.store.finalizeSession({
+        projectRoot: fixture.root,
+        idempotencyKey: key,
+        title: `Unrelated change ${key}`,
+        summary: "Fictional.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: ["zzz/unrelated.ts"],
+        verification: { status: "passed" },
+      });
+      expect(result).not.toHaveProperty("knowledgeToReviewTruncated");
+    }
   });
 });

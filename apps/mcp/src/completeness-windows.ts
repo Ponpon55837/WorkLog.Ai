@@ -24,6 +24,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "sessions.searchRowBytes":
     "A record above the stored-size limits was skipped by the text search; nothing to do, the answer may miss it.",
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
+  "knowledge.appliesToRowBytes":
+    "A Knowledge appliesTo above the stored-size limits (only a hand-edited database has one) was not compared; nothing to do, the answer may miss it.",
   "search.weightedReferences":
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
   "search.weightedPaths":
@@ -34,10 +36,6 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
 };
 
-/** For `overWriteLimits` (the reason `over_write_limits` when nothing else cut the read): the data's state, not the query's. */
-const OVER_WRITE_LIMITS_ACTION =
-  "overWriteLimits { knowledgeIds, more } (alone: reason over_write_limits): these Knowledge have appliesTo entries over the write limits (imported or older data) that no query compares; another path or a retry gives the same answer. Fix each with work_update_knowledge; more: true names others after that.";
-
 export function completenessResource(): string {
   return [
     "# Completeness windows",
@@ -46,16 +44,11 @@ export function completenessResource(): string {
     "",
     ...Object.entries(COMPLETENESS_WINDOW_ACTIONS).map(([window, action]) => `- ${window}: ${action}`),
     "",
-    "## overWriteLimits",
-    "",
-    OVER_WRITE_LIMITS_ACTION,
-    "",
     "## Agent review: unchecked",
     "",
     "work_request_agent_review's unchecked counts Knowledge whose staleness was not computed (never in omittedCount); its reason is built from these lines:",
     "",
     `- comparisonBudget: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`,
-    `- entriesOverWriteLimits: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.entriesOverWriteLimits}`,
     `- ${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`,
   ].join("\n");
 }
