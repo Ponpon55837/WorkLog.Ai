@@ -47,6 +47,7 @@ export type SessionEditorSaveInput = {
   verification?: VerificationSummary;
 };
 
+type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string };
 type SessionLinkInput = { sessionId: string; relatedSessionId: string; relation: SessionLinkRelation };
 type EvidenceVoidMutationInput = SetEvidenceVoidInput & { sessionId: string };
 type DiagramVoidMutationInput = SetDiagramVoidInput & { sessionId: string };
@@ -447,21 +448,34 @@ export const useSessionsStore = defineStore("sessions", () => {
     return await setEvidenceVoidMutation.mutateAsync(input);
   }
 
-  async function openSessionDetail(
-    sessionId: string | undefined,
-    failureMessage = t("session.couldNotLoadSessionDetails"),
-  ): Promise<void> {
+  /**
+   * Opens a Session from an entry point. The entry names the ordered list that previous and next move through, or no
+   * list when it opens a single Session; a list left by an earlier entry is never reused.
+   */
+  async function openSessionDetail(sessionId: string | undefined, options: OpenSessionOptions = {}): Promise<void> {
     if (!sessionId) return;
+    const previousSequence = sequence.value;
+    sequence.value = [...(options.sequence ?? [])];
+    if (!(await showSessionDetail(sessionId, options.failureMessage))) sequence.value = previousSequence;
+  }
+
+  async function showSessionDetail(
+    sessionId: string,
+    failureMessage = t("session.couldNotLoadSessionDetails"),
+  ): Promise<boolean> {
     const previousId = selectedSessionId.value;
     selectedSessionId.value = sessionId;
     try {
       await detailQuery.refresh(true);
+      return true;
     } catch (error) {
-      if (useApi().isAbortError(error)) return;
+      if (useApi().isAbortError(error)) return true;
       if (selectedSessionId.value === sessionId) {
         selectedSessionId.value = previousId;
         useToast().showToast(errorMessage(error, failureMessage), "danger");
+        return false;
       }
+      return true;
     }
   }
 
@@ -469,14 +483,10 @@ export const useSessionsStore = defineStore("sessions", () => {
     selectedSessionId.value = null;
   }
 
-  function setSessionSequence(ids: readonly string[]): void {
-    sequence.value = [...ids];
-  }
-
   function openAdjacentSession(step: 1 | -1): void {
     const { index } = position.value;
     const nextId = index >= 0 ? sequence.value[index + step] : undefined;
-    void openSessionDetail(nextId);
+    if (nextId) void showSessionDetail(nextId);
   }
 
   return {
@@ -520,7 +530,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     closeLinkCandidates,
     openSessionDetail,
     closeSessionDetail,
-    setSessionSequence,
     openAdjacentSession,
     linkSessions,
     unlinkSessions,

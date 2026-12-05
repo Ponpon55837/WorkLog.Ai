@@ -70,7 +70,7 @@ function characters(value: number | null): string {
 }
 
 function openSession(sessionId: string): void {
-  void openSessionDetail(sessionId, t("systemStatus.agentReadsCouldNotOpenSession"));
+  void openSessionDetail(sessionId, { failureMessage: t("systemStatus.agentReadsCouldNotOpenSession") });
 }
 
 onMounted(() => agentReadsStore.setListActive(true));

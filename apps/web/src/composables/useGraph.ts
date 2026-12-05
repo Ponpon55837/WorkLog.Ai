@@ -289,7 +289,7 @@ export function useGraph() {
 
   function openGraphSession(node: GraphNode): void {
     store.selectGraphNode(null);
-    void useSessionsStore().openSessionDetail(node.sessionId, t("graph.couldNotLoadTheSession"));
+    void useSessionsStore().openSessionDetail(node.sessionId, { failureMessage: t("graph.couldNotLoadTheSession") });
   }
 
   function openGraphKnowledge(node: GraphNode): void {

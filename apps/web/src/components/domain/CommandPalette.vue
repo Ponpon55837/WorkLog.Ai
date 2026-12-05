@@ -86,7 +86,12 @@ const items = computed<PaletteItem[]>(() => {
     label: item.title,
     hint: item.projectName,
     icon: BookOpen,
-    run: () => void router.push({ name: "knowledge", params: { tab: "list" }, query: { q: item.title } }),
+    run: () =>
+      void router.push({
+        name: "knowledge",
+        params: { tab: "list" },
+        query: { project: item.projectId, knowledge: item.id },
+      }),
   }));
   return [...pages, ...preferences, ...sessionItems, ...knowledgeItems];
 });

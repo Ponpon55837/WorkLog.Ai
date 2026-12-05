@@ -138,8 +138,7 @@ describe("work data stores", () => {
     await vi.waitFor(() => expect(store.sessionsLoaded).toBe(true));
     expect(store.sessionsLoaded).toBe(true);
     expect(harness.count("/api/sessions")).toBe(1);
-    store.setSessionSequence(["session-1", "session-2"]);
-    await store.openSessionDetail("session-1");
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
@@ -313,6 +312,31 @@ describe("work data stores", () => {
     await store.openSessionDetail("bad");
     expect(store.selectedDetail?.session.id).toBe("session-1");
     expect(toastMocks.showToast).toHaveBeenLastCalledWith(t("format.theRequestedDataWasNot"), "danger");
+  });
+});
+
+describe("the previous and next list of an open Session", () => {
+  it("comes only from the entry that opened it, so a single Session opened later has no list", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    expect(store.position).toEqual({ index: 0, total: 2 });
+
+    await store.openSessionDetail("session-1");
+    expect(store.position).toEqual({ index: -1, total: 0 });
+    store.openAdjacentSession(1);
+    expect(store.selectedDetail?.session.id).toBe("session-1");
+    expect(harness.count("/api/sessions/session-2")).toBe(0);
+  });
+
+  it("keeps the list the shown Session was opened with when another entry fails to open", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    await store.openSessionDetail("bad", { sequence: ["bad"] });
+    expect(store.selectedDetail?.session.id).toBe("session-1");
+    expect(store.position).toEqual({ index: 0, total: 2 });
+    store.openAdjacentSession(1);
+    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    expect(store.position).toEqual({ index: 1, total: 2 });
   });
 });
 
