@@ -347,7 +347,11 @@ describe("fixture root", () => {
     try {
       const tooLong = join(outer, "x".repeat(130));
       mkdirSync(tooLong);
-      under(tooLong, () => expect(() => fixtureRoot("wi-test-")).toThrow(/set TMPDIR/));
+      under(tooLong, () =>
+        expect(() => fixtureRoot("wi-test-")).toThrow(
+          process.platform === "win32" ? /set TEMP \(and TMP\)/ : /set TMPDIR/,
+        ),
+      );
       under(accented, () => expect(() => fixtureRoot("wi-test-")).toThrow(/ASCII/));
       // A quote or a backslash is escaped in JSON, so its serialized length would differ.
       // Windows cannot name a directory with a quote, and a backslash is its separator, so these run elsewhere.

@@ -1,6 +1,5 @@
-import { mkdirSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
-import { fixtureRoot, seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
@@ -8,11 +7,15 @@ export const READ_BUDGET_PAGE_SIZE = 10;
 const TIMELINE_RANGE = { from: "2025-12-31", to: "2026-01-02" };
 
 /**
- * Every read of a project row returns its root path, so a root under the platform's temp directory (/tmp on Linux,
- * /var/folders/… on macOS) would make the measured bytes differ by platform. The project root is padded to this
- * length on every platform, so the probe measures the same bytes everywhere.
+ * Every read of a project row returns its root path, so the root is a fixed synthetic path of this length on every
+ * machine. The database is in memory and the store only looks for a git checkout under the root (none, as under an
+ * empty temporary directory before), so no directory is made, and a user's temporary directory (its length, or a user
+ * name outside ASCII in Windows's TEMP) can neither move the measured bytes nor stop the test (red team gates round 5,
+ * L2). On Windows the path starts with the working directory's drive, so it has the same length there.
  */
 export const READ_BUDGET_ROOT_LENGTH = 96;
+const FIXTURE_TOP = resolve(sep, "wi-read-budget-fixture");
+const FIXTURE_ROOT = join(FIXTURE_TOP, "p".repeat(READ_BUDGET_ROOT_LENGTH - FIXTURE_TOP.length - 1));
 /**
  * Tracked projects beside "Apiary", each with a little more than a page of Sessions in the timeline range, pending
  * candidates and Agent verdicts at the newest times. An all-projects list reads one partition per project, so these
@@ -205,7 +208,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
 }
 
 function buildReadBudgetFixture(history: number): ReadBudgetFixture {
-  const { directory: base, root } = fixtureRoot("wi-rb-", READ_BUDGET_ROOT_LENGTH);
+  const root = FIXTURE_ROOT;
   const padding = basename(root).length;
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Apiary", root);
@@ -357,8 +360,7 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   });
   const reviewedCount = reviewedIds.length;
   for (let sibling = 1; sibling <= READ_BUDGET_SIBLING_PROJECTS; sibling += 1) {
-    const siblingRoot = join(base, `${sibling}`.padEnd(padding, "s"));
-    mkdirSync(siblingRoot);
+    const siblingRoot = join(dirname(root), `${sibling}`.padEnd(padding, "s"));
     const siblingProject = store.addProject(`Apiary ${sibling}`, siblingRoot);
     store.updateProject(siblingProject.id, { status: "tracked" });
     for (let index = 0; index < SIBLING_ROWS; index += 1) {
@@ -472,7 +474,6 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     timelineCursor,
     close() {
       store.close();
-      rmSync(base, { recursive: true, force: true });
     },
   };
 }

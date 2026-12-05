@@ -79,9 +79,11 @@ const FIXTURE_ROOT_LENGTH = 128;
  * a long TMPDIR) moved the measured bytes and appliesTo units with the directory's length (red team gates round 3, L4;
  * round 4, L5). So the root must come out of the store's normalization (resolve and normalize,
  * `canonicalizeProjectRoot`) unchanged, and be printable ASCII without a quote, a control character or a backslash
- * other than Windows' separator: then its UTF-8 bytes, and its JSON, have the same length on every platform. Anything
- * else (a temporary directory too long to leave room, or one outside that set) fails, naming TMPDIR; nothing is
- * padded silently. A bench that stores the roots checks what the store kept too (scale.bench.mjs).
+ * other than Windows' separator: then its length in UTF-8 bytes is its length in characters (128). Its JSON is as long
+ * too, except on Windows, where each separator is escaped; the gates that compare exact values run on Linux. Anything
+ * else (a temporary directory too long to leave room, or one outside that set) fails, naming the variable os.tmpdir()
+ * reads (TMPDIR, or TEMP and TMP on Windows); nothing is padded silently. A bench that stores the roots checks what the
+ * store kept too (scale.bench.mjs).
  */
 export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -93,7 +95,7 @@ export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
   if (padding < 1 || resolve(root) !== root || !plain || root.length !== length) {
     rmSync(directory, { recursive: true, force: true });
     throw new Error(
-      `The temporary directory ${directory} gives no ${length}-character fixture root of plain ASCII (no quote, backslash or control character); set TMPDIR to a shorter plain ASCII directory.`,
+      `The temporary directory ${directory} gives no ${length}-character fixture root of plain ASCII (no quote, backslash or control character); set ${process.platform === "win32" ? "TEMP (and TMP)" : "TMPDIR"} to a shorter plain ASCII directory.`,
     );
   }
   mkdirSync(root);

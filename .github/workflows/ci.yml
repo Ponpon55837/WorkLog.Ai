@@ -10,7 +10,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: the record check of a push runs from the commit before it, so a cancelled run would leave that
+  # push's commits checked by no run (red team gates round 5, L4).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -260,8 +262,9 @@ jobs:
 
       # work-baseline.json and the ceilings of scale-known-violations.json and read-budget-known-growth.json
       # (scripts/check-work-baseline.mjs) are ledgers: the head must hold only counts (a quoted number would widen a band
-      # in every reader), and it is judged against every version since the merge base with the target branch (a version
-      # without the file counting as empty), each value against the lowest its key had, so neither a merge base from
+      # in every reader), and it is judged against every version since the merge base with the target branch (the commits
+      # that descend from it; a version without the file counting as empty, one its readers refuse left out), each value
+      # against the lowest its key had, so neither a merge base from
       # before the files nor a removal and re-add is a bypass. A raise needs `raised` entries carrying it, records added
       # since the base are append-only, a key cannot be listed twice, a case that leaves needs a `retired` entry, and a
       # pending mark ends by the next minor release. What a file edit cannot change, the tolerances, the gates' measures

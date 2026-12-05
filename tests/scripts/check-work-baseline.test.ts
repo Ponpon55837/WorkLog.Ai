@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readBaseline } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import {
   compareToBaseline,
@@ -17,6 +17,11 @@ import {
   toleranceBand,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { checkWorkBaseline } from "../../scripts/check-work-baseline.mjs";
+
+// Each test spawns git and node many times; no outcome depends on time. On the Windows runners several tests take
+// 2.5-3.3 s, half or more of vitest's 5 s default, and one run slowed by the runner took 7.4 s and failed (red team
+// gates round 5), so the limit is set to stop only a hung process.
+vi.setConfig({ testTimeout: 30_000 });
 
 const script = fileURLToPath(new URL("../../scripts/check-work-baseline.mjs", import.meta.url));
 const values = { executions: 10, rows: 40, bytes: 900, vmSteps: 5000, changes: 0, appliesToUnits: 0 };
@@ -85,7 +90,9 @@ describe("check-work-baseline", () => {
   it("accepts a raise with a matching entry, and refuses one whose from, to, issue or reason do not match", async () => {
     const entry = { measure: "vmSteps", from: 5000, to: 12000, issue: "#659", reason: "K2-like check triggers" };
     expect(await check(base, head({ vmSteps: 12000 }, [entry]))).toEqual([]);
-    for (const wrong of [{ from: 4000 }, { to: 11000 }, { issue: "659" }, { reason: " " }]) {
+    // A from below the floor carries the value too (red team gates round 5, M1); one above the floor's band does not.
+    expect(await check(base, head({ vmSteps: 12000 }, [{ ...entry, from: 4000 }]))).toEqual([]);
+    for (const wrong of [{ from: 6000 }, { to: 11000 }, { issue: "659" }, { reason: " " }]) {
       expect(await check(base, head({ vmSteps: 12000 }, [{ ...entry, ...wrong }]))).toHaveLength(1);
     }
     // An entry the base already had does not explain a second raise.
@@ -555,18 +562,26 @@ describe("the record files, round 5", () => {
     ).toThrow(/is not a count/);
   });
 
-  it("H1: a malformed value pushed earlier is read as the number it spelled, so fixing it at the head passes", () => {
+  // A version its readers refuse never gated anything, so it is left out of the history; at 1df43c6b a version that was
+  // not JSON (a syntax error, a BOM) failed the branch until it merged (red team gates round 5, L5).
+  it.each([
+    ["a quoted number", JSON.stringify(head({ vmSteps: "3000" }, [raise(5000, "5100")]))],
+    ["a syntax error", `${JSON.stringify(head({ vmSteps: 3000 }))},`],
+    ["a BOM", `\uFEFF${JSON.stringify(head({ vmSteps: 3000 }))}`],
+  ])("H1: a version with %s pushed earlier is left out, so fixing it at the head passes", (_label, text) => {
     const repo = stream(BASELINE, base);
-    write(repo, BASELINE, head({ vmSteps: "3000" }, [raise(5000, "5100")]));
-    repo.commit("quoted, by mistake");
-    expect(verdict(repo).status).toBe(1);
-    write(repo, BASELINE, head({ vmSteps: 3000 }, [raise(5000, 5100)]));
-    repo.commit("numbers again");
+    write(repo, BASELINE, text);
+    repo.commit("malformed, by mistake");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toMatch(/FAIL .*work-baseline\.json at HEAD: (not JSON|search: vmSteps: "3000" is not a count)/);
+    write(repo, BASELINE, head({ vmSteps: 3000 }));
+    repo.commit("fixed");
     expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
-    // The quoted 3000 still set the floor.
-    write(repo, BASELINE, head({ vmSteps: 5000 }, [raise(5000, 5100)]));
+    // The version no reader took sets no floor; the fixed one does.
+    write(repo, BASELINE, head({ vmSteps: 5000 }));
     repo.commit("back up");
-    expect(verdict(repo).output).toContain("vmSteps raised 3000 -> 5000");
+    expect(verdict(repo).output).toContain("vmSteps raised 3000 -> 5000 (3000 at");
   });
 
   it("L6: a ceiling holds only the measures its gate compares, and the others leave with their records", () => {
@@ -640,26 +655,93 @@ describe("the record files, round 5", () => {
     expect(verdict(repo).output).toContain("needs an issue");
   });
 
-  it("L3: a merge that took the higher side names the record that carries it, and that record passes", () => {
-    // The branch lowered 5000 to 3000; main raised it to 6000 with a record; the merge took main's file; the bench
-    // measures 3600. The tools compare with the file's 6000 and write nothing, so the record is written by hand.
-    const repo = stream(BASELINE, base);
-    write(repo, BASELINE, head({ vmSteps: 3000 }));
-    repo.commit("branch: less work");
-    repo.git("checkout", "-q", "integration");
-    write(repo, BASELINE, head({ vmSteps: 6000 }, [raise(5000, 6000)]));
-    repo.commit("hotfix: more work, recorded");
-    repo.git("checkout", "-q", "stream");
-    repo.git("merge", "-q", "--no-edit", "-X", "theirs", "integration");
-    write(repo, BASELINE, head({ vmSteps: 3600 }, [raise(5000, 6000)]));
-    repo.commit("measured after the merge");
-    const run = verdict(repo);
-    expect(run.output).toContain(
-      'add {"measure":"vmSteps","from":3000,"to":3600,"issue":"#n","reason":"<why>"} to its raised list',
+  it("L3: onlyAt names a tier the entry bounds", () => {
+    const entry = { ...growth({ M: { "no-stats": ceiling }, L: { "no-stats": ceiling } })["sessions.list"][0] };
+    expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [{ ...entry, onlyAt: "L" }] }))).not.toThrow();
+    for (const onlyAt of ["Z", "toString", 2, ""])
+      expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [{ ...entry, onlyAt }] }))).toThrow(
+        /onlyAt .* must name a tier of its at/,
+      );
+  });
+});
+
+// Red team gates round 5, M1: a pull request's merge (refs/pull/N/merge, main's head first) and that merge pushed to
+// main have the branch's older commits on their other side. Their versions are the state before main's head, not values
+// the change lowered; counted as floors, they failed every pull request whose branch touched a record file after main
+// raised a value with a record, and the record the message named could not pass (main's head already had it).
+describe("a pull request's merge and the merge pushed to main", () => {
+  const raise = (from: number, to: number) => ({ measure: "vmSteps", from, to, issue: "#659", reason: "reads more" });
+  // Indented, one value a line, so git merges the two sides' edits of different cases without a conflict.
+  const file = (search: number, recall: number, searchRaised?: unknown[], recallRaised?: unknown[]) =>
+    JSON.stringify(
+      {
+        cases: {
+          search: { ...values, vmSteps: search, ...(searchRaised ? { raised: searchRaised } : {}) },
+          ...Object.fromEntries(Array.from({ length: 4 }, (_, index) => [`pad ${index}`, values])),
+          recall: { ...values, vmSteps: recall, ...(recallRaised ? { raised: recallRaised } : {}) },
+        },
+      },
+      null,
+      2,
     );
-    write(repo, BASELINE, head({ vmSteps: 3600 }, [raise(5000, 6000), raise(3000, 3600)]));
-    repo.commit("the record the message named");
-    expect(verdict(repo).status).toBe(0);
+
+  function setup() {
+    const repo = repository("main");
+    write(repo, BASELINE, file(5000, 5000));
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "feature");
+    write(repo, BASELINE, file(5000, 3000));
+    repo.commit("feature: less work in recall");
+    repo.git("checkout", "-q", "main");
+    write(repo, BASELINE, file(6000, 5000, [raise(5000, 6000)]));
+    repo.commit("main: more work in search, recorded");
+    return repo;
+  }
+
+  /** The pull request's merge as CI checks it out: main's head, the branch merged into it. */
+  function merge(repo: ReturnType<typeof repository>) {
+    repo.git("checkout", "-q", "--detach", "main");
+    repo.git("merge", "-q", "--no-edit", "feature");
+    const pr = repo.check("--merge-base-with", "main");
+    const pushed = repo.check("--base", "main");
+    return { pr: { status: pr.status, output: pr.stdout + pr.stderr }, pushed: pushed.status };
+  }
+
+  it("passes a branch that brings no raise", () => {
+    const { pr, pushed } = merge(setup());
+    expect(pr).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
+    expect(pushed).toBe(0);
+  });
+
+  /** The branch raises recall from its 3000 to 7000, with `raised` under recall. */
+  function raiseOnBranch(repo: ReturnType<typeof repository>, raised?: unknown[]) {
+    repo.git("checkout", "-q", "feature");
+    write(repo, BASELINE, file(5000, 7000, undefined, raised));
+    repo.commit("feature: more work in recall");
+  }
+
+  it("still judges a raise the branch brings, naming the record that carries it", () => {
+    const repo = setup();
+    raiseOnBranch(repo);
+    // The branch's own check floors at its 3000; the merge at main's 5000.
+    expect(repo.check("--merge-base-with", "main").stderr).toContain("recall: vmSteps raised 3000 -> 7000 (3000 at");
+    const failed = merge(repo);
+    expect(failed.pr.status).toBe(1);
+    expect(failed.pr.output).toContain("recall: vmSteps raised 5000 -> 7000 (5000 at");
+    expect(failed.pr.output).toContain('add {"measure":"vmSteps","from":5000,"to":7000,"issue":"#n","reason":"<why>"}');
+    expect(failed.pushed).toBe(1);
+  });
+
+  it.each([
+    [3000, 0],
+    [5000, 1],
+  ])("the record from %i passes the merge's checks; the branch's own check exits %i", (from, branchStatus) => {
+    const repo = setup();
+    raiseOnBranch(repo, [raise(from, 7000)]);
+    expect(repo.check("--merge-base-with", "main").status).toBe(branchStatus);
+    const fixed = merge(repo);
+    expect(fixed.pr).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
+    expect(fixed.pushed).toBe(0);
   });
 });
 
@@ -716,55 +798,5 @@ describe("the main push's base (red team gates round 4, L4)", () => {
       return old;
     });
     expect(forced.args).toBe(`--base ${forced.rev("HEAD~2")}`);
-  });
-});
-
-// A fixture change is recorded apart from product changes, under one reason prefix, so a product raise cannot hide in
-// it (red team gates round 4, L5): a fixture-root record moves only bytes or appliesTo units, by a whole multiple of
-// the root's change in length, as its reason says.
-describe("the fixture-root records as committed", () => {
-  const FIXTURE_ROOT = /^fixture-root: root (\d+) -> (\d+) characters; difference = (\d+) x (\d+)\./;
-  const committed = (path: string) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
-
-  function fixtureRecordProblems(records: Array<{ measure: string; from: number; to: number; reason: string }>) {
-    return records
-      .filter((record) => record.reason.startsWith("fixture-root:"))
-      .flatMap((record) => {
-        const match = FIXTURE_ROOT.exec(record.reason);
-        if (!match) return [`${JSON.stringify(record)}: the reason does not state the root lengths and the multiple`];
-        const [, before, after, times, delta] = match.map(Number);
-        const problems = [];
-        if (!["bytes", "appliesToUnits"].includes(record.measure)) problems.push("moves another measure");
-        if (Math.abs(after! - before!) !== delta) problems.push(`the step ${delta} is not ${after} - ${before}`);
-        if (record.to - record.from !== times! * delta!)
-          problems.push(`${record.to - record.from} is not ${times} x ${delta}`);
-        return problems.map((problem) => `${JSON.stringify(record)}: ${problem}`);
-      });
-  }
-
-  it("checks the rule itself", () => {
-    const reason = (text: string) => `fixture-root: root 20 -> 128 characters; difference = ${text}. why`;
-    expect(fixtureRecordProblems([{ measure: "bytes", from: 100, to: 316, reason: reason("2 x 108") }])).toEqual([]);
-    expect(fixtureRecordProblems([{ measure: "rows", from: 100, to: 316, reason: reason("2 x 108") }])).toHaveLength(1);
-    expect(fixtureRecordProblems([{ measure: "bytes", from: 100, to: 317, reason: reason("2 x 108") }])).toHaveLength(
-      1,
-    );
-    expect(
-      fixtureRecordProblems([{ measure: "bytes", from: 100, to: 316, reason: "fixture-root: longer" }]),
-    ).toHaveLength(1);
-  });
-
-  it("holds for every record of the three files", () => {
-    const baseline = readBaseline(fileURLToPath(new URL(`../../${BASELINE}`, import.meta.url)));
-    const records = [
-      ...Object.values(baseline.cases ?? {}).flatMap((entry) => entry.raised ?? []),
-      ...[CEILINGS, GROWTH].flatMap((path) =>
-        Object.values(readKnownViolations(committed(path))).flatMap((entries) =>
-          entries.flatMap((entry) => entry.raised ?? []),
-        ),
-      ),
-    ];
-    expect(records.filter((record) => record.reason.startsWith("fixture-root:")).length).toBeGreaterThan(0);
-    expect(fixtureRecordProblems(records)).toEqual([]);
   });
 });

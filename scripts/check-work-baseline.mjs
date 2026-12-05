@@ -9,8 +9,11 @@
 //   quoted number cannot widen a band through string concatenation; one entry per case and gate, with an issue and a
 //   note; a ceiling records only the measures its gate compares.
 // - Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of
-//   every commit after it that changes the file (merges that differ from any parent included), a commit without the
-//   file counting as an empty one. A key's head value is compared with the lowest value it had in any of them, and a
+//   every commit that descends from the base and changes the file (merges that differ from any parent included), a
+//   commit without the file counting as an empty one. Only descendants: a pull request's merge, or that merge pushed to
+//   main, has the branch's older commits on its other side, and their versions are the state before the base, not
+//   values this change lowered (red team gates round 5, M1). A version that is not JSON is left out like any version
+//   its readers refuse. A key's head value is compared with the lowest value it had in any of them, and a
 //   value above that lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not
 //   have, carrying it there step by step; so neither a second push, a merge, a removal and re-add nor a retire and
 //   revive can make a raise its own base. A failure names the record that would carry it.
@@ -62,7 +65,7 @@ function git(repo, args) {
   });
 }
 
-/** The file at `commit`, parsed; `empty` where that commit does not have it. */
+/** The file at `commit`, parsed; `empty` where that commit does not have it, undefined where it is not JSON. */
 function fileAt(repo, commit, path, empty) {
   let text;
   try {
@@ -74,14 +77,25 @@ function fileAt(repo, commit, path, empty) {
   }
   try {
     return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${path} at ${commit} is not JSON`, { cause: error });
+  } catch {
+    return undefined;
   }
 }
 
-/** Each commit after `bottom` up to HEAD that changes `path`, merges that differ from any parent included. */
+/**
+ * Each commit that descends from `bottom` and leads to HEAD and changes `path`, merges that differ from any parent
+ * included.
+ */
 function changes(repo, bottom, path) {
-  const listed = git(repo, ["rev-list", "--full-history", "--reverse", `${bottom}..HEAD`, "--", path]);
+  const listed = git(repo, [
+    "rev-list",
+    "--full-history",
+    "--ancestry-path",
+    "--reverse",
+    `${bottom}..HEAD`,
+    "--",
+    path,
+  ]);
   return listed.split("\n").filter(Boolean);
 }
 
@@ -101,7 +115,8 @@ async function checkHistory(repo, bottom) {
       file: fileAt(repo, commit, path, empty),
     }));
     versions += history.length;
-    for (const problem of ledgerProblems(kind, history, fileAt(repo, "HEAD", path, empty)))
+    const head = fileAt(repo, "HEAD", path, empty);
+    for (const problem of head === undefined ? ["not JSON"] : ledgerProblems(kind, history, head))
       problems.push(`${path} at HEAD: ${problem}`);
   }
   return { problems, versions };
@@ -137,7 +152,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       target === undefined ? ["rev-parse", "--verify", `${baseRef}^{commit}`] : ["merge-base", "HEAD", target],
     ).trim();
     const history = await checkHistory(repo, bottom);
-    const pending = pendingProblems(fileAt(repo, "HEAD", BASELINE, { cases: {} }), clock);
+    const pending = pendingProblems(fileAt(repo, "HEAD", BASELINE, { cases: {} }) ?? { cases: {} }, clock);
     problems = [...history.problems, ...pending.map((problem) => `${BASELINE} at HEAD: ${problem}`)];
     against = `${history.versions} version(s) since ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}`;
   }

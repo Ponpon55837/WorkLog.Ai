@@ -246,6 +246,7 @@ function baselineProblems(file) {
  *   does (red team round 4, L2).
  * - A ceiling (`at[tier][state]`) with a field its gate does not compare (CEILING_MEASURES), or a value that is not a
  *   count; a record that is not a count, or names another measure, tier or state (red team round 4, H1, L6).
+ * - An `onlyAt` that names no tier of the entry's `at` (round 5, L3).
  */
 function ceilingProblems(file) {
   if (!isObject(file)) return ["the file needs { <case>: [ { gate, phase, issue, note, at } ] }"];
@@ -271,6 +272,13 @@ function ceilingProblems(file) {
         entry.note.trim() !== ""
       ))
         problems.push(`${where}: needs an issue ("#n") and a note saying why the gate is excused`);
+      // The scale bench skips its "now passes" check below the tier `onlyAt` names, so it must be a tier the entry
+      // bounds (red team gates round 5, L3).
+      if (
+        entry.onlyAt !== undefined &&
+        !(isObject(entry.at) && typeof entry.onlyAt === "string" && Object.hasOwn(entry.at, entry.onlyAt))
+      )
+        problems.push(`${where}: onlyAt ${JSON.stringify(entry.onlyAt)} must name a tier of its at`);
       const fields = (CEILING_MEASURES[entry.gate] ?? []).map(([field]) => field);
       const measures = (CEILING_MEASURES[entry.gate] ?? []).map(([, measure]) => measure);
       if (entry.at !== undefined && !isObject(entry.at))
@@ -370,8 +378,10 @@ const LEDGERS = {
 };
 
 /**
- * Whether `records` (raises of one measure) carry a value from `floor` up to `now`: each record starts at or above the
- * floor and inside the band of what the floor and the records before it reached.
+ * Whether `records` (raises of one measure) carry a value from `floor` up to `now`: each record starts inside the band
+ * of what the floor and the records before it reached. A record may start below the floor: the branch's own check
+ * floors at the branch's lowest value, a pull request's merge or the merge pushed to main at the target's, and the
+ * record written for the lower one serves both (red team gates round 5, M1).
  */
 function covers(measure, records, floor, now) {
   let reach = toleranceBand(measure, floor).high;
@@ -379,7 +389,7 @@ function covers(measure, records, floor, now) {
   for (let grown = true; grown && now > reach;) {
     grown = false;
     for (const entry of left.splice(0))
-      if (entry.from >= floor && entry.from <= reach) {
+      if (entry.from <= reach) {
         reach = Math.max(reach, toleranceBand(measure, entry.to).high);
         grown = true;
       } else left.push(entry);
@@ -388,39 +398,16 @@ function covers(measure, records, floor, now) {
 }
 
 /**
- * A value of an older version as a count. Only the head must be well formed (`recordFileProblems`); a malformed value
- * pushed earlier is read as the count it spelled ("5000" as 5000), rounded down, so the version still sets a floor and
- * a record that spelled a number in a string is the same record once written as a number. Not a number: no value.
- */
-function pastCount(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.min(Math.max(Math.floor(number), 0), Number.MAX_SAFE_INTEGER) : undefined;
-}
-
-/** A row of an older version, its values and records read as counts (`pastCount`). */
-function pastRow(row) {
-  return {
-    ...row,
-    values: Object.fromEntries(
-      Object.entries(row.values).flatMap(([measure, value]) =>
-        pastCount(value) === undefined ? [] : [[measure, pastCount(value)]],
-      ),
-    ),
-    raised: (Array.isArray(row.raised) ? row.raised : []).flatMap((record) =>
-      isObject(record) ? [{ ...record, from: pastCount(record.from), to: pastCount(record.to) }] : [],
-    ),
-  };
-}
-
-/**
  * The problems of a record file's `head` against its `history`: every version since the merge base, the merge base's
- * own first (`[{ label, file }]`; scripts/check-work-baseline.mjs). `kind` is "baseline" (work-baseline.json) or
+ * own first (`[{ label, file }]`, `file` undefined for a version that is not JSON; scripts/check-work-baseline.mjs). `kind` is "baseline" (work-baseline.json) or
  * "ceilings" (scale-known-violations.json, read-budget-known-growth.json). The file is a ledger, so the head is judged
  * against every value a key had anywhere in the history, not against one parent: a value removed and added back, or a
  * case retired and revived, is judged against what it was before (red team round 3, M1).
  *
  * - The head is well formed as its readers take it (`recordFileProblems`: counts, no key twice, an issue and a note
- *   for each known violation); nothing else is judged until it is. Older versions are read leniently (`pastCount`).
+ *   for each known violation); nothing else is judged until it is. An older version its readers refuse (not JSON, a
+ *   BOM, a value that is not a count) is left out: no gate ever ran on it, so it sets no floor and keeps no record, and
+ *   a mistake pushed once is fixed at the head instead of failing the branch until it merges (red team gates round 5).
  * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
  *   issue) that the merge base did not have under the key or any name it was renamed from, and that carry the value
  *   from that lowest value up to the head's, each step from inside the band of the last. A pending mark does not
@@ -456,15 +443,15 @@ export function ledgerProblems(kind, history, head) {
     retired.set(entry.name, entry);
     retiredKeys.add(retiredKey(entry));
   }
-  const pastRows = (file) => ledger.rows(file).map(pastRow);
+  const readable = (file) => file !== undefined && recordFileProblems(kind, file).length === 0;
   const baseRecords = new Set(
-    (history.length > 0 ? pastRows(history[0].file) : []).flatMap((row) =>
+    (history.length > 0 && readable(history[0].file) ? ledger.rows(history[0].file) : []).flatMap((row) =>
       row.raised.map((record) => `${row.name}|${recordKey(record)}`),
     ),
   );
   // Every value and record each key had, with where it had it; a record the merge base had is not kept.
   const seen = new Map();
-  for (const { label, file } of history) {
+  for (const { label, file } of history.filter((version) => readable(version.file))) {
     for (const entry of ledger.retired(file))
       if (typeof entry?.name === "string" && !retiredKeys.has(retiredKey(entry))) {
         retiredKeys.add(retiredKey(entry));
@@ -472,7 +459,7 @@ export function ledgerProblems(kind, history, head) {
           `retired ${entry.name}: recorded at ${label} but gone from the head; retired entries are append-only`,
         );
       }
-    for (const row of pastRows(file)) {
+    for (const row of ledger.rows(file)) {
       const known = seen.get(row.name) ?? { group: row.group, values: [], raised: new Map() };
       known.values.push({ label, values: row.values });
       for (const record of row.raised) {

@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   READ_BUDGETS,
@@ -12,6 +14,7 @@ import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PATHS,
+  READ_BUDGET_ROOT_LENGTH,
   createReadBudgetFixture,
   type ReadBudgetFixture,
   type ReadBudgetPath,
@@ -54,6 +57,31 @@ function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET
 describe("read budgets", () => {
   it("covers exactly the declared paths", () => {
     expect(READ_BUDGET_PATHS.map((path) => path.name).sort()).toEqual(Object.keys(READ_BUDGETS).sort());
+  });
+
+  // A Windows user name outside ASCII put the root under C:\Users\<name>\AppData\Local\Temp, and the fixture refused
+  // it, failing `pnpm test` there (red team gates round 5, L2). The root no longer comes from the temporary directory.
+  it("builds the same root whatever the temporary directory is", () => {
+    const outer = mkdtempSync(join(tmpdir(), "wi-臨時-"));
+    const names = ["TMPDIR", "TEMP", "TMP"] as const;
+    const saved = names.map((name) => process.env[name]);
+    for (const name of names) process.env[name] = outer;
+    try {
+      const fixture = createReadBudgetFixture(SMALL_HISTORY);
+      fixtures.push(fixture);
+      const stored = fixture.store.databaseHandle
+        .prepare(
+          "SELECT DISTINCT length(root_path) AS characters, length(CAST(root_path AS BLOB)) AS bytes FROM projects",
+        )
+        .all();
+      expect(stored).toEqual([{ characters: READ_BUDGET_ROOT_LENGTH, bytes: READ_BUDGET_ROOT_LENGTH }]);
+    } finally {
+      names.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
+      rmSync(outer, { recursive: true, force: true });
+    }
   });
 
   it("keeps every path inside its page-linear budget at both history sizes", () => {
