@@ -5,9 +5,10 @@ import {
   budgetViolation,
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
-import { withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
+import { exactTotalRows, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
+  READ_BUDGET_PAGE_SIZE,
   READ_BUDGET_PATHS,
   createReadBudgetFixture,
   type ReadBudgetFixture,
@@ -17,26 +18,26 @@ import {
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
 const fixtures: ReadBudgetFixture[] = [];
-const KNOWN = new Set(KNOWN_UNBOUNDED_PATHS.map((path) => path.name));
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.close();
 });
 
-/** The rows a path reads, without the rows the exact total of a known page-number list counted (Phase 3). */
-function pageRows(name: string, totals: ReadProbeTotals | undefined): number {
-  if (!totals) return 0;
-  return KNOWN.has(name) ? totals.rows - totals.aggregatedRows : totals.rows;
+/**
+ * The rows a path read, without the rows its page-number list's exact total counted (Phase 3 counters). Only the one
+ * statement that produced the returned total is taken out (`exactTotalRows`); any other count stays in.
+ */
+function pageRows(read: { value: unknown; totals: ReadProbeTotals } | undefined): number {
+  if (!read) return 0;
+  const total = (read.value as { pageInfo?: { total?: unknown } } | undefined)?.pageInfo?.total;
+  return read.totals.rows - (typeof total === "number" ? exactTotalRows(read.totals, total) : 0);
 }
 
 function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS) {
   const fixture = createReadBudgetFixture(history);
   fixtures.push(fixture);
   return new Map(
-    paths.map((path) => {
-      const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
-      return [path.name, totals] as const;
-    }),
+    paths.map((path) => [path.name, withReadProbe(fixture.store.databaseHandle, () => path.run(fixture))] as const),
   );
 }
 
@@ -53,13 +54,13 @@ describe("read budgets", () => {
         ["small", small],
         ["large", large],
       ] as const) {
-        const totals = runs.get(path.name);
-        expect(totals?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
+        const read = runs.get(path.name);
+        expect(read?.totals.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
         expect(
           budgetViolation(
             path.name as ReadPathName,
             path.items,
-            { rows: pageRows(path.name, totals), bytes: totals?.bytes ?? 0 },
+            { rows: pageRows(read), bytes: read?.totals.bytes ?? 0 },
             path.partitions,
           ),
           `${path.name} (${label})`,
@@ -94,9 +95,7 @@ describe("read budgets", () => {
     const small = measure(SMALL_HISTORY);
     const large = measure(LARGE_HISTORY);
     for (const path of READ_BUDGET_PATHS) {
-      expect(pageRows(path.name, large.get(path.name)), path.name).toBeLessThanOrEqual(
-        pageRows(path.name, small.get(path.name)) + 2,
-      );
+      expect(pageRows(large.get(path.name)), path.name).toBeLessThanOrEqual(pageRows(small.get(path.name)) + 2);
     }
   });
 
@@ -104,7 +103,36 @@ describe("read budgets", () => {
     const small = measure(SMALL_HISTORY, KNOWN_UNBOUNDED_PATHS);
     const large = measure(LARGE_HISTORY, KNOWN_UNBOUNDED_PATHS);
     for (const path of KNOWN_UNBOUNDED_PATHS) {
-      expect(large.get(path.name)?.rows, path.name).toBeGreaterThan((small.get(path.name)?.rows ?? 0) + 2);
+      expect(large.get(path.name)?.totals.rows, path.name).toBeGreaterThan(
+        (small.get(path.name)?.totals.rows ?? 0) + 2,
+      );
     }
+  });
+
+  it("takes only the list's own total out of a page-number page, so a second count stays in its rows", () => {
+    // A page-number list that also ran an O(history) count of the project's work events: only the total is taken out.
+    const withExtraCount: ReadBudgetPath = {
+      name: "sessions.list",
+      items: READ_BUDGET_PAGE_SIZE,
+      run: (fixture) => {
+        const page = READ_BUDGET_PATHS.find((path) => path.name === "sessions.list")!.run(fixture);
+        fixture.store.databaseHandle
+          .prepare(
+            "SELECT COUNT(*) AS n FROM work_events e JOIN sessions s ON s.id = e.session_id WHERE s.project_id = ?",
+          )
+          .get(fixture.projectId);
+        return page;
+      },
+    };
+    const small = measure(SMALL_HISTORY, [withExtraCount]).get("sessions.list");
+    const large = measure(LARGE_HISTORY, [withExtraCount]).get("sessions.list");
+    expect(large?.totals.aggregatedRows).toBeGreaterThan(700);
+    expect(
+      budgetViolation("sessions.list", READ_BUDGET_PAGE_SIZE, {
+        rows: pageRows(large),
+        bytes: large?.totals.bytes ?? 0,
+      }),
+    ).toBeDefined();
+    expect(pageRows(large)).toBeGreaterThan(pageRows(small) + 2);
   });
 });

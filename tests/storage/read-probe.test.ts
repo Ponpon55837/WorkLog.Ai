@@ -148,6 +148,26 @@ describe("read probe", () => {
     expect(grouping.totals.aggregatedRows).toBe(1_030 + 30 + 1_030 + 30);
   });
 
+  it("reads COUNT(1) and quoted aliases as the count, and a count whose name another column shares by position", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT)");
+    const insert = db.prepare("INSERT INTO k (project) VALUES (?)");
+    for (let index = 0; index < 100; index += 1) insert.run(index % 10 ? "a" : "b");
+    const reads = [
+      "SELECT COUNT(1) FROM k",
+      'SELECT COUNT(*) AS "row count" FROM k',
+      "SELECT COUNT(*) AS `a(b` FROM k",
+      "SELECT COUNT(*) 'it''s' FROM k",
+      // An object row keeps one value per name, here the project: the count must not be read from it.
+      "SELECT COUNT(*) AS project, project FROM k GROUP BY project",
+    ];
+    const { totals, value } = withReadProbe(db, () => reads.map((sql) => db.prepare(sql).all()));
+    expect(value.at(-1)).toEqual([{ project: "a" }, { project: "b" }]);
+    for (const sql of reads) expect(totals.bySql.get(sql), sql).toMatchObject({ aggregatedRows: 100 });
+    expect(totals.rows).toBe(4 * (1 + 100) + 2 + 100);
+  });
+
   it("does not take a count that is not the outer query's exact COUNT(*) for the rows it read", () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);

@@ -30,7 +30,7 @@ if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--ti
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetViolation, withReadProbe } = await import(
+const { budgetViolation, exactTotalRows, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 
@@ -269,7 +269,8 @@ function measureCase(context, entry) {
     samples.push(performance.now() - started);
   }
   const heapBefore = process.memoryUsage().heapUsed;
-  const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
+  const { value, totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
+  const total = value?.pageInfo?.total;
   const heapDeltaMb = Math.max(0, process.memoryUsage().heapUsed - heapBefore) / 1048576;
   const timing = summarize(samples);
   return {
@@ -282,6 +283,8 @@ function measureCase(context, entry) {
     statements: totals.executions,
     rows: totals.rows,
     aggregatedRows: totals.aggregatedRows,
+    // Of aggregatedRows: the rows a page-number list's exact total counted. A budget holds the page without them only.
+    totalRows: typeof total === "number" ? exactTotalRows(totals, total) : 0,
     bytes: totals.bytes,
     heapDeltaMb: round(heapDeltaMb),
   };
@@ -346,7 +349,10 @@ function evaluate(results, finalizeByTier) {
   for (const tier of tiers) {
     for (const entry of results[tier].cases) {
       if (!entry.budget) continue;
-      const violation = budgetViolation(entry.budget, entry.items, entry);
+      const violation = budgetViolation(entry.budget, entry.items, {
+        rows: entry.rows - entry.totalRows,
+        bytes: entry.bytes,
+      });
       if (violation) note(entry.name, "budget", `${tier}: ${JSON.stringify(violation)}`);
     }
   }
@@ -359,8 +365,19 @@ function evaluate(results, finalizeByTier) {
       if (Math.max(big.p90Ms, FLOOR_MS) > ratio * Math.max(small.p90Ms, FLOOR_MS)) {
         note(small.name, "growth", `p90 ${small.p90Ms} ms at S, ${big.p90Ms} ms at ${largest} (limit ${ratio}x)`);
       }
-      if (!small.budget && big.rows > small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
-        note(small.name, "rows", `rows ${small.rows} at S, ${big.rows} at ${largest}`);
+      // Two kinds of work, two gates: the rows a read returned or scanned (rows), and the rows an exact COUNT(*)
+      // aggregated (aggregated). A known count therefore never hides a regression of the page it comes with.
+      const smallPage = small.rows - small.aggregatedRows;
+      const bigPage = big.rows - big.aggregatedRows;
+      if (!small.budget && bigPage > smallPage * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
+        note(small.name, "rows", `rows ${smallPage} at S, ${bigPage} at ${largest}`);
+      }
+      if (big.aggregatedRows > small.aggregatedRows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
+        note(
+          small.name,
+          "aggregated",
+          `counted rows ${small.aggregatedRows} at S, ${big.aggregatedRows} at ${largest}`,
+        );
       }
     }
   }
@@ -384,18 +401,18 @@ function evaluate(results, finalizeByTier) {
   for (const [name, entries] of Object.entries(known)) {
     for (const entry of entries) {
       if (observed.has(`${name}|${entry.gate}`)) continue;
-      const needsGrowth = entry.gate === "growth" || entry.gate === "rows";
+      const needsGrowth = entry.gate === "growth" || entry.gate === "rows" || entry.gate === "aggregated";
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      // A growth entry of a case whose rows still grow, or that still reads past its budget, is not stale: the rows or
-      // budget gate measures the cause exactly (the probe counts the rows an exact COUNT(*) aggregated), and a p90
-      // near the floor can pass by noise. It becomes checkable when that entry goes (which fails exactly).
-      if (entry.gate === "growth" && (observed.has(`${name}|rows`) || observed.has(`${name}|budget`))) continue;
+      // A growth entry of a case whose rows or counted rows still grow is not stale: that gate measures the cause
+      // exactly, and a p90 near the floor can pass by noise. It becomes checkable when that entry goes (which fails
+      // exactly).
+      if (entry.gate === "growth" && (observed.has(`${name}|rows`) || observed.has(`${name}|aggregated`))) continue;
       const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
-      // Row counts and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
+      // Row counts, counted rows and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
       // timing entry is measured again, and fails only when it passes under the worse of both runs (see main).
-      if (entry.gate === "rows" || entry.gate === "budget") failures.push(message);
+      if (entry.gate === "rows" || entry.gate === "aggregated" || entry.gate === "budget") failures.push(message);
       else staleTiming.push({ name, message });
     }
   }

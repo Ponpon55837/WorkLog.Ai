@@ -49,8 +49,12 @@ const UNBOUNDED_TREE = /^USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY)$/;
 const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 /** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
-/** A result column that is exactly `COUNT(*)`, with or without an alias (not `COUNT(x)`, `COUNT(DISTINCT x)` or a window). */
-const COUNT_ALL_COLUMN = /^COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w"`[\]]+)?$/i;
+/**
+ * A result column that is exactly `COUNT(*)` or `COUNT(1)` (the same count), with or without an alias, bare or quoted in
+ * any of SQLite's four ways. Not `COUNT(x)`, `COUNT(DISTINCT x)`, a window, or a count inside an expression.
+ */
+const COUNT_ALL_COLUMN =
+  /^COUNT\s*\(\s*(?:\*|1)\s*\)(?:\s+(?:AS\s+)?(?:\w+|"(?:[^"]|"")*"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\[[^\]]*\]))?$/i;
 /** A compound select: its arms are separate queries, so no single result column counts all of them. */
 const COMPOUND = /\b(?:UNION|INTERSECT|EXCEPT)\b/i;
 
@@ -186,7 +190,7 @@ function wrapStatement(
 ): StatementSync {
   const key = sql.replace(/\s+/g, " ").trim();
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
-  let counted: { position: number; name: string } | null | undefined = null;
+  let counted: { position: number; name: string | undefined } | null | undefined = null;
   let planRead = false;
   const entry = (): ReadProbeSqlTotals | undefined => {
     if (!live()) return undefined;
@@ -204,16 +208,35 @@ function wrapStatement(
     const { matches } = sorted.counter.get(...counted) as { matches: number };
     return Math.max(0, matches - returned);
   };
-  const aggregated = (rows: readonly unknown[]): number => {
+  const aggregated = (rows: readonly unknown[], args: readonly unknown[]): number => {
     if (counted === null) {
       const position = aggregatedCountColumn(sql);
-      counted = position === undefined ? undefined : { position, name: statement.columns()[position]!.name };
+      if (position === undefined) counted = undefined;
+      else {
+        const names = statement.columns().map((column) => column.name);
+        const name = names[position]!;
+        counted = { position, name: names.indexOf(name) === names.lastIndexOf(name) ? name : undefined };
+      }
     }
-    if (!counted) return 0;
+    if (!counted || rows.length === 0) return 0;
+    const { position, name } = counted;
+    let values: unknown[];
+    if (Array.isArray(rows[0])) values = (rows as unknown[][]).map((row) => row[position]);
+    else if (name !== undefined) values = rows.map((row) => (row as Record<string, unknown>)[name]);
+    else {
+      // An object row keeps one value per column name, so a count whose name another result column shares is read by
+      // position, from the same read run once more in array mode.
+      const byPosition = prepare(sql);
+      byPosition.setReturnArrays(true);
+      const arrays = byPosition.all(...(args as never[])) as unknown as unknown[][];
+      values = arrays.slice(0, rows.length).map((row) => row[position]);
+    }
     let total = 0;
-    for (const row of rows) {
-      const value = Array.isArray(row) ? row[counted.position] : (row as Record<string, unknown>)[counted.name];
-      total += Number(value ?? 0);
+    for (const value of values) {
+      const count = Number(value);
+      if (!Number.isSafeInteger(count) || count < 0)
+        throw new Error(`The read probe read ${String(value)} as the COUNT(*) of: ${key}`);
+      total += count;
     }
     return total;
   };
@@ -232,7 +255,7 @@ function wrapStatement(
     for (const row of rows) bytes += rowBytes(row);
     const ms = performance.now() - started;
     const beyond = sortedBeyond(args, rows.length);
-    const countedRows = read ? aggregated(rows) : 0;
+    const countedRows = read ? aggregated(rows, args) : 0;
     totals.executions += 1;
     totals.rows += rows.length + beyond + countedRows;
     totals.sortedRows += beyond;
@@ -289,6 +312,18 @@ function wrapStatement(
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+/**
+ * The rows the exact total of a page-number list counted: the aggregated rows of the one statement whose `COUNT(*)`
+ * equals the `total` the list returned, or 0 when no statement counted it. A budget holds the page to the rows it read
+ * without that one count, so any other count a path runs, however it grows, stays in the page's rows.
+ */
+export function exactTotalRows(totals: ReadProbeTotals, total: number): number {
+  for (const sqlTotals of totals.bySql.values()) {
+    if (sqlTotals.executions === 1 && sqlTotals.aggregatedRows === total) return total;
+  }
+  return 0;
 }
 
 /** @internal test-only */
