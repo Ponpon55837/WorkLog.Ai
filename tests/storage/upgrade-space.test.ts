@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
@@ -240,7 +240,8 @@ describe("the free space an upgrade needs, from the file's pages (B32 round 4, M
         backupBytes: 0,
         temporaryBytes: temporary,
         volume: "temporary",
-        directory: "/sqlite-temporary",
+        // As the plan resolves it (a drive letter on Windows).
+        directory: resolve("/sqlite-temporary"),
       },
     });
     // Off the database's volume, the temporary files take nothing from the room the page cap leaves.
@@ -251,7 +252,7 @@ describe("the free space an upgrade needs, from the file's pages (B32 round 4, M
     });
     const thrown = initializeError(databasePath, backupDirectory, disk(databaseRoom, backup + H, false, H));
     expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
-    expect((thrown as Error).message).toContain("SQLite 會在暫存資料夾（/sqlite-temporary）寫入暫存檔");
+    expect((thrown as Error).message).toContain(`SQLite 會在暫存資料夾（${resolve("/sqlite-temporary")}）寫入暫存檔`);
     expect((thrown as Error).message).toContain("請在暫存資料夾所在磁碟再釋放約");
   });
 
