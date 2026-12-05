@@ -3428,7 +3428,16 @@
       "bytes": 14201,
       "vmSteps": 196006,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5147 -> 110); renamed from getGraph (default 180 nodes) [analyzed]"
+        }
+      ]
     }
   },
   "retired": [
