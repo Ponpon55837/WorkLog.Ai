@@ -140,6 +140,7 @@ export function restoreFromBackup(request: {
       status: "ok",
       ...(result.safetyBackup ? { safetyBackup: result.safetyBackup } : {}),
       ...(result.previousKeptAs ? { previousKeptAs: result.previousKeptAs } : {}),
+      ...(result.previousKeptSideFilesOnly ? { previousKeptSideFilesOnly: true } : {}),
       schemaVersion: result.schemaVersion,
       projects: result.projects,
       sessions: result.sessions,
@@ -147,7 +148,13 @@ export function restoreFromBackup(request: {
     };
   } catch (error) {
     const status = classifyRestoreFailure(error);
-    return { status, detail: `the restore did not replace the database (${status})` };
+    // The database could not be put back under its own name: where it is now is the one thing the user must hear.
+    const keptAs = error instanceof RestoreDatabaseError ? error.previousKeptAs : undefined;
+    return {
+      status,
+      ...(keptAs ? { previousKeptAs: keptAs } : {}),
+      detail: `the restore did not replace the database (${status})`,
+    };
   }
 }
 

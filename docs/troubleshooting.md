@@ -29,10 +29,10 @@
 - **標題以「磁碟空間不夠」開頭**：標題同時寫出資料庫的狀態。「磁碟空間不夠，資料庫更新已整個取消」表示 App 確認資料庫仍是更新前的版本，你的資料沒有被改動；「磁碟空間不夠，無法確認資料庫更新是否已還原」表示 App 無法確認，請按「重試啟動」，SQLite 會先還原沒有完成的變更；「磁碟空間不夠，資料庫已是新版本但還沒完成最後一步」表示資料庫已經是新版本（見本段最後）。只有第一種會提供「先備份再更新資料庫」。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在 SQLite 暫存資料夾（通常是系統的暫存資料夾）的暫存檔（後兩者在更新完成或取消後歸還）。所以要釋放空間的，可能是資料庫、備份資料夾或 SQLite 暫存資料夾所在的磁碟。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本；這次若有寫出更新前備份，它同樣保留。釋放空間後再開啟，App 只做這個切換。
 - **顯示「資料庫旁有一筆沒有完成的變更」**：資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的（例如更新進行到一半時電腦關機）。在撤銷這筆變更之前，App 讀不到資料庫的內容；App 檢查資料庫時只讀，不會動它，也不會自己撤銷它。SQLite 無法確認這個檔案屬於旁邊的資料庫：如果你在那之後手動換過資料庫檔案（例如把備份複製到原位），撤銷會把別的檔案的內容寫進現在的資料庫。所以由你決定。「資料庫」卡片會說是哪一種情況：
   - 可以撤銷：按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態，接著 App 啟動服務。如果你手動換過資料庫檔案，不要撤銷，改按「從備份還原」。
-  - 資料庫旁同時有「-journal」和「-wal」：SQLite 自己不會留下這種組合，所以這個「-journal」不屬於現在的資料庫，App 不提供撤銷。請按「從備份還原」。
+  - 資料庫旁同時有「-journal」和「-wal」：SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於現在的資料庫，App 不提供撤銷。請按「從備份還原」。
   - 資料庫在網路磁碟或雲端同步資料夾：這個檔案可能是另一台電腦或同步工具留下的，App 不在這裡撤銷。請在平常寫入這個資料庫的電腦上開啟一次，或按「從備份還原」。
 
-  「資料」分頁的候選資料庫與首次執行頁上的資料庫，旁邊有這種檔案時標成「旁邊有沒有完成的變更（-journal 檔），撤銷之前讀不到內容」，可以撤銷時有「撤銷沒有完成的變更後重新檢查」。App 自己的操作（例如資料庫更新）中途被中斷、下次啟動時，App 會為那個檔案撤銷它自己留下的變更，網路磁碟與雲端同步資料夾除外。Agent 或命令列以寫入方式開啟資料庫時，SQLite 會直接撤銷，不會詢問。
+  「資料」分頁的候選資料庫與首次執行頁上的資料庫，旁邊有這種檔案時標成「旁邊有沒有完成的變更（-journal 檔），撤銷之前讀不到內容」，可以撤銷時有「撤銷沒有完成的變更後重新檢查」。App 自己的操作（例如資料庫更新）中途被中斷、下次啟動時，App 會為那個檔案撤銷它自己留下的變更，網路磁碟與雲端同步資料夾除外。Agent 或命令列以寫入方式開啟資料庫時，SQLite 會直接撤銷，不會詢問。這段期間「資料」分頁的「整理資料庫…」與「檢查完整性」會停用，因為整理要以寫入方式開啟資料庫。「從備份還原」不會備份讀不出來的資料庫，而是把它連同「-journal」原樣改名（名稱含「.replaced-」）留在同一個資料夾。
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
 
@@ -62,10 +62,10 @@
 - While the update runs, the App window says "Backing up and updating the database". With a lot of data this can take several minutes, and the App waits until it finishes. Quitting the App stops the update and leaves the database as it was; the next start says the update did not finish and offers it again. If the App was ended after the update finished but before the service started, the next start says so and opens the updated database without updating again.
 - "An unfinished change is beside the database": a file whose name ends in "-journal" is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database; its checks only read and never undo it on their own. SQLite cannot tell whether that file belongs to the database beside it: if you replaced the database file by hand after that (for example by copying a backup to its place), undoing it writes another file's pages into the current database. So the choice is yours, and the Database card says which case it is:
   - It can be undone: choose "Undo the unfinished change". SQLite returns the database to how it was before that write began, and the App starts the service. If you replaced the database file by hand, do not undo it; choose "Restore from backup".
-  - Both a "-journal" and a "-wal" file are beside it: SQLite never leaves that combination, so the "-journal" does not belong to the current database and the App offers no undo. Choose "Restore from backup".
+  - Both a "-journal" and a "-wal" file are beside it: SQLite never leaves that combination, so at least one of the two does not belong to the current database and the App offers no undo. Choose "Restore from backup".
   - The database is on a network drive or in a cloud-sync folder: the file may have been left by another computer or the sync tool, so the App does not undo it there. Open the database once on the computer that normally writes to it, or choose "Restore from backup".
 
-  A found database on the Data tab or the first-run page with such a file beside it reads "An unfinished change (a -journal file) is beside it; its contents cannot be read until that is undone", with "Undo the unfinished change and check again" where it can be undone. When an operation of the App itself (a database update, for example) was cut off, the next start undoes the change the App left in that file, except on a network drive or in a cloud-sync folder. An Agent or the command line that opens the database for writing makes SQLite undo it without asking.
+  A found database on the Data tab or the first-run page with such a file beside it reads "An unfinished change (a -journal file) is beside it; its contents cannot be read until that is undone", with "Undo the unfinished change and check again" where it can be undone. When an operation of the App itself (a database update, for example) was cut off, the next start undoes the change the App left in that file, except on a network drive or in a cloud-sync folder. An Agent or the command line that opens the database for writing makes SQLite undo it without asking. Meanwhile "Maintain the database…" and "Check integrity" on the Data tab are off, because maintenance opens the database for writing. "Restore from backup" does not back up a database it cannot read; it renames it, with its "-journal", unchanged, to a name containing ".replaced-" in the same folder. If a failed restore cannot rename those files back, the App says where they are.
 - "Not enough disk space" can mean the disk that holds the database, the backups folder or SQLite's temporary folder (usually the system's temporary folder).
 - Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
@@ -90,7 +90,7 @@
 1. 關閉所有會啟動 Work Intelligence MCP 的 Codex 或 Claude Code 對話。
 2. 回到「資料」分頁，再按一次「還原這份備份…」。
 
-還原沒有開始或失敗時，原本的資料庫不會被更動。
+還原沒有開始或失敗時，原本的資料庫會留在原位，內容不變。目前的資料庫讀不出來時，App 不會備份它，而是把它原樣改名（名稱含「.replaced-」）留在同一個資料夾。萬一還原失敗時沒能把它改回原名（例如防毒軟體鎖住檔案），App 會寫出它現在的名稱：檔案還在資料庫旁、內容沒有被更動，關閉鎖住檔案的程式後再還原一次即可。
 
 ### 選取的備份檔被拒絕
 
@@ -106,7 +106,8 @@ App 在你確認還原之前就會檢查備份檔。以下檔案會被拒絕，�
 
 - 有 Agent 連線中（Agent 對話仍開著會啟動 MCP）；
 - 匯入、備份或還原正在進行；
-- 另一個操作（例如更換資料庫）正在進行。
+- 另一個操作（例如更換資料庫）正在進行；
+- 資料庫旁有一筆沒有完成的變更：「整理資料庫…」與「檢查完整性」都會停用，卡片會說明原因。整理要以寫入方式開啟資料庫，而那會讓 SQLite 直接撤銷這筆變更。先照「資料庫」卡片的說明處理，或從備份還原。
 
 整理前 App 會先自動備份。若整理失敗，備份仍保留在備份資料夾。
 

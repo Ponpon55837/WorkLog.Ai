@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { ZodError } from "zod";
 import { evaluateRecallQuestions, parseRecallEvaluationQuestions } from "./recall-evaluation.js";
@@ -74,9 +75,7 @@ function assertFileInput(path: string, label: string): string {
 function assertOutputIsSeparate(outputPath: string, questionPath: string, databasePath: string): string {
   const canonicalOutput = canonicalPath(outputPath);
   if (refersToSameFile(canonicalOutput, questionPath)) throw new Error("--out 不可覆寫題目檔案。");
-  const databasePaths = ["", "-wal", "-shm", "-journal"].map((suffix) =>
-    suffix ? `${databasePath}${suffix}` : databasePath,
-  );
+  const databasePaths = ["", ...SQLITE_SIDE_FILE_SUFFIXES].map((suffix) => `${databasePath}${suffix}`);
   if (databasePaths.some((path) => refersToSameFile(canonicalOutput, path))) {
     throw new Error("--out 不可覆寫 SQLite 資料庫或其 WAL／SHM／journal sidecar。");
   }

@@ -183,6 +183,7 @@ function maintenanceCard(ctx: ViewContext): HTMLElement | null {
     locale: ctx.state.locale,
     maintenance: ctx.state.maintenance,
     pageBusy: ctx.busy,
+    needsRecovery: ctx.state.database.status === "needs-recovery",
     rerender: ctx.act.rerender,
     refresh: ctx.act.refresh,
   });

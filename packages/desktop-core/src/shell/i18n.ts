@@ -318,14 +318,14 @@ const zhTW: ShellMessages = {
   unfinishedChange: {
     allowed:
       "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個資料庫檔案（例如把備份複製到這個位置），這個檔案就不屬於現在的資料庫，請不要撤銷，改按「從備份還原」。",
-    wal: "資料庫旁同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這個「-journal」不屬於現在的資料庫。App 不會撤銷它，也沒有寫入任何東西。請按「從備份還原」；目前這組檔案會改名保留在同一個資料夾。",
+    wal: "資料庫旁同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於現在的資料庫。App 不會撤銷它，也沒有寫入任何東西。請按「從備份還原」；目前這組檔案會改名保留在同一個資料夾。",
     location:
       "資料庫旁有一筆沒有完成的變更。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入這個資料庫的那台電腦上開啟一次，或按「從備份還原」。",
   },
   candidateUnfinishedChange: {
     allowed:
       "旁邊有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到它的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更後重新檢查」，SQLite 會把它恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個檔案，這個「-journal」就不屬於它，請不要撤銷。",
-    wal: "旁邊同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這個「-journal」不屬於這個資料庫。App 不會撤銷它，也沒有寫入任何東西，所以不能使用這個檔案。",
+    wal: "旁邊同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於這個資料庫。App 不會撤銷它，也沒有寫入任何東西，所以不能使用這個檔案。",
     location:
       "旁邊有一筆沒有完成的變更（-journal 檔）。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入它的那台電腦上開啟一次，再回來重新檢查。",
   },
@@ -714,14 +714,14 @@ const en: ShellMessages = {
   unfinishedChange: {
     allowed:
       "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. Choose “Undo the unfinished change” and SQLite returns the database to how it was before that write began. If you replaced the database file by hand after that (for example by copying a backup to this location), the file does not belong to the current database: do not undo it; choose “Restore from backup” instead.",
-    wal: "Both a “-journal” and a “-wal” file are beside the database. SQLite never leaves that combination itself, so this “-journal” does not belong to the current database. The App will not undo it and has written nothing. Choose “Restore from backup”; the current files are renamed and kept in the same folder.",
+    wal: "Both a “-journal” and a “-wal” file are beside the database. SQLite never leaves that combination itself, so at least one of the two does not belong to the current database. The App will not undo it and has written nothing. Choose “Restore from backup”; the current files are renamed and kept in the same folder.",
     location:
       "An unfinished change is beside the database. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open the database once on the computer that normally writes to it, or choose “Restore from backup”.",
   },
   candidateUnfinishedChange: {
     allowed:
       "A file whose name ends in “-journal” is beside it, left by a write that was cut off. Until that change is undone the App cannot read it, and it has written nothing. Choose “Undo the unfinished change and check again” and SQLite returns it to how it was before that write began. If you replaced this file by hand after that, the “-journal” does not belong to it: do not undo it.",
-    wal: "Both a “-journal” and a “-wal” file are beside it. SQLite never leaves that combination itself, so this “-journal” does not belong to this database. The App will not undo it and has written nothing, so this file cannot be used.",
+    wal: "Both a “-journal” and a “-wal” file are beside it. SQLite never leaves that combination itself, so at least one of the two does not belong to this database. The App will not undo it and has written nothing, so this file cannot be used.",
     location:
       "An unfinished change (a -journal file) is beside it. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open it once on the computer that normally writes to it, then check again.",
   },

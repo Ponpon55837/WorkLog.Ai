@@ -266,7 +266,16 @@ const backupRootsResultSchema = z.strictObject({
 const maintainResultSchema = z.strictObject({
   type: z.literal("maintain-result"),
   mode: z.enum(["maintain", "check"]),
-  status: z.enum(["ok", "in-use", "missing", "invalid", "integrity-failed", "backup-failed", "failed"]),
+  status: z.enum([
+    "ok",
+    "in-use",
+    "missing",
+    "invalid",
+    "integrity-failed",
+    "backup-failed",
+    "needs-recovery",
+    "failed",
+  ]),
   backupFileName: z.string().max(512).optional(),
   reclaimedBytes: z.number().int().nonnegative().optional(),
 });
@@ -334,8 +343,13 @@ const restoreResultSchema = z.strictObject({
     "failed",
   ]),
   safetyBackup: z.string().max(512).optional(),
-  /** The previous database could not be read, so it was renamed, unchanged, to this name in its folder (#677). */
+  /**
+   * The previous database could not be read, so it was renamed, unchanged, to this name in its folder. On a
+   * failure: the restore was refused and the files could not be put back under their own name, so this is where they are.
+   */
   previousKeptAs: z.string().max(512).optional(),
+  /** Only side files (a stray "-journal") were at the database's name; `previousKeptAs` names the first of them. */
+  previousKeptSideFilesOnly: z.literal(true).optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),

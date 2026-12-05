@@ -28,6 +28,7 @@ export interface MaintenanceMessages {
   readonly invalid: string;
   readonly integrityFailed: string;
   readonly backupFailed: string;
+  readonly needsRecovery: string;
   readonly failed: string;
   readonly outcomeUnknown: string;
   readonly startFailed: string;
@@ -70,6 +71,8 @@ const zhTW: MaintenanceMessages = {
   invalid: "這個檔案無法讀取，或不是 Work Intelligence 的資料庫。沒有變更任何資料。",
   integrityFailed: "資料庫完整性檢查沒有通過，整理已停止。請從備份還原。",
   backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。原本的資料庫沒有任何變更。",
+  needsRecovery:
+    "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行，App 沒有寫入任何東西。請先照「資料庫」卡片的說明處理它，或從備份還原。",
   failed: "整理沒有完成。整理前的備份仍保留在備份資料夾。",
   outcomeUnknown: "整理沒有回報結果，無法確定資料庫目前的狀態。整理前的備份應該在備份資料夾中；請先確認資料是否正常。",
   startFailed: "整理已完成，但服務沒能重新啟動。請到「狀態」分頁查看，或從備份還原。",
@@ -116,6 +119,8 @@ const en: MaintenanceMessages = {
   integrityFailed: "The database failed its integrity check, so maintenance stopped. Restore from a backup.",
   backupFailed:
     "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space. The original database was not changed.",
+  needsRecovery:
+    "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with, and the App has written nothing. Deal with it as the Database card describes first, or restore from a backup.",
   failed: "Maintenance did not finish. The backup made before it is still in the backup folder.",
   outcomeUnknown:
     "Maintenance did not report a result, so it is not certain what state the database is in. The backup made before it should be in the backup folder; check that your data looks right first.",
@@ -194,6 +199,8 @@ function reasonText(messages: MaintenanceMessages, reason: MaintenanceFailureRea
       return messages.integrityFailed;
     case "backup-failed":
       return messages.backupFailed;
+    case "needs-recovery":
+      return messages.needsRecovery;
     case "start-failed":
       return messages.startFailed;
     case "outcome-unknown":

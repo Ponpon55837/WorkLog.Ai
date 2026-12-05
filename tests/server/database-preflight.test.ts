@@ -27,6 +27,7 @@ import {
   type DatabaseIdentity,
   type DatabasePreflightResult,
 } from "../../apps/server/src/database-preflight.js";
+import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 import { startApi } from "../../apps/server/src/start-api.js";
 import type { DbProbe, DbProbeResult } from "../../packages/desktop-core/src/db-source/types.js";
 
@@ -717,6 +718,51 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
     new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }).close();
     expect(await preflightDatabase(path)).toMatchObject({ status: "ok", schemaVersion: LATEST_SCHEMA_VERSION });
   }, 60_000);
+
+  // A writer cut off between the check and the store's open: the check before commit gives the check's answer, not
+  // "permission" (SQLITE_READONLY_ROLLBACK has the primary code of READONLY).
+  it("the check before commit answers needs-recovery for a journal left after the first check", async () => {
+    const directory = tempDir();
+    const original = join(directory, "original.sqlite");
+    copyFileSync(FIXTURE_46, original);
+    const path = join(directory, "plain.sqlite");
+    const source = new DatabaseSync(original);
+    source.prepare("VACUUM INTO ?").run(path);
+    source.close();
+    const identity = requireIdentity(await preflightDatabase(path));
+    cutOffWrite(
+      path,
+      "CREATE TABLE half_done (v BLOB); INSERT INTO half_done SELECT randomblob(600) FROM schema_migrations",
+    );
+
+    expect(revalidateBeforeCommit(path, identity)).toEqual({
+      ok: false,
+      reason: "needs-recovery",
+      detail: UNFINISHED_CHANGE_DETAIL,
+    });
+  }, 60_000);
+
+  // 「整理資料庫」 opened the file to write and so let SQLite undo a journal that the App had refused to undo; with a
+  // "-wal" beside it, the commits only that WAL held were lost (round-four red team M1). It reads first and stops there.
+  it.each(["maintain", "check"] as const)(
+    "the App's %s writes nothing: the file, the journal and the WAL stay byte for byte",
+    async (mode) => {
+      const directory = tempDir();
+      const path = restoredBackupWithHotJournal(directory);
+      writeFileSync(`${path}-wal`, Buffer.alloc(4096, 3));
+      const before = ["", "-journal", "-wal"].map((suffix) => readFileSync(`${path}${suffix}`));
+
+      const backups = join(directory, "backups");
+      expect(await maintainForApp({ mode, databasePath: path, backupDirectory: backups })).toEqual({
+        mode,
+        status: "needs-recovery",
+      });
+
+      expect(["", "-journal", "-wal"].map((suffix) => readFileSync(`${path}${suffix}`))).toEqual(before);
+      expect(existsSync(backups)).toBe(false);
+    },
+    60_000,
+  );
 });
 
 /*

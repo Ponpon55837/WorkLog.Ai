@@ -75,6 +75,8 @@ export function maintenanceFailureOf(outcome: DatabaseMaintainOutcome): Maintena
       return "integrity-failed";
     case "backup-failed":
       return "backup-failed";
+    case "needs-recovery":
+      return "needs-recovery";
     default:
       return "failed";
   }

@@ -77,6 +77,7 @@ const REVALIDATION_FAILURES: Record<RevalidationFailureReason, ChildFailure> = {
     code: "DB_BUSY",
     detail: "another program kept the database locked; nothing changed, and the check can be retried",
   },
+  "needs-recovery": { code: "DB_NEEDS_RECOVERY", detail: UNFINISHED_CHANGE_DETAIL },
   "path-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database path now resolves elsewhere" },
   "file-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database file was replaced" },
   "lineage-changed": { code: "DB_IDENTITY_CHANGED", detail: "the database history changed" },

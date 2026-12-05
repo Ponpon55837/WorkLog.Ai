@@ -70,7 +70,15 @@ export interface VerifiedDatabaseConfig {
 }
 
 export type RevalidationFailureReason =
-  "missing" | "offline" | "denied" | "unreadable" | "busy" | "path-replaced" | "file-replaced" | "lineage-changed";
+  | "missing"
+  | "offline"
+  | "denied"
+  | "unreadable"
+  | "busy"
+  | "needs-recovery"
+  | "path-replaced"
+  | "file-replaced"
+  | "lineage-changed";
 
 export type RevalidationResult =
   { ok: true; identity: DatabaseIdentity } | { ok: false; reason: RevalidationFailureReason; detail: string };
@@ -460,6 +468,8 @@ export function revalidateBeforeCommit(
     database = openReadOnly(actual.realPath, options.busyTimeoutMs);
     lineageId = readLineageId(database);
   } catch (error) {
+    // A writer cut off since the check left a hot journal: the same answer as the check gives, never "permission".
+    if (isHotJournal(error)) return { ok: false, reason: "needs-recovery", detail: UNFINISHED_CHANGE_DETAIL };
     return { ok: false, reason: sqliteErrorStatus(error, actual.realPath), detail: describeError(error) };
   } finally {
     try {

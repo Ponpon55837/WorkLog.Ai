@@ -720,7 +720,11 @@ export async function runDatabaseCli(
         print(`已先備份原本的資料：${result.safetyBackup}`);
       }
       if (result.previousKeptAs) {
-        print(`原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`);
+        print(
+          result.previousKeptSideFilesOnly
+            ? `資料庫的位置沒有資料庫檔案，只有殘留的 -journal 等檔案，已原樣改名（例如：${result.previousKeptAs}）`
+            : `原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`,
+        );
       }
       print(`已還原 ${result.projects} 個專案、${result.sessions} 筆 Session（schema 版本 ${result.schemaVersion}）。`);
       if (remap.length) {

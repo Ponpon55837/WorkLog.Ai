@@ -107,6 +107,18 @@ function describeTime(locale: string, iso: string | null, unknown: string): stri
     : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+/** Where the previous database's files were kept under another name, as the child reported it. */
+function keptOf(child: DatabaseRestoreOutcome | undefined): {
+  previousKeptAs?: string;
+  previousKeptSideFilesOnly?: true;
+} {
+  if (child?.outcome !== "checked" || !child.result.previousKeptAs) return {};
+  return {
+    previousKeptAs: child.result.previousKeptAs,
+    ...(child.result.previousKeptSideFilesOnly ? { previousKeptSideFilesOnly: true as const } : {}),
+  };
+}
+
 export function createRestore(options: RestoreOptions): RestoreController {
   const { state, coordinator, supervisor, backend, log } = options;
   const fingerprintOf = options.fingerprint ?? fileFingerprint;
@@ -344,7 +356,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       return {
         ok: true,
         ...(child.result.safetyBackup ? { safetyBackup: child.result.safetyBackup } : {}),
-        ...(child.result.previousKeptAs ? { previousKeptAs: child.result.previousKeptAs } : {}),
+        ...keptOf(child),
         projects: child.result.projects ?? 0,
         sessions: child.result.sessions ?? 0,
         ...(child.result.remappedProjects ? { remapped: child.result.remappedProjects } : {}),
@@ -367,7 +379,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         backendRunning: false,
         errorCode: outcome.code,
         ...(child.result.safetyBackup ? { safetyBackup: child.result.safetyBackup } : {}),
-        ...(child.result.previousKeptAs ? { previousKeptAs: child.result.previousKeptAs } : {}),
+        ...keptOf(child),
       });
     }
     // Not replaced: classify why, bring the backend back on the original database.
@@ -389,7 +401,9 @@ export function createRestore(options: RestoreOptions): RestoreController {
       claim.release();
     }
     const running = await bringBackOriginal();
-    return failure(reason, { backendRunning: running });
+    // The files could not go back under their own name: the database is not where it was, and the answer says where.
+    const kept = keptOf(child);
+    return failure(reason, { backendRunning: running, ...kept, ...(kept.previousKeptAs ? { dataIntact: false } : {}) });
   }
 
   return { list, pick, run };

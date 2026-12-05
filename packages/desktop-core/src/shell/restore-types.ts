@@ -68,6 +68,7 @@ export type RestoreRunResult =
       readonly ok: true;
       readonly safetyBackup?: string;
       readonly previousKeptAs?: string;
+      readonly previousKeptSideFilesOnly?: true;
       readonly projects: number;
       readonly sessions: number;
       readonly remapped?: number;
@@ -80,5 +81,6 @@ export type RestoreRunResult =
       readonly backendRunning: boolean;
       readonly safetyBackup?: string;
       readonly previousKeptAs?: string;
+      readonly previousKeptSideFilesOnly?: true;
       readonly errorCode?: string;
     };

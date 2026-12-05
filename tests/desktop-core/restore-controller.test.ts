@@ -18,6 +18,8 @@ interface Setup {
   readonly agents?: boolean;
   readonly confirm?: boolean;
   readonly restore?: RestoreStatus;
+  /** The child's `previousKeptAs`, on any status. */
+  readonly keptAs?: string;
   readonly startFails?: boolean;
   readonly noVerdict?: boolean;
   readonly fingerprints?: readonly [string | null, string | null];
@@ -116,6 +118,7 @@ function setup(options: Setup = {}) {
                   ...(options.roots ? { remappedProjects: restoreRemapCount(request) } : {}),
                 }
               : {}),
+            ...(options.keptAs ? { previousKeptAs: options.keptAs } : {}),
           },
         };
       },
@@ -335,6 +338,18 @@ describe("running a restore", () => {
     expect(await controller.run(WINDOW, id)).toMatchObject({ ok: false, reason: "corrupt", dataIntact: true });
     expect(isRunning()).toBe(true);
     expect(await controller.run(WINDOW, id)).toMatchObject({ reason: "expired" });
+  });
+
+  // The replacement was refused and the set moved aside could not go back: never "nothing changed", and the name is kept.
+  it("passes on where the files are when a refused restore could not put them back", async () => {
+    const keptAs = "work.sqlite.replaced-20260101T000000Z-0a1b2c3d";
+    const { controller } = setup({ restore: "locked", keptAs });
+    expect(await controller.run(WINDOW, await firstListedId(controller))).toMatchObject({
+      ok: false,
+      reason: "locked",
+      dataIntact: false,
+      previousKeptAs: keptAs,
+    });
   });
 
   it("reports the backend as not running when it cannot be brought back, with the data still intact", async () => {
