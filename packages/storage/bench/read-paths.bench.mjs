@@ -75,7 +75,14 @@ const [
   { LATEST_SCHEMA_VERSION, toAgentReportContext, toSessionDigests, WorkIntelligenceStore },
   recallEvaluation,
   mcpRuntime,
-  { appliesToEntries, appliesToStrength, compileAppliesTo, createAppliesToBudget, setAppliesToBudgetProbe },
+  {
+    appliesToEntries,
+    appliesToStrength,
+    clearAppliesToCaches,
+    compileAppliesTo,
+    createAppliesToBudget,
+    setAppliesToBudgetProbe,
+  },
   { findKnowledgeCandidateOverlaps },
   { findKnowledgeToReview },
   { scanAppliesToBreadth },
@@ -2127,7 +2134,13 @@ try {
       only: benchmarkCaseFilter,
       enterState,
       measure: (name, run) =>
-        measureCaseWork({ run, before: beforeEachRun[name], probe: withProcessReadProbe, setAppliesToBudgetProbe }),
+        measureCaseWork({
+          run,
+          before: beforeEachRun[name],
+          probe: withProcessReadProbe,
+          setAppliesToBudgetProbe,
+          clearAppliesToCaches,
+        }),
     });
     if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
       throw new Error(`No work case matched --case=${caseFilter}.`);

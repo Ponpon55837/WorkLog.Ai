@@ -140,7 +140,7 @@
       "bytes": 1999943,
       "vmSteps": 117837,
       "changes": 0,
-      "appliesToUnits": 84762678,
+      "appliesToUnits": 84821997,
       "raised": [
         {
           "measure": "bytes",
@@ -155,6 +155,13 @@
           "to": 84762678,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84762678,
+          "to": 84821997,
+          "issue": "#678",
+          "reason": "Each case starts from empty appliesTo compile caches, so its units no longer depend on what ran earlier in the process"
         }
       ]
     },
@@ -506,7 +513,7 @@
       "bytes": 1011852,
       "vmSteps": 902628,
       "changes": 0,
-      "appliesToUnits": 6468022,
+      "appliesToUnits": 6467648,
       "raised": [
         {
           "measure": "bytes",
@@ -1810,7 +1817,7 @@
       "bytes": 1999943,
       "vmSteps": 111842,
       "changes": 0,
-      "appliesToUnits": 84727732,
+      "appliesToUnits": 84821997,
       "raised": [
         {
           "measure": "bytes",
@@ -1825,6 +1832,13 @@
           "to": 84727732,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84727732,
+          "to": 84821997,
+          "issue": "#678",
+          "reason": "Each case starts from empty appliesTo compile caches, so its units no longer depend on what ran earlier in the process"
         }
       ]
     },
@@ -2176,7 +2190,7 @@
       "bytes": 1011852,
       "vmSteps": 895071,
       "changes": 0,
-      "appliesToUnits": 6468022,
+      "appliesToUnits": 6467648,
       "raised": [
         {
           "measure": "bytes",

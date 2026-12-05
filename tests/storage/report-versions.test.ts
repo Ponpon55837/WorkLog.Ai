@@ -1,4 +1,5 @@
 // Gate B rows of MF4 (report-summary version identity and head): B11, B12, B13, B17, B21, B26, B27.
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -218,13 +219,24 @@ describe("the head function", () => {
     }
   });
 
-  it("contains no sort and no linear search: the order is the SQL order and every lookup is indexed", () => {
+  // #678 round 2: `steps` is counted by the pass itself, so the equation below proves only the loops it counts. Work
+  // that is not counted (a spread copy, a `for…of` lookup, `findLast`, a rescan) cannot be measured without timing, so
+  // the body is pinned to the one whose closed form was derived: any edit, of any shape, fails here until its author
+  // re-derives the step count (and the no-sort, no-linear-search reading) and records the new fingerprint.
+  it("is the pass whose step count was derived: any edit to unreplaced must re-derive 2 x (nodes + edges)", () => {
     const source = readFileSync(new URL("../../packages/storage/src/report-versions.ts", import.meta.url), "utf8");
-    const body = source.slice(source.indexOf("export function unreplaced"), source.indexOf("/** The IDs of a group"));
-    expect(body).not.toMatch(/\.sort\(|toSorted|localeCompare/);
-    // The weakest link of the step count below: `steps` is counted by the pass itself, so a new uncounted loop (an
-    // `onStack` turned into `stack.includes`) would not show in it. This catches the usual shapes of one, nothing more.
-    expect(body).not.toMatch(/\.includes\(|\.indexOf\(|\.lastIndexOf\(|\.find\(|\.findIndex\(|\.some\(|\.every\(/);
+    const start = source.indexOf("export function unreplaced(");
+    const body = source.slice(start, source.indexOf("\n}\n", start) + 2);
+    // Comments, whitespace and trailing commas are formatting; everything else is the algorithm.
+    const normalized = body
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
+      .replace(/,(\s*[)\]}])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    const fingerprint = createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+    expect(fingerprint, "unreplaced changed: re-derive its step count, then record this fingerprint").toBe(
+      "eb316d2446b0fdd1",
+    );
   });
 
   // #678: work, not milliseconds. The pass counts its own steps; 2 x (nodes + edges) at 2,500 and at 5,000 is linear,
