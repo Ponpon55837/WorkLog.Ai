@@ -45,14 +45,20 @@ const SIDES = [
   { side: "related_session_id", other: "session_id" },
 ] as const;
 
+/**
+ * One link range with its other Session and that Session's project. The project's name and status are scalar
+ * subqueries on its primary key: a single-table key equality, which SQLite plans without statistics. As a LEFT JOIN,
+ * after ANALYZE of a file with few projects the planner scanned the projects table once per link.
+ */
 function range([index, relation]: LinkRange): string {
   const { side, other } = SIDES[index];
   return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.walk_seq AS other_walk_seq, s.title,
        s.started_at, s.completed_at, s.voided_at,
-       p.id AS project_id, p.name AS project_name, p.status AS project_status
+       s.project_id,
+       (SELECT p.name FROM projects p WHERE p.id = s.project_id) AS project_name,
+       (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
   FROM session_links l
   LEFT JOIN sessions s ON s.id = l.${other}
-  LEFT JOIN projects p ON p.id = s.project_id
  WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
 }
 

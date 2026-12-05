@@ -8,6 +8,7 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import type { CandidateRow } from "./knowledge-candidates.js";
+import { TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 
 /** A list row carries the tail of its key. */
 type CandidatePageRow = CandidateRow & { walk_seq: number };
@@ -62,9 +63,7 @@ export type CandidatePage =
 
 function listedProjects(db: DatabaseSync, projectId: string | undefined): string[] {
   if (projectId) return [projectId];
-  return (
-    db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY id").all() as Array<{ id: string }>
-  ).map((row) => row.id);
+  return (db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.id`).all() as Array<{ id: string }>).map((row) => row.id);
 }
 
 /** The rows of one project the list holds. For a status list this is an equality prefix of its index, so the count reads the index only. */

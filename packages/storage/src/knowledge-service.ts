@@ -67,6 +67,8 @@ import { cleanList, parseJson, toKnowledge } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList } from "./query/single-candidate.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -860,7 +862,7 @@ export class KnowledgeService {
       .get(projectId) as { available: number };
     const rows = this.db
       .prepare(
-        `SELECT ${inDoubtColumns("?")} FROM knowledge k INDEXED BY idx_knowledge_project_status_updated_walk
+        `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
          WHERE k.project_id = ? AND k.status = 'active' AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
          ORDER BY k.created_at ASC, k.id ASC`,
       )
@@ -902,6 +904,11 @@ export class KnowledgeService {
     return { items, available, unchecked };
   }
 
+  /**
+   * Live confirmations and contradictions of each listed Knowledge: one range of the feedback index per ID, in list
+   * order. With `IN (...)` and statistics of different ages on the table, the planner scanned all feedback and grouped
+   * it in a temporary B-tree.
+   */
   public evidenceFor(knowledgeIds: readonly string[]): Map<string, KnowledgeEvidence> {
     const evidence = new Map<string, KnowledgeEvidence>();
     if (knowledgeIds.length === 0) {
@@ -914,8 +921,8 @@ export class KnowledgeService {
                 SUM(kind = 'contradicted') AS contradicted,
                 MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
                 MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM knowledge_feedback f
-         WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}
+         FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
+         WHERE ${LIVE_FEEDBACK_SQL("f")}
          GROUP BY f.knowledge_id`,
       )
       .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as EvidenceRow[];

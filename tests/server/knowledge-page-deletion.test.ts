@@ -45,7 +45,8 @@ async function startFixture() {
 async function deletePage(
   baseUrl: string,
   pageId: string,
-  body: unknown = { confirm: true },
+  // The custom fixture page has no stored version yet: the confirmation named 0.
+  body: unknown = { confirm: true, expectedVersionCount: 0 },
   headers: Record<string, string> = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(`${baseUrl}/api/knowledge-pages/${pageId}`, {
@@ -120,6 +121,18 @@ describe("DELETE /api/knowledge-pages/:pageId", () => {
     expect(listed.outcome === "knowledge_pages" && listed.items.some((page) => page.id === defaultPageId)).toBe(true);
   });
 
+  it("deletes nothing when the page's version count is not the one the confirmation named", async () => {
+    const { baseUrl, store, root, customPageId } = await startFixture();
+
+    expect(await deletePage(baseUrl, customPageId, { confirm: true, expectedVersionCount: 3 })).toMatchObject({
+      status: 409,
+      body: { code: "knowledge_page_changed" },
+    });
+    const listed = store.listKnowledgePages({ projectRoot: root });
+    expect(listed.outcome === "knowledge_pages" && listed.items.some((page) => page.id === customPageId)).toBe(true);
+    expect(await deletePage(baseUrl, customPageId)).toMatchObject({ status: 200 });
+  });
+
   it("requires the JSON confirmation and never accepts a form post", async () => {
     const { baseUrl, store, root, customPageId } = await startFixture();
 
@@ -130,7 +143,16 @@ describe("DELETE /api/knowledge-pages/:pageId", () => {
     });
     expect(form.status).toBe(415);
     expect(await deletePage(baseUrl, customPageId, {})).toMatchObject({ status: 400, body: { code: "invalid_input" } });
-    expect(await deletePage(baseUrl, customPageId, { confirm: true, extra: 1 })).toMatchObject({ status: 400 });
+    expect(await deletePage(baseUrl, customPageId, { confirm: true, expectedVersionCount: 0, extra: 1 })).toMatchObject(
+      {
+        status: 400,
+      },
+    );
+    // The confirmation names the versions it deletes; a request without that number is not a confirmation.
+    expect(await deletePage(baseUrl, customPageId, { confirm: true })).toMatchObject({
+      status: 400,
+      body: { code: "invalid_input" },
+    });
     const listed = store.listKnowledgePages({ projectRoot: root });
     expect(listed.outcome === "knowledge_pages" && listed.items).toHaveLength(2);
   });

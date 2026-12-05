@@ -17,11 +17,8 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintDatabase, type FingerprintOptions } from "../helpers/database-fingerprint.js";
 import { BarrierSandbox, inspectDatabase, type Waiter } from "../helpers/old-writer-barrier.js";
-import {
-  copyDatabaseFile,
-  createOldSchemaDatabase,
-  DEFAULT_OLD_SCHEMA_VERSION,
-} from "../helpers/migration-interruption.js";
+import { copyDatabaseFile, createOldSchemaDatabase } from "../helpers/migration-interruption.js";
+import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
 
 // Real child processes are killed with SIGKILL (TerminateProcess on Windows) at known points of the pre-migration
 // backup, the migration transaction and a restore, and at random moments of the unmodified production path. Every case
@@ -29,7 +26,7 @@ import {
 // the upgrade with the content an uninterrupted upgrade gives. Fictional data only. The seed reproduces the delays and
 // plan shapes, not the exact wall-clock moments at which a kill lands.
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
-const OLD_VERSION = DEFAULT_OLD_SCHEMA_VERSION;
+const OLD_VERSION = INTERRUPTED_UPGRADE_FROM;
 const UPGRADE_COMPARISON: FingerprintOptions = { excludeTables: ["schema_migrations"] };
 /** Columns a restore replaces on purpose: a fresh database id and both revision counters bumped. */
 const RESTORE_COMPARISON: FingerprintOptions = {

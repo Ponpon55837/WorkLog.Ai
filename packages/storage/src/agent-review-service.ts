@@ -75,9 +75,9 @@ import {
 } from "./agent-decision-order.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
-import { ID_LIST, idListJson } from "./query/id-list.js";
-import { PROJECT_NAME_SQL } from "./query/project-scope.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList } from "./query/single-candidate.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -199,7 +199,8 @@ const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
+export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
@@ -894,14 +895,20 @@ export class AgentReviewService {
     return { items, omitted: decisionTotal + candidateTotal + knowledge.length - items.length };
   }
 
+  /**
+   * The Knowledge the attention reader holds in doubt, read from its ID list like `knowledgeRows`: one primary-key seek
+   * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
+   * sort is over those IDs only.
+   */
   private knowledgeInDoubt(projectId?: string): KnowledgeInDoubt[] {
     const { items } = this.dependencies.knowledgeInDoubt(projectId);
     if (items.length === 0) return [];
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${notOverturned("knowledge", "k")}
+        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(JSON.stringify([...sessionCounts.keys()])) as KnowledgeRow[];
@@ -1553,25 +1560,20 @@ export class AgentReviewService {
     };
   }
 
-  /** The list drives (query/id-list.ts); one project's name is read once, not joined per row. */
+  /**
+   * One primary-key seek per ID and one for its project, in a fixed order. Written as `k.id IN (...) AND k.project_id = ?`, the planner walked
+   * the whole project's Knowledge through a project index on a file without statistics, and scanned the table when the
+   * statistics claimed one row per table.
+   */
   private knowledgeRows(projectId: string | undefined, ids: readonly string[]): KnowledgeRow[] {
     if (ids.length === 0) return [];
-    if (projectId === undefined) {
-      return this.db
-        .prepare(
-          `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name FROM ${ID_LIST} CROSS JOIN knowledge k ON k.id = ids.value`,
-        )
-        .all(idListJson(ids)) as KnowledgeRow[];
-    }
-    const project = this.db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as
-      { name: string } | undefined;
-    if (!project) return [];
     return this.db
       .prepare(
-        `SELECT k.*, ? AS project_name FROM ${ID_LIST} CROSS JOIN knowledge k ON k.id = ids.value
-         WHERE k.project_id = ?`,
+        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         ${projectId ? "WHERE k.project_id = ?" : ""}`,
       )
-      .all(project.name, idListJson(ids), projectId) as KnowledgeRow[];
+      .all(JSON.stringify([...new Set(ids)]), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
   }
 
   private sessions(projectId: string, ids: readonly string[]): Map<string, SessionRow> {

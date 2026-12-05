@@ -12,7 +12,8 @@ import {
 } from "../../packages/desktop-core/src/index.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
-import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
+import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
+import { INTERRUPTED_UPGRADE_FROM, migrationsAfter } from "../helpers/schema-versions.js";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { makeClock, newInput } from "./operations-helpers.js";
 
@@ -23,7 +24,7 @@ import { makeClock, newInput } from "./operations-helpers.js";
 const ENTRY = join(REPOSITORY_ROOT, "tests/helpers/desktop-child-entry.ts");
 const HOLD_ENTRY = join(REPOSITORY_ROOT, "tests/helpers/desktop-child-upgrade-hold-entry.ts");
 const RUN_ID = "synthetic-run-id-0123456789abcdef-upgrade";
-const OLD_VERSION = DEFAULT_OLD_SCHEMA_VERSION;
+const OLD_VERSION = INTERRUPTED_UPGRADE_FROM;
 const sandboxes: BarrierSandbox[] = [];
 
 interface Preflight {
@@ -227,7 +228,7 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     expect(after).toMatchObject({ version: LATEST_SCHEMA_VERSION, integrity: "ok" });
     expect(after.migrations.map((row) => row.version)).toEqual([
       ...before.migrations.map((row) => row.version),
-      ...Array.from({ length: LATEST_SCHEMA_VERSION - OLD_VERSION }, (_, index) => OLD_VERSION + index + 1),
+      ...migrationsAfter(OLD_VERSION),
     ]);
     // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
     expect(migrationBackups()).toHaveLength(2);

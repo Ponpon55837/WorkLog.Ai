@@ -38,7 +38,8 @@ function schemaVersion(path: string): number {
 }
 
 // What 1.7.28 showed for the same file, read by generate.mjs: all four items hidden, nothing stale.
-const AS_IN_1_7 = { visibleKinds: [], cleanupStale: [false], reviewStates: ["open"] };
+// Its Knowledge names a file a later Session changed, so its staleness reads its project (B32 round 7, M-2).
+const AS_IN_1_7 = { visibleKinds: [], cleanupStale: [false], reviewStates: ["decision: open", "knowledge: open"] };
 
 describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
   it("the fixture holds what the test needs: four hidden items, an open cleanup and an open review, schema 46", () => {

@@ -105,7 +105,7 @@ const canCopyDraft = computed(
   () => conflictVersion.value !== null || mergeNotice.value !== null || unmatchedVersion.value !== null,
 );
 
-function snapshotOf(page: KnowledgePageRecord): KnowledgePageMergeSnapshot {
+function snapshotOf(page: Pick<KnowledgePageRecord, "title" | "sections">): KnowledgePageMergeSnapshot {
   return {
     title: page.title,
     sections: page.sections.map((section) => ({

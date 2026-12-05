@@ -33,6 +33,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { expectedSqliteStatus } from "../helpers/sqlite-runtime-expectation.js";
 
 const resources: Array<{
   server: Server;
@@ -362,7 +363,7 @@ describe("Work Intelligence REST API", () => {
       mcp: expectedMcpStatus,
       agents: expectedAgents,
       sseConnections: 1,
-      sqlite: { version: process.versions.sqlite, walResetFixed: true },
+      sqlite: expectedSqliteStatus(),
     });
     expect(response.body.database.bytes).toBeGreaterThan(0);
     expect(response.body.backups.totalBytes).toBe(automatic.created.bytes + manual.created.bytes);
@@ -1636,13 +1637,82 @@ describe("Work Intelligence REST API", () => {
       `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}`,
     );
     expect(listed.body.items).toEqual([expect.objectContaining({ slug: "architecture", version: 1 })]);
-    const versions = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions`);
-    expect(versions.body).toMatchObject({
-      outcome: "knowledge_page_versions",
-      versions: { items: [{ version: 1, author: "web" }], completeness: { state: "complete" } },
+    const versions = await requestJson<{ versions: Array<{ id: string }> }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/versions`,
+    );
+    expect(versions.body).toEqual({
+      outcome: "knowledge_page_version_list",
+      pageId,
+      versions: [
+        { id: expect.any(String), version: 1, title: expect.any(String), author: "web", createdAt: expect.any(String) },
+      ],
+      completeness: { state: "complete" },
     });
+    // The summary switch of 1.7 is gone; a caller that still sends it gets the same list.
+    const legacy = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions?view=summary&limit=1`);
+    expect(legacy.body).toEqual(versions.body);
+    const one = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${versions.body.versions[0]!.id}`);
+    expect(one.body).toMatchObject({
+      outcome: "knowledge_page_version",
+      isCurrent: true,
+      version: { version: 1, author: "web", sections: [expect.objectContaining({ heading: expect.any(String) })] },
+    });
+    const badCursor = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions?cursor=not-a-cursor`);
+    expect(badCursor.body).toMatchObject({ outcome: "invalid_cursor" });
     const missing = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/versions");
     expect(missing.body).toMatchObject({ outcome: "not_found" });
+
+    await requestJson(baseUrl, `/api/knowledge-pages/${pageId}`, {
+      method: "PATCH",
+      body: { sections: [{ heading: "Layout", content: "Second.", sourceSessionIds: [finalized.session.id] }] },
+    });
+    // `limit` is clamped to 1–100 and a value that is not a number reads as the default 50; none of them is a 400.
+    for (const [limit, count] of [
+      ["0", 1],
+      ["1000", 2],
+      ["abc", 2],
+    ] as const) {
+      const clamped = await requestJson<{ versions: unknown[] }>(
+        baseUrl,
+        `/api/knowledge-pages/${pageId}/versions?limit=${limit}`,
+      );
+      expect(clamped.status, `limit=${limit}`).toBe(200);
+      expect(clamped.body.versions, `limit=${limit}`).toHaveLength(count);
+    }
+    const both = await requestJson<{ versions: Array<{ id: string }> }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/versions`,
+    );
+    const newest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[0]!.id}`);
+    expect(newest.body).toMatchObject({ isCurrent: true, previousVersionId: both.body.versions[1]!.id });
+    const oldest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[1]!.id}`);
+    expect(oldest.body).not.toHaveProperty("previousVersionId");
+    // The delete confirmation's count is its own read; the list carries none.
+    expect(both.body).not.toHaveProperty("versionCount");
+    const counted = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/version-count`);
+    expect(counted).toMatchObject({
+      status: 200,
+      body: { outcome: "knowledge_page_version_count", pageId, versionCount: 2 },
+    });
+    const uncounted = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/version-count");
+    expect(uncounted.body).toMatchObject({ outcome: "not_found" });
+    // The count's storage failure reaches the browser as the generic internal error, without the storage detail.
+    vi.spyOn(store, "countKnowledgePageVersions").mockImplementationOnce(() => {
+      throw new Error("private version count storage detail");
+    });
+    const hidden = await requestJson<{ error: string; code: string }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/version-count`,
+    );
+    expect(hidden.status).toBe(500);
+    expect(hidden.body).toMatchObject({ error: "Internal server error.", code: "internal_error" });
+    expect(JSON.stringify(hidden.body)).not.toContain("private version count storage detail");
+    // A page of a project that is no longer tracked is skipped, not counted.
+    store.updateProject(project.id, { status: "paused" });
+    const skipped = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/version-count`);
+    expect(skipped).toMatchObject({ status: 200, body: { outcome: "skipped", projectStatus: "paused" } });
+    expect(skipped.body).not.toHaveProperty("versionCount");
   });
 
   it("does not expose the internal section baseline in Knowledge page responses after a section update", async () => {
@@ -1697,13 +1767,19 @@ describe("Work Intelligence REST API", () => {
       "Declare before use.",
     ]);
     for (const section of page?.sections ?? []) expect(section).not.toHaveProperty("sourcedThrough");
-    const versions = await requestJson<{ versions: { items: Array<{ sections: Array<Record<string, unknown>> }> } }>(
+    const versions = await requestJson<{ versions: Array<{ id: string }> }>(
       baseUrl,
       `/api/knowledge-pages/${page?.id}/versions`,
     );
-    expect(versions.body.versions.items.length).toBeGreaterThan(0);
-    for (const version of versions.body.versions.items) {
-      for (const section of version.sections) expect(section).not.toHaveProperty("sourcedThrough");
+    expect(versions.body.versions.length).toBeGreaterThan(0);
+    // The list carries no sections; each version's sections come from its by-ID read.
+    for (const summary of versions.body.versions) {
+      const version = await requestJson<{ version: { sections: Array<Record<string, unknown>> } }>(
+        baseUrl,
+        `/api/knowledge-pages/${page?.id}/versions/${summary.id}`,
+      );
+      expect(version.body.version.sections.length).toBeGreaterThan(0);
+      for (const section of version.body.version.sections) expect(section).not.toHaveProperty("sourcedThrough");
     }
   });
 

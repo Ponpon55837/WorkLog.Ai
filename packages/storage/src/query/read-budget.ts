@@ -1,3 +1,4 @@
+import { throughIndex } from "../database-schema.js";
 import type { ReadProbeTotals } from "./read-probe.js";
 
 export interface ReadBudget {
@@ -11,11 +12,12 @@ export interface ReadBudget {
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
-  // Sessions list pages: per item the Session row and at most one project-name read (each project on the page once,
-  // so at most one per item), which a projects join no longer folds into the row (docs/architecture.md,
-  // "查詢計畫不依賴統計"). At L a voided-only page across projects read 33 rows for 20 items.
-  "sessions.list": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  // Sessions list pages read each project on the page's name once, in a statement of its own (a projects join no
+  // longer folds it into the row; docs/architecture.md, "查詢計畫不依賴統計"). One project's page: per item its Session
+  // row, and one name read for the page (its one partition). A page across projects: per item the Session row and at
+  // most one name read, since each project on the page is read once (at L a voided-only page read 33 rows for 20 items).
+  "sessions.list": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, voided only)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, one Agent)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, commit)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
@@ -68,6 +70,18 @@ export const READ_BUDGETS = {
   // for 10 items and 20 partitions at 40 and 400 Sessions with no links (57 rows with a page per partition); times 1.5
   // on the fixed part. `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // A first page of one Knowledge page's version summaries, read from the version list's covering index: no page
+  // record, so no freshness derivation and no Session row. Per item one index entry (about 78 bytes). Fixed: the page's
+  // project and version, the two project-row reads of the scope check, the database id and the look-ahead row; no
+  // version count (the delete confirmation reads it on its own). Measured 15 rows and 1,368 bytes for 10 items at 40
+  // Sessions and 20 versions, 15 rows and 1,379 bytes at 400 Sessions and 200 versions; times 1.5. A version's sections
+  // never count here.
+  "knowledgePage.versions": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 120, bytesFixed: 900 },
+  // One version by ID. Items are the Sessions it cites (id and title each). Fixed: the page's project and version, the
+  // two project-row reads of the scope check, the version row with its sections (so the fixed bytes follow the size of
+  // that one version) and the ID of the version before it, one index entry. Measured 6 rows and 811 bytes for one cited
+  // Session at 40 Sessions, 6 rows and 814 bytes at 400; times 1.5.
+  "knowledgePage.version": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 80, bytesFixed: 1250 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 
@@ -101,11 +115,39 @@ export function budgetViolation(
  *
  * @internal test-only
  */
-export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegExp; reason: string }> = [
+export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegExp; reason: string }> = [
   {
-    step: "USE TEMP B-TREE FOR ORDER BY",
-    sql: /FROM \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
+    step: /^USE TEMP B-TREE FOR ORDER BY$/,
+    sql: new RegExp(
+      `FROM \\(SELECT c\\.id FROM ${throughIndex("idx_sessions_commit_sha", "c")} WHERE c\\.commit_sha >= \\? AND c\\.commit_sha < \\?`,
+    ),
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
+  },
+  {
+    step: /^USE TEMP B-TREE FOR ORDER BY$/,
+    sql: /^SELECT id, title FROM sessions\s+WHERE id IN \(SELECT value FROM json_each\(\?\)\) AND voided_at IS NULL ORDER BY completed_at DESC$/,
+    reason:
+      "The Sessions one Knowledge page version cites, each sought by its primary key, are sorted by time; bounded by that version's citations (the read's items, at most the section limit times the per-section source limit).",
+  },
+  {
+    step: /^USE TEMP B-TREE FOR GROUP BY$/,
+    sql: new RegExp(
+      `FROM json_each\\(\\?\\) ids CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON`,
+    ),
+    reason:
+      "The trust counts of the listed Knowledge: each ID's live feedback, a range of idx_knowledge_feedback_knowledge_occurred_walk sought from the ID list, is grouped by ID; bounded by those IDs' feedback, which any plan reads. The list drives the read so that no statistics can turn it into a scan of all feedback (as `IN (...)` did with statistics of different ages).",
+  },
+  // The entries below show only after ANALYZE (tests/helpers/query-plan.ts, inBothStatStates).
+  {
+    step: /^SCAN s$/,
+    sql: /FROM report_summaries s (LEFT )?JOIN .* WHERE s\.id ?= ?\?/,
+    reason:
+      "After ANALYZE of a database with one report the planner scans report_summaries (one row) instead of seeking its key; more reports make the statistics choose the seek. Statistics taken at one report stay until the next maintenance ANALYZE: a follow-up to pin the seek (#659).",
+  },
+  {
+    step: /^SCAN r$/,
+    sql: /FROM report_summaries s JOIN report_synthesis_requests r ON r\.id = s\.request_id/,
+    reason: "Same one-report statistics as SCAN s above, on its synthesis request (one row).",
   },
 ];

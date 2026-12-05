@@ -1,11 +1,15 @@
 import { createSSRApp, h, reactive, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { KnowledgePageRecord } from "@work-intelligence/core";
+import type { KnowledgePageRecord, KnowledgePageVersionRecord } from "@work-intelligence/core";
 import KnowledgePagePanel from "../../../apps/web/src/components/domain/KnowledgePagePanel.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const openPage = ref<KnowledgePageRecord | null>(null);
+const shownVersionId = ref<string | null>(null);
+const shownVersion = ref<KnowledgePageVersionRecord | undefined>();
+const shownVersionUnavailable = ref(false);
+const versionsLoading = ref(false);
 
 // The side panel shell traps focus through `document`; a plain wrapper renders its slots on the server.
 vi.mock("../../../apps/web/src/components/ui/UiSidePanel.vue", async () => {
@@ -24,9 +28,20 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
     reactive({
       openPage,
       versions: ref([]),
-      versionsLoading: ref(false),
+      versionsLoading,
       versionsError: ref(""),
       sources: ref([]),
+      shownVersionId,
+      shownVersion,
+      shownVersionLoading: ref(false),
+      shownVersionUnavailable,
+      previousVersionId: ref(undefined),
+      previousVersion: ref(undefined),
+      previousVersionLoading: ref(false),
+      comparing: ref(false),
+      hasOlderVersions: ref(false),
+      olderVersionsLoading: ref(false),
+      olderVersionsError: ref(""),
       deleteOpenPage: vi.fn(),
     }),
 }));
@@ -52,6 +67,9 @@ function pageWithSlug(slug: string, sections?: KnowledgePageRecord["sections"]):
 
 async function renderPanel(slug: string, sections?: KnowledgePageRecord["sections"]): Promise<string> {
   openPage.value = pageWithSlug(slug, sections);
+  shownVersionId.value = null;
+  shownVersion.value = undefined;
+  shownVersionUnavailable.value = false;
   return renderToString(createSSRApp({ render: () => h(KnowledgePagePanel, { projects: [] }) }));
 }
 
@@ -63,6 +81,21 @@ beforeAll(async () => {
 describe("KnowledgePagePanel deletion", () => {
   it("offers deletion on a custom page", async () => {
     expect(await renderPanel("harbour-moorings")).toContain(t("knowledge.deleteKnowledgePage"));
+  });
+
+  it("keeps deletion available while the version list loads: the confirmation counts the versions itself", async () => {
+    versionsLoading.value = true;
+    try {
+      const html = await renderPanel("harbour-moorings");
+      const button = /<button[^>]*>(?:(?!<\/button>)[\s\S])*?<\/button>/g;
+      const deletion = [...html.matchAll(button)]
+        .map((match) => match[0])
+        .find((text) => text.includes(t("knowledge.deleteKnowledgePage")));
+      expect(deletion).toBeDefined();
+      expect(deletion).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    } finally {
+      versionsLoading.value = false;
+    }
   });
 
   it.each(["architecture", "in-progress", "pitfalls"])("never offers deletion on the default %s page", async (slug) => {
@@ -102,5 +135,42 @@ describe("KnowledgePagePanel reading", () => {
 
   it("offers no sources block for a section without sources", async () => {
     expect(await renderPanel("harbour-moorings")).not.toContain(t("knowledge.sourcesCount", { count: 0 }));
+  });
+});
+
+describe("KnowledgePagePanel older versions", () => {
+  it("shows an older version's own text, not the current page's", async () => {
+    openPage.value = pageWithSlug("harbour-moorings", [
+      { heading: "Moorings", content: "Current text", sourceSessionIds: [] },
+    ]);
+    shownVersionId.value = "v1";
+    shownVersion.value = {
+      id: "v1",
+      pageId: "page-harbour-moorings",
+      version: 1,
+      title: "Old title",
+      question: "Old question",
+      sections: [{ heading: "Moorings", content: "Version one text", sourceSessionIds: [] }],
+      author: "agent",
+      createdAt: "2030-01-01T00:00:00.000Z",
+    };
+    shownVersionUnavailable.value = false;
+    const html = await renderToString(createSSRApp({ render: () => h(KnowledgePagePanel, { projects: [] }) }));
+    expect(html).toContain("Version one text");
+    expect(html).not.toContain("Current text");
+    expect(html).toContain(t("knowledge.viewingVersion", { shownVersion: 1 }));
+  });
+
+  it("says an unreadable version is unavailable and does not fall back to the current text", async () => {
+    openPage.value = pageWithSlug("harbour-moorings", [
+      { heading: "Moorings", content: "Current text", sourceSessionIds: [] },
+    ]);
+    shownVersionId.value = "v9";
+    shownVersion.value = undefined;
+    shownVersionUnavailable.value = true;
+    const html = await renderToString(createSSRApp({ render: () => h(KnowledgePagePanel, { projects: [] }) }));
+    expect(html).toContain(t("knowledge.versionUnavailable"));
+    expect(html).toContain(t("knowledge.backToCurrentVersion"));
+    expect(html).not.toContain("Current text");
   });
 });

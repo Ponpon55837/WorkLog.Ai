@@ -178,11 +178,12 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
       return {
         outcome: "knowledge_history_page",
         list: "feedback",
-        items: [{ id: "feedback-2", kind: "contradicted" }],
+        items: [{ id: "feedback-2", kind: "contradicted", reversedAt: "2030-01-02T00:00:00.000Z" }],
         completeness: { state: "complete" },
       };
     return {
       outcome: "knowledge_history",
+      knowledge: { id: "knowledge-1", evidence: { confirmed: 1, contradicted: 0 } },
       history: {
         items: [{ id: "history-1" }],
         completeness: { state: "partial", reason: "page_limit", nextCursor: knowledgeHistoryAuditNext },
@@ -483,6 +484,8 @@ describe("resource stores", () => {
     expect(store.knowledgeFeedback).toEqual([{ id: "feedback-1", kind: "applied" }]);
     expect(store.knowledgeHistoryHasMore).toBe(true);
     expect(store.knowledgeFeedbackHasMore).toBe(true);
+    // The counter is the record's standing count, not the loaded rows: 1 now, and still 1 once a withdrawn row loads.
+    expect(store.knowledgeFeedbackTotal).toBe(1);
     // Each list walks on its own cursor; loading one leaves the other list's cursor alone.
     await store.loadMoreKnowledgeHistory("history");
     expect(store.knowledgeHistory.map((entry) => entry.id)).toEqual(["history-1", "history-2"]);
@@ -491,6 +494,8 @@ describe("resource stores", () => {
     await store.loadMoreKnowledgeHistory("feedback");
     expect(store.knowledgeFeedback.map((entry) => entry.id)).toEqual(["feedback-1", "feedback-2"]);
     expect(store.knowledgeFeedbackHasMore).toBe(false);
+    expect(store.knowledgeFeedback).toHaveLength(2);
+    expect(store.knowledgeFeedbackTotal).toBe(1);
     expect(store.knowledgeHistory).toHaveLength(2);
     await store.loadCandidates("/projects/alpha");
     await vi.waitFor(() => expect(store.candidates).toHaveLength(1));

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { INTERRUPTED_UPGRADE_FROM } from "../../../../tests/helpers/schema-versions.js";
 import {
   attachLog,
   closeQuietly,
@@ -67,8 +68,9 @@ test("a backend killed while it is held at the start of an approved update ends 
   test.setTimeout(300_000);
   const box = await createSandbox({ withDatabase: true });
   sandbox = box;
-  makeSchemaOlder(box.databasePath);
-  const olderVersion = LATEST_SCHEMA_VERSION - 1;
+  // The drill's starting schema: the update it holds and kills runs migration 57, the largest write of the 1.8 ones.
+  const olderVersion = INTERRUPTED_UPGRADE_FROM;
+  makeSchemaOlder(box.databasePath, olderVersion);
   expect(schemaVersion(box.databasePath)).toBe(olderVersion);
   const release = join(box.root, "release-migration");
   app = await launchApp(box, { WORK_INTELLIGENCE_DESKTOP_TEST_HOLD_MIGRATION_FILE: release });

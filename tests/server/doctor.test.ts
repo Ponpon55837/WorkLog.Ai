@@ -14,6 +14,7 @@ import {
   inspectGlobalHooks,
   pnpmRequirementSatisfied,
   wideDatabasePermissions,
+  nodeFinding,
   sqliteFinding,
 } from "../../apps/server/src/doctor.js";
 import { shouldSuggestReclaim } from "../../apps/server/src/database-inspection.js";
@@ -24,6 +25,8 @@ import {
   readMcpBuildIdentity,
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
+import { assessSqliteWalResetFix } from "../../packages/shared/src/sqlite-version.js";
+import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 
 const temporaryDirectories: string[] = [];
@@ -86,20 +89,42 @@ describe("pnpm doctor read-only checks", () => {
       environment: { HOME: join(directory, "home"), WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite") },
     });
 
+    // Derived from the running SQLite, so the suite also passes on the supported minimum (24.7.0 bundles 3.50.4).
     expect(findings.find((item) => item.title === "SQLite")).toMatchObject({
-      severity: "ok",
+      severity: assessSqliteWalResetFix(process.versions.sqlite ?? "").affected ? "warning" : "ok",
       detail: expect.stringContaining(process.versions.sqlite ?? ""),
     });
+    expect(findings.find((item) => item.title === "Node.js")).toMatchObject({ severity: "ok" });
   });
 
-  it("warns about an affected SQLite and names the nearest fixed release", () => {
-    const finding = sqliteFinding("3.45.0", (script) => `pnpm ${script}`);
+  it("warns about an affected SQLite and names the first Node.js 24 that bundles the fix", () => {
+    // 3.50.4 is what Node.js 24.7–24.12 bundle; no 24.x ships 3.50.7, so naming it would send users nowhere.
+    const finding = sqliteFinding("3.50.4", (script) => `pnpm ${script}`);
 
     expect(finding.severity).toBe("warning");
-    expect(finding.detail).toContain("3.45.0");
-    expect(finding.detail).toContain("建議升級至內建 SQLite 3.50.7 以上的 Node.js");
+    expect(finding.detail).toContain("3.50.4");
+    expect(finding.detail).toContain("官方 Node.js 從 24.15.0 起內建 SQLite 3.51.3");
+    expect(finding.detail).not.toContain("3.50.7 以上的 Node.js");
+    expect(finding.recommendation).toContain("請升級至 Node.js 24.15.0 以上");
     expect(finding.recommendation).toContain("pnpm check");
     expect(sqliteFinding("3.51.3", (script) => script)).toMatchObject({ severity: "ok", recommendation: undefined });
+  });
+
+  it("names the missing node:sqlite capability as the reason Node.js is unsupported", () => {
+    const capable = { sqlite: true, fts5: true, positionalParameters: true, version: "3.50.4" };
+    expect(nodeFinding("24.7.0", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
+
+    // Node.js 24.0–24.6: FTS5 is present, ?NNN binding is not.
+    const old = nodeFinding("24.6.0", { ...capable, positionalParameters: false });
+    expect(old.severity).toBe("error");
+    expect(old.recommendation).toBe(
+      `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：node:sqlite 無法依位置綁定 ?NNN 參數）。`,
+    );
+    expect(old.recommendation).not.toContain("FTS5");
+    expect(nodeFinding("24.7.0", { ...capable, fts5: false }).recommendation).toContain("FTS5");
+    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false, positionalParameters: false }).recommendation).toContain(
+      "缺少內建的 node:sqlite",
+    );
   });
 
   it("warns about top-level SQLite files in the repository root without reading or removing them", async () => {

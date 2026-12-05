@@ -1,12 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 import {
+  enterStats,
   enterStatState,
+  HOSTILE_STAT_STATES,
   observeReads,
   STAT_STATES,
   takeStats,
@@ -14,10 +18,14 @@ import {
   type StatRow,
 } from "../helpers/stat-states.js";
 
-// The reads below plan the same, and so do the same counted work, in every planner statistics state: none, a fresh
-// ANALYZE, statistics taken while the tables were small, and a table whose indexes carry statistics of different ages
-// (docs/architecture.md, "查詢計畫不依賴統計"). Each read runs on a store opened afresh in each state, so no result cache
-// answers it; its statements, their plans, the rows they returned and the VM steps (where Node counts them) must match.
+// The reads below plan the same, and so do the same counted work, in every planner statistics state a file can hold
+// (docs/architecture.md, "查詢計畫不依賴統計"): the shared states (`STAT_STATES`: none, a fresh ANALYZE, statistics from
+// when the tables were small, statistics of different ages on one table); statistics taken right after setup, when
+// every table held a handful of rows, kept while the data grew (`seed-only`); an analyzed 1.7 file, upgraded, whose old
+// indexes keep their statistics while the indexes 1.8 created or changed have none (`upgraded`); and statistics no
+// ANALYZE of the data writes (`HOSTILE_STAT_STATES`). Each read runs on a store opened afresh in each state, so no
+// result cache answers it; its statements, their plans, the rows they returned and the VM steps (where Node counts
+// them) must match.
 
 type Project = { id: string; root: string };
 
@@ -26,7 +34,10 @@ const databasePath = join(directory, "stat-states.sqlite");
 let alpha: Project;
 let beta: Project;
 let old: StatRow[] = [];
+let seedOnly: StatRow[] = [];
 let fresh: StatRow[] = [];
+/** The indexes an analyzed 1.7 file has statistics for after its upgrade: those 1.8 kept in the same form. */
+let releasedIndexes = new Set<string>();
 let relatedSessionId = "";
 
 function dbOf(store: WorkIntelligenceStore): DatabaseSync {
@@ -155,6 +166,7 @@ beforeAll(() => {
     if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not save the seed page: ${saved.outcome}`);
     const db = dbOf(store);
     const projects = [alpha, beta, paused];
+    seedOnly = takeStats(db);
     grow(db, projects, 0, 60);
     old = takeStats(db);
     grow(db, projects, 60, 3000);
@@ -177,7 +189,60 @@ beforeAll(() => {
   } finally {
     store.close();
   }
+  releasedIndexes = keptThroughUpgrade();
 });
+
+/**
+ * Each index and each table without one, by the name `sqlite_stat1` gives it, with its definition: a primary-key
+ * index has none of its own, so it carries its table's, which a rebuild of the table changes.
+ */
+function statKeys(db: DatabaseSync): Map<string, string> {
+  const rows = db
+    .prepare(
+      `SELECT m.name, m.type, COALESCE(m.sql, (SELECT t.sql FROM sqlite_master t WHERE t.name = m.tbl_name)) AS sql
+       FROM sqlite_master m WHERE m.type IN ('index', 'table')`,
+    )
+    .all() as Array<{ name: string; type: string; sql: string }>;
+  return new Map(rows.map((row) => [`${row.type} ${row.name}`, row.sql.replace(/\s+/g, " ")]));
+}
+
+/**
+ * The statistics an analyzed 1.7 file keeps after its upgrade: the upgrade runs no ANALYZE, and dropping an index or
+ * rebuilding a table removes its `sqlite_stat1` rows, so only an index (or index-less table) 1.7 had in the same form
+ * keeps its row.
+ */
+function keptThroughUpgrade(): Set<string> {
+  const copy = join(directory, "released.sqlite");
+  copyFileSync(databasePath, copy);
+  const raw = new DatabaseSync(copy);
+  try {
+    const current = statKeys(raw);
+    undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
+    const released = statKeys(raw);
+    return new Set([...current].filter(([key, sql]) => released.get(key) === sql).map(([key]) => key));
+  } finally {
+    raw.close();
+    rmSync(copy, { force: true });
+  }
+}
+
+/** Every statistics state, by name, and how it fills `sqlite_stat1`. */
+const STATES: Record<string, (db: DatabaseSync) => void> = {
+  ...Object.fromEntries(
+    STAT_STATES.map((state) => [state, (db: DatabaseSync) => enterStatState(db, state, old, fresh)] as const),
+  ),
+  "seed-only": (db) => enterStats(db, seedOnly),
+  upgraded: (db) =>
+    enterStats(
+      db,
+      fresh.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`)),
+    ),
+  ...Object.fromEntries(
+    Object.entries(HOSTILE_STAT_STATES).map(
+      ([state, make]) => [state, (db: DatabaseSync) => enterStats(db, make(fresh))] as const,
+    ),
+  ),
+};
 
 afterAll(() => {
   rmSync(directory, { recursive: true, force: true });
@@ -218,6 +283,10 @@ const READS: Record<string, (store: WorkIntelligenceStore) => unknown> = {
   },
   "listSessionsForAgent (commit prefix)": (store) =>
     store.listSessionsForAgent({ commitSha: "abc0", page: 1, pageSize: 20 }),
+  "listOutstandingItems (one project)": (store) =>
+    store.listOutstandingItems({ projectId: alpha.id, status: "pending", page: 1, pageSize: 20 }),
+  "listOutstandingItemIds (one project)": (store) =>
+    store.listOutstandingItemIds({ projectId: alpha.id, status: "pending", limit: 20 }),
   "listOutstandingItems (one project, source date range)": (store) =>
     store.listOutstandingItems({
       projectId: alpha.id,
@@ -229,11 +298,11 @@ const READS: Record<string, (store: WorkIntelligenceStore) => unknown> = {
     }),
 };
 
-function observe(state: (typeof STAT_STATES)[number], read: (store: WorkIntelligenceStore) => unknown) {
+function observe(state: string, read: (store: WorkIntelligenceStore) => unknown) {
   const store = new WorkIntelligenceStore(databasePath);
   try {
     const db = dbOf(store);
-    enterStatState(db, state, old, fresh);
+    STATES[state]!(db);
     return observeReads(db, () => read(store));
   } finally {
     store.close();
@@ -249,13 +318,18 @@ describe("reads whose plan does not depend on the planner statistics", () => {
   it("has statistics that differ between the states", () => {
     expect(old.length).toBeGreaterThan(0);
     expect(fresh.map((row) => row.stat)).not.toEqual(old.map((row) => row.stat));
+    expect(seedOnly.length).toBeGreaterThan(0);
+    // The upgrade keeps some statistics and drops others, or the state would equal "analyzed" or "none".
+    const kept = fresh.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(fresh.length);
   });
 
   for (const [name, read] of Object.entries(READS)) {
     it(`${name}: the same statements, plans, rows and VM steps in every statistics state`, () => {
       const none = observe("none", read);
       expect(none.reads.length, name).toBeGreaterThan(0);
-      for (const state of STAT_STATES.slice(1)) {
+      for (const state of Object.keys(STATES).filter((state) => state !== "none")) {
         const other = observe(state, read);
         const expected = shape(none.reads);
         const actual = shape(other.reads);
@@ -268,9 +342,11 @@ describe("reads whose plan does not depend on the planner statistics", () => {
               );
           });
         }
-        expect(actual.length, `${name} [${state}]: statements`).toBe(expected.length);
-        actual.forEach((entry, index) => expect(entry, `${name} [${state}]: ${entry.sql}`).toEqual(expected[index]));
-        expect(other.result, `${name} [${state}]`).toEqual(none.result);
+        expect.soft(actual.length, `${name} [${state}]: statements`).toBe(expected.length);
+        actual.forEach((entry, index) =>
+          expect.soft(entry, `${name} [${state}]: ${entry.sql}`).toEqual(expected[index]),
+        );
+        expect.soft(other.result, `${name} [${state}]`).toEqual(none.result);
       }
     });
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, KnowledgeCandidateListInput } from "../../packages/core/src/index.js";
-import { capture, explain } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows, fixture, seedKnowledge, type Fixture } from "../helpers/repro-fixture.js";
@@ -147,31 +147,32 @@ describe("candidate list cursors (knowledgeCandidates.byCreated, knowledgeCandid
     }
   });
 
-  it("reads each project's page and its total through the list's index, without sorting, after ANALYZE", () => {
+  it("reads each project's page and its total through the list's index, without sorting, with and without statistics", () => {
     const { f, owners } = seeded(300, (index) =>
       index % 2 ? { status: "accepted", reviewedBy: index % 4 === 1 ? "agent" : "user" } : { status: "proposed" },
     );
-    f.db.exec("ANALYZE");
-    const calls = capture(f.db, /FROM knowledge_candidates c\b/, () => {
-      for (const input of [{}, { status: "accepted" as const }, { reviewedBy: "agent" as const }]) {
-        const first = f.store.listKnowledgeCandidates({ projectRoot: owners[0]!.root, limit: 20, ...input });
-        if (first.outcome !== "knowledge_candidates") throw new Error("Expected candidates.");
-        f.store.listKnowledgeCandidates({ limit: 20, ...input, cursor: undefined });
+    inBothStatStates(f.db, (state) => {
+      const calls = capture(f.db, /FROM knowledge_candidates c\b/, () => {
+        for (const input of [{}, { status: "accepted" as const }, { reviewedBy: "agent" as const }]) {
+          const first = f.store.listKnowledgeCandidates({ projectRoot: owners[0]!.root, limit: 20, ...input });
+          if (first.outcome !== "knowledge_candidates") throw new Error("Expected candidates.");
+          f.store.listKnowledgeCandidates({ limit: 20, ...input, cursor: undefined });
+        }
+      });
+      const pages = calls.filter((call) => !/COUNT\(\*\)/.test(call.sql));
+      const counts = calls.filter((call) => /COUNT\(\*\)/.test(call.sql));
+      expect(pages.length, state).toBeGreaterThanOrEqual(9);
+      for (const call of pages) {
+        const index = /^idx_knowledge_candidates_(project_status|project_status_decided|reviewed_by)$/;
+        expectBoundedPlan(f.db, call, { index, columns: ["project_id"] }, state);
+      }
+      for (const call of counts.filter((entry) => !entry.sql.includes("reviewed_by"))) {
+        // Either (project_id, status, ...) index answers the total from the index alone.
+        const index = /^idx_knowledge_candidates_project_status(_decided)?$/;
+        const facts = expectBoundedPlan(f.db, call, { index, columns: ["project_id", "status"] }, state);
+        expect(facts.detail, call.sql).toMatch(/COVERING INDEX idx_knowledge_candidates_project_status/);
       }
     });
-    const pages = calls.filter((call) => !/COUNT\(\*\)/.test(call.sql));
-    const counts = calls.filter((call) => /COUNT\(\*\)/.test(call.sql));
-    expect(pages.length).toBeGreaterThanOrEqual(9);
-    for (const call of pages) {
-      const detail = explain(f.db, call);
-      expect(detail, call.sql).toMatch(
-        /idx_knowledge_candidates_(project_status|project_status_decided|reviewed_by)\b/,
-      );
-      expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
-    }
-    for (const call of counts.filter((entry) => !entry.sql.includes("reviewed_by"))) {
-      expect(explain(f.db, call), call.sql).toMatch(/COVERING INDEX idx_knowledge_candidates_project_status/);
-    }
   });
 
   it.each(IMPORT_PATHS)(

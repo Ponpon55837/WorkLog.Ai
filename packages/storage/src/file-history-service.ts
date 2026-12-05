@@ -147,7 +147,7 @@ function pageCompleteness(
   return {
     state: "partial",
     reason: "page_limit",
-    nextCursor: resumeCursor(FILE_HISTORY_SESSIONS, last, from, filter, scope),
+    nextCursor: resumeCursor(FILE_HISTORY_SESSIONS, last, from, { filter }, scope),
   };
 }
 
@@ -282,7 +282,7 @@ export class FileHistoryService {
     );
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
     // runKeyset accepted the cursor, so it reads as a position here.
-    const from = readKeysetCursor(FILE_HISTORY_SESSIONS, cursor, filter, scope) as readonly CursorValue[];
+    const from = readKeysetCursor(FILE_HISTORY_SESSIONS, cursor, { filter }, scope) as readonly CursorValue[];
     const items = [...page.items];
     let more = page.completeness.state === "partial";
     const texts = this.sessionTexts(items);

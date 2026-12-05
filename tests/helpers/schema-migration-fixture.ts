@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
-import {
-  applySchemaMigrations,
-  LATEST_SCHEMA_VERSION,
-  schemaMigrationSql,
-} from "../../packages/storage/src/schema-migrations.js";
+import { applySchemaMigrations, schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
+import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
@@ -131,7 +128,7 @@ export function undoMigrationsAfter(db: DatabaseSync, version: number): void {
 /** Applies the pending migrations up to `version` only, in one transaction: later ones are held back while it runs. */
 export function applyMigrationsThrough(db: DatabaseSync, version: number): void {
   db.exec("BEGIN IMMEDIATE");
-  const later = Array.from({ length: LATEST_SCHEMA_VERSION - version }, (_, index) => version + 1 + index);
+  const later = migrationsAfter(version);
   const hold = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
   for (const pending of later) hold.run(pending);
   applySchemaMigrations(db, { timeHashes: null });

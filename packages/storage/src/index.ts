@@ -135,4 +135,11 @@ export {
   type ReadBudgetViolation,
   type ReadPathName,
 } from "./query/read-budget.js";
-export { withReadProbe, type ReadProbeSqlTotals, type ReadProbeTotals } from "./query/read-probe.js";
+export {
+  ReadProbeUncountedError,
+  vmStepsAvailable,
+  withProcessReadProbe,
+  withReadProbe,
+  type ReadProbeSqlTotals,
+  type ReadProbeTotals,
+} from "./query/read-probe.js";

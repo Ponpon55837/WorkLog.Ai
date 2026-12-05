@@ -31,8 +31,8 @@ export const AGENT_RESOURCES = [
   ".agents/skills/worklog-report-writing/references/zh-TW.md",
 ];
 
-/** The shared SUPPORTED_NODE_RANGE: node:sqlite with FTS5 (22.16+ on the 22 line, then 24+; 23.x lacks FTS5). */
-export const SUPPORTED_NODE_RANGE = ">=22.16.0 <23 || >=24.0.0";
+/** The repository's own engines.node, so the .mcpb manifest never drifts from it. */
+export const SUPPORTED_NODE_RANGE = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")).engines.node;
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -54,7 +54,7 @@ export const bundleOptions = {
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node22",
+  target: "node24",
   logLevel: "warning",
   legalComments: "none",
   define: { __WORK_INTELLIGENCE_STANDALONE__: "true" },

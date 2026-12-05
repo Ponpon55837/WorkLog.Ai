@@ -63,7 +63,6 @@ interface TimingState {
   restore: () => void;
   timer: NodeJS.Timeout | undefined;
   summaryPrinted: boolean;
-  esmHook: boolean;
 }
 
 const SLOW_CALL_MS = 1000;
@@ -324,7 +323,7 @@ export function sqliteTimingSummary(): SqliteTimingSummary | undefined {
     `calls>=1s=${state.slowCount} (max ${state.slowMax.toFixed(1)} ms) ` +
     `begin-immediate=${state.beginCount} [${buckets}] max ${state.beginMax.toFixed(1)} ms ` +
     `checkpoints=${state.checkpointCount} (busy=${state.checkpointBusy}, max ${state.checkpointMax.toFixed(1)} ms) ` +
-    `tests>=10s=${state.slowTests} esmHook=${state.esmHook} file=${state.file}`;
+    `tests>=10s=${state.slowTests} file=${state.file}`;
   return {
     line,
     file: state.file,
@@ -383,9 +382,7 @@ export function uninstallSqliteTiming(): void {
 
 const SHIM_SETTER_KEY = Symbol.for("work-intelligence.sqliteTiming.setDatabaseSync");
 
-// Undefined when module.registerHooks does not exist (older Node lines); opens are then no longer timed.
-function registerEsmHook(sqlite: SqliteModule, timed: unknown): { restore: (original: unknown) => void } | undefined {
-  if (typeof registerHooks !== "function") return undefined;
+function registerEsmHook(sqlite: SqliteModule, timed: unknown): { restore: (original: unknown) => void } {
   const names = Object.keys(sqlite).filter((name) => name !== "DatabaseSync" && name !== "default");
   const source = [
     'const real = process.getBuiltinModule("node:sqlite");',
@@ -450,7 +447,6 @@ export function installSqliteTiming(options: SqliteTimingOptions = {}): void {
     restore: () => undefined,
     timer: undefined,
     summaryPrinted: false,
-    esmHook: false,
   };
   (globalThis as GlobalWithState)[STATE_KEY] = state;
   const now = (): number => performance.now();
@@ -616,9 +612,8 @@ export function installSqliteTiming(options: SqliteTimingOptions = {}): void {
   state.restore = (): void => {
     for (const [target, name, original] of originals.reverse()) target[name] = original;
     (sqlite as { DatabaseSync: unknown }).DatabaseSync = originalExport;
-    hook?.restore(originalExport);
+    hook.restore(originalExport);
   };
-  state.esmHook = hook !== undefined;
 
   state.timer = setInterval(flushSqliteTiming, FLUSH_INTERVAL_MS);
   state.timer.unref();

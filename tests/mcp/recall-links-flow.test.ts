@@ -190,7 +190,7 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     const otherMode = cursorForRow(
       SESSION_LINKS_BY_WALK,
       { walk_seq: 1 },
-      { sessionId: hub, mode: "supplement" },
+      { filter: { sessionId: hub, mode: "supplement" } },
       { databaseId: readDatabaseId(f.db) },
     );
     const refused = await f.read("work_get_session", { sessionId: hub, linksCursor: otherMode });

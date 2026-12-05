@@ -105,8 +105,7 @@ describe("deleting a custom Knowledge page", () => {
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
     const pageId = writtenCustomPage(fixture);
     expect(attentionPage(store, project.id, pageId, "suppressed")).toBeDefined();
-    const versions = store.listKnowledgePageVersions(pageId);
-    expect(versions.outcome === "knowledge_page_versions" && versions.versionCount).toBe(2);
+    expect(store.countKnowledgePageVersions(pageId)).toMatchObject({ versionCount: 2 });
     const before = store.getChangeToken();
 
     const deleted = store.deleteKnowledgePage(pageId);
@@ -131,6 +130,26 @@ describe("deleting a custom Knowledge page", () => {
     const context = store.getContext(projectRoot, { task: "hive inspections brood frames" });
     expect(JSON.stringify(context)).not.toContain(CUSTOM_PAGE.slug);
     expect(JSON.stringify(context)).not.toContain(pageId);
+  });
+
+  it("deletes nothing when the page has another number of versions than the confirmation named", () => {
+    const fixture = setup();
+    const { store, projectRoot } = fixture;
+    const pageId = writtenCustomPage(fixture);
+    const before = store.getChangeToken();
+
+    // The person confirmed one version; an Agent saved a second before the deletion ran.
+    expect(() => store.deleteKnowledgePage(pageId, { versionCount: 1 })).toThrow(
+      expect.objectContaining({ name: "KnowledgePageDeletionError", code: "knowledge_page_changed" }),
+    );
+    expect(slugs(store, projectRoot)).toContain(CUSTOM_PAGE.slug);
+    expect(store.countKnowledgePageVersions(pageId)).toMatchObject({ versionCount: 2 });
+    expect(store.getChangeToken()).toEqual(before);
+
+    expect(store.deleteKnowledgePage(pageId, { versionCount: 2 })).toMatchObject({
+      outcome: "knowledge_page_deleted",
+      deletedCounts: { knowledgePageVersions: 2 },
+    });
   });
 
   it("keeps a content-free audit row with ids, time and counts only", () => {

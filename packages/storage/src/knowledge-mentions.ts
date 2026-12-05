@@ -5,6 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { chargeAppliesTo, chargeNormalizePath, type AppliesToBudget } from "./applies-to-match.js";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseJson } from "./session-record-codecs.js";
 
 export interface KnowledgeText {
@@ -146,8 +147,11 @@ export function directFlags(
 
 export function* knowledgeTextRows(db: DatabaseSync, ids: readonly string[]): Generator<KnowledgeTextRow> {
   const rows = db
-    .prepare(`SELECT id, title, body, references_json FROM knowledge WHERE id IN (SELECT value FROM json_each(?))`)
-    .iterate(JSON.stringify(ids)) as Iterable<{ id: string; title: string; body: string; references_json: string }>;
+    .prepare(
+      `SELECT k.id, k.title, k.body, k.references_json
+       FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+    )
+    .iterate(idListJson(ids)) as Iterable<{ id: string; title: string; body: string; references_json: string }>;
   for (const row of rows) {
     const references = parseJson<unknown[]>(row.references_json, []);
     yield {

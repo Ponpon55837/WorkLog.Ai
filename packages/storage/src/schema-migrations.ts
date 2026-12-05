@@ -5,11 +5,10 @@ import {
   presentTimeColumns,
   presentTimeJsonFields,
   quoteIdentifier,
-  registerStoredInstant,
+  reorderedSessions,
+  respellStoredTimes,
   StoredTimePreflight,
   storedTimeCopyTriggers,
-  storedTimeOrderMarks,
-  storedTimeRewriteSql,
   storedTimeTriggers,
   storedTimeTriggersSql,
 } from "./stored-times.js";
@@ -165,9 +164,10 @@ const BUSINESS_WRITE_PREFIX = new RegExp(
 );
 
 /**
- * An AFTER UPDATE trigger of `table` that is not a stamp trigger, recreated with the business-write condition in front of
- * its own. A business-write condition it already has (from an earlier stamp) is replaced, so the text depends only on the
- * trigger's own condition and is the same before and after the migration that writes it.
+ * An AFTER UPDATE trigger of `table` that is not a stamp trigger, created again (after the caller dropped it) with the
+ * business-write condition in front of its own. A business-write condition it already has (from an earlier stamp) is
+ * replaced, so the text depends only on the trigger's own condition and is the same before and after the migration that
+ * writes it.
  */
 function businessTriggerSql(sql: string, stamps: readonly StampColumn[]): string {
   const parts = AFTER_UPDATE_TRIGGER.exec(sql);
@@ -176,8 +176,7 @@ function businessTriggerSql(sql: string, stamps: readonly StampColumn[]): string
   const condition = businessWriteSql(stamps);
   const earlier = when === undefined ? undefined : BUSINESS_WRITE_PREFIX.exec(when);
   const own = earlier ? earlier[2] : when;
-  return `DROP TRIGGER ${name};
-  CREATE TRIGGER ${name} AFTER UPDATE ${of}ON ${table} WHEN ${own ? `${condition} AND (${own})` : condition} BEGIN${body};`;
+  return `CREATE TRIGGER ${name} AFTER UPDATE ${of}ON ${table} WHEN ${own ? `${condition} AND (${own})` : condition} BEGIN${body};`;
 }
 
 /**
@@ -185,8 +184,10 @@ function businessTriggerSql(sql: string, stamps: readonly StampColumn[]): string
  * current counter, which then moves to the largest value given, so the next allocation is above every value in use
  * (`data_revision >= MAX(walk_seq)`). `order` is one that every list of the table already agreed with on ties
  * (migration 54: the links' `created_at, rowid`; migration 55: the row ID, the last column of every old key), so every
- * list keeps the order of the rows it already showed. It writes `walk_seq` alone, so it is a stamp event: no update
- * trigger of the table fires.
+ * list keeps the order of the rows it already showed. It runs while the table has no update trigger (the caller drops
+ * them first and creates them after): nothing fires, and the statement can never abort halfway, so SQLite keeps no
+ * statement journal (a copy of every page it changes, in the temporary folder, outside `max_page_count`; B32 round 5,
+ * MF-C).
  */
 function walkSeqBackfillSql(table: string, order: string): string {
   return `
@@ -198,8 +199,7 @@ function walkSeqBackfillSql(table: string, order: string): string {
   WHERE numbered.row_id = ${table}.rowid;
   UPDATE change_revisions
   SET data_revision = MAX(data_revision, (SELECT COALESCE(MAX(walk_seq), 0) FROM ${table}))
-  WHERE singleton = 1;
-  CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);`;
+  WHERE singleton = 1;`;
 }
 
 interface StampedTable {
@@ -215,15 +215,17 @@ interface StampedTable {
 /**
  * Makes a table stamped, generated from the table as it is (`db`), its stamp columns and its other columns:
  *
- * 1. the new stamp columns;
- * 2. a guard that refuses an insert supplying a stamp, and one that refuses an update writing a stamp together with any
+ * 1. the new stamp columns, and the update triggers below (and the old ones they replace) dropped;
+ * 2. the existing rows' `walk_seq` when it is new, while no update trigger is there: nothing fires and nothing is
+ *    marked (`walkSeqBackfillSql`);
+ * 3. a guard that refuses an insert supplying a stamp, and one that refuses an update writing a stamp together with any
  *    other column, or changing a `walk_seq` already set (`change_seq` keeps its own guard: only the counter's current
  *    value). So no business write can see or change a stamp;
- * 3. the stamp triggers, which replace the insert and update data-revision triggers (the delete one stays): on insert,
+ * 4. the stamp triggers, which replace the insert and update data-revision triggers (the delete one stays): on insert,
  *    one counter move and one `UPDATE` naming only the stamp columns; on a business update, one counter move (and the
  *    new `change_seq`);
- * 4. every other AFTER UPDATE trigger of the table, recreated with the business-write condition;
- * 5. the existing rows' `walk_seq` when it is new: a stamp event, so nothing above fires and nothing is marked.
+ * 5. every other AFTER UPDATE trigger of the table, created again in the same order with the business-write condition;
+ * 6. the unique index on a new `walk_seq`.
  *
  * Nothing depends on `recursive_triggers`. A rolled-back insert rolls the counter back with it, so a value is held by one
  * row only. The text depends only on the table's other columns and triggers, so it is the same before and after it runs.
@@ -253,12 +255,14 @@ function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order }: S
   );
   const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
   const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
+  const backfill = !previous.includes("walk_seq") && stamps.includes("walk_seq") ? order : undefined;
   return `
   ${stamps
     .filter((column) => !previous.includes(column))
     .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
     .join("\n  ")}
-  ${ownTriggers.map((name) => `DROP TRIGGER ${name};`).join("\n  ")}
+  ${[...ownTriggers, ...businessTriggers.map(({ name }) => name)].map((name) => `DROP TRIGGER ${name};`).join("\n  ")}
+  ${backfill ? walkSeqBackfillSql(table, backfill) : ""}
   CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
     WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
     SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
@@ -287,7 +291,7 @@ function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order }: S
     }
   END;
   ${businessTriggers.map(({ sql }) => businessTriggerSql(sql, stamps)).join("\n  ")}
-  ${order && !previous.includes("walk_seq") && stamps.includes("walk_seq") ? walkSeqBackfillSql(table, order) : ""}`;
+  ${backfill ? `CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);` : ""}`;
 }
 
 /**
@@ -329,21 +333,46 @@ const MIGRATION_57_TIME_COLUMNS = TIME_COLUMN_LIST;
 const MIGRATION_57_TIME_JSON_FIELDS = TIME_JSON_FIELDS;
 const STORED_TIMES_MIGRATION_VERSION = 57;
 
-/** Business triggers taken off the listed tables while their values change, by connection, put back after. */
-const heldTriggers = new WeakMap<DatabaseSync, Array<{ sql: string }>>();
-const storedTimeRewrites = new WeakMap<DatabaseSync, Map<string, number>>();
-const timeHashes = new WeakMap<DatabaseSync, { carrier: StoredTimeHashCarrier; current: unknown }>();
+/**
+ * What migration 57 (and the trigger rebuild) holds between its steps, by connection: the business triggers taken off
+ * the listed tables while their values change (put back after), the stored hashes current before the respelling, the
+ * Sessions whose indexed order it changed and the values it rewrote per column.
+ */
+const pendingStoredTimes = new WeakMap<
+  DatabaseSync,
+  {
+    held: Array<{ sql: string }>;
+    hashes?: { carrier: StoredTimeHashCarrier; current: unknown };
+    reordered: string[];
+    rewritten: Map<string, number>;
+  }
+>();
 
 let generatedStoredTimeTriggers: Map<string, string> | undefined;
 
 /**
- * Migration 57's step before its SQL (and the trigger rebuild's). Every trigger on a listed table is dropped, the others
- * saved by their text, so no trigger that writes data (the data revision, stamps, search marks) runs while a value's
- * spelling changes; every instant trigger is dropped by name, on any table, so one a table no longer listed kept goes
- * too. `stored_instant` is registered with the given readings.
+ * Migration 57's step before its SQL (and the trigger rebuild's), for the stored times `db` has.
+ *
+ * Every trigger on a listed table is dropped, the others saved by their text, so no trigger that writes data (the data
+ * revision, stamps, search marks) runs while a value's spelling changes; every instant trigger is dropped by name, on
+ * any table, so one a table no longer listed kept goes too. Which stored hashes are current is read before any value
+ * changes, and so are the Sessions whose indexed row order the respelling will change (`reorderedSessions`). Then each
+ * value that is not stored is respelled (`respellStoredTimes`), while temporary triggers set each derived index copy
+ * (`TIME_COLUMN_COPIES`) of a respelled source to the new text. The SQL that follows makes the generated instant
+ * triggers.
+ *
+ * The respelling comes before the instant triggers (B32 round 5, MF-C), each value written by a one-row `UPDATE OR
+ * ROLLBACK` keyed by rowid. A statement that may change many rows and may abort (a function call, a `RAISE(ABORT)`
+ * trigger, a constraint checked with ABORT) inside a transaction gets a statement journal, holding every page it first
+ * changes, in the temporary folder: one `UPDATE` per table made that the size of the table, outside `max_page_count`
+ * and the upgrade's space plan. On the copy triggers' tables (Sessions, Knowledge records) a one-row `UPDATE` writes its
+ * index copies too; OR ROLLBACK, which governs the triggers' statements as well, leaves nothing that could abort, so no
+ * row writes a journal of its pages and copies (B32 round 6, S-h).
  */
 function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
-  if (context.timeHashes) timeHashes.set(db, { carrier: context.timeHashes, current: context.timeHashes.current(db) });
+  const hashes = context.timeHashes
+    ? { carrier: context.timeHashes, current: context.timeHashes.current(db) }
+    : undefined;
   const tables = [
     ...new Set([...MIGRATION_57_TIME_COLUMNS, ...MIGRATION_57_TIME_JSON_FIELDS].map((entry) => entry.table)),
   ];
@@ -356,72 +385,40 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
     .all(JSON.stringify(tables)) as Array<{ name: string; sql: string }>;
   const held = triggers.filter((trigger) => !trigger.name.startsWith("trg_instant_"));
   for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
-  heldTriggers.set(db, held);
-  const rewritten = new Map<string, number>();
-  storedTimeRewrites.set(db, rewritten);
-  registerStoredInstant(
-    db,
-    MIGRATION_57_TIME_COLUMNS,
-    MIGRATION_57_TIME_JSON_FIELDS,
-    context.instantReadings,
-    rewritten,
+  const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
+  const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
+  const reordered = reorderedSessions(db, columns, context.instantReadings);
+  const copies = storedTimeCopyTriggers(columns);
+  db.exec(copies.create);
+  const rewritten = respellStoredTimes(db, columns, fields, context.instantReadings);
+  db.exec(copies.drop);
+  pendingStoredTimes.set(db, { held, hashes, reordered, rewritten });
+}
+
+/** Migration 57's SQL after its new column (and the trigger rebuild's): the generated instant triggers `db`'s tables take. */
+function instantTriggersSql(db: DatabaseSync): string {
+  return storedTimeTriggersSql(
+    presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS),
+    presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS),
   );
 }
 
 /**
- * For the stored times `db` has: the generated instant triggers, then each value that is not stored rewritten. While
- * the rewrite runs, temporary triggers set each derived index copy (`TIME_COLUMN_COPIES`) of a respelled source to the
- * new text, and the Sessions whose indexed row order the rewrite changes (`TIME_ORDERED_INDEX_SOURCES`) are marked for
- * rebuilding. Migration 57 and the trigger rebuild both run this, so every path that respells a source keeps the index
- * equal to a rebuild.
- */
-function storedTimesSql(db: DatabaseSync): string {
-  const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
-  const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
-  const copies = storedTimeCopyTriggers(columns);
-  const order = storedTimeOrderMarks(columns);
-  return [
-    storedTimeTriggersSql(columns, fields),
-    copies.create,
-    order.before,
-    storedTimeRewriteSql(columns, fields),
-    order.after,
-    copies.drop,
-  ].join("\n");
-}
-
-/**
- * The Sessions whose row order the respelling changed (`storedTimeOrderMarks`), rebuilt by the indexer, then the list
- * dropped. Returns how many were rebuilt.
- */
-function reindexReorderedSessions(db: DatabaseSync): number {
-  const listed = db.prepare("SELECT 1 FROM sqlite_temp_master WHERE name = 'stored_time_reordered'").get();
-  if (!listed) return 0;
-  const sessions = db.prepare("SELECT session_id FROM temp.stored_time_reordered").all() as Array<{
-    session_id: string;
-  }>;
-  new SearchRepository(db).reindexSessions(sessions.map((row) => row.session_id));
-  db.exec("DROP TABLE temp.stored_time_reordered");
-  return sessions.length;
-}
-
-/**
- * Migration 57's step after its SQL: the saved triggers back, unchanged. The report is the rewrites per column and the
- * Sessions the index rebuilt.
+ * Migration 57's step after its SQL (and the trigger rebuild's): the stored hashes carried, the Sessions whose order the
+ * respelling changed rebuilt by the indexer, and the saved triggers put back, unchanged. So every path that respells a
+ * source leaves the index equal to a rebuild, with nothing left for the first read. The report is the rewrites per
+ * column and the Sessions the index rebuilt.
  */
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
+  const pending = pendingStoredTimes.get(db)!;
+  pendingStoredTimes.delete(db);
   // Before the held triggers are back, so neither step stamps a revision.
-  const hashes = timeHashes.get(db);
-  hashes?.carrier.carry(db, hashes.current);
-  timeHashes.delete(db);
-  const reindexedSessions = reindexReorderedSessions(db);
-  for (const trigger of heldTriggers.get(db) ?? []) db.exec(trigger.sql);
-  heldTriggers.delete(db);
-  const rewritten = storedTimeRewrites.get(db) ?? new Map<string, number>();
-  storedTimeRewrites.delete(db);
+  pending.hashes?.carrier.carry(db, pending.hashes.current);
+  new SearchRepository(db).reindexSessions(pending.reordered);
+  for (const trigger of pending.held) db.exec(trigger.sql);
   return {
-    rewritten: Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
-    reindexedSessions,
+    rewritten: Object.fromEntries([...pending.rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
+    reindexedSessions: pending.reordered.length,
   };
 }
 
@@ -1601,8 +1598,10 @@ const MIGRATIONS: SchemaMigration[] = [
       -- (format 2); existing rows are numbered once per Knowledge in (occurred_at, rowid) order. Not unique: an import
       -- merges histories, and a row from a format-1 file gets 0 and falls back to its walk_seq (migration 55).
       -- The numbering changes an exported value, so the data revision moves with it (once per row, by the trigger).
+      -- OR ROLLBACK: no constraint here can fail, and without the statement-level undo an abort would need, SQLite keeps
+      -- no statement journal (a copy of the table, in the temporary folder, outside max_page_count; B32 round 5, MF-C).
       ALTER TABLE knowledge_audit ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
-      UPDATE knowledge_audit SET sequence = numbered.n
+      UPDATE OR ROLLBACK knowledge_audit SET sequence = numbered.n
       FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY knowledge_id ORDER BY occurred_at, rowid) AS n FROM knowledge_audit) AS numbered
       WHERE numbered.id = knowledge_audit.id;
       -- A decided candidate always has a decision time, which its list orders by; every write sets one, so this only
@@ -1895,17 +1894,33 @@ const MIGRATIONS: SchemaMigration[] = [
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision and stamps stay as they were; the index
     // copies of a respelled time follow it in the same transaction, and a Session whose indexed row order changes is
-    // rebuilt by the indexer in that transaction too (`storedTimesSql`, `reindexReorderedSessions`), so nothing is left
-    // for the first read. The stored hashes over time text are carried (`SchemaMigrationContext.timeHashes`).
+    // rebuilt by the indexer in that transaction too (`afterStoredTimes`), so nothing is left for the first read. The
+    // stored hashes over time text are carried (`SchemaMigrationContext.timeHashes`). Every value is written by a
+    // one-row statement, so nothing the size of a table goes to the temporary folder (B32 round 5, MF-C).
     // The report on this row counts the values rewritten per column (`rewritten`) and the Sessions rebuilt
     // (`reindexedSessions`).
     before: beforeStoredTimes,
-    sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
+    sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${instantTriggersSql(db)}`,
     after: afterStoredTimes,
+  },
+  {
+    version: 58,
+    name: "page-version-list-index",
+    // A Knowledge page's version list, newest first, read from the index alone: the columns it returns are stored in
+    // the table row behind `sections_json`, so a read through the row walks every version's section text to reach
+    // them. `idx_knowledge_page_versions_page_version` stays: it holds the (page_id, version) uniqueness.
+    sql: `CREATE INDEX idx_knowledge_page_versions_list
+      ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at);`,
   },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+/**
+ * @internal test-only: the versions in order. Numbers are assigned per work stream, so a branch may skip some (60 can
+ * follow 57); a test that needs "the version before" reads it here, not as LATEST_SCHEMA_VERSION - 1.
+ */
+export const SCHEMA_MIGRATION_VERSIONS: readonly number[] = MIGRATIONS.map((migration) => migration.version);
 
 /** @internal test-only: a migration's SQL as it would run on `db` (a generated migration reads the database). */
 export function schemaMigrationSql(version: number, db: DatabaseSync): string | undefined {
@@ -1988,7 +2003,7 @@ export function storedTimesPending(db: DatabaseSync): boolean {
 export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext): void {
   if (!getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimesPending(db)) return;
   beforeStoredTimes(db, context);
-  db.exec(storedTimesSql(db));
+  db.exec(instantTriggersSql(db));
   afterStoredTimes(db);
 }
 

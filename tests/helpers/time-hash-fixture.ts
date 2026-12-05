@@ -65,8 +65,6 @@ export function hashOutcomes(store: WorkIntelligenceStore) {
     visibleKinds: "items" in attention ? attention.items.map((item) => item.kind).sort() : attention.outcome,
     cleanupStale: "items" in cleanup ? cleanup.items.map((item) => item.stale) : cleanup.outcome,
     reviewStates:
-      "items" in review
-        ? review.items.filter((item) => item.itemKind === "knowledge").map((item) => item.state)
-        : review.outcome,
+      "items" in review ? review.items.map((item) => `${item.itemKind}: ${item.state}`).sort() : review.outcome,
   };
 }

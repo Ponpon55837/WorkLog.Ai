@@ -24,9 +24,9 @@ import {
 } from "../../packages/storage/src/schema-migrations.js";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import {
+  reorderedSessions,
+  respellStoredTimes,
   storedTimeCopyTriggers,
-  storedTimeOrderMarks,
-  storedTimeRewriteSql,
   storedTimeTriggers,
   storedTimeTriggersSql,
   timeColumnCopyFollowSql,
@@ -447,7 +447,10 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       schema: db
         .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'trg_instant_%' ORDER BY type, name")
         .all()
-        .filter((row) => (row as { name: string }).name !== "schema_migrations"),
+        // Migration 58's list index is added by the same call and is not migration 57's.
+        .filter(
+          (row) => !["schema_migrations", "idx_knowledge_page_versions_list"].includes((row as { name: string }).name),
+        ),
       rows: Object.keys(TIME_COLUMNS).map(
         (table) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number },
       ),
@@ -499,19 +502,20 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       completed_at: "2026-01-01T00:00:00.000Z",
     });
     const after = sessionTimes(here.db);
-    // The rewrite statement again: every value is stored, so no row is written.
-    here.db.function("stored_instant", () => {
-      throw new Error("a stored value was rewritten twice");
-    });
+    // The respelling again: every value is stored, so no row is written and nothing is counted.
+    here.db.exec("CREATE TEMP TABLE row_writes (n INTEGER); INSERT INTO row_writes VALUES (0)");
+    here.db.exec(`CREATE TEMP TRIGGER count_session_writes AFTER UPDATE ON main.sessions BEGIN
+      UPDATE row_writes SET n = n + 1; END`);
     // Nor is an index copy written again (A6): the copy triggers fire only on a source that changes.
     const copies = storedTimeCopyTriggers(TIME_COLUMN_LIST);
     here.db.exec("CREATE TEMP TABLE copy_writes (n INTEGER); INSERT INTO copy_writes VALUES (0)");
     here.db.exec(`CREATE TEMP TRIGGER count_copy_writes AFTER UPDATE ON main.search_chunks BEGIN
       UPDATE copy_writes SET n = n + 1; END`);
     here.db.exec(copies.create);
-    here.db.exec(storedTimeRewriteSql(TIME_COLUMN_LIST));
+    expect(respellStoredTimes(here.db, TIME_COLUMN_LIST, [], undefined)).toEqual(new Map());
     here.db.exec(copies.drop);
     expect(sessionTimes(here.db)).toEqual(after);
+    expect(here.db.prepare("SELECT n FROM row_writes").get()).toEqual({ n: 0 });
     expect(here.db.prepare("SELECT n FROM copy_writes").get()).toEqual({ n: 0 });
   });
 });
@@ -591,8 +595,13 @@ describe("the definition of the stored times (B18)", () => {
       expect(() => db.prepare(`UPDATE "odd table" SET "a""b" = 'soon'`).run()).toThrow(
         "a stored time must be an instant",
       );
-      db.function("stored_instant", (_key, value) => value);
-      expect(() => db.exec(storedTimeRewriteSql(columns))).not.toThrow();
+      db.exec(
+        `DROP TRIGGER trg_instant_odd_table_insert; INSERT INTO "odd table" VALUES ('2026-01-01T08:00:00+08:00', NULL, NULL, NULL);`,
+      );
+      expect(respellStoredTimes(db, columns, [], undefined)).toEqual(new Map([["odd table.order", 1]]));
+      expect(db.prepare(`SELECT "order" FROM "odd table" WHERE rowid = 2`).get()).toEqual({
+        order: "2026-01-01T00:00:00.000Z",
+      });
     } finally {
       db.close();
     }
@@ -1500,20 +1509,14 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       INSERT INTO raw_snapshots VALUES ('r1', 'snapshot-swap', '2026-01-01T08:00:00+08:00'), ('r2', 'snapshot-swap', '2026-01-01T01:00:00.000Z'),
         ('r3', 'snapshot-tie', '2026-01-01T00:00:00Z'), ('r4', 'snapshot-tie', '2026-01-01T00:00:00.000Z');`);
     const columns = TIME_COLUMN_LIST.filter((entry) => ["work_events", "raw_snapshots"].includes(entry.table));
-    const marks = storedTimeOrderMarks(columns);
-    db.exec(marks.before);
-    db.exec(`UPDATE work_events SET occurred_at = strftime('%Y-%m-%dT%H:%M:%fZ', occurred_at);
-      UPDATE raw_snapshots SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', captured_at);`);
-    db.exec(marks.after);
     // `snapshot-tie`: 1.7 put r4 (`.000Z`) before r3 (`Z`); equal instants then fall back to rowid, r3 first.
-    expect(db.prepare("SELECT session_id FROM temp.stored_time_reordered ORDER BY session_id").all()).toEqual([
-      { session_id: "event-swap" },
-      { session_id: "snapshot-swap" },
-      { session_id: "snapshot-tie" },
-    ]);
-    // The list is the caller's to rebuild and drop; nothing is marked for a read.
-    expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([{ name: "stored_time_reordered" }]);
+    expect(reorderedSessions(db, columns, undefined).sort()).toEqual(["event-swap", "snapshot-swap", "snapshot-tie"]);
+    // Read only, before the respelling: nothing is written, not even a temporary table, and nothing marked for a read.
+    expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
     expect(db.prepare("SELECT count(*) AS n FROM search_dirty").get()).toEqual({ n: 0 });
+    // The reading it uses is the respelling's: after the respelling the old order is gone and nothing is listed.
+    respellStoredTimes(db, columns, [], undefined);
+    expect(reorderedSessions(db, columns, undefined)).toEqual([]);
     db.close();
   });
 

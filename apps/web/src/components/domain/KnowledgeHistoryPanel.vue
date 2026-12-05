@@ -26,6 +26,7 @@ const {
   knowledgeHistoryError,
   knowledgeHistoryHasMore,
   knowledgeFeedbackHasMore,
+  knowledgeFeedbackTotal,
   knowledgeHistoryPageLoading,
   knowledgeHistoryPageError,
 } = storeToRefs(knowledgeStore);
@@ -66,13 +67,24 @@ function openFeedbackSession(sessionId: string): void {
       v-if="!knowledgeHistoryLoading && knowledgeFeedback.length > 0"
       class="history__feedback"
       :title="t('knowledge.confirmationsAndContradictions')"
-      :count="knowledgeFeedback.length"
+      :count="knowledgeFeedbackTotal"
       :hint="t('knowledge.recordsFromSessionsThatReported')"
       open
     >
       <ul class="history__feedback-list" data-testid="knowledge-feedback">
-        <li v-for="entry in knowledgeFeedback" :key="entry.id">
+        <li
+          v-for="entry in knowledgeFeedback"
+          :key="entry.id"
+          :class="{ 'history__feedback-withdrawn': entry.reversedAt }"
+          :data-withdrawn="entry.reversedAt ? 'true' : undefined"
+        >
           <UiLabel :tone="feedbackVisual[entry.kind].tone">{{ feedbackVisual[entry.kind].label }}</UiLabel>
+          <template v-if="entry.reversedAt">
+            <UiLabel tone="neutral">{{ t("knowledge.confirmationWithdrawn") }}</UiLabel>
+            <time :datetime="entry.reversedAt" :title="formatDate(entry.reversedAt)">{{
+              formatRelative(entry.reversedAt)
+            }}</time>
+          </template>
           <UiButton
             v-if="entry.sessionId"
             size="sm"
@@ -181,9 +193,16 @@ function openFeedbackSession(sessionId: string): void {
 }
 
 .history__feedback-list time {
-  margin-inline-start: auto;
   color: var(--fg-muted);
   font-size: var(--text-xs);
+}
+
+.history__feedback-list li > time:last-child {
+  margin-inline-start: auto;
+}
+
+.history__feedback-withdrawn {
+  color: var(--fg-muted);
 }
 
 .history__more {

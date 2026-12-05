@@ -5,7 +5,8 @@ import { parseChangedFiles } from "./session-record-codecs.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { ID_LIST, idListJson } from "./query/id-list.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
 
 type Source = {
@@ -112,7 +113,7 @@ export class RelatedWorkService {
       const batch = ids.slice(offset, offset + 500);
       const rows = this.db
         .prepare(
-          `SELECT s.id,s.title,s.completed_at,s.changed_files_json FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id=ids.value AND s.project_id=? AND s.voided_at IS NULL`,
+          `SELECT s.id,s.title,s.completed_at,s.changed_files_json FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id=ids.value AND s.project_id=? AND s.voided_at IS NULL`,
         )
         .all(idListJson(batch), source.project_id) as Source[];
       for (const row of rows) {
@@ -157,7 +158,7 @@ export class RelatedWorkService {
         tracked
           ? this.db
               .prepare(
-                `SELECT s.id,s.changed_files_json,s.changed_files_confirmed,s.voided_at,s.completed_at FROM related_work_dirty d CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id=d.session_id AND s.project_id=d.project_id WHERE d.project_id=?`,
+                `SELECT s.id,s.changed_files_json,s.changed_files_confirmed,s.voided_at,s.completed_at FROM related_work_dirty d CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")} ON s.id=d.session_id AND s.project_id=d.project_id WHERE d.project_id=?`,
               )
               .all(projectId)
           : []

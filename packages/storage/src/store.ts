@@ -177,9 +177,9 @@ import type {
   KnowledgePageContextResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
+  KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
-  KnowledgePageVersionsResult,
   MarkKnowledgePageCheckedInput,
   MarkKnowledgePageCheckedResult,
   RequestKnowledgePageUpdateInput,
@@ -1629,24 +1629,23 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.updatePage(input);
   }
 
-  public listKnowledgePageVersions(pageId: string): KnowledgePageVersionsResult {
-    return this.knowledgePages.listVersions(pageId);
+  public listKnowledgePageVersions(
+    pageId: string,
+    options?: { cursor?: string; limit?: number },
+  ): KnowledgePageVersionListResult {
+    return this.knowledgePages.listVersions(pageId, options);
   }
 
-  public listVersionSummaries(input: {
-    pageId: string;
-    cursor?: string;
-    limit?: number;
-  }): KnowledgePageVersionListResult {
-    return this.knowledgePages.listVersionSummaries(input);
+  public countKnowledgePageVersions(pageId: string): KnowledgePageVersionCountResult {
+    return this.knowledgePages.countVersions(pageId);
   }
 
   public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {
     return this.knowledgePages.getVersion(input);
   }
 
-  public deleteKnowledgePage(pageId: string): DeleteKnowledgePageResult {
-    return this.knowledgePageDeletion.deletePage(pageId);
+  public deleteKnowledgePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
+    return this.knowledgePageDeletion.deletePage(pageId, expected);
   }
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {

@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { DatabaseSync } from "node:sqlite";
+import { backup, DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
@@ -73,7 +73,6 @@ export type RecallEvaluationReport = {
 };
 
 export type RecallEvaluationOptions = { temporaryParent?: string };
-export type RecallEvaluationSnapshotOptions = { forceVacuumInto?: boolean };
 
 const CONFIDENCE_VALUES = ["none", "low", "high"] as const;
 const calendarDateSchema = z
@@ -311,36 +310,12 @@ async function evaluateQuestion(client: Client, question: RecallEvaluationQuesti
   };
 }
 
-function supportsReadOnlySqlite(): boolean {
-  const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
-  return major > 22 || (major === 22 && minor >= 5);
-}
-
-function assertReadOnlySqliteSupport(): void {
-  if (!supportsReadOnlySqlite()) {
-    throw new Error("pnpm eval:recall requires Node.js 22.5 or later for SQLite read-only connections.");
-  }
-}
-
 /** @internal test-only */
-export async function createReadOnlySnapshot(
-  sourcePath: string,
-  snapshotPath: string,
-  options: RecallEvaluationSnapshotOptions = {},
-): Promise<void> {
-  assertReadOnlySqliteSupport();
+export async function createReadOnlySnapshot(sourcePath: string, snapshotPath: string): Promise<void> {
   const source = new DatabaseSync(sourcePath, { readOnly: true });
   try {
-    source.exec("PRAGMA query_only = ON;");
-    const sqlite = await import("node:sqlite");
-    if (!options.forceVacuumInto && typeof sqlite.backup === "function") {
-      await sqlite.backup(source, snapshotPath);
-    } else {
-      // Node 22.5–22.15 lack node:sqlite backup(); VACUUM INTO still writes only the scratch target.
-      source.exec("PRAGMA query_only = OFF;");
-      source.prepare("VACUUM INTO ?").run(snapshotPath);
-      source.exec("PRAGMA query_only = ON;");
-    }
+    source.prepare("PRAGMA query_only = ON").run();
+    await backup(source, snapshotPath);
     chmodSync(snapshotPath, 0o600);
     const snapshot = new DatabaseSync(snapshotPath, { readOnly: true });
     try {
@@ -374,7 +349,6 @@ export async function evaluateRecallQuestions(
   questions: RecallEvaluationQuestion[],
   options: RecallEvaluationOptions = {},
 ): Promise<RecallEvaluationReport> {
-  assertReadOnlySqliteSupport();
   const temporaryRoot = mkdtempSync(join(options.temporaryParent ?? tmpdir(), "wi-recall-eval-"));
   const snapshotPath = join(temporaryRoot, "evaluation.sqlite");
   let store: WorkIntelligenceStore | undefined;

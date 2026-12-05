@@ -578,7 +578,8 @@ describe("Session start and update times", () => {
 
     const database = new DatabaseSync(databasePath);
     // Migration 57's stored-time triggers and migration 55's stamp guard name both columns; both are applied again
-    // after version 6.
+    // after version 6. Migration 58's index names migration 55's `walk_seq`, so it goes first.
+    undoSchemaMigration(database, 58);
     undoSchemaMigration(database, 57);
     undoSchemaMigration(database, 55);
     database.exec(`
