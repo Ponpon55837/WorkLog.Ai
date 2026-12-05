@@ -9,6 +9,11 @@ export interface ReadProbeSqlTotals {
    * sort is a plan failure first, whatever it counts.
    */
   sortedRows: number;
+  /**
+   * Of `rows`: the rows an exact `COUNT(*)` of the outer query aggregated into its result (see `aggregatedCountColumn`).
+   * The result is one row, or one per group, whatever the number of rows counted, so the work hides behind it.
+   */
+  aggregatedRows: number;
   bytes: number;
   ms: number;
   /** Plan steps of this read that no index bounds (see `unboundedStepsOf`); empty when every step is bounded. */
@@ -18,9 +23,13 @@ export interface ReadProbeSqlTotals {
 export interface ReadProbeTotals {
   statements: number;
   executions: number;
-  /** Rows returned, plus the rows a sorted page read had to read and sort to find its page (`sortedRows`). */
+  /**
+   * Rows returned, plus the rows a sorted page read had to read and sort to find its page (`sortedRows`), plus the rows
+   * an exact `COUNT(*)` aggregated (`aggregatedRows`).
+   */
   rows: number;
   sortedRows: number;
+  aggregatedRows: number;
   bytes: number;
   /** Reads whose plan has a step no index bounds, with those steps: the rows they return can hide the rows they read. */
   unbounded: Array<{ sql: string; steps: string[] }>;
@@ -40,6 +49,10 @@ const UNBOUNDED_TREE = /^USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY)$/;
 const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 /** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
+/** A result column that is exactly `COUNT(*)`, with or without an alias (not `COUNT(x)`, `COUNT(DISTINCT x)` or a window). */
+const COUNT_ALL_COLUMN = /^COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[\w"`[\]]+)?$/i;
+/** A compound select: its arms are separate queries, so no single result column counts all of them. */
+const COMPOUND = /\b(?:UNION|INTERSECT|EXCEPT)\b/i;
 
 let probeActive = false;
 
@@ -56,6 +69,69 @@ function rowBytes(row: unknown): number {
   let total = 0;
   for (const value of Object.values(row)) total += valueBytes(value);
   return total;
+}
+
+/**
+ * Two copies of the SQL text at the same offsets: `text` with its comments blanked to spaces, and `outer` with every
+ * quoted literal or name and everything inside parentheses blanked too, keeping the parentheses: the outer query alone.
+ */
+function outerQuery(sql: string): { text: string; outer: string } {
+  const text = sql.split("");
+  const masked = sql.split("");
+  let depth = 0;
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql[index]!;
+    const closer =
+      char === "'" || char === '"' || char === "`"
+        ? char
+        : char === "["
+          ? "]"
+          : sql.startsWith("--", index)
+            ? "\n"
+            : sql.startsWith("/*", index)
+              ? "*/"
+              : undefined;
+    if (closer !== undefined) {
+      const found = sql.indexOf(closer, index + 1 + (closer === "*/" ? 1 : 0));
+      const last = found === -1 ? sql.length - 1 : found + closer.length - 1;
+      for (let blank = index; blank <= last; blank += 1) {
+        masked[blank] = " ";
+        if (closer === "\n" || closer === "*/") text[blank] = " ";
+      }
+      index = last;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (depth > 0 && !(char === "(" && depth === 1)) masked[index] = " ";
+  }
+  return { text: text.join(""), outer: masked.join("") };
+}
+
+/**
+ * The position of the outer query's first result column that is exactly `COUNT(*)`, or undefined. That column holds
+ * the number of rows the query's FROM and WHERE produced and the aggregate read (per group with GROUP BY; the groups a
+ * HAVING drops are not seen). A count in a subquery, a CTE or a compound arm is not the outer query's and is not used.
+ */
+function aggregatedCountColumn(sql: string): number | undefined {
+  const { text, outer } = outerQuery(sql);
+  if (COMPOUND.test(outer)) return undefined;
+  const select = /\bSELECT\b/i.exec(outer);
+  if (!select) return undefined;
+  const listStart = select.index + select[0].length;
+  const from = /\bFROM\b/i.exec(outer.slice(listStart));
+  if (!from) return undefined;
+  let start = listStart;
+  const columns: string[] = [];
+  const listEnd = listStart + from.index;
+  for (let index = listStart; index <= listEnd; index += 1) {
+    if (index === listEnd || outer[index] === ",") {
+      columns.push(text.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  const position = columns.findIndex((column) => COUNT_ALL_COLUMN.test(column));
+  return position === -1 ? undefined : position;
 }
 
 /**
@@ -110,12 +186,13 @@ function wrapStatement(
 ): StatementSync {
   const key = sql.replace(/\s+/g, " ").trim();
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
+  let counted: { position: number; name: string } | null | undefined = null;
   let planRead = false;
   const entry = (): ReadProbeSqlTotals | undefined => {
     if (!live()) return undefined;
     let found = totals.bySql.get(key);
     if (!found) {
-      found = { executions: 0, rows: 0, sortedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
+      found = { executions: 0, rows: 0, sortedRows: 0, aggregatedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
       totals.bySql.set(key, found);
     }
     return found;
@@ -126,6 +203,19 @@ function wrapStatement(
     const counted = args.slice(0, args.length - sorted.limitArguments) as never[];
     const { matches } = sorted.counter.get(...counted) as { matches: number };
     return Math.max(0, matches - returned);
+  };
+  const aggregated = (rows: readonly unknown[]): number => {
+    if (counted === null) {
+      const position = aggregatedCountColumn(sql);
+      counted = position === undefined ? undefined : { position, name: statement.columns()[position]!.name };
+    }
+    if (!counted) return 0;
+    let total = 0;
+    for (const row of rows) {
+      const value = Array.isArray(row) ? row[counted.position] : (row as Record<string, unknown>)[counted.name];
+      total += Number(value ?? 0);
+    }
+    return total;
   };
   const record = (rows: readonly unknown[], started: number, args: readonly unknown[], read = true): void => {
     const sqlTotals = entry();
@@ -142,13 +232,16 @@ function wrapStatement(
     for (const row of rows) bytes += rowBytes(row);
     const ms = performance.now() - started;
     const beyond = sortedBeyond(args, rows.length);
+    const countedRows = read ? aggregated(rows) : 0;
     totals.executions += 1;
-    totals.rows += rows.length + beyond;
+    totals.rows += rows.length + beyond + countedRows;
     totals.sortedRows += beyond;
+    totals.aggregatedRows += countedRows;
     totals.bytes += bytes;
     sqlTotals.executions += 1;
-    sqlTotals.rows += rows.length + beyond;
+    sqlTotals.rows += rows.length + beyond + countedRows;
     sqlTotals.sortedRows += beyond;
+    sqlTotals.aggregatedRows += countedRows;
     sqlTotals.bytes += bytes;
     sqlTotals.ms += ms;
   };
@@ -207,6 +300,7 @@ export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; to
     executions: 0,
     rows: 0,
     sortedRows: 0,
+    aggregatedRows: 0,
     bytes: 0,
     unbounded: [],
     bySql: new Map(),

@@ -5,7 +5,7 @@ import {
   budgetViolation,
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PATHS,
@@ -17,10 +17,17 @@ import {
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
 const fixtures: ReadBudgetFixture[] = [];
+const KNOWN = new Set(KNOWN_UNBOUNDED_PATHS.map((path) => path.name));
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.close();
 });
+
+/** The rows a path reads, without the rows the exact total of a known page-number list counted (Phase 3). */
+function pageRows(name: string, totals: ReadProbeTotals | undefined): number {
+  if (!totals) return 0;
+  return KNOWN.has(name) ? totals.rows - totals.aggregatedRows : totals.rows;
+}
 
 function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS) {
   const fixture = createReadBudgetFixture(history);
@@ -49,7 +56,12 @@ describe("read budgets", () => {
         const totals = runs.get(path.name);
         expect(totals?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
         expect(
-          budgetViolation(path.name as ReadPathName, path.items, totals ?? { rows: 0, bytes: 0 }, path.partitions),
+          budgetViolation(
+            path.name as ReadPathName,
+            path.items,
+            { rows: pageRows(path.name, totals), bytes: totals?.bytes ?? 0 },
+            path.partitions,
+          ),
           `${path.name} (${label})`,
         ).toBeUndefined();
       }
@@ -82,7 +94,9 @@ describe("read budgets", () => {
     const small = measure(SMALL_HISTORY);
     const large = measure(LARGE_HISTORY);
     for (const path of READ_BUDGET_PATHS) {
-      expect(large.get(path.name)?.rows, path.name).toBeLessThanOrEqual((small.get(path.name)?.rows ?? 0) + 2);
+      expect(pageRows(path.name, large.get(path.name)), path.name).toBeLessThanOrEqual(
+        pageRows(path.name, small.get(path.name)) + 2,
+      );
     }
   });
 

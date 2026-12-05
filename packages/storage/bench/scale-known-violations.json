@@ -52,8 +52,7 @@
       "gate": "rows",
       "phase": 2,
       "issue": "#649",
-      "onlyAt": "L",
-      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature."
+      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature. Since the probe counts exact COUNT(*) rows it shows at M too: the scan-cost COUNT(*) of the project's live Sessions (liveSessionCount, 981 rows at S) grows with the project."
     }
   ],
   "fileHistory (hot file)": [
@@ -140,6 +139,12 @@
       "phase": 3,
       "issue": "#659",
       "note": "Counts recomputed on read"
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Counts recomputed on read: COUNT(*) of live Sessions and of their work events. The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically."
     }
   ],
   "knowledgePages.list": [
@@ -259,17 +264,21 @@
       "gate": "rows",
       "phase": 3,
       "issue": "#612",
-      "onlyAt": "L",
-      "note": "Staleness reads the newest focused Sessions; shows only above M"
+      "note": "Staleness reads the newest focused Sessions (this alone showed only above M), and the exact page total, SELECT COUNT(*) over the project's Knowledge of the status, aggregates every match (251 rows at S, 1,001 at M), which the read probe counts since it counts exact COUNT(*) rows. Phase 3."
     }
   ],
   "outstanding.list": [
     {
+      "gate": "budget",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page-total COUNT joins each pending item of the project to its Session for the voided check and aggregates every match. The page stays inside the budget without it (read-budgets.test.ts). The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3: per-project counters."
+    },
+    {
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "onlyAt": "L",
-      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only. The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Shows only above M."
+      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only. The budget entry measures it exactly, so this entry is not checked for staleness while that one holds. Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting."
     }
   ],
   "graph (next page)": [
@@ -299,8 +308,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "onlyAt": "L",
-      "note": "The page-number list returns an exact total: SELECT COUNT(*) over every tracked Session joined to its project, O(sessions). The page itself is constant work (21 rows, about 46 KB at S and L). At L the count costs 5-9 ms, so the 3x gate against the 2 ms floor flips between runs (5.26 ms passed on 1e9bea45, 7.17 and 8.61 ms failed on 31020dad); it was removed in 7436a3ab after one passing run. The cursor list has no total. Phase 3: per-project counters for the total."
+      "note": "The page-number list returns an exact total: SELECT COUNT(*) over every live Session of tracked projects, O(sessions); the page itself is constant work. The rows entry below measures it exactly, so this entry is not checked for staleness while that one holds (it used to flip with runner speed at L: 5.26 ms passed on 1e9bea45, 7.17 and 8.61 ms failed on 31020dad). Phase 3: per-project counters for the total."
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page total, SELECT COUNT(*) over every live Session of tracked projects (4,928 rows at S, 19,634 at M). The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3: per-project counters."
+    }
+  ],
+  "sessions.list": [
+    {
+      "gate": "budget",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The page-number list's exact total, SELECT COUNT(*) over the project's live Sessions, aggregates every match (about 1,000 rows at S). The page itself stays inside the budget (read-budgets.test.ts holds it there without the total). The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3: per-project counters for the total."
+    }
+  ],
+  "sessions.list (page 40)": [
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Same exact page total as sessions.list: SELECT COUNT(*) over the project's live Sessions. The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3: per-project counters."
+    }
+  ],
+  "agentReads.list": [
+    {
+      "gate": "budget",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The page-number list's exact total, SELECT COUNT(*) over every Agent read record of tracked or no project (an index scan), aggregates every record. The page stays inside the budget without it (read-budgets.test.ts). The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3: a counter for the total."
+    }
+  ],
+  "timeline (year)": [
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The range totals are exact counts recomputed on read: per-day COUNT(*) of the range's Sessions and the range's Knowledge counts. The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3 counters, as for timeline (month)."
+    }
+  ],
+  "candidates.context": [
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact candidate counts per status of the project, COUNT(*) over its candidates. The read probe counts the rows an exact COUNT(*) aggregated (aggregatedRows), so this gate measures the total deterministically. Phase 3 counters."
     }
   ]
 }

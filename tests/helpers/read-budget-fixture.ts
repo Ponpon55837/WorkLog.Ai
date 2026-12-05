@@ -52,7 +52,36 @@ export interface ReadBudgetPath {
 const TRACKED_PROJECTS = 1 + READ_BUDGET_SIBLING_PROJECTS;
 const TIMELINE_SOURCES = 4;
 
+/**
+ * Page-number lists answer with an exact total: a `COUNT(*)` of every match, whose rows the read probe counts
+ * (`aggregatedRows`). Their page is page-linear and keeps its budget; the total grows with the matches until Phase 3
+ * keeps counters, so they are also in `KNOWN_UNBOUNDED_PATHS`.
+ */
+const SESSIONS_LIST_PATH: ReadBudgetPath = {
+  name: "sessions.list",
+  items: READ_BUDGET_PAGE_SIZE,
+  run: ({ store, projectId }) =>
+    store.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+};
+const OUTSTANDING_LIST_PATH: ReadBudgetPath = {
+  name: "outstanding.list",
+  items: READ_BUDGET_PAGE_SIZE,
+  run: ({ store, projectId }) => store.listOutstandingItems({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+};
+const AGENT_READS_LIST_PATH: ReadBudgetPath = {
+  name: "agentReads.list",
+  items: READ_BUDGET_PAGE_SIZE,
+  run: ({ store, projectId }) => store.listAgentReads({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+};
+
+/**
+ * Paths whose rows still grow with the history, with the phase that removes the cause. A path that also has a budget
+ * (the page-number lists above) is held to it without the rows its exact total counted.
+ */
 export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number })[] = [
+  { ...SESSIONS_LIST_PATH, phase: 3 },
+  { ...OUTSTANDING_LIST_PATH, phase: 3 },
+  { ...AGENT_READS_LIST_PATH, phase: 3 },
   {
     name: "knowledge.list",
     items: READ_BUDGET_PAGE_SIZE,
@@ -75,12 +104,7 @@ export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number }
 ];
 
 export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
-  {
-    name: "sessions.list",
-    items: READ_BUDGET_PAGE_SIZE,
-    run: ({ store, projectId }) =>
-      store.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
-  },
+  SESSIONS_LIST_PATH,
   {
     name: "sessions.cursor",
     items: READ_BUDGET_PAGE_SIZE,
@@ -110,16 +134,8 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, projectId }) => store.listOutstandingItemIds({ projectId, limit: READ_BUDGET_PAGE_SIZE }),
   },
-  {
-    name: "outstanding.list",
-    items: READ_BUDGET_PAGE_SIZE,
-    run: ({ store, projectId }) => store.listOutstandingItems({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
-  },
-  {
-    name: "agentReads.list",
-    items: READ_BUDGET_PAGE_SIZE,
-    run: ({ store, projectId }) => store.listAgentReads({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
-  },
+  OUTSTANDING_LIST_PATH,
+  AGENT_READS_LIST_PATH,
   {
     name: "report.presentationHistory",
     items: READ_BUDGET_PAGE_SIZE,

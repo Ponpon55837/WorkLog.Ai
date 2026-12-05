@@ -281,6 +281,7 @@ function measureCase(context, entry) {
     runs: timing.runs,
     statements: totals.executions,
     rows: totals.rows,
+    aggregatedRows: totals.aggregatedRows,
     bytes: totals.bytes,
     heapDeltaMb: round(heapDeltaMb),
   };
@@ -387,9 +388,10 @@ function evaluate(results, finalizeByTier) {
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      // A growth entry of a case whose rows still grow is not stale: the rows gate measures the cause exactly, and a
-      // p90 near the floor can pass by noise. It becomes checkable when the rows entry goes (that one fails exactly).
-      if (entry.gate === "growth" && observed.has(`${name}|rows`)) continue;
+      // A growth entry of a case whose rows still grow, or that still reads past its budget, is not stale: the rows or
+      // budget gate measures the cause exactly (the probe counts the rows an exact COUNT(*) aggregated), and a p90
+      // near the floor can pass by noise. It becomes checkable when that entry goes (which fails exactly).
+      if (entry.gate === "growth" && (observed.has(`${name}|rows`) || observed.has(`${name}|budget`))) continue;
       const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
       // Row counts and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
       // timing entry is measured again, and fails only when it passes under the worse of both runs (see main).

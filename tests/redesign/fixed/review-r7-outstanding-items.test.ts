@@ -58,11 +58,12 @@ describe("review r7 B16: a listed Session's outstanding items are read as shown 
     expect(page.items[0]!.pendingItemsOmitted).toBe(998);
     const itemReads = [...probed.totals.bySql].filter(([sql]) => /FROM outstanding_items/.test(sql));
     const itemRows = itemReads.filter(([sql]) => /\btext\b/.test(sql)).reduce((sum, [, read]) => sum + read.rows, 0);
-    const countRows = itemReads
-      .filter(([sql]) => /COUNT\(\*\)/.test(sql))
-      .reduce((sum, [, read]) => sum + read.rows, 0);
+    const counts = itemReads.filter(([sql]) => /COUNT\(\*\)/.test(sql)).map(([, read]) => read);
+    const countRows = counts.reduce((sum, read) => sum + read.rows - read.aggregatedRows, 0);
     expect(itemRows, "item rows returned: at most the largest number a text level shows").toBeLessThanOrEqual(2);
     expect(countRows, "one count row per listed Session").toBe(1);
+    // The count itself reads the Session's pending entries of the covering index, as stated in the notes (C2).
+    expect(counts.reduce((sum, read) => sum + read.aggregatedRows, 0)).toBe(1_000);
     expect(itemReads.flatMap(([, read]) => read.unboundedSteps)).toEqual([]);
     const [countSql] = itemReads.find(([sql]) => /COUNT\(\*\)/.test(sql))!;
     const plan = (db.prepare(`EXPLAIN QUERY PLAN ${countSql}`).all() as Array<{ detail: string }>).map(
