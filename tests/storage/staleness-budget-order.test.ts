@@ -144,8 +144,9 @@ function agentReview({ store, db }: Fixture, key: string) {
 }
 
 const COUNTS = [0, 5, 20, 40];
-// Measured in round 6: the units the Web list and the in-doubt list charge for the 40 ordinary rows alone.
-const NORMAL_ONLY_UNITS = 149_240;
+// The units the Web list and the in-doubt list charge for the 40 ordinary rows alone, from the first arrangement that
+// runs (149,240 on Linux; the root's spelling differs by platform, so it is not a constant).
+let normalOnlyUnits: number | undefined;
 const ARRANGEMENTS: Arrangement[] = ["first", "last", "interleaved", "other project"];
 
 describe("the staleness check under a shared match budget (today's contract)", () => {
@@ -186,7 +187,10 @@ describe("the staleness check under a shared match budget (today's contract)", (
         expect(agentReview(fixture, `${arrangement}-${big}-2`)).toEqual(review);
 
         // The 40 ordinary rows alone cost a fixed number of units (fixed root), so more work for the same answer shows.
-        if (big === 0) expect([list.units, doubt.units]).toEqual([NORMAL_ONLY_UNITS, NORMAL_ONLY_UNITS]);
+        if (big === 0) {
+          normalOnlyUnits ??= list.units;
+          expect([list.units, doubt.units]).toEqual([normalOnlyUnits, normalOnlyUnits]);
+        }
         if (big === 0 || arrangement === "other project") {
           expect(listUnchecked).toBe(0);
           expect(staleNormals).toBe(NORMAL);

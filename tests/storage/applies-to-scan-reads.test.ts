@@ -111,8 +111,10 @@ describe("appliesTo scans test a stored list by its length", () => {
         const before = coldReadBytes(large.path, comparingValue(call));
         expect(bySize[1]!.rows, call.sql).toBe(before.rows);
         if (!LOAD_BOUNDED.test(call.sql)) {
-          // The in-doubt list returns the stored list itself: the staleness check reads such a row, by design.
-          expect(bySize[1]!.bytes, call.sql).toBeLessThanOrEqual(before.bytes);
+          // The in-doubt list returns the stored list itself: the staleness check reads such a row, by design. rchar
+          // counts every read of the process, so two runs of the same plan can differ by a few bytes (CI measured 4 of
+          // 9.6 MB); one page is the tolerance.
+          expect(bySize[1]!.bytes, call.sql).toBeLessThanOrEqual(before.bytes + 4_096);
           continue;
         }
         // Measured: the value comparison read 9.7 MB for three 3.2 MB rows; the length reads a few pages.
