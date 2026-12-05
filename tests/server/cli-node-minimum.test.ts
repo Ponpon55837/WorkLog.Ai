@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
 import { databasePath } from "../../apps/server/src/config.js";
+import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
@@ -17,13 +18,15 @@ function runAs(version: string): void {
   Object.defineProperty(process.versions, "node", { value: version, configurable: true, enumerable: true });
 }
 
-/** Every file in the database's folder (backups included) with its bytes and mtime, so any write shows up. */
+/** Every file and folder under a directory (backups included) with each file's bytes and mtime, so any write, new file or
+ * new empty folder shows up. */
 function folderState(directory: string): Record<string, string> {
   const state: Record<string, string> = {};
   const walk = (current: string) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
+        state[`${relative(directory, path)}/`] = "directory";
         walk(path);
         continue;
       }
@@ -36,7 +39,11 @@ function folderState(directory: string): Record<string, string> {
 }
 
 beforeAll(() => {
-  // A synthetic database at the path the CLI resolves (the isolated test home), plus a copy to restore from.
+  // A synthetic database at the path the CLI resolves (WORK_INTELLIGENCE_DB, which the isolation setup points into its temp
+  // root), plus a copy to restore from.
+  if (databasePath !== isolatedEnvironment.databasePath) {
+    throw new Error(`The CLI resolves ${databasePath}, not the isolated test database.`);
+  }
   mkdirSync(dirname(databasePath), { recursive: true });
   const store = new WorkIntelligenceStore(databasePath);
   store.addProject("合成專案", join(scratch, "synthetic-project"));
@@ -68,7 +75,7 @@ describe("the database CLI on a Node.js below the minimum", () => {
       ["usage", "--json"],
     ].map((argv) => ({ command: argv.slice(0, 2).join(" "), argv })),
   )("refuses $command before touching the database or its backups", async ({ argv }) => {
-    const before = folderState(dirname(databasePath));
+    const before = { database: folderState(dirname(databasePath)), scratch: folderState(scratch) };
     const messages = { log: [] as string[], error: [] as string[] };
     const untouched = vi.fn(() => {
       throw new Error("reached storage");
@@ -93,10 +100,8 @@ describe("the database CLI on a Node.js below the minimum", () => {
     expect(exitCode).toBe(1);
     expect(messages.error.join("\n")).toContain(`需要 Node.js ${MINIMUM_NODE_VERSION} 以上`);
     expect(untouched).not.toHaveBeenCalled();
-    // No backup, checkpoint, -wal or -shm, staging file or export: the folder is byte-for-byte as it was.
-    expect(folderState(dirname(databasePath))).toEqual(before);
-    expect(existsSync(join(scratch, "export.sqlite"))).toBe(false);
-    expect(existsSync(join(scratch, "export.json"))).toBe(false);
+    // No backup, checkpoint, -wal or -shm, staging file or folder, or export: both folders are as they were.
+    expect({ database: folderState(dirname(databasePath)), scratch: folderState(scratch) }).toEqual(before);
   });
 
   it("still prints the help", async () => {
@@ -108,6 +113,31 @@ describe("the database CLI on a Node.js below the minimum", () => {
       runAs(RUNNING_NODE_VERSION);
     }
     expect(messages.join("\n")).toContain("db:redact --apply");
+  });
+
+  it.each([
+    ["track", "--help"],
+    ["usage", "--help"],
+    ["restore", "--help"],
+    ["maintain", "-h"],
+    ["export", "--all", "--help"],
+  ])("still prints the help of %s", async (...argv) => {
+    const before = folderState(dirname(databasePath));
+    const messages = { log: [] as string[], error: [] as string[] };
+    runAs("24.14.0");
+    try {
+      const exitCode = await runDatabaseCli(argv, {
+        invocationDirectory: scratch,
+        log: (message) => messages.log.push(message),
+        error: (message) => messages.error.push(message),
+      });
+      expect(exitCode).toBe(0);
+    } finally {
+      runAs(RUNNING_NODE_VERSION);
+    }
+    expect(messages.error).toEqual([]);
+    expect(messages.log.join("\n")).toMatch(/用法/);
+    expect(folderState(dirname(databasePath))).toEqual(before);
   });
 
   it("runs on the minimum", async () => {

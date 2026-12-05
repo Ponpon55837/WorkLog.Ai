@@ -21,7 +21,12 @@ import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
-import { getUserServiceStatus } from "./user-service.js";
+import {
+  getUserServiceStatus,
+  readUserServiceNode,
+  userServiceNodeProblem,
+  type UserServiceNode,
+} from "./user-service.js";
 
 export { claudePluginEnabled, codexPluginEnabled };
 import {
@@ -778,6 +783,8 @@ export async function collectDoctorFindings(
     repositoryRoot?: string;
     environment?: NodeJS.ProcessEnv;
     userServiceStatus?: UserServiceStatus;
+    /** The Node.js the installed service runs on; null when none is installed. */
+    userServiceNode?: UserServiceNode | null;
     standalone?: boolean;
     packageRoot?: string;
     appVersion?: string;
@@ -871,13 +878,18 @@ export async function collectDoctorFindings(
     );
 
     // A drive-relative database path is reported as its own error below; keep the service probe from throwing on it.
-    const userService =
-      options.userServiceStatus ??
-      getUserServiceStatus({
-        homeDirectory,
-        repositoryRoot,
-        environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
-      });
+    const serviceOptions = {
+      homeDirectory,
+      repositoryRoot,
+      environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
+    };
+    const userService = options.userServiceStatus ?? getUserServiceStatus(serviceOptions);
+    // The service runs on the Node.js it was installed with, which can be below the minimum after an upgrade.
+    const userServiceNode =
+      options.userServiceNode === undefined
+        ? readUserServiceNode(serviceOptions)
+        : (options.userServiceNode ?? undefined);
+    const userServiceNodeIssue = userServiceNodeProblem(userServiceNode, cmd("service:install"));
     const userServiceLabel = {
       running: "正在執行",
       stopped: "已安裝但目前未執行",
@@ -891,14 +903,17 @@ export async function collectDoctorFindings(
       userService.state === "unsupported";
     addFinding(
       findings,
-      userServiceHealthy ? "ok" : "warning",
+      userServiceNodeIssue ? "error" : userServiceHealthy ? "ok" : "warning",
       "登入自動啟動服務",
-      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}。`,
-      userService.state === "not_installed"
-        ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
-        : userServiceHealthy
-          ? undefined
-          : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
+      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}` +
+        `${userServiceNode ? `；Node.js：${userServiceNode.executable}（${userServiceNode.version ?? "無法執行"}）` : ""}。`,
+      userServiceNodeIssue
+        ? userServiceNodeIssue
+        : userService.state === "not_installed"
+          ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
+          : userServiceHealthy
+            ? undefined
+            : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
     );
   }
 

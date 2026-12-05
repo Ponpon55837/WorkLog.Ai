@@ -36,7 +36,14 @@ import {
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
-import { CLI_DASH_HELP, checkCliArgs, isHelpFlag, type CliOptionSpec, type ParsedCliArgs } from "./cli-args.js";
+import {
+  CLI_DASH_HELP,
+  asksForHelp,
+  checkCliArgs,
+  isHelpFlag,
+  type CliOptionSpec,
+  type ParsedCliArgs,
+} from "./cli-args.js";
 import { databasePath, repositoryRoot, storeOptions } from "./config.js";
 import {
   diagnoseDatabaseInUse,
@@ -432,11 +439,15 @@ export async function runDatabaseCli(
   }
   // Every command below reads or writes the database or its backups, some with their own `node:sqlite` connection
   // (redact, restore, maintain, repair-instants), so the Node.js minimum is checked once here, before any of them runs.
-  try {
-    assertNodeSqliteSupported();
-  } catch (error) {
-    printError(`錯誤：${error instanceof Error ? error.message : String(error)}`);
-    return 1;
+  // A subcommand's help (`track --help`, `db:restore -h`) is only text: each parser returns it for the same rule before
+  // anything opens, so it skips the check.
+  if (!asksForHelp(args)) {
+    try {
+      assertNodeSqliteSupported();
+    } catch (error) {
+      printError(`錯誤：${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
   }
   if (command === "track") {
     return runTrackCommand(args, {

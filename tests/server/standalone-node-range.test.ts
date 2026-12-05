@@ -29,7 +29,7 @@ describe("Node.js minimum", () => {
   it.each(["^24.7.0", ">=24.7.0 <27", ">=24", "24.x", ">=22.16.0 <23 || >=24.0.0"])(
     "refuses to read %s instead of letting every Node.js through",
     (range) => {
-      expect(() => satisfiesNodeRange(range, "22.0.0")).toThrow(/engines\.node/);
+      expect(() => satisfiesNodeRange(range, "22.0.0")).toThrow(/Version range/);
     },
   );
 

@@ -55,8 +55,10 @@ describe("test isolation guard (runtime)", () => {
     }
   });
 
-  it("drops database and checkout overrides from the developer shell and pins the port to a sentinel", () => {
-    expect(process.env.WORK_INTELLIGENCE_DB).toBeUndefined();
+  it("puts the database in the temp root, drops checkout overrides from the developer shell and pins the port", () => {
+    // Unset, a checkout resolves the database to its own data/ folder.
+    expect(process.env.WORK_INTELLIGENCE_DB).toBe(isolatedEnvironment.databasePath);
+    expect(isInside(isolatedEnvironment.root, isolatedEnvironment.databasePath)).toBe(true);
     expect(process.env.WORK_INTELLIGENCE_HOME).toBeUndefined();
     expect(process.env.WORK_INTELLIGENCE_BACKUP_DIR).toBeUndefined();
     expect(process.env.WORK_INTELLIGENCE_PORT).toBe(SENTINEL_PORT);

@@ -222,6 +222,34 @@ describe("pnpm doctor read-only checks", () => {
     });
   });
 
+  it.each([
+    [{ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false }, "是 24.14.0"],
+    [{ executable: "/opt/removed/bin/node", version: null, supported: false }, "無法執行"],
+  ])("reports a login service pinned to a Node.js it cannot run on (%o)", async (userServiceNode, found) => {
+    const directory = temporaryDirectory();
+    const status = isolatedUserServiceStatus(directory);
+    status.state = "stopped";
+    status.enabled = true;
+
+    const findings = await collectDoctorFindings({
+      homeDirectory: join(directory, "home"),
+      repositoryRoot: join(directory, "repository"),
+      environment: {
+        HOME: join(directory, "home"),
+        WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite"),
+        WORK_INTELLIGENCE_PORT: "65533",
+      },
+      userServiceStatus: status,
+      userServiceNode,
+    });
+
+    expect(findings.find((finding) => finding.title === "登入自動啟動服務")).toMatchObject({
+      severity: "error",
+      detail: expect.stringContaining(`Node.js：${userServiceNode.executable}`),
+      recommendation: expect.stringMatching(new RegExp(`${found}.*pnpm service:install`)),
+    });
+  });
+
   it("does not recommend reconnecting a healthy registered MCP runtime", async () => {
     const directory = temporaryDirectory();
     const repositoryRoot = createMcpRuntimeFixture(join(directory, "repository"));

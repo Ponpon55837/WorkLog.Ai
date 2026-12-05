@@ -1,12 +1,13 @@
 /** Node.js built-ins only: the version check runs before the bundled CLI loads, which needs node:sqlite. */
 
 /**
- * Reads `engines.node`, which the project keeps as one `>=MAJOR.MINOR.PATCH` bound. Any other form throws instead of
- * letting every Node.js through, so a reworded range fails the tests rather than disabling the check.
+ * Reads a range the project keeps as one `>=MAJOR.MINOR.PATCH` bound (`engines.node`; bootstrap also passes
+ * `engines.pnpm`). Any other form throws instead of letting every version through, so a reworded range fails the tests
+ * rather than disabling the check.
  */
 export function minimumNodeVersion(range) {
   const bound = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(String(range).trim());
-  if (!bound) throw new Error(`engines.node "${range}" is not one ">=MAJOR.MINOR.PATCH" bound.`);
+  if (!bound) throw new Error(`Version range "${range}" is not one ">=MAJOR.MINOR.PATCH" bound.`);
   return bound.slice(1, 4).join(".");
 }
 

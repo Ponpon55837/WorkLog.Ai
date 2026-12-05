@@ -1,9 +1,11 @@
-/** Vitest setup shared by every suite: repoints HOME, config dirs and ports into a temp root so no test touches real user data or port 3210.
- * Strict snapshot comparison runs only in CI or with WORK_INTELLIGENCE_ISOLATION_STRICT=1; locally a real Agent session may rewrite those paths. */
+/** Vitest setup shared by every suite: repoints HOME, config dirs, the database and ports into a temp root so no test touches real user data, the checkout's
+ * data/ folder or port 3210. Strict snapshot comparison runs only in CI or with WORK_INTELLIGENCE_ISOLATION_STRICT=1; locally a real Agent session may
+ * rewrite those paths (an MCP server on this checkout writes data/). */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll } from "vitest";
 
 export const FORBIDDEN_PORT = 3210;
@@ -14,16 +16,20 @@ export interface IsolatedEnvironment {
   readonly realHome: string;
   readonly root: string;
   readonly home: string;
+  /** WORK_INTELLIGENCE_DB for every test: without it a checkout resolves the database to its own data/ folder. */
+  readonly databasePath: string;
 }
 
 // From the passwd entry, which HOME/USERPROFILE do not influence.
 const REAL_HOME = os.userInfo().homedir;
 const REAL_APPDATA = process.env.APPDATA;
+const CHECKOUT_DATA = fileURLToPath(new URL("../../data", import.meta.url));
 
 const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
 const home = join(root, "home");
+const databasePath = join(root, "data", "work-intelligence.sqlite");
 
-export const isolatedEnvironment: IsolatedEnvironment = { realHome: REAL_HOME, root, home };
+export const isolatedEnvironment: IsolatedEnvironment = { realHome: REAL_HOME, root, home, databasePath };
 
 function sensitivePaths(): string[] {
   const paths = [
@@ -33,6 +39,7 @@ function sensitivePaths(): string[] {
     join(REAL_HOME, ".claude.json"),
     join(REAL_HOME, "Library", "Application Support", "Claude"),
     join(REAL_HOME, ".config", "Claude"),
+    CHECKOUT_DATA,
   ];
   if (REAL_APPDATA) {
     paths.push(join(REAL_APPDATA, "Claude"));
@@ -80,6 +87,7 @@ function isolatedValues(): Record<string, string> {
     CODEX_HOME: join(home, ".codex"),
     CLAUDE_CONFIG_DIR: join(home, ".claude"),
     WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
+    WORK_INTELLIGENCE_DB: databasePath,
     WORK_INTELLIGENCE_PORT: SENTINEL_PORT,
   };
 }
@@ -144,7 +152,8 @@ function applyIsolation(): void {
     mkdirSync(directory, { recursive: true });
   }
   Object.assign(process.env, isolatedValues());
-  for (const name of ["WORK_INTELLIGENCE_DB", "WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_BACKUP_DIR"]) {
+  // The backup folder then follows the database into the temp root; WORK_INTELLIGENCE_HOME would link another checkout.
+  for (const name of ["WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_BACKUP_DIR"]) {
     delete process.env[name];
   }
   guardForbiddenPort();
