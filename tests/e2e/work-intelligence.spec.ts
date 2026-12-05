@@ -64,6 +64,23 @@ async function getOutstandingItemTotal(
 }
 
 /** Matches the count as a whole number, so a total of 5 is not satisfied by 15 or 50. */
+/** The version total and the newest version in full: the list gives summaries, the newest is read by its ID. */
+async function newestPageVersion(
+  request: APIRequestContext,
+  pageId: string,
+): Promise<{ versionCount: number; version: { version: number; sections: Array<{ content: string }> } }> {
+  const listed = (await (await request.get(`/api/knowledge-pages/${pageId}/versions?limit=1`)).json()) as {
+    versions: Array<{ id: string }>;
+  };
+  const counted = (await (await request.get(`/api/knowledge-pages/${pageId}/version-count`)).json()) as {
+    versionCount: number;
+  };
+  const read = (await (
+    await request.get(`/api/knowledge-pages/${pageId}/versions/${listed.versions[0]!.id}`)
+  ).json()) as { version: { version: number; sections: Array<{ content: string }> } };
+  return { versionCount: counted.versionCount, version: read.version };
+}
+
 function wholeNumber(value: number): RegExp {
   return new RegExp(`(?<!\\d)${value}(?!\\d)`);
 }
@@ -1145,10 +1162,9 @@ test.describe("Work Intelligence browser regression", () => {
     await editorB.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editorB).toBeHidden();
 
-    const versions = await request.get(`/api/knowledge-pages/${saved.page.id}/versions`);
-    expect(await versions.json()).toMatchObject({
+    expect(await newestPageVersion(request, saved.page.id)).toMatchObject({
       versionCount: 3,
-      page: {
+      version: {
         version: 3,
         sections: [{ content: "Edited in the first tab." }, { content: "Edited in the second tab." }],
       },
@@ -1265,10 +1281,9 @@ test.describe("Work Intelligence browser regression", () => {
 
     await secondEditor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(secondEditor).toBeHidden();
-    const versions = await request.get(`/api/knowledge-pages/${pageId}/versions`);
-    expect(await versions.json()).toMatchObject({
+    expect(await newestPageVersion(request, pageId)).toMatchObject({
       versionCount: 4,
-      page: {
+      version: {
         version: 4,
         sections: [
           { content: "Quay text v3 from elsewhere." },
@@ -1316,9 +1331,161 @@ test.describe("Work Intelligence browser regression", () => {
     const listed = await request.get("/api/knowledge-pages", { params: { projectRoot } });
     const pages = ((await listed.json()) as { items: Array<{ id: string; slug: string }> }).items;
     const created = pages.find((item) => item.slug === slug);
+    const counted = await request.get(`/api/knowledge-pages/${created?.id}/version-count`);
+    const { versionCount } = (await counted.json()) as { versionCount: number };
     expect(
-      (await request.delete(`/api/knowledge-pages/${created?.id}`, { data: { confirm: true } })).ok(),
+      (
+        await request.delete(`/api/knowledge-pages/${created?.id}`, {
+          data: { confirm: true, expectedVersionCount: versionCount },
+        })
+      ).ok(),
     ).toBeTruthy();
+  });
+
+  test("keeps an older Knowledge page version on screen while the page gains versions and the list refetches", async ({
+    page,
+    request,
+  }) => {
+    const slug = `e2e-many-versions-${process.pid}`;
+    const saved = withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: "E2E many versions", question: "Which body?" });
+      return saveKnowledgePageAfterReading(store, {
+        projectRoot,
+        slug,
+        idempotencyKey: `e2e-many-versions-page-${process.pid}`,
+        sections: [{ heading: "Body", content: "Body of version 1.", sourceSessionIds: [sessionId] }],
+      });
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the many-versions page to save.");
+    const pageId = saved.page.id;
+    const update = async (version: number) => {
+      const response = await request.patch(`/api/knowledge-pages/${pageId}`, {
+        data: {
+          baseVersion: version - 1,
+          sections: [{ heading: "Body", content: `Body of version ${version}.`, sourceSessionIds: [sessionId] }],
+        },
+      });
+      expect(response.ok()).toBeTruthy();
+    };
+    for (let version = 2; version <= 55; version += 1) await update(version);
+
+    // #532: opening the page reads version summaries, never the text of versions nobody selected.
+    const listBodies: string[] = [];
+    page.on("response", async (response) => {
+      if (new URL(response.url()).pathname === `/api/knowledge-pages/${pageId}/versions`)
+        listBodies.push(await response.text());
+    });
+    await page.goto("/knowledge/pages");
+    const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E many versions" });
+    await row.getByRole("button", { name: tt("knowledge.view") }).click();
+    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await expect(panel).toContainText("Body of version 55.");
+    await expect.poll(() => listBodies.length).toBeGreaterThan(0);
+    for (const body of listBodies) expect(body).not.toContain("Body of version");
+
+    // #655: the first page lists the newest 50; the oldest come from the cursor.
+    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await expect(panel).toContainText("Body of version 1.");
+    await expect(panel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
+
+    // Another client saves version 56, and the page list refetches slowly: the panel stays open on version 1 throughout.
+    let releaseList: () => void = () => undefined;
+    const listReleased = new Promise<void>((resolve) => {
+      releaseList = resolve;
+    });
+    let listHeld = false;
+    await page.route(
+      (url) => url.pathname === "/api/knowledge-pages",
+      async (route) => {
+        listHeld = true;
+        const response = await route.fetch();
+        await listReleased;
+        await route.fulfill({ response });
+      },
+    );
+    await update(56);
+    await page.waitForTimeout(5_200);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(() => listHeld).toBe(true);
+    for (let check = 0; check < 5; check += 1) {
+      await expect(panel).toBeVisible();
+      await expect(panel).toContainText("Body of version 1.");
+      await page.waitForTimeout(100);
+    }
+    releaseList();
+    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 56 }) })).toBeVisible();
+    await expect(panel).toContainText("Body of version 1.");
+    await expect(panel).not.toContainText("Body of version 56.");
+    await page.unroute((url) => url.pathname === "/api/knowledge-pages");
+
+    await panel.getByRole("button", { name: tt("knowledge.backToCurrentVersion") }).click();
+    await expect(panel).toContainText("Body of version 56.");
+  });
+
+  test("compares any shown version with the one before it, also at the list's edge and after the list refetches", async ({
+    page,
+    request,
+  }) => {
+    const slug = `e2e-compare-edge-${process.pid}`;
+    const saved = withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: "E2E compare edge", question: "Which body?" });
+      return saveKnowledgePageAfterReading(store, {
+        projectRoot,
+        slug,
+        idempotencyKey: `e2e-compare-edge-page-${process.pid}`,
+        sections: [{ heading: "Body", content: "Body of version 1.", sourceSessionIds: [sessionId] }],
+      });
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the compare-edge page to save.");
+    const pageId = saved.page.id;
+    const update = async (version: number) => {
+      const response = await request.patch(`/api/knowledge-pages/${pageId}`, {
+        data: {
+          baseVersion: version - 1,
+          sections: [{ heading: "Body", content: `Body of version ${version}.`, sourceSessionIds: [sessionId] }],
+        },
+      });
+      expect(response.ok()).toBeTruthy();
+    };
+    for (let version = 2; version <= 51; version += 1) await update(version);
+
+    await page.goto("/knowledge/pages");
+    const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E compare edge" });
+    await row.getByRole("button", { name: tt("knowledge.view") }).click();
+    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await expect(panel).toContainText("Body of version 51.");
+    const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
+
+    // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await expect(panel).toContainText("Body of version 2.");
+    await compare.click();
+    await expect(panel.getByRole("button", { name: tt("knowledge.closeComparison") })).toBeVisible();
+    await expect(panel).toContainText("Body of version 1.");
+    await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
+
+    // A version from "load older", then another client saves: the first page refetches and drops the older pages.
+    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await expect(panel).toContainText("Body of version 1.");
+    await expect(compare).toHaveCount(0);
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await expect(panel).toContainText("Body of version 2.");
+    await update(52);
+    await page.waitForTimeout(5_200);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 52 }) })).toBeVisible();
+    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) })).toHaveCount(0);
+    await expect(panel).toContainText("Body of version 2.");
+    await compare.click();
+    await expect(panel).toContainText("Body of version 1.");
   });
 
   test("deletes a custom Knowledge page after confirming its versions and never offers it for a default page", async ({
@@ -1492,6 +1659,72 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
     await feedback.getByRole("button", { name: confirmingTitle }).click();
     await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(confirmingTitle);
+  });
+
+  test("lists a withdrawn confirmation in the history as withdrawn and counts only the standing one @cross-browser", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = `E2E withdrawn confirmation Knowledge ${process.pid}`;
+    withAgentStore((store) => {
+      const recorded = store.recordKnowledge({
+        projectRoot,
+        idempotencyKey: `e2e-withdrawn-knowledge-${process.pid}`,
+        kind: "pattern",
+        title,
+        body: "A withdrawn confirmation stays in the history but counts for nothing.",
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the withdrawn fixture Knowledge.");
+      const knowledgeId = recorded.knowledge.id;
+      store.updateKnowledge({ projectRoot, knowledgeId, confirm: true });
+      const confirmedAt = store.getKnowledgeHistory({ projectRoot, knowledgeId });
+      if (confirmedAt.outcome !== "knowledge_history" || !confirmedAt.knowledge.lastConfirmedAt) {
+        throw new Error("Expected the manual confirmation.");
+      }
+      const service = (store as unknown as { knowledgeService: { withdrawConfirmation: Function } }).knowledgeService;
+      const withdrawn = service.withdrawConfirmation(
+        recorded.knowledge.projectId,
+        knowledgeId,
+        confirmedAt.knowledge.lastConfirmedAt,
+      );
+      if (!withdrawn?.withdrawn) throw new Error("Expected the confirmation to be withdrawn.");
+      const finalized = store.finalizeSession({
+        projectRoot,
+        idempotencyKey: `e2e-withdrawn-session-${process.pid}`,
+        title: `E2E withdrawn confirming Session ${process.pid}`,
+        summary: "Applied the withdrawn fixture Knowledge.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "passed" },
+        appliedKnowledgeIds: [knowledgeId],
+      });
+      if (finalized.outcome !== "finalized") throw new Error("Expected the withdrawn fixture Session.");
+    });
+
+    await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
+    const row = page.getByTestId("knowledge-row").filter({ hasText: title });
+    await row
+      .getByRole("button", {
+        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
+      })
+      .click();
+    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
+    const entries = panel.getByTestId("knowledge-feedback").getByRole("listitem");
+    await expect(entries).toHaveCount(2);
+    // The counter is the Knowledge's standing count (1), not the two loaded rows.
+    await expect(
+      panel
+        .locator("summary")
+        .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*1(?!\\d)`) }),
+    ).toHaveCount(1);
+    const withdrawn = entries.filter({ hasText: tt("knowledge.confirmationWithdrawn") });
+    await expect(withdrawn).toHaveCount(1);
+    await expect(withdrawn).toContainText(tt("knowledge.confirmedByHand"));
+    await expect(withdrawn.locator("time")).toHaveCount(2);
+    await expect(entries.filter({ hasText: tt("knowledge.confirmedBySession") })).not.toContainText(
+      tt("knowledge.confirmationWithdrawn"),
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
   test("lists hotspot files on the graph page and opens their Sessions", async ({ page }) => {

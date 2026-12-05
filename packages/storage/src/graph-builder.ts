@@ -477,7 +477,7 @@ export class GraphBuilder {
     const filter: KeysetFilter = { projectId: scopedProject?.id ?? "" };
     let from: GraphPosition | undefined;
     if (options.cursor !== undefined) {
-      const values = readKeysetCursor(GRAPH_WALK, options.cursor, filter, scope);
+      const values = readKeysetCursor(GRAPH_WALK, options.cursor, { filter }, scope);
       if ("outcome" in values) return { outcome: "invalid_cursor", reason: values.reason };
       const [phase, projectOffset, at, seq, stage, subAt, subSeq] = values as [
         number,
@@ -870,7 +870,7 @@ export class GraphBuilder {
 
     const hasNext = cut !== undefined;
     const nextCursor = hasNext
-      ? resumeCursor(GRAPH_WALK, position, from ? toValues(from) : undefined, filter, scope)
+      ? resumeCursor(GRAPH_WALK, position, from ? toValues(from) : undefined, { filter }, scope)
       : undefined;
     const completeness: Completeness =
       cut !== undefined && nextCursor !== undefined ? { state: "partial", reason: cut, nextCursor } : COMPLETE;

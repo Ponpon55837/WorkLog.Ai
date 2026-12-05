@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyRestoreFailure, inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
+import { copyOf17Database, hashOutcomes } from "../helpers/time-hash-fixture.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -92,5 +93,26 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     const database = new DatabaseSync(databasePath, { readOnly: true });
     expect(database.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Current" }]);
     database.close();
+  });
+});
+
+describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
+  it("keeps the hashes 1.7 stored over offset times current: hidden items stay hidden, nothing turns stale", () => {
+    const { directory, databasePath: source } = copyOf17Database();
+    roots.push(directory);
+    const databasePath = join(directory, "restored.sqlite");
+    const backupDirectory = join(directory, "backups");
+    new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } }).close();
+    expect(restoreFromBackup({ source, databasePath, backupDirectory })).toMatchObject({ status: "ok" });
+    const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
+    try {
+      expect(hashOutcomes(store)).toEqual({
+        visibleKinds: [],
+        cleanupStale: [false],
+        reviewStates: ["decision: open", "knowledge: open"],
+      });
+    } finally {
+      store.close();
+    }
   });
 });

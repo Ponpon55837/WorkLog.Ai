@@ -71,14 +71,8 @@ export {
   assertDatabaseSchemaVersion,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
-  initializeWorkIntelligenceDatabase,
-} from "./database-initialization.js";
-export {
-  UPGRADE_WAL_PEAK_FRACTION,
-  upgradeSpaceNeeded,
-  upgradeSpaceShortfall,
-  type UpgradeSpaceNeed,
-} from "./upgrade-space.js";
+} from "./database-connection.js";
+export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
   DatabaseSchemaChangedError,
@@ -141,4 +135,11 @@ export {
   type ReadBudgetViolation,
   type ReadPathName,
 } from "./query/read-budget.js";
-export { withReadProbe, type ReadProbeSqlTotals, type ReadProbeTotals } from "./query/read-probe.js";
+export {
+  ReadProbeUncountedError,
+  vmStepsAvailable,
+  withProcessReadProbe,
+  withReadProbe,
+  type ReadProbeSqlTotals,
+  type ReadProbeTotals,
+} from "./query/read-probe.js";

@@ -244,6 +244,18 @@ export class AttentionService {
     });
   }
 
+  /**
+   * The current revision of each item of one kind in one project, by source id, as `updatePreference` checks it (carried
+   * across migration 57's respelling, `stored-time-hashes.ts`).
+   */
+  public currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+    const items =
+      kind === "knowledge"
+        ? this.dependencies.knowledgeInDoubt(projectId).items.map(knowledgePointer)
+        : this.readKind(kind, projectId).items;
+    return new Map(items.map((item) => [item.sourceId, item.sourceRevision]));
+  }
+
   private sourceItem(input: UpdateAttentionPreference): AttentionItem | undefined {
     if (input.kind === "knowledge") {
       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);

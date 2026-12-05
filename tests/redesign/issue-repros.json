@@ -1,5 +1,12 @@
 [
   {
+    "issue": 532,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/redesign/fixed/issue-532.test.ts",
+    "name": "#532: opening a page's version list does not carry the text of every version"
+  },
+  {
     "issue": 655,
     "phase": 1,
     "kind": "test",

@@ -56,6 +56,7 @@ export const API_ERROR_CODES = [
   "session_delete_failed",
   "knowledge_page_not_found",
   "knowledge_page_default",
+  "knowledge_page_changed",
   "convention_limit_reached",
   "usage_timeout",
   "usage_cancelled",
@@ -830,6 +831,8 @@ export interface KnowledgeFeedbackRecord {
   sessionId?: string;
   sessionTitle?: string;
   occurredAt: string;
+  /** Set when a person withdrew it; it is listed for the record and counts for nothing. */
+  reversedAt?: string;
 }
 
 export interface KnowledgeReview {
@@ -1108,7 +1111,7 @@ export interface KnowledgeHistoryQueryResult {
   knowledge: KnowledgeRecord;
   /** Audit rows, newest first. */
   history: Page<KnowledgeAuditRecord>;
-  /** Live confirmations and contradictions, newest first. */
+  /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
   feedback: Page<KnowledgeFeedbackRecord>;
 }
 
@@ -2898,36 +2901,20 @@ export type UpdateKnowledgePageResult =
   | KnowledgePageVersionConflictResult
   | KnowledgePageSkippedResult;
 
-export type KnowledgePageVersionsResult =
-  | {
-      outcome: "knowledge_page_versions";
-      page: KnowledgePageRecord;
-      /** At most the newest 50, newest first; partial with a cursor while older versions remain, continued by the version summary list. */
-      versions: Page<KnowledgePageVersionRecord>;
-      /** Every stored version of the page. */
-      versionCount: number;
-      sources: Array<{ id: string; title: string }>;
-    }
-  | { outcome: "not_found"; pageId: string; reason: string }
-  | KnowledgePageSkippedResult;
-
-/** One version without its sections: sizes are counted in the database. */
+/** One version without its sections or question; `getKnowledgePageVersion` reads one version in full by its ID. */
 export interface KnowledgePageVersionSummary {
   id: string;
   version: number;
   title: string;
   author: KnowledgePageAuthor;
   createdAt: string;
-  sectionCount: number;
-  contentChars: number;
 }
 
+/** A page of version summaries. It carries no page record: the page and its freshness come from the page list. */
 export type KnowledgePageVersionListResult =
   | {
       outcome: "knowledge_page_version_list";
       pageId: string;
-      /** First page only (a cursor call answers with the list it continues): every stored version of the page. */
-      versionCount?: number;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
     }
@@ -2935,11 +2922,19 @@ export type KnowledgePageVersionListResult =
   | { outcome: "invalid_cursor"; reason: string }
   | KnowledgePageSkippedResult;
 
+/** Every stored version of one page: what the delete confirmation names. A row count; an import may skip numbers. */
+export type KnowledgePageVersionCountResult =
+  | { outcome: "knowledge_page_version_count"; pageId: string; versionCount: number }
+  | { outcome: "not_found"; pageId: string; reason: string }
+  | KnowledgePageSkippedResult;
+
 export type KnowledgePageVersionResult =
   | {
       outcome: "knowledge_page_version";
       version: KnowledgePageVersionRecord;
       isCurrent: boolean;
+      /** The version before this one (the next lower number), absent for the first: what "compare" reads. */
+      previousVersionId?: string;
       sources: Array<{ id: string; title: string }>;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
@@ -3409,7 +3404,9 @@ export type CancelOutstandingCleanupRequestResult =
 
 export const AGENT_REVIEW_REQUEST_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
 export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[number];
-export type AgentReviewItemKind = "decision" | "candidate" | "knowledge";
+/** Every kind of item an Agent review holds; `agent_review_request_items.item_kind` allows exactly these. */
+export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;
+export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
 export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
 export type AgentReviewItemState = "open" | "applied" | "skipped" | "stale" | "reviewed";

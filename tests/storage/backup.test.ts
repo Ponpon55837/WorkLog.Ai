@@ -34,10 +34,11 @@ import {
   type BackupRetentionOptions,
   type BackupWriteOptions,
 } from "../../packages/storage/src/backup.js";
-import { LATEST_SCHEMA_VERSION, PREVIOUS_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { LAST_RELEASED_SCHEMA_VERSION, migrationsAfter } from "../helpers/schema-versions.js";
 
 const fileSystemFailures = vi.hoisted(() => ({
   link: undefined as { code: string; message: string } | undefined,
@@ -163,7 +164,7 @@ describe("database backups", () => {
     stores.splice(stores.indexOf(store), 1);
 
     const oldDatabase = new DatabaseSync(databasePath);
-    undoMigrationsAfter(oldDatabase, PREVIOUS_SCHEMA_VERSION);
+    undoMigrationsAfter(oldDatabase, LAST_RELEASED_SCHEMA_VERSION);
     oldDatabase.close();
 
     fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };
@@ -174,7 +175,9 @@ describe("database backups", () => {
     expect(backups.outcome).toBe("database_backups");
     if (backups.outcome !== "database_backups") throw new Error("Expected the migration backup to be available.");
     expect(backups.backups).toHaveLength(1);
-    expect(backups.backups[0]?.fileName).toContain("pre-migration-v" + LATEST_SCHEMA_VERSION + "-");
+    expect(backups.backups[0]?.fileName).toContain(
+      `pre-migration-v${migrationsAfter(LAST_RELEASED_SCHEMA_VERSION)[0]}-`,
+    );
     expect(readdirSync(directory)).toEqual([backups.backups[0]!.fileName]);
   });
 
@@ -523,7 +526,7 @@ describe("database backups", () => {
   it("classifies migration, deletion, and maintenance snapshots by purpose", () => {
     const { databasePath } = setup({ keep: 10 });
     const db = new DatabaseSync(databasePath);
-    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 });
+    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep();
     backupDatabaseBeforeProjectDeletion(db, databasePath, { keep: 10 });
     backupDatabaseBeforeMaintenance(db, databasePath, { keep: 10 });
     db.close();
@@ -576,7 +579,7 @@ describe("database backups", () => {
     const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
     const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
-      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })),
+      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(),
     );
     db.close();
 

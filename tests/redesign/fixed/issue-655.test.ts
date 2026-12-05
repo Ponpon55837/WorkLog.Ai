@@ -26,20 +26,19 @@ describe("#655", () => {
     f.db.prepare("UPDATE knowledge_pages SET version = 60 WHERE id = ?").run(page.id);
     // Reads the way a client does: the first call, then the cursor while the read says it is partial. The base ignores a
     // cursor because it has none and lists the versions as a bare array, so this keeps the base behaviour (one call,
-    // newest 50). The branch embeds the first page as `versions: { items, completeness }`.
+    // newest 50). The branch answers with the summaries and their completeness at the top level.
     type Completeness = { state?: string; nextCursor?: string };
-    type Listed = { outcome?: string; versions: unknown[] | { items: unknown[]; completeness?: Completeness } };
-    type Summaries = { versions: unknown[]; completeness?: Completeness };
-    const first = f.store.listKnowledgePageVersions(page.id) as unknown as Listed;
+    type Listed = { outcome?: string; versions: unknown[]; completeness?: Completeness };
+    const list = f.store.listKnowledgePageVersions as unknown as (
+      pageId: string,
+      options?: { cursor: string },
+    ) => Listed;
+    const first = list.call(f.store, page.id);
     expect(first.outcome).not.toBe("not_found");
-    const embedded = Array.isArray(first.versions) ? { items: first.versions } : first.versions;
-    const versions = [...embedded.items];
-    let completeness = embedded.completeness;
-    const lister = f.store as unknown as {
-      listVersionSummaries?: (input: { pageId: string; cursor: string }) => Summaries;
-    };
+    const versions = [...first.versions];
+    let completeness = first.completeness;
     for (let guard = 0; completeness?.state === "partial" && completeness.nextCursor && guard < 20; guard += 1) {
-      const next = lister.listVersionSummaries!({ pageId: page.id, cursor: completeness.nextCursor });
+      const next = list.call(f.store, page.id, { cursor: completeness.nextCursor });
       versions.push(...next.versions);
       completeness = next.completeness;
     }

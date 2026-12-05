@@ -16,8 +16,8 @@ import {
   computeInstanceProof,
 } from "@work-intelligence/shared/instance-proof";
 
-import { PREVIOUS_SCHEMA_VERSION } from "../../../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../../../../tests/helpers/schema-migration-fixture.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../../../../tests/helpers/schema-versions.js";
 import {
   freePort,
   portIsFree,
@@ -105,10 +105,11 @@ export async function createSandbox(options: { withDatabase: boolean; withSettin
   return { root, home, dataDirectory, databasePath, port, emptyBin, runtimeRoot };
 }
 
-export function makeSchemaOlder(databasePath: string): void {
+/** Rewinds the database to `version`: by default the schema of the last release, which a user upgrades from. */
+export function makeSchemaOlder(databasePath: string, version = LAST_RELEASED_SCHEMA_VERSION): void {
   const database = new DatabaseSync(databasePath);
   try {
-    undoMigrationsAfter(database, PREVIOUS_SCHEMA_VERSION);
+    undoMigrationsAfter(database, version);
   } finally {
     database.close();
   }

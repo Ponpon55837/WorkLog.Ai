@@ -285,6 +285,7 @@ describe("readInstant", () => {
     }
   });
 
+  // Gate B5 (r7 part): every returned value is its own reading, and text order is the instants' order.
   it("gives every value it returns back unchanged, and text order is time order", () => {
     const values = INSTANT_CORPUS.flatMap((text) => parseInstant(text) ?? []);
     for (const value of values) {
@@ -320,6 +321,7 @@ describe("the stored-instant recognizer (SQL)", () => {
     return row.ok === 1;
   }
 
+  // Gate B5: the SQL recognizer and the core parser agree on the corpus and on random texts (also B18).
   it("B18: is true exactly when readInstant(x) gives x back, on the corpus, random texts and their values", () => {
     const db = new DatabaseSync(":memory:");
     try {

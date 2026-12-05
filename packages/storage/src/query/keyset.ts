@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { COMPLETE, type Completeness } from "@work-intelligence/core";
 import {
+  assertKeyValue,
   decodeCursor,
   encodeCursor,
   hashDatabase,
@@ -45,11 +46,38 @@ export interface KeysetSpec<Row> {
 
 export type KeysetFilter = Readonly<Record<string, CursorFilterValue>>;
 
-export interface KeysetRequest {
+/**
+ * What a cursor belongs to besides its list and database: the filter and the range of the first key column. Both are
+ * hashed into every cursor written for the query and checked on every cursor read for it, so a cursor of another
+ * filter or another range is refused; a reader states its range here once and does not repeat it in the filter.
+ */
+export interface KeysetQuery {
+  readonly filter: KeysetFilter;
+  /** The list's range on its first key column; `planKeyset` writes it into the same bound as the cursor. */
+  readonly range?: KeyRange;
+}
+
+export interface KeysetRequest extends KeysetQuery {
   readonly cursor?: string;
   readonly limit?: number;
-  readonly filter: KeysetFilter;
 }
+
+/**
+ * The values `[from, before)` of a list's first key column (either end open), of that column's kind. A reader states it
+ * here instead of writing its own clauses, so the range and the cursor become one bound on each side of the index range.
+ */
+export interface KeyRange {
+  readonly from?: CursorValue;
+  readonly before?: CursorValue;
+}
+
+/**
+ * A key column of one SQL source: a column or expression, or a value every row of the source shares (the timeline's
+ * source rank). A shared value is no index column; `keyBoundsSql` folds it into the bound when it reads the cursor.
+ */
+export type KeyColumnSql =
+  | { readonly sql: string; readonly direction: "asc" | "desc"; readonly kind: CursorValueKind }
+  | { readonly constant: CursorValue; readonly direction: "asc" | "desc"; readonly kind: CursorValueKind };
 
 export interface KeysetPlan {
   /** The key the request's cursor named; undefined for a first page. The next cursor must lie strictly after it. */
@@ -89,39 +117,148 @@ function orderBy<Row>(spec: KeysetSpec<Row>): string {
   return `ORDER BY ${spec.columns.map((column) => `${column.sql} ${column.direction.toUpperCase()}`).join(", ")}`;
 }
 
-function operator(direction: "asc" | "desc"): "<" | ">" {
-  return direction === "desc" ? "<" : ">";
+/**
+ * Orders two values of one key column as the list does: negative when `left` comes first. `<` is SQLite's order only for
+ * values of the column's kind; `keyBoundsSql` checks every bound it compares (`assertKeyValue`).
+ */
+function compareValue(left: CursorValue, right: CursorValue, direction: "asc" | "desc"): number {
+  if (left === right) return 0;
+  const order = left < right ? -1 : 1;
+  return direction === "desc" ? -order : order;
 }
 
-function afterSql<Row>(
-  spec: KeysetSpec<Row>,
-  values: readonly CursorValue[],
+/**
+ * A place between the rows of a list, on its key columns: just before the rows whose key starts with `values`
+ * (`past` false) or just after all of them (`past` true). The values cover a prefix of the source's index columns.
+ */
+type Cut = { readonly values: readonly CursorValue[]; readonly past: boolean };
+
+/** Orders two cuts as places in the list: negative when `left` comes first. */
+function compareCuts(directions: readonly ("asc" | "desc")[], left: Cut, right: Cut): number {
+  const shared = Math.min(left.values.length, right.values.length);
+  for (let index = 0; index < shared; index += 1) {
+    const order = compareValue(left.values[index]!, right.values[index]!, directions[index]!);
+    if (order !== 0) return order;
+  }
+  if (left.values.length === right.values.length) return Number(left.past) - Number(right.past);
+  // The shorter prefix holds every key that extends the longer one: its cut is before or after all of them.
+  if (left.values.length < right.values.length) return left.past ? 1 : -1;
+  return right.past ? -1 : 1;
+}
+
+/** The cut just after the cursor's key, on the source's index columns: each shared value is compared here, not in SQL. */
+function cursorCut(columns: readonly KeyColumnSql[], after: readonly CursorValue[]): Cut {
+  const values: CursorValue[] = [];
+  for (const [index, column] of columns.entries()) {
+    const value = after[index]!;
+    if ("sql" in column) {
+      values.push(value);
+      continue;
+    }
+    const order = compareValue(column.constant, value, column.direction);
+    // Every row of the source has this value: they all sort before the cursor's key or all after it.
+    if (order !== 0) return { values, past: order < 0 };
+  }
+  return { values, past: true };
+}
+
+/**
+ * The SQL of the rows after `cut` (`side` "after") or before it (`side` "before"): one row value when the columns share
+ * a direction, so SQLite bounds the index range with it; otherwise the expanded OR form. One column is written as a
+ * scalar (`c < ?`): SQLite reads a one-value row `(c) < (?)` as the same scalar comparison, with the same plan
+ * (`key-range-bounds.test.ts` holds it for the walk lists, whose cursor was written that way before).
+ */
+function cutSql(
+  columns: readonly { sql: string; direction: "asc" | "desc"; kind: CursorValueKind }[],
+  cut: Cut,
+  side: "after" | "before",
 ): { sql: string; parameters: CursorValue[] } {
-  const columns = spec.columns;
-  const first = columns[0].direction;
-  if (columns.every((column) => column.direction === first)) {
-    const names = columns.map((column) => column.sql).join(", ");
-    const marks = columns.map(() => "?").join(", ");
-    return { sql: `AND (${names}) ${operator(first)} (${marks})`, parameters: [...values] };
+  const used = columns.slice(0, cut.values.length);
+  const operator = (direction: "asc" | "desc", last: boolean) => {
+    const later = (direction === "desc") === (side === "after") ? "<" : ">";
+    // The last column takes its group in when the cut is on that group's near side.
+    const inclusive = last && cut.past === (side === "before");
+    return inclusive ? `${later}=` : later;
+  };
+  const first = used[0]!.direction;
+  if (used.every((column) => column.direction === first)) {
+    const names = used.map((column) => column.sql).join(", ");
+    const marks = used.map(() => "?").join(", ");
+    const op = operator(first, true);
+    return used.length === 1
+      ? { sql: `AND ${names} ${op} ?`, parameters: [...cut.values] }
+      : { sql: `AND (${names}) ${op} (${marks})`, parameters: [...cut.values] };
   }
   const terms: string[] = [];
   const parameters: CursorValue[] = [];
-  columns.forEach((column, index) => {
-    const parts = columns.slice(0, index).map((earlier) => `${earlier.sql} = ?`);
-    parts.push(`${column.sql} ${operator(column.direction)} ?`);
+  used.forEach((column, index) => {
+    const parts = used.slice(0, index).map((earlier) => `${earlier.sql} = ?`);
+    parts.push(`${column.sql} ${operator(column.direction, index === used.length - 1)} ?`);
     terms.push(`(${parts.join(" AND ")})`);
-    parameters.push(...values.slice(0, index + 1));
+    parameters.push(...cut.values.slice(0, index + 1));
   });
   return { sql: `AND (${terms.join(" OR ")})`, parameters };
 }
 
-function encodeFor<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, scope: KeysetScope): string {
+/**
+ * The key bounds of one page as SQL: the range on the first column and the rows after the cursor, written as one bound
+ * on each side of the index range. The cursor and the range end on the list's near side are both "rows after a place";
+ * their intersection is the rows after the later place, so only that one is written (the other is implied). Two
+ * conditions on one side would let SQLite bound the index by one of them and test the other on every row it passes.
+ */
+export function keyBoundsSql(
+  columns: readonly [KeyColumnSql, ...KeyColumnSql[]],
+  range: KeyRange | undefined,
+  after: readonly CursorValue[] | undefined,
+): { sql: string; parameters: CursorValue[] } {
+  const leading = columns[0];
+  if (!("sql" in leading)) throw new Error("A keyset's first column must be a column.");
+  // Every value compared below is of its column's kind, where the order in Node.js is SQLite's.
+  for (const end of [range?.from, range?.before]) if (end !== undefined) assertKeyValue(end, leading.kind);
+  if (after !== undefined && after.length !== columns.length)
+    throw new Error("A cursor does not match the key columns.");
+  columns.forEach((column, index) => {
+    if ("constant" in column) assertKeyValue(column.constant, column.kind);
+    if (after !== undefined) assertKeyValue(after[index], column.kind);
+  });
+  const indexColumns = columns.filter(
+    (column): column is { sql: string; direction: "asc" | "desc"; kind: CursorValueKind } => "sql" in column,
+  );
+  const directions = indexColumns.map((column) => column.direction);
+  const descending = leading.direction === "desc";
+  const fromCut = range?.from === undefined ? undefined : { values: [range.from], past: false };
+  const beforeCut = range?.before === undefined ? undefined : { values: [range.before], past: false };
+  // In a newest-first list `before` is where the list starts and `from` where it ends; ascending, the other way round.
+  const rangeStart = descending ? beforeCut && { ...beforeCut, past: true } : fromCut;
+  const rangeEnd = descending ? fromCut && { ...fromCut, past: true } : beforeCut;
+  const resume = after === undefined ? undefined : cursorCut(columns, after);
+  const start =
+    resume === undefined || rangeStart === undefined
+      ? (resume ?? rangeStart)
+      : compareCuts(directions, resume, rangeStart) >= 0
+        ? resume
+        : rangeStart;
+  const parts = [
+    ...(rangeEnd ? [cutSql(indexColumns, rangeEnd, "before")] : []),
+    ...(start ? [cutSql(indexColumns, start, "after")] : []),
+  ];
+  // The lower value's condition first, as a reader writes a range.
+  if (!descending) parts.reverse();
+  return { sql: parts.map((part) => part.sql).join(" "), parameters: parts.flatMap((part) => part.parameters) };
+}
+
+/** The hash of the query a cursor belongs to: its filter and its range, so neither can be left out of it. */
+function queryHash<Row>(spec: KeysetSpec<Row>, query: KeysetQuery, scope: KeysetScope): string {
+  return hashFilter(scope.databaseId, spec.name, query.filter, query.range);
+}
+
+function encodeFor<Row>(spec: KeysetSpec<Row>, row: Row, query: KeysetQuery, scope: KeysetScope): string {
   return encodeCursor(
     {
       name: spec.name,
       version: spec.version,
       databaseHash: hashDatabase(scope.databaseId),
-      filterHash: hashFilter(scope.databaseId, spec.name, filter),
+      filterHash: queryHash(spec, query, scope),
       values: spec.columns.map((column) => column.read(row)),
     },
     kindsOf(spec),
@@ -143,28 +280,31 @@ export function planKeyset<Row>(
 ): KeysetPlan | KeysetRefusal {
   const limit = clampLimit(spec, request.limit);
   const base = { orderBySql: orderBy(spec), limit, fetchLimit: limit + 1 };
-  if (request.cursor === undefined) return { whereSql: "", whereParameters: [], ...base };
-  const values = readKeysetCursor(spec, request.cursor, request.filter, scope);
+  if (request.cursor === undefined) {
+    const bounds = keyBoundsSql(spec.columns, request.range, undefined);
+    return { whereSql: bounds.sql, whereParameters: bounds.parameters, ...base };
+  }
+  const values = readKeysetCursor(spec, request.cursor, request, scope);
   if ("outcome" in values) return values;
-  const after = afterSql(spec, values);
-  return { from: values, whereSql: after.sql, whereParameters: after.parameters, ...base };
+  const bounds = keyBoundsSql(spec.columns, request.range, values);
+  return { from: values, whereSql: bounds.sql, whereParameters: bounds.parameters, ...base };
 }
 
 /**
  * The key values a cursor holds, once it is shown to belong to this list (name and version), this database and this
- * filter; otherwise the refusal. For a reader that builds its own statement from the position.
+ * query (filter and range); otherwise the refusal. For a reader that builds its own statement from the position.
  */
 export function readKeysetCursor<Row>(
   spec: KeysetSpec<Row>,
   cursor: string,
-  filter: KeysetFilter,
+  query: KeysetQuery,
   scope: KeysetScope,
 ): readonly CursorValue[] | KeysetRefusal {
   const decoded = decodeCursor(cursor, { name: spec.name, version: spec.version, kinds: kindsOf(spec) });
   if (typeof decoded === "string") return { outcome: "invalid_cursor", reason: decoded };
   if (decoded.databaseHash !== hashDatabase(scope.databaseId))
     return { outcome: "invalid_cursor", reason: "other_database" };
-  if (decoded.filterHash !== hashFilter(scope.databaseId, spec.name, filter)) {
+  if (decoded.filterHash !== queryHash(spec, query, scope)) {
     return { outcome: "invalid_cursor", reason: "other_query" };
   }
   return decoded.values;
@@ -190,7 +330,7 @@ export function finishKeyset<Row>(
     completeness: {
       state: "partial",
       reason: "page_limit",
-      nextCursor: resumeCursor(spec, last, plan.from, request.filter, scope),
+      nextCursor: resumeCursor(spec, last, plan.from, request, scope),
     },
   };
 }
@@ -219,11 +359,8 @@ function compareValues<Row>(
   right: readonly CursorValue[],
 ): number {
   for (const [index, column] of spec.columns.entries()) {
-    const a = left[index]!;
-    const b = right[index]!;
-    if (a === b) continue;
-    const order = a < b ? -1 : 1;
-    return column.direction === "desc" ? -order : order;
+    const order = compareValue(left[index]!, right[index]!, column.direction);
+    if (order !== 0) return order;
   }
   return 0;
 }
@@ -359,15 +496,15 @@ export function resumeCursor<Row>(
   spec: KeysetSpec<Row>,
   row: Row,
   from: readonly CursorValue[] | undefined,
-  filter: KeysetFilter,
+  query: KeysetQuery,
   scope: KeysetScope,
 ): string {
   if (from !== undefined && (spec.compare ?? ((a, b) => compareValues(spec, a, b)))(keyOf(spec, row), from) <= 0)
     throw new Error(`A page of ${spec.name} did not move past the position it was asked to resume from.`);
-  return encodeFor(spec, row, filter, scope);
+  return encodeFor(spec, row, query, scope);
 }
 
 /** @internal test-only: the cursor of the position just after `row`, unchecked */
-export function cursorForRow<Row>(spec: KeysetSpec<Row>, row: Row, filter: KeysetFilter, scope: KeysetScope): string {
-  return encodeFor(spec, row, filter, scope);
+export function cursorForRow<Row>(spec: KeysetSpec<Row>, row: Row, query: KeysetQuery, scope: KeysetScope): string {
+  return encodeFor(spec, row, query, scope);
 }

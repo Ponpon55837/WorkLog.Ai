@@ -131,7 +131,48 @@ describe("withdrawing a Knowledge confirmation", () => {
     expect(after.lastConfirmedAt).toBeUndefined();
     expect(after.evidence?.confirmed ?? 0).toBe(0);
     const history = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId });
-    expect(history.outcome === "knowledge_history" && history.feedback.items).toEqual([]);
+    expect(history.outcome === "knowledge_history" && history.feedback.items).toEqual([
+      expect.objectContaining({ kind: "manual_confirm", occurredAt: confirmedAt, reversedAt: expect.any(String) }),
+    ]);
+  });
+
+  it("lists a withdrawn confirmation in the history with reversedAt while the counts stay valid-only", () => {
+    const m = machine("listed");
+    const knowledgeId = record(m);
+    const first = confirm(m, knowledgeId);
+    const second = confirm(m, knowledgeId);
+    const third = confirm(m, knowledgeId);
+    expect(withdraw(m, knowledgeId, third)).toBe(true);
+
+    const history = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId });
+    if (history.outcome !== "knowledge_history") throw new Error(`Expected history, got ${history.outcome}.`);
+    expect(history.feedback.items.map((item) => [item.occurredAt, item.reversedAt !== undefined])).toEqual([
+      [third, true],
+      [second, false],
+      [first, false],
+    ]);
+    expect(history.knowledge.evidence?.confirmed).toBe(2);
+  });
+
+  it("pages three feedback rows at limit 2 as 2 + 1, each once, the withdrawn one included", () => {
+    const m = machine("paged");
+    const knowledgeId = record(m);
+    const first = confirm(m, knowledgeId);
+    confirm(m, knowledgeId);
+    const third = confirm(m, knowledgeId);
+    withdraw(m, knowledgeId, third);
+
+    const opening = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId, limit: 2 });
+    if (opening.outcome !== "knowledge_history") throw new Error(`Expected history, got ${opening.outcome}.`);
+    const cursor = (opening.feedback.completeness as { nextCursor?: string }).nextCursor;
+    expect(opening.feedback.items).toHaveLength(2);
+    expect(cursor).toBeDefined();
+    const next = m.store.getKnowledgeHistory({ projectRoot: m.root, knowledgeId, limit: 2, cursor });
+    if (next.outcome !== "knowledge_history_page") throw new Error(`Expected a page, got ${next.outcome}.`);
+    const ids = [...opening.feedback.items, ...next.items].map((item) => item.id);
+    expect(next.items).toHaveLength(1);
+    expect(new Set(ids).size).toBe(3);
+    expect(next.items[0]?.occurredAt).toBe(first);
   });
 
   it("keeps the reversed row next to a later confirmation, which stands", () => {

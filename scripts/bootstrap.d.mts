@@ -1,5 +1,7 @@
 export interface BootstrapDependencies {
   nodeVersion: string;
+  /** `engines.node` from package.json. */
+  requiredNode: string | undefined;
   pnpmVersion: () => string | undefined;
   requiredPnpm: string | undefined;
   interactive: boolean;
@@ -16,8 +18,6 @@ export interface BootstrapOptions {
   service: boolean;
   help: boolean;
 }
-export declare const MINIMUM_NODE: string;
-export declare function isSupportedNode(version: string): boolean;
 export declare function parseBootstrapArguments(argv: string[]): BootstrapOptions;
 export declare function defaultBootstrapDependencies(): BootstrapDependencies;
 export declare function runBootstrap(argv: string[], dependencies?: BootstrapDependencies): Promise<number>;

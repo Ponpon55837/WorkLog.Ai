@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectDatabaseReadOnly } from "../../apps/server/src/doctor.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
-import { DatabaseInitializationError } from "../../packages/storage/src/database-initialization.js";
+import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
 import { DatabaseMaintenanceError, maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";

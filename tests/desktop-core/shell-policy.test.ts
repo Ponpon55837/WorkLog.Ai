@@ -208,6 +208,7 @@ describe("repair state", () => {
     [true, undefined, "ok"],
     [false, "DB_MISSING", "missing"],
     [false, "DB_OFFLINE", "offline"],
+    [false, "DB_BUSY", "busy"],
     [false, "DB_PERMISSION", "denied"],
     [false, "SCHEMA_TOO_NEW", "unsupported-schema"],
     [false, "CHILD_EXITED", "unknown"],
@@ -525,6 +526,8 @@ describe("RestartPolicy", () => {
       expect(p.decide(code)).toEqual({ retry: false, reason: "deterministic" });
     }
     expect(isDeterministicFailure("CHILD_EXITED")).toBe(false);
+    // Another program held the database's lock past the read's wait: it lets go, so the start is retried (graph M1).
+    expect(isDeterministicFailure("DB_BUSY")).toBe(false);
   });
 
   it("grants three growing retries in a window, then stops", () => {

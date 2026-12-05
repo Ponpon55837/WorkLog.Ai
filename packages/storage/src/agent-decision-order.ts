@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readDatabaseId } from "./query/keyset.js";
 
@@ -16,10 +17,12 @@ import { readDatabaseId } from "./query/keyset.js";
  * `idx_agent_review_items_effective`, one seek.
  *
  * `effectiveDecisionIdSql` is that seek for the item named by three SQL expressions (columns of an outer row, or `?`
- * parameters).
+ * parameters). The seek names its index: `idx_agent_review_items_item` shares the item prefix but not the order, and
+ * after an upgrade of an analyzed file the new partial index has no statistics while that one has, so the planner took
+ * it and sorted every item's decisions, a cost that grew with history.
  */
 export function effectiveDecisionIdSql(projectId: string, itemKind: string, itemId: string): string {
-  return `(SELECT e.id FROM agent_review_request_items e
+  return `(SELECT e.id FROM ${throughIndex("idx_agent_review_items_effective", "e")}
     WHERE e.project_id = ${projectId} AND e.item_kind = ${itemKind} AND e.item_id = ${itemId}
       AND e.outcome = 'applied' AND e.overturned_at IS NULL
     ORDER BY e.decided_at DESC, e.decision_sequence DESC, e.id DESC LIMIT 1)`;

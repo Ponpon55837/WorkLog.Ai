@@ -7,7 +7,6 @@ import {
   type KnowledgeFeedbackRecord,
 } from "@work-intelligence/core";
 import { readDatabaseId, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 
 const HISTORY_PAGE_DEFAULT = 100;
@@ -21,6 +20,7 @@ interface FeedbackRow {
   session_id: string | null;
   session_title: string | null;
   occurred_at: string;
+  reversed_at: string | null;
   walk_seq: number;
 }
 
@@ -41,8 +41,9 @@ const KNOWLEDGE_AUDIT_BY_OCCURRED: KeysetSpec<AuditKeyRow> = {
 };
 
 /**
- * Live confirmations and contradictions of one Knowledge, newest first. The live filter is part of the keyset query, so
- * a page is never short; a withdrawn row keeps its keys and only leaves the list.
+ * Every confirmation and contradiction of one Knowledge, newest first, a withdrawn one included with its `reversedAt`:
+ * the list is the history, while the counts read only the rows that still stand. No row is filtered, so a page reads
+ * `limit + 1` rows however many are withdrawn.
  */
 const KNOWLEDGE_FEEDBACK_BY_OCCURRED: KeysetSpec<FeedbackRow> = {
   ...KEYSET_CURSOR_SHAPES.feedbackHistory,
@@ -98,9 +99,9 @@ export function readFeedbackPage(
     KNOWLEDGE_FEEDBACK_BY_OCCURRED,
     { ...request, filter: { knowledgeId } },
     (plan) => ({
-      sql: `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at, f.walk_seq
+      sql: `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at, f.reversed_at, f.walk_seq
             FROM knowledge_feedback f LEFT JOIN sessions s ON s.id = f.session_id
-            WHERE f.knowledge_id = ? AND ${LIVE_FEEDBACK_SQL("f")} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+            WHERE f.knowledge_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],
     }),
     scope,
@@ -113,6 +114,7 @@ export function readFeedbackPage(
       ...(item.session_id ? { sessionId: item.session_id } : {}),
       ...(item.session_title ? { sessionTitle: item.session_title } : {}),
       occurredAt: item.occurred_at,
+      ...(item.reversed_at ? { reversedAt: item.reversed_at } : {}),
     })),
     completeness: page.completeness,
   };

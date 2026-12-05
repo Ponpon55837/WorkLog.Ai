@@ -4,6 +4,11 @@ name: Scale bench
 # GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
 # the M tier runs on branch pushes and the L tier runs when the head commit message contains [scale-l].
 # After the merge, narrow `push` to `pull_request` with the same paths.
+# The paths are what the bench runs: it drives WorkIntelligenceStore directly (lib/synthetic-scale.mjs) and loads no
+# code from apps/, so a change there cannot move its numbers and is not a trigger. Of the read work that goes through
+# apps/, the MCP recall evaluator is in the read-paths work baseline, which CI's Storage (Node 26) job checks on every
+# push and PR without a paths filter; server and MCP handlers are not measured by either bench (docs/testing.md,
+# "讀取工作量").
 on:
   push:
     branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
@@ -51,14 +56,17 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm build
 
+      # The growth gate compares executions and SQLite VM steps (Node 26.8+); without VM steps it fails, not skips.
       - run: pnpm run test:performance:scale -- --tier=S,M --report=scale-report-m.json
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,14 +137,17 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm build
 
+      # The growth gate compares executions and SQLite VM steps (Node 26.8+); without VM steps it fails, not skips.
       - run: pnpm run test:performance:scale -- --tier=S,L --report=scale-report-l.json
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

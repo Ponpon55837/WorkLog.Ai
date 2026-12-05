@@ -147,6 +147,22 @@ function sessionFingerprint(row: SessionRow): string {
     .digest("hex");
 }
 
+/**
+ * Each snapshot row of an open cleanup request whose source Session is still there, by row id: the fingerprint it stored
+ * and the one its source has now (carried across migration 57's respelling, `stored-time-hashes.ts`).
+ */
+export function openSnapshotFingerprints(db: DatabaseSync): Map<string, { stored: string; current: string }> {
+  const rows = db
+    .prepare(
+      `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, s.*
+       FROM outstanding_cleanup_request_items ci
+       JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')
+       JOIN sessions s ON s.id = ci.source_session_id`,
+    )
+    .all() as Array<SessionRow & { snapshot_id: string; stored: string }>;
+  return new Map(rows.map((row) => [row.snapshot_id, { stored: row.stored, current: sessionFingerprint(row) }]));
+}
+
 function sessionVersion(row: SessionRow): string {
   return row.updated_at ?? row.created_at;
 }

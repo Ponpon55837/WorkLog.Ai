@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionLinkRecord } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
@@ -99,11 +100,12 @@ describe("a Session's links as an embedded page", () => {
     // The 50 links decided and the one read to tell the end.
     expect(totals).toMatchObject({ executions: 1, rows: 51 });
     expect(read.totals.unbounded).toEqual([]);
-    const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("x", 0, "x", 0) as Array<{ detail: string }>).map(
-      (step) => step.detail,
-    );
-    expect(plan.filter((step) => /^SEARCH l USING INDEX idx_session_links_(from|to)_walk/.test(step))).toHaveLength(4);
-    expect(plan.join("; ")).not.toMatch(/TEMP B-TREE/);
+    inBothStatStates(f.db, (state) => {
+      const facts = expectBoundedPlan(f.db, { sql, parameters: ["x", 0, "x", 0] }, undefined, state);
+      const searches = facts.ranges.filter((range) => /^idx_session_links_(from|to)_walk$/.test(range.index));
+      expect(searches, `${state}: ${facts.detail}`).toHaveLength(4);
+      for (const range of searches) expect(range.columns.slice(1)).toEqual(["relation", "walk_seq"]);
+    });
   });
 
   it("continues through the Agent read and refuses a cursor of another Session", () => {
@@ -135,7 +137,7 @@ describe("a Session's links as an embedded page", () => {
     undoMigrationsAfter(f.db, 51);
     expect(names()).toEqual([]);
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(names()).toHaveLength(5);
   });

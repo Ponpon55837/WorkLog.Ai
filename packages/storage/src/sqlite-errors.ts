@@ -23,7 +23,9 @@ export const DATABASE_DISK_FULL_MESSAGE =
 const SQLITE_BUSY = 5;
 const SQLITE_LOCKED = 6;
 const SQLITE_READONLY = 8;
+const SQLITE_IOERR = 10;
 const SQLITE_FULL = 13;
+const SQLITE_CANTOPEN = 14;
 const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClassifier]> = [
   [
     "busy",
@@ -52,6 +54,12 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     },
   ],
 ];
+// Not a reason a write is unavailable: an upgrade that hits it tells the user to look at the disk (B32 round 9, N-1).
+const DISK_IO: ErrorClassifier = {
+  primaryCodes: [SQLITE_IOERR, SQLITE_CANTOPEN],
+  codes: ["EIO"],
+  text: /\b(?:disk I\/O error|unable to open database file)\b/i,
+};
 
 function matches(candidate: SqliteError, classifier: ErrorClassifier): boolean {
   if (typeof candidate.errcode === "number" && classifier.primaryCodes.includes(candidate.errcode & 0xff)) {
@@ -81,6 +89,11 @@ function someInErrorChain(error: unknown, classifier: ErrorClassifier): boolean 
     if (sqliteError.cause !== undefined) pending.push(sqliteError.cause);
   }
   return false;
+}
+
+/** The disk failed a read or write (SQLITE_IOERR, SQLITE_CANTOPEN): a newer Work Intelligence would not get past it. */
+export function isDiskIoError(error: unknown): boolean {
+  return someInErrorChain(error, DISK_IO);
 }
 
 /** SQLite result codes first, messages only as a fallback; busy wins because waiting alone recovers from it. */

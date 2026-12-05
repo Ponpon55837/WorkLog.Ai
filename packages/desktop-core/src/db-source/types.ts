@@ -15,7 +15,7 @@ export type DbSourceKind =
   | "standalone-default"
   | "checkout-default";
 
-export type DbProbeStatus = "missing" | "offline" | "denied" | "unreadable" | "unsupported-schema" | "ok";
+export type DbProbeStatus = "missing" | "offline" | "denied" | "unreadable" | "busy" | "unsupported-schema" | "ok";
 
 export type DbGroupStatus = DbProbeStatus | "conflict";
 

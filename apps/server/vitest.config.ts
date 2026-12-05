@@ -4,6 +4,8 @@ import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environme
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
 const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqlite-timing-setup.ts", import.meta.url));
+// Fails a test in which product code prepares a statement naming an index outside NAMED_READ_INDEXES.
+const namedIndexGuardSetup = fileURLToPath(new URL("../../tests/helpers/named-index-guard.ts", import.meta.url));
 
 export const serverAliases = {
   "@work-intelligence/shared/database-path": fileURLToPath(
@@ -58,7 +60,7 @@ export const serverTestTimeout = process.platform === "win32" ? 60_000 : 20_000;
 export default defineConfig({
   resolve: { alias: serverAliases },
   test: {
-    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, isolatedEnvironmentSetup],
+    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
     include: ["tests/server/**/*.test.ts"],
     testTimeout: serverTestTimeout,
   },

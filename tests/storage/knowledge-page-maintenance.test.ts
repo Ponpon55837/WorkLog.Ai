@@ -84,10 +84,15 @@ describe("Knowledge page maintenance", () => {
     if (listed.outcome !== "knowledge_pages") throw new Error("Expected pages");
     return listed.items.find((page) => page.slug === slug)!;
   };
+  // Every version in full: the list gives the IDs, newest first; each version is read by its ID.
   const versionsOf = (store: WorkIntelligenceStore, pageId: string) => {
-    const listed = store.listKnowledgePageVersions(pageId);
-    if (listed.outcome !== "knowledge_page_versions") throw new Error("Expected versions");
-    return listed.versions.items;
+    const listed = store.listKnowledgePageVersions(pageId, { limit: 100 });
+    if (listed.outcome !== "knowledge_page_version_list") throw new Error("Expected versions");
+    return listed.versions.map((summary) => {
+      const read = store.getKnowledgePageVersion({ pageId, versionId: summary.id });
+      if (read.outcome !== "knowledge_page_version") throw new Error("Expected a version");
+      return read.version;
+    });
   };
   const citedIds = (sections: KnowledgePageSection[]) => [...new Set(sections.flatMap((s) => s.sourceSessionIds))];
 

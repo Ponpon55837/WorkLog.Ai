@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import type { AgentReviewItemKind } from "@work-intelligence/core";
 import type { z } from "zod";
 import {
   agentReviewedKnowledgeQuerySchema,
@@ -58,7 +59,7 @@ function reviewRoute<S extends z.ZodType>(
   };
 }
 
-function overturnRoute(itemKind: "decision" | "candidate" | "knowledge", param: string): Route["handler"] {
+function overturnRoute(itemKind: AgentReviewItemKind, param: string): Route["handler"] {
   return reviewRoute(
     overturnAgentReviewInputSchema,
     async ({ request, params }) => ({ ...(await readJsonObject(request)), itemKind, itemId: params[param] }),

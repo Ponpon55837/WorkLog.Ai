@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionLinkRelation } from "@work-intelligence/core";
+import { throughIndex } from "../database-schema.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { LIVE_LINK_SQL } from "./validity.js";
 
@@ -70,30 +71,39 @@ const SIDES = [
 
 const NO_ANCHORED_LINKS: AnchoredLinks = { peek: () => undefined, take: () => undefined, close: () => undefined };
 
+/**
+ * One link range with its other Session and that Session's project. The project's name and status are scalar
+ * subqueries on its primary key: a single-table key equality, which SQLite plans without statistics. As a LEFT JOIN,
+ * after ANALYZE of a file with few projects the planner scanned the projects table once per link. The other Session is
+ * read through its primary key by name: with statistics claiming one row per table, a LEFT JOIN on it scanned the
+ * Sessions table once per link.
+ */
 function range([index, relation]: LinkRange): string {
   const { side, other } = SIDES[index];
   return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.walk_seq AS other_walk_seq, s.title,
        s.started_at, s.completed_at, s.voided_at,
-       p.id AS project_id, p.name AS project_name, p.status AS project_status
+       s.project_id,
+       (SELECT p.name FROM projects p WHERE p.id = s.project_id) AS project_name,
+       (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
   FROM session_links l
-  LEFT JOIN sessions s ON s.id = l.${other}
-  LEFT JOIN projects p ON p.id = s.project_id
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
  WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
 }
 
 /**
  * One range for a list of anchor Sessions, in (list place, `walk_seq`) order through the range's own index. Only
  * `ORDER BY a.rowid` (the list order) is declared: adding `l.walk_seq` costs a temporary B-tree over every anchor's
- * links, so the order within an anchor comes from the index range (`INDEXED BY` makes a changed plan fail to compile)
- * and `inAnchorOrder` checks it. Parameters: the anchor IDs as a JSON array, after, the row limit.
+ * links, so the order within an anchor comes from the index range (`throughIndex` names it, so a missing index fails
+ * instead of reading another way) and `inAnchorOrder` checks it. Parameters: the anchor IDs as a JSON array, after, the
+ * row limit.
  */
 function anchoredRange([index, relation]: LinkRange): string {
   const { side, other, index: name } = SIDES[index];
   return `SELECT a.key AS anchor, l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id,
        s.walk_seq AS other_walk_seq, s.started_at, s.completed_at, s.voided_at, s.project_id
   FROM json_each(?1) a
-  CROSS JOIN session_links l INDEXED BY ${name}
-  LEFT JOIN sessions s ON s.id = l.${other}
+  CROSS JOIN ${throughIndex(name, "l")}
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
  WHERE l.${side} = a.value AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?2
  ORDER BY a.rowid LIMIT ?3`;
 }

@@ -9,7 +9,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A newer push replaces the older run of its branch or pull request. Not on main: each run there is its own group.
+  # The record check of a push to main runs from the commit before the push, so a run cancelled there would leave that
+  # push's commits checked by no run; and a group keeps one pending run, cancelling the one already pending whatever
+  # cancel-in-progress says, so main cannot share a group at all (red team gates round 6, L2).
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,22 +21,19 @@ permissions:
 
 jobs:
   # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest;
-  # Ubuntu has a third leg for the performance and retrieval-quality gates.
-  # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`.
-  quality-part:
+  # Ubuntu has a third leg for the performance and retrieval-quality gates, so the storage leg is not their wait.
+  # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`. The primary Windows
+  # platform plus macOS and Linux. One job per OS, the steps shared through a YAML anchor, so each OS's
+  # `Quality (<OS>)` below reads its legs' result from `needs` (one value per job, not per matrix entry).
+  quality-part-ubuntu-latest:
     name: Quality (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # Cover the primary Windows platform plus the macOS and Linux environments.
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        part: [storage, rest]
-        # The performance gates run once, on Ubuntu, on their own runner, so the storage leg is not their wait.
-        include:
-          - os: ubuntu-latest
-            part: performance
-    steps:
+        os: [ubuntu-latest]
+        part: [storage, rest, performance]
+    steps: &quality-leg-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -163,52 +164,64 @@ jobs:
         if: matrix.part == 'rest'
         run: pnpm run test:scripts
 
+  quality-part-windows-latest:
+    name: Quality (${{ matrix.os }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        part: [storage, rest]
+    steps: *quality-leg-steps
+
+  quality-part-macos-latest:
+    name: Quality (${{ matrix.os }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        part: [storage, rest]
+    steps: *quality-leg-steps
+
   # Keeps the required status check names stable for branch protection and the release check: each passes only when
-  # every Quality leg of every OS passed.
+  # every Quality leg of its OS passed and Storage (Node 26) passed. That job is the only one that checks VM steps, the
+  # read-work baseline and its recorded raises (docs/testing.md, "讀取工作量"); requiring it here makes those gates
+  # required without changing branch protection, and adds no runner time (this job only waits for it).
+  # `needs` carries each job's latest result, so re-running a failed leg re-runs this job on the new result, and
+  # re-running this job alone reads the legs' results as they stand; no API call, nothing to wait for.
   quality:
     name: Quality (${{ matrix.os }})
     runs-on: ubuntu-latest
-    needs: quality-part
+    needs: [quality-part-ubuntu-latest, quality-part-windows-latest, quality-part-macos-latest, storage-node-next]
     if: always()
     strategy:
       # Each name reports on its own; one failing must not cancel the others.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    # needs.quality-part.result is one value for the whole matrix, so each name reads its own
-    # legs from the jobs API (latest attempt of each job, so re-running a failed leg counts).
-    permissions:
-      actions: read
     steps:
-      - name: Require this OS's Quality legs to pass
+      - name: Require this OS's Quality legs and Storage (Node 26) to pass
         env:
-          GH_TOKEN: ${{ github.token }}
-          OS: ${{ matrix.os }}
+          LEGS: ${{ needs[format('quality-part-{0}', matrix.os)].result }}
+          NODE_NEXT: ${{ needs.storage-node-next.result }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-            --jq ".jobs[] | select(.name | startswith(\"Quality ($OS, \")) | [.name, (.conclusion // .status)] | @tsv" > legs.tsv
-          required="storage rest"
-          if [ "$OS" = ubuntu-latest ]; then required="$required performance"; fi
-          tab="$(printf '\t')"
-          fail=0
-          for part in $required; do
-            grep -q "^Quality ($OS, $part)$tab" legs.tsv || { echo "Quality ($OS, $part): missing"; fail=1; }
-          done
-          while IFS="$tab" read -r name result; do
-            echo "$name: $result"
-            [ "$result" = success ] || fail=1
-          done < legs.tsv
-          exit "$fail"
+          echo "Quality (${{ matrix.os }}, every leg): $LEGS"
+          echo "Storage (Node 26): $NODE_NEXT"
+          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ]
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
-  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()).
+  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the leg that checks
+  # VM steps (docs/testing.md, "讀取工作量").
   storage-node-next:
     name: Storage (Node 26)
     runs-on: ubuntu-latest
     steps:
+      # Full history: the work-baseline check below compares with the merge base of the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -227,7 +240,101 @@ jobs:
       - name: Check bundled SQLite version
         run: node scripts/check-sqlite-version.mjs
 
+      # withReadProbe reports VM steps here (StatementSync.stat, Node 26.8+); without them every probe throws instead
+      # of skipping the VM-step assertions.
       - run: pnpm --filter @work-intelligence/storage test
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+
+      # The read work of every read-paths case against packages/storage/bench/work-baseline.json (docs/testing.md,
+      # "讀取工作量"). VM steps follow the SQLite bundled with Node, so this step runs on the exact Node the baseline was
+      # measured with (its measuredWith); `node-version: 26` above resolves to the newest 26.x and is not pinned. A
+      # baseline moved to another Node without this pin moving too fails loudly on the version check.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.14.0
+
+      - name: Read work against the committed baseline
+        run: pnpm run test:work
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+
+      # work-baseline.json and the ceilings of scale-known-violations.json and read-budget-known-growth.json
+      # (scripts/check-work-baseline.mjs) are ledgers: the head must hold only counts (a quoted number would widen a band
+      # in every reader), and it is judged against every version since the merge base with the target branch (the commits
+      # that descend from it; a version without the file counting as empty, one that is not JSON left out), each value
+      # against the lowest its key had, so within one push a merge base from before the files, a removal and re-add and
+      # drift inside the band are raises. Pushes to main split in several are judged one after the other, so a removal
+      # in one push and a re-add with a high ceiling in the next, or steps inside the band in separate pushes, pass
+      # (docs/testing.md). A commit on main that turns this check red is reverted, not fixed forward: it becomes the
+      # next push's base. A raise needs `raised` entries carrying it, records added
+      # since the base are append-only, a key cannot be listed twice, a case that leaves needs a `retired` entry, and a
+      # pending mark ends by the next minor release. What a file edit cannot change, the tolerances, the gates' measures
+      # and the test:work arguments, only review guards (docs/testing.md). Targets: a PR's base branch, the integration
+      # branch for a stream branch, main for the integration branch; a push to main checks every commit it brought
+      # (github.event.before; the first parent when there is none, as for a new branch).
+      - name: Work baseline and ceiling changes carry a record
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT:$REF_NAME" in
+            pull_request:*) target="$BASE_REF" ;;
+            *:claude/backend-redesign-1.8-*) target=claude/backend-redesign-1.8 ;;
+            *:main) target="" ;;
+            *) target=main ;;
+          esac
+          if [ -z "$target" ]; then
+            # A push of several commits (a rebase merge, a fast-forward) is checked from the commit before the push, not
+            # only its last commit (red team gates round 4, L4); a force push from where the old and new heads meet. A
+            # new branch (before is all zeros) or an old head the clone cannot get falls back to the first parent.
+            base=HEAD^1
+            if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then
+              git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags origin "$BEFORE" 2>/dev/null || true
+              base=$(git merge-base "$BEFORE" HEAD 2>/dev/null || echo HEAD^1)
+            fi
+            node scripts/check-work-baseline.mjs --base "$base"
+          else
+            git fetch --no-tags origin "$target"
+            node scripts/check-work-baseline.mjs --merge-base-with FETCH_HEAD
+          fi
+
+  # The supported minimum, pinned: the other jobs run the newest 24.x, so code needing a later node:sqlite would pass
+  # them while breaking 24.7.0. No SQLite version check here: 24.7.0 bundles 3.50.4, which predates the WAL-reset fix
+  # (doctor warns about it; the tests derive their expectations from the running SQLite).
+  node-minimum:
+    name: Storage, server, MCP (Node 24.7.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.7.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - run: pnpm --filter @work-intelligence/storage test
+
+      - run: pnpm --filter @work-intelligence/server test
+
+      # Skips only the one response-size case that fails on SQLite 3.50.4 (FTS5 bm25 drift below 3.54, #659 node24 red
+      # team M1, tracked in #673); the other cases still run. `-t` is a name filter with a negative lookahead.
+      # Remove the filter once #673 is fixed.
+      - run: >-
+          pnpm --filter @work-intelligence/mcp exec vitest run --root ../.. --config apps/mcp/vitest.config.ts
+          -t '^(?!.*keeps everything but the conventions block)'
 
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from

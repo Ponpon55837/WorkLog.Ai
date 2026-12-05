@@ -177,7 +177,10 @@ describe("domain API factories", () => {
       sections: [{ heading: "H", content: "資料不足", sourceSessionIds: [] }],
     });
     await api.listKnowledgePageVersions("page/1");
-    await api.deleteKnowledgePage("page/1");
+    await api.listKnowledgePageVersions("page/1", { cursor: "next" });
+    await api.getKnowledgePageVersion("page/1", "version/2");
+    await api.countKnowledgePageVersions("page/1");
+    await api.deleteKnowledgePage("page/1", 3);
 
     await api.listMetadataBackfillRequests();
     await api.createMetadataBackfillRequest("project/1");
@@ -194,7 +197,7 @@ describe("domain API factories", () => {
     await api.getSystemStatus();
     await api.pickFolder();
 
-    expect(calls).toHaveLength(61);
+    expect(calls).toHaveLength(64);
     const state = calls.find((call) => call.url.pathname === "/api/reports/synthesis-state");
     expect(state?.url.searchParams.get("timeZone")).toBeTruthy();
     expect(state?.url.searchParams.get("projectId")).toBe("project/1");
@@ -203,7 +206,7 @@ describe("domain API factories", () => {
     ).toMatchObject({ body: { confirm: true } });
     expect(
       calls.find((call) => call.url.pathname === "/api/knowledge-pages/page%2F1" && call.method === "DELETE"),
-    ).toMatchObject({ body: { confirm: true } });
+    ).toMatchObject({ body: { confirm: true, expectedVersionCount: 3 } });
     expect(calls.find((call) => call.url.pathname === "/api/sessions/session%2F1/title")).toMatchObject({
       method: "PATCH",
       body: { title: "Renamed" },
@@ -243,6 +246,21 @@ describe("domain API factories", () => {
       body: { sections: [{ heading: "H" }] },
     });
     expect(calls.find((call) => call.url.pathname === "/api/knowledge-pages/page%2F1/versions")).toBeDefined();
+    expect(
+      calls.find(
+        (call) =>
+          call.url.pathname === "/api/knowledge-pages/page%2F1/versions" &&
+          call.url.searchParams.get("cursor") === "next",
+      ),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.url.pathname === "/api/knowledge-pages/page%2F1/versions/version%2F2"),
+    ).toBeDefined();
+    expect(
+      calls.find(
+        (call) => call.url.pathname === "/api/knowledge-pages/page%2F1/version-count" && call.method === "GET",
+      ),
+    ).toBeDefined();
     expect(
       Object.fromEntries(calls.find((call) => call.url.pathname === "/api/graph/path")?.url.searchParams ?? []),
     ).toEqual({ projectId: "project/1", from: "session:a", to: "file:p:b", includeDerived: "true" });

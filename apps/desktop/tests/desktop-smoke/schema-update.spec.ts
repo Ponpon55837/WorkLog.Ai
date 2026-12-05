@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
-import { PREVIOUS_SCHEMA_VERSION } from "../../../../packages/storage/src/schema-migrations.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../../../../tests/helpers/schema-versions.js";
 import {
   attachLog,
   closeQuietly,
@@ -87,12 +87,12 @@ function digestOf(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-test("a database one schema behind is updated by one press of 先備份再更新資料庫, after a backup", async () => {
+test("a database of the last release's schema is updated by one press of 先備份再更新資料庫, after a backup", async () => {
   test.setTimeout(180_000);
   const box = await createSandbox({ withDatabase: true });
   sandbox = box;
   makeSchemaOlder(box.databasePath);
-  expect(schemaVersion(box.databasePath)).toBe(PREVIOUS_SCHEMA_VERSION);
+  expect(schemaVersion(box.databasePath)).toBe(LAST_RELEASED_SCHEMA_VERSION);
   app = await launchApp(box);
 
   const window = await app.firstWindow({ timeout: 45_000 });
@@ -169,7 +169,7 @@ test("on a sync folder the update is not offered in place: 複製到本機資料
 
 /**
  * The user's path after installing a new version over an old one: the settings already name the database, the App just
- * starts. The test above rewinds one migration of a fresh database; these start from the committed samples of real older
+ * starts. The test above rewinds a fresh database to the last release's schema; these start from the committed samples of real older
  * releases, the newest (1.6.63, the reported upgrade) and the oldest.
  */
 for (const fixture of ["schema-34.sqlite", "schema-31.sqlite"]) {

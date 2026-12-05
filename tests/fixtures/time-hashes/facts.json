@@ -1,0 +1,19 @@
+{
+  "rootPath": "/tmp/wi-time-hash-fixture-IAvKht/orchard",
+  "hiddenKinds": [
+    "decision",
+    "knowledge",
+    "metadata",
+    "outstanding"
+  ],
+  "cleanupRequestId": "6684b0ca-0843-4a4e-a289-f45b16b8f8de",
+  "cleanupStale": [
+    false
+  ],
+  "reviewRequestId": "00dc1c55-f788-4940-aa6e-cbf57857462f",
+  "reviewStates": [
+    "decision: open",
+    "knowledge: open"
+  ],
+  "visibleAfterHiding": 0
+}

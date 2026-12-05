@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { calendarDateIn, dayStartIn } from "../../packages/core/src/index.js";
-import { capture, explain } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
@@ -288,26 +288,27 @@ describe("timeline stream (timeline.stream)", () => {
     }
   });
 
-  it("reads each source of each project through its index in key order, without sorting, after ANALYZE", () => {
+  it("reads each source of each project through its index in key order, without sorting, with and without statistics", () => {
     const { f } = seeded(300);
-    f.db.exec("ANALYZE");
-    const calls = capture(f.db, /^SELECT '[srfc]' AS source/, () => {
-      const first = f.store.getTimeline({ from: FROM, to: TO, limit: 20 });
-      if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
-      f.store.getTimeline({ from: FROM, to: TO, limit: 20, cursor: nextOf(first.completeness) });
-    });
-    expect(calls.length).toBe(16);
-    const indexes: Record<string, RegExp> = {
-      s: /idx_sessions_project_voided_completed\b/,
-      c: /idx_knowledge_project_created_walk\b/,
-      f: /idx_knowledge_feedback_project_occurred_walk\b/,
-      r: /idx_knowledge_project_superseding\b/,
+    // Each source's index range: the project and the range's time column. Without statistics a later Sessions page
+    // may seek (project_id, completed_at, walk_seq) instead; both bound the same two columns.
+    const seeks: Record<string, { index: RegExp; columns: string[] }> = {
+      s: { index: /^idx_sessions_project_(voided_completed|completed_walk)$/, columns: ["project_id", "completed_at"] },
+      c: { index: /^idx_knowledge_project_created_walk$/, columns: ["project_id", "created_at"] },
+      f: { index: /^idx_knowledge_feedback_project_occurred_walk$/, columns: ["project_id", "occurred_at"] },
+      r: { index: /^idx_knowledge_project_superseding$/, columns: ["project_id", "created_at"] },
     };
-    for (const call of calls) {
-      const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
-      const detail = explain(f.db, call);
-      expect(detail, call.sql).toMatch(indexes[source]!);
-      expect(detail, call.sql).not.toMatch(/TEMP B-TREE/);
-    }
+    inBothStatStates(f.db, (state) => {
+      const calls = capture(f.db, /^SELECT '[srfc]' AS source/, () => {
+        const first = f.store.getTimeline({ from: FROM, to: TO, limit: 20 });
+        if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
+        f.store.getTimeline({ from: FROM, to: TO, limit: 20, cursor: nextOf(first.completeness) });
+      });
+      expect(calls.length, state).toBe(16);
+      for (const call of calls) {
+        const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
+        expectBoundedPlan(f.db, call, seeks[source], state);
+      }
+    });
   });
 });
