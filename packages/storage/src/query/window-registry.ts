@@ -66,7 +66,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
     markerIn: 1,
     reason:
-      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget or a skipped entry above the write limits is `work_budget` on the same window.",
+      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. A stored entry above the write limits is not a cut of this window: its Knowledge is named in `overWriteLimits` (reason `over_write_limits` when nothing else cut the read).",
   },
   {
     id: "outstanding.relatedPending",

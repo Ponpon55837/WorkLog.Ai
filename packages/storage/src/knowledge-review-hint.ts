@@ -5,7 +5,6 @@ import {
   APPLIES_TO_GRANT_FACTOR,
   appliesToColumnSql,
   appliesToPairEstimate,
-  appliesToScanIncomplete,
   chargeAppliesTo,
   chargeNormalizePath,
   chargeStoredJson,
@@ -230,7 +229,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
       APPLIES_TO_FETCH_ROWS,
     ) as Iterable<KnowledgeAppliesToRow>;
   const budget = createAppliesToBudget();
-  const window = new AppliesToScanWindow();
+  const window = new AppliesToScanWindow(budget);
   const candidates: Candidate[] = [];
   for (const row of window.rows(rows)) {
     let best = { strength: 0, path: "", appliesTo: "" };
@@ -263,5 +262,5 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
-  return { hints, truncated: truncated || window.cut || appliesToScanIncomplete(budget) };
+  return { hints, truncated: truncated || window.completeness().state === "partial" };
 }

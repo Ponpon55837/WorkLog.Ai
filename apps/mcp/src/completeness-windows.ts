@@ -11,7 +11,7 @@ export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness
 export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "page.versions": "Older Knowledge page versions: pass nextCursor as cursor.",
   "knowledge.appliesTo.scan":
-    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out or an entry above the write limits was skipped; pass fewer, more specific paths, or search by title.",
+    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out; pass fewer, more specific paths.",
   "candidates.overlap":
     "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
@@ -34,6 +34,10 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
 };
 
+/** For `overWriteLimits` (the reason `over_write_limits` when nothing else cut the read): the data's state, not the query's. */
+const OVER_WRITE_LIMITS_ACTION =
+  "overWriteLimits { knowledgeIds, more } (alone: reason over_write_limits): these Knowledge have appliesTo entries over the write limits (imported or older data) that no query compares; another path or a retry gives the same answer. Fix each with work_update_knowledge; more: true names others after that.";
+
 export function completenessResource(): string {
   return [
     "# Completeness windows",
@@ -41,6 +45,10 @@ export function completenessResource(): string {
     "A partial completeness with unresumable { window, examined, limit } names the window that stopped the read, and reason says how (scan_window or work_budget). Per window: what was left unread, and what to do.",
     "",
     ...Object.entries(COMPLETENESS_WINDOW_ACTIONS).map(([window, action]) => `- ${window}: ${action}`),
+    "",
+    "## overWriteLimits",
+    "",
+    OVER_WRITE_LIMITS_ACTION,
     "",
     "## Agent review: unchecked",
     "",

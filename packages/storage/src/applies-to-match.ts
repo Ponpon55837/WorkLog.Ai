@@ -370,10 +370,6 @@ export function setAppliesToBudgetProbe(probe: AppliesToBudget[] | undefined): v
   budgetProbe = probe;
 }
 
-export function appliesToScanIncomplete(budget: AppliesToBudget): boolean {
-  return budget.exhausted || budget.skippedEntries > 0;
-}
-
 export function grantAppliesTo(budget: AppliesToBudget, units: number): void {
   if (!budget.exhausted) budget.limit += units;
 }

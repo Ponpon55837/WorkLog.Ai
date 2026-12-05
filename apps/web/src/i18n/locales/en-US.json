@@ -606,6 +606,8 @@
     "agentReviewIntro": "The Agent checks each item against its source Session and later changes, then confirms, rejects, accepts, archives, or replaces pending items and Knowledge that may be out of date, and gives a reason. Its decisions take effect right away, and you can overturn them later. After the review, the Agent goes on to update the Knowledge pages it affects.",
     "agentReviewSnapshot": "Snapshot of {itemCount} (decisions {decisionCount}, candidates {candidateCount}, Knowledge {knowledgeCount})",
     "agentReviewTotals": "{applied} processed, {skipped} skipped, {open} still pending",
+    "agentReviewUncheckedBudget": "{count} Knowledge record could not be compared for staleness this time and is not in the review. It is marked \"Staleness not checked\" on the Knowledge page.|{count} Knowledge records could not be compared for staleness this time and are not in the review. They are marked \"Staleness not checked\" on the Knowledge page.",
+    "agentReviewUncheckedOverLimits": "{count} Knowledge record has applies-to paths over the limit (30 paths, 1,000 characters each), so its staleness cannot be checked. Bring its paths within the limit on the Knowledge page, then request a review again.|{count} Knowledge records have applies-to paths over the limit (30 paths, 1,000 characters each), so their staleness cannot be checked. Bring their paths within the limit on the Knowledge page, then request a review again.",
     "agentReviewOmitted": "{count} over the limit were left out. Open another request once this one finishes.",
     "agentReviewFailed": "Interrupted: {reason}",
     "agentReviewRequested": "Agent review request created.",

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { windowCut, type ContextResult } from "../../packages/core/src/index.js";
+import { OVER_WRITE_LIMITS_ID_LIMIT, windowCut, type ContextResult } from "../../packages/core/src/index.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -361,5 +361,69 @@ describe("work_get_context inferred-path completeness", () => {
 
     expect(5 * CHANGED_FILES_NORMAL).toBe(limit);
     expect(windowCut(context.completeness, "search.weightedPaths")).toBeUndefined();
+  });
+});
+
+describe("stored appliesTo over the write limits (#659 mcp-a round 3, N1)", () => {
+  function legacyFixture(count = 1) {
+    const fixture = lanternFixture();
+    const db = (fixture.store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } })
+      .db;
+    const legacy = Array.from({ length: count }, (_, index) => {
+      const knowledge = fixture.record(`legacy-${index}`, `Legacy wide rule ${index}`, "Fictional.", [
+        "docs/legacy/**",
+      ]);
+      // An imported or pre-limit list: 31 entries, one more than the write limit, stored unchanged.
+      db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(
+        JSON.stringify(["docs/legacy/**", ...Array.from({ length: 30 }, (_, entry) => `docs/legacy/x${entry}.md`)]),
+        knowledge.id,
+      );
+      return knowledge;
+    });
+    return { ...fixture, legacy };
+  }
+
+  it("names the Knowledge on every read without calling it a spent budget, whatever the query", () => {
+    const { store, root, legacy } = legacyFixture();
+    const expected = {
+      state: "partial",
+      reason: "over_write_limits",
+      overWriteLimits: { knowledgeIds: [legacy[0]!.id], more: false },
+    };
+
+    expect(contextOf(store, root, { task: TASK }).completeness).toEqual(expected);
+    expect(contextOf(store, root, { task: TASK, paths: ["src/burner/valve.ts"] }).completeness).toEqual(expected);
+    expect(contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness).toEqual(expected);
+    const history = store.getFileHistory({ projectRoot: root, paths: ["zzz/none.txt"] });
+    if (history.outcome !== "file_history") throw new Error("Expected file history.");
+    expect(history.completeness).toEqual(expected);
+    const recall = store.recall({ projectRoot: root, paths: ["zzz/none.txt"], limit: 8 });
+    if (recall.outcome !== "recall") throw new Error("Expected recall.");
+    expect(recall.completeness).toEqual(expected);
+  });
+
+  it("is complete again once the named Knowledge is updated within the limits", () => {
+    const { store, root, legacy } = legacyFixture();
+    const updated = store.updateKnowledge({
+      projectRoot: root,
+      knowledgeId: legacy[0]!.id,
+      appliesTo: ["docs/legacy/**"],
+    });
+    expect(updated.outcome).toBe("knowledge_updated");
+
+    expect(contextOf(store, root, { task: TASK }).completeness).toEqual({ state: "complete" });
+    expect(contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness).toEqual({ state: "complete" });
+  });
+
+  it("names at most OVER_WRITE_LIMITS_ID_LIMIT Knowledge and says that more exist", () => {
+    const { store, root, legacy } = legacyFixture(OVER_WRITE_LIMITS_ID_LIMIT + 1);
+    const completeness = contextOf(store, root, { paths: ["zzz/none.txt"] }).completeness;
+    if (completeness.state !== "partial" || !("overWriteLimits" in completeness) || !completeness.overWriteLimits) {
+      throw new Error("Expected Knowledge over the write limits.");
+    }
+    expect(completeness.reason).toBe("over_write_limits");
+    expect(completeness.overWriteLimits.knowledgeIds).toHaveLength(OVER_WRITE_LIMITS_ID_LIMIT);
+    expect(completeness.overWriteLimits.more).toBe(true);
+    for (const id of completeness.overWriteLimits.knowledgeIds) expect(legacy.map((item) => item.id)).toContain(id);
   });
 });

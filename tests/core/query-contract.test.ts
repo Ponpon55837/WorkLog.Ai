@@ -3,7 +3,9 @@ import {
   COMPLETE,
   combineCompleteness,
   isComplete,
+  mergeOverWriteLimits,
   omitWhenComplete,
+  OVER_WRITE_LIMITS_ID_LIMIT,
   windowCut,
   type Completeness,
   type ScanCompleteness,
@@ -152,5 +154,44 @@ describe("omitWhenComplete (the Agent form, D3)", () => {
     expect(agentForm.report).toBe(result.report);
     expect(omitWhenComplete(untouched)).toBe(untouched);
     expect(omitWhenComplete(notAList)).toBe(notAList);
+  });
+});
+
+describe("Knowledge over the write limits in a completeness (#659 mcp-a round 3, N1)", () => {
+  const rows = (...knowledgeIds: string[]) => ({ knowledgeIds, more: false });
+  const overLimits = (...knowledgeIds: string[]): ScanCompleteness => ({
+    state: "partial",
+    reason: "over_write_limits",
+    overWriteLimits: rows(...knowledgeIds),
+  });
+
+  it("is its own reason, with no window, when nothing else made the answer partial", () => {
+    expect(combineCompleteness(COMPLETE, [overLimits("k1")])).toEqual(overLimits("k1"));
+    const merged = combineCompleteness(COMPLETE, [overLimits("k1"), overLimits("k1", "k2")]);
+    expect(merged).toEqual(overLimits("k1", "k2"));
+    expect(windowCut(merged, "knowledge.appliesTo.scan")).toBeUndefined();
+  });
+
+  it("rides beside a window's reason and a page cursor, so the query-dependent cause keeps its reason", () => {
+    expect(combineCompleteness(COMPLETE, [overLimits("k1"), windowPartial])).toEqual({
+      ...windowPartial,
+      overWriteLimits: rows("k1"),
+    });
+    expect(combineCompleteness(overLimits("k1"), [windowPartial])).toEqual({
+      ...windowPartial,
+      overWriteLimits: rows("k1"),
+    });
+    expect(combineCompleteness(cursorPartial("c"), [overLimits("k1")])).toEqual({
+      ...cursorPartial("c"),
+      overWriteLimits: rows("k1"),
+    });
+  });
+
+  it("names at most OVER_WRITE_LIMITS_ID_LIMIT Knowledge across reads and says that more exist", () => {
+    const ids = Array.from({ length: OVER_WRITE_LIMITS_ID_LIMIT + 1 }, (_, index) => `k${index}`);
+    const merged = mergeOverWriteLimits([rows(...ids.slice(0, 3)), rows(...ids.slice(2))]);
+    expect(merged).toEqual({ knowledgeIds: ids.slice(0, OVER_WRITE_LIMITS_ID_LIMIT), more: true });
+    expect(mergeOverWriteLimits([{ knowledgeIds: ["k0"], more: true }])?.more).toBe(true);
+    expect(mergeOverWriteLimits([undefined])).toBeUndefined();
   });
 });

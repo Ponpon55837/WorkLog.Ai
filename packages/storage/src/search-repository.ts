@@ -693,7 +693,7 @@ export class SearchRepository {
     const budget = createAppliesToBudget();
     const index = new AppliesToFileIndex(files.map(([file]) => file));
     const strengths = new Float64Array(files.length);
-    const scan = new AppliesToScanWindow();
+    const scan = new AppliesToScanWindow(budget);
     for (const row of scan.rows(rows)) {
       const rowContexts = [{ name: row.name, rootPath: row.root_path }];
       const entries = appliesToEntries(row.applies_to_json, rowContexts, budget).map(
@@ -740,7 +740,7 @@ export class SearchRepository {
       ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
     // The row past the window only tells that older references were left unread.
     scans?.push(
-      scan.completeness(budget),
+      scan.completeness(),
       windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
     );
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
@@ -1274,7 +1274,7 @@ export class SearchRepository {
       root_path: string;
     }>;
     const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow();
+    const window = new AppliesToScanWindow(budget);
     for (const row of window.rows(rows)) {
       const contexts = [{ name: row.name, rootPath: row.root_path }];
       let best = 0;
@@ -1289,14 +1289,14 @@ export class SearchRepository {
         }
       }
       // A row the budget cut short is left out whole, so a partial best never ranks it.
-      if (budget.exhausted) return window.completeness(budget);
+      if (budget.exhausted) return window.completeness();
       if (best > 0) {
         const doc = accumulator("knowledge", row.id, row.project_id, row.updated_at);
         doc.pathScore += best * PATH_WEIGHT * share;
         doc.matchedPaths.add(bestPattern);
       }
     }
-    return window.completeness(budget);
+    return window.completeness();
   }
 
   private scopeClause(alias: string, options: RecallOptions): { clause: string; parameters: string[] } {

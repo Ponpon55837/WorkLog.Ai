@@ -237,6 +237,37 @@ describe("MCP completeness contract", () => {
     }
   });
 
+  it("names Knowledge over the write limits on a context read, with its own reason and action (#659 mcp-a round 3, N1)", async () => {
+    const { client, store, root } = await connect();
+    const recorded = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "legacy",
+      kind: "gotcha",
+      title: "Synthetic legacy rule",
+      body: "Fictional body.",
+      appliesTo: ["docs/legacy/**"],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    // An imported or pre-limit list: 31 entries, one more than the write limit.
+    (store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db
+      .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+      .run(JSON.stringify(Array.from({ length: 31 }, (_, index) => `docs/legacy/x${index}.md`)), recorded.knowledge.id);
+
+    const read = await call(client, "work_read", "work_get_context", { projectRoot: root, paths: ["src/other.ts"] });
+    const resource = await readText(client, COMPLETENESS_RESOURCE_URI);
+
+    expect(JSON.parse(read.text).completeness).toEqual({
+      state: "partial",
+      reason: "over_write_limits",
+      overWriteLimits: { knowledgeIds: [recorded.knowledge.id], more: false },
+    });
+    expect(resource).toContain("reason over_write_limits");
+    expect(resource).toContain("work_update_knowledge");
+    // The query-dependent advice is for a spent budget only; it does not help a stored entry over the limits.
+    expect(COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.scan"]).not.toMatch(/write limits/);
+    expect(resource.length).toBeLessThanOrEqual(COMPLETENESS_RESOURCE_CHARACTER_LIMIT);
+  });
+
   it("keeps the completeness rule in the index and out of the operation descriptions", async () => {
     const { client } = await connect();
     const index = await readText(client, CONTRACT_INDEX_URI);

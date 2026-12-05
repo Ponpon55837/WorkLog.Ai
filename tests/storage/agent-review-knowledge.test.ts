@@ -244,7 +244,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     expect(opened).not.toHaveProperty("remaining");
   });
 
-  it("names appliesTo entries over the write limits as their own cause of unchecked staleness", () => {
+  it("counts Knowledge over the write limits as a spent budget when the history ran out, so the reason promises nothing a fix cannot keep", () => {
     const fixture = setup();
     const [first] = ["first", "second"].map((key) => staleKnowledge(fixture, key));
     // A stored row from before the write limits (or an import): 31 entries, one more than the limit.
@@ -257,12 +257,19 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
 
     expect(result).toMatchObject({
       outcome: "agent_review_unchecked",
-      unchecked: { comparisonBudget: 1, entriesOverWriteLimits: 1, knowledgeIds: [first] },
+      unchecked: { comparisonBudget: 2, entriesOverWriteLimits: 0, knowledgeIds: [] },
     });
     const reason = result.outcome === "agent_review_unchecked" ? result.unchecked.reason : "";
-    expect(reason).toContain(`1 筆：${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`);
-    expect(reason).toContain(`1 筆：${AGENT_REVIEW_UNCHECKED_GUIDANCE.entriesOverWriteLimits}`);
-    expect(reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry);
+    expect(reason).toContain(`2 筆：${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`);
+    expect(reason).not.toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.entriesOverWriteLimits);
+
+    // Fixing the entries alone would not have helped: the next request is unchecked by the budget all the same.
+    fixture.tick();
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: first!, appliesTo: ["src/first/**"] });
+    expect(fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-2" })).toMatchObject({
+      outcome: "agent_review_unchecked",
+      unchecked: { comparisonBudget: 2, entriesOverWriteLimits: 0 },
+    });
   });
 
   it("checks Knowledge over the write limits once its appliesTo is fixed as the reason says", () => {

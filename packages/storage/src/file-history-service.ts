@@ -446,7 +446,7 @@ export class FileHistoryService {
       )
       .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
     const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow();
+    const window = new AppliesToScanWindow(budget);
     const matched: Array<{ row: KnowledgeAppliesToRow; strength: number }> = [];
     for (const row of window.rows(rows)) {
       let strength = 0;
@@ -469,7 +469,7 @@ export class FileHistoryService {
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
-      scan: window.completeness(budget),
+      scan: window.completeness(),
     };
   }
 }

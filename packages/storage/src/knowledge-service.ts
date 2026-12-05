@@ -775,7 +775,7 @@ export class KnowledgeService {
   ): {
     results: Map<string, StalenessSignals | "unchecked">;
     complete: boolean;
-    /** Knowledge whose appliesTo had entries over the write limits skipped (unchecked whatever the budget). */
+    /** Knowledge whose appliesTo had entries over the write limits skipped, in a group whose history was read. */
     overWriteLimits: ReadonlySet<string>;
   } {
     const staleness = new Map<string, StalenessSignals | "unchecked">();
@@ -787,17 +787,17 @@ export class KnowledgeService {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
       const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index), and so an
-      // entry over the write limits is named even when the history budget runs out.
+      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
       const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      group.forEach((item, index) => {
-        if (prepared[index]!.skipped) overWriteLimits.add(item.id);
-      });
       const later = this.loadLaterSessions(projectId, earliest, contexts, history);
       if (!later) {
+        // Fixing an entry over the write limits would not get these checked: the history ran out for the whole group.
         for (const item of group) staleness.set(item.id, "unchecked");
         continue;
       }
+      group.forEach((item, index) => {
+        if (prepared[index]!.skipped) overWriteLimits.add(item.id);
+      });
       const window = breadthWindowOf(later);
       later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
       group.forEach((item, index) => {
