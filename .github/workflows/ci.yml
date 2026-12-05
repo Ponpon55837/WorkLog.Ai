@@ -257,11 +257,12 @@ jobs:
 
       - run: pnpm --filter @work-intelligence/server test
 
-      # response-size.test.ts is left out until the FTS5 bm25 drift on SQLite < 3.54 is resolved: one of its cases
-      # fails on 3.50.4 (#659 node24 red team, M1). Remove the exclusion with that fix.
+      # Skips only the one response-size case that fails on SQLite 3.50.4 (FTS5 bm25 drift below 3.54, #659 node24 red
+      # team M1, tracked in #673); the other cases still run. `-t` is a name filter with a negative lookahead.
+      # Remove the filter once #673 is fixed.
       - run: >-
           pnpm --filter @work-intelligence/mcp exec vitest run --root ../.. --config apps/mcp/vitest.config.ts
-          --exclude "**/tests/mcp/response-size.test.ts"
+          -t '^(?!.*keeps everything but the conventions block)'
 
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from

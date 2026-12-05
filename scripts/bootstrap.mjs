@@ -130,7 +130,8 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     return 0;
   }
 
-  // engines.node in package.json is the one place the minimum is written; the standalone launcher reads it the same way.
+  // engines.node in package.json is the source of the minimum (MINIMUM_NODE_VERSION in shared is a copy that a test keeps
+  // equal); the standalone launcher reads it the same way.
   const requiredNode = dependencies.requiredNode;
   if (requiredNode && !satisfiesNodeRange(requiredNode, dependencies.nodeVersion)) {
     const minimum = minimumNodeVersion(requiredNode);

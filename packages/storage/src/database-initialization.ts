@@ -72,9 +72,12 @@ const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
 
 /**
- * The one runtime check of the Node.js minimum. Every entry (MCP, plugin, `pnpm start`, the server, the desktop
- * backend) opens the database through a connection configured below, and the stored-time repair calls it directly,
- * so an older `node:sqlite` stops here with a clear message instead of failing later with `column index out of range`.
+ * Checks that `node:sqlite` can bind `?NNN` parameters by position (the capability that 24.7.0 added); it is not a
+ * Node.js version check. The version minimum lives in `engines.node`, checked by bootstrap and the standalone launcher.
+ * Every connection the store configures below passes through here, and the stored-time repair calls it directly, so an
+ * older `node:sqlite` fails the open with a clear message instead of `column index out of range` later; the MCP server
+ * reports it on each tool call rather than exiting. Code that opens `node:sqlite` itself (redaction, restore, preflight,
+ * inspection, copy, backup) does not pass through here and must not use `?NNN`.
  * The probe runs on its own in-memory connection (about 20 µs): preparing it on the file's connection reads the schema,
  * so a locked or damaged file would be misreported as an old Node.js.
  */

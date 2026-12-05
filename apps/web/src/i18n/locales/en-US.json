@@ -1875,7 +1875,7 @@
     "storageRiskMigrationBlocked": "Upgrades are paused until you copy the database to a local disk in the desktop app.",
     "effectiveAddress": "Current address",
     "sqliteWalResetTitle": "SQLite version may corrupt the database",
-    "sqliteWalResetBody": "The bundled SQLite {version} may be affected by the WAL-reset database corruption bug. Upgrade Node.js so its SQLite is 3.51.3 or newer (or 3.50.7 / 3.44.6 or newer on those lines).",
+    "sqliteWalResetBody": "The bundled SQLite {version} may be affected by the WAL-reset database corruption bug. Official Node.js builds include SQLite 3.51.3 from 24.15.0, so upgrade to Node.js 24.15.0 or newer. If your Node.js uses the system SQLite, update that to 3.51.3 or newer (or 3.50.7 / 3.44.6 or newer on those lines).",
     "needAttention": "{agentIssueCount} need attention",
     "noAutomaticBackupsYet": "No automatic backups yet",
     "reclaimableSpace": "Reclaimable space",
