@@ -205,21 +205,25 @@ const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.proj
  * Session is never deleted while Knowledge cites it (its `session_id` becomes NULL).
  */
 /**
- * The scope's active Knowledge whose Session lies outside the scope, after `(updated_at, walk_seq)`, newest first.
+ * One project's active Knowledge whose Session lies outside the scope, after `(updated_at, walk_seq)`, newest first.
  * Writes and imports since 1.7 keep a Knowledge item and its Session in one project, but imports of 1.4-1.6 did not
  * check it and `knowledge.session_id` is a single-column key, so in one project's scope such an item is reached by no
- * Session. Deciding it needs each attached item's Session, so this read examines the scope's attached Knowledge once
- * per walk, on the first page, as the totals there count it (P2-6d). Parameters: scope project IDs (JSON), at, seq,
- * limit.
+ * Session. Deciding it needs each attached item's Session, so over a walk this read examines the scope's attached
+ * Knowledge once, as the first page's totals count it (P2-6d): each row in the project's `(status, updated_at,
+ * walk_seq)` range, one Session primary-key lookup each, with no sort, so a page stops at its LIMIT. That work falls on
+ * the project phase's pages, normally the first; when more such Knowledge than a page holds exists, it is spread over
+ * those pages and the page that ends the phase reads the rest of the range. One statement per project, merged in key
+ * order like the unattached read, so one project's Knowledge is never read for another's scope. Parameters: project,
+ * scope project IDs (JSON), at, seq, limit.
  */
 const FOREIGN_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
-  FROM knowledge k
-  WHERE k.project_id IN (SELECT value FROM json_each(?1)) AND k.status = 'active' AND k.session_id IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM sessions s
-      WHERE s.id = k.session_id AND s.project_id IN (SELECT value FROM json_each(?1)))
-    AND (k.updated_at, k.walk_seq) < (?2, ?3)
-  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?4`;
+  FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+  WHERE k.project_id = ?1 AND k.status = 'active' AND k.session_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+      WHERE s.id = k.session_id AND s.project_id IN (SELECT value FROM json_each(?2)))
+    AND (k.updated_at, k.walk_seq) < (?3, ?4)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?5`;
 /** One project's active Knowledge that cites no Session, after `(updated_at, walk_seq)`, newest first. */
 const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
@@ -611,18 +615,22 @@ export class GraphBuilder {
         // Every row read is listed, or is the one look-ahead row.
         const [at, seq] = resumed ? [position.at, position.seq] : [NEWEST, LAST];
         position = { ...START, projectOffset: offset, at, seq };
-        const rows = this.db
-          .prepare(FOREIGN_KNOWLEDGE_SQL)
-          .iterate(JSON.stringify([...projectIds]), at, seq, nodeLimit - nodes.length + 1) as Iterator<
-          Omit<KnowledgeRow, "anchor">
-        >;
+        const scope = JSON.stringify([...projectIds]);
+        const room = nodeLimit - nodes.length;
+        const sources = projects.map(
+          (project) =>
+            this.db
+              .prepare(FOREIGN_KNOWLEDGE_SQL)
+              .iterate(project.id, scope, at, seq, room + 1) as Iterator<UnattachedKnowledgeRow>,
+        );
+        const rows = mergedInKeyOrder(sources, descendingKnowledge);
         try {
           for (let next = rows.next(); !next.done && !cut; next = rows.next()) {
             if (addUnderProject(next.value))
               position = { ...position, at: next.value.updated_at, seq: next.value.walk_seq };
           }
         } finally {
-          rows.return?.();
+          rows.return();
         }
         if (!cut) {
           phase = SESSIONS;

@@ -246,6 +246,7 @@ describe("Sessions list query plans", () => {
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),
         idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_knowledge_project_status_updated_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
       };

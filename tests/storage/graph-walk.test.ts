@@ -465,7 +465,7 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
   });
 });
 
-describe("the plans of a later graph page in every statistics state", () => {
+describe("the plans of a graph page in every statistics state", () => {
   it("are the same plans, each through its index and without a sort, whatever sqlite_stat1 holds", () => {
     const world = rich(8);
     const { f, owner, ids } = world;
@@ -479,21 +479,31 @@ describe("the plans of a later graph page in every statistics state", () => {
         ...(sessionId ? { sessionId } : {}),
       });
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      return result.knowledge.id;
     };
     record("unattached-a");
     record("under-voided", ids[0]);
     f.store.setSessionVoid({ sessionId: ids[0]!, voided: true, reason: "synthetic" });
+    // Seven of the project's items cite another project's Session (an import of 1.4-1.6): a page of six nodes ends
+    // among them, so a cursor resumes inside the project phase's read of them (H1 of the graph red team, round 3).
+    const elsewhere = f.project("elsewhere");
+    const foreignSession = f.finalize(elsewhere, "x-0", { completedAt: at(2, 0), files: [] });
+    const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
+    for (let index = 0; index < 7; index += 1) move.run(foreignSession, record(`foreign-${index}`));
     const old = takeStats(f.db);
     world.inflate(3);
     const fresh = takeStats(f.db);
     const options = { projectId: owner.id, pageSize: 6, maxEdges: 6 };
-    const cursors = pagesOf(f.store, options)
-      .map((page) => page.nextCursor)
-      .filter((cursor): cursor is string => cursor !== undefined);
+    const walked = pagesOf(f.store, options);
+    expect(walked[0]!.pageInfo.phase, "the first page ends inside the project phase").toBe("projects");
+    const cursors = walked.map((page) => page.nextCursor).filter((cursor): cursor is string => cursor !== undefined);
     const plansIn = (state: string) => {
       const calls = capture(f.db, /sessions|knowledge|evidence|session_links/, () => {
+        // The first page of the project and of every project, then each later page.
+        f.store.getGraph(options);
+        f.store.getGraph({ pageSize: 6, maxEdges: 6 });
         for (const cursor of cursors) f.store.getGraph({ ...options, cursor });
-      });
+      }).filter((call) => !/^\s*SELECT COUNT\(/.test(call.sql)); // The first page's totals are a phase 2 read (P2-6d).
       // A seek of one Session by id may use the primary key or `idx_sessions_id_project` (id first): the same one row.
       const plans = new Map(
         calls.map((call) => [
@@ -510,6 +520,7 @@ describe("the plans of a later graph page in every statistics state", () => {
     expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_unattached/);
     expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
     expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
+    expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_status_updated_walk/);
     const states: Array<[string, () => void]> = [
       ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
       ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [

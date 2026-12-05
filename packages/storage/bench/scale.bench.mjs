@@ -51,6 +51,7 @@ const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
 const PAGE = 20;
 const GRAPH_PAGE_SIZE = 180;
+const SMALL_GRAPH_PAGE_SIZE = 6;
 
 function percentile(sorted, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1))];
@@ -85,6 +86,9 @@ const NON_EMPTY = {
   "graph (next page)": (result, context) =>
     result.cursor !== undefined && result.nodes.some((node) => !context.firstGraphNodeIds.has(node.id)),
   "graph (path search)": (result) => result.found === true && result.steps.length > 0,
+  // The smallest project beside the largest: its pages cost what its own rows cost, whatever the other projects hold.
+  "graph (smallest project, first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
+  "graph (smallest project, next page)": (result) => result.cursor !== undefined && result.nodes.length > 0,
   "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
   "fileHistory (cold file)": (result) => result.files.length > 0,
   "hotspots (all time)": (result) => result.items.length > 0,
@@ -121,6 +125,9 @@ function buildCases(context) {
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
+  const smallest = refs.projects.at(-1);
+  const smallFirst = store.getGraph({ projectId: smallest.id, pageSize: SMALL_GRAPH_PAGE_SIZE });
+  if (!smallFirst.nextCursor) throw new Error("The smallest project's graph needs a second page.");
   const cases = [
     {
       name: "sessions.list",
@@ -205,6 +212,17 @@ function buildCases(context) {
       name: "graph (next page)",
       items: GRAPH_PAGE_SIZE,
       run: () => store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE, cursor: graphFirst.nextCursor }),
+    },
+    {
+      name: "graph (smallest project, first page)",
+      items: GRAPH_PAGE_SIZE,
+      run: () => store.getGraph({ projectId: smallest.id, pageSize: GRAPH_PAGE_SIZE }),
+    },
+    {
+      name: "graph (smallest project, next page)",
+      items: SMALL_GRAPH_PAGE_SIZE,
+      run: () =>
+        store.getGraph({ projectId: smallest.id, pageSize: SMALL_GRAPH_PAGE_SIZE, cursor: smallFirst.nextCursor }),
     },
     {
       name: "graph (path search)",

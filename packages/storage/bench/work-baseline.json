@@ -134,7 +134,7 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getAttention (600 Knowledge with appliesTo \u00d7 5,000 Sessions, cache miss after a write)": {
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
       "executions": 10,
       "rows": 6207,
       "bytes": 1999943,
@@ -1067,7 +1067,7 @@
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 274,
       "rows": 32725,
-      "bytes": 2437746,
+      "bytes": 2437865,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1155,6 +1155,13 @@
           "to": 2437746,
           "issue": "#649",
           "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2437746,
+          "to": 2437865,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -1234,7 +1241,7 @@
       ]
     },
     "getGraph": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -1261,11 +1268,18 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
     "getGraph (with derived)": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -1292,6 +1306,13 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -1864,7 +1885,7 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getAttention (600 Knowledge with appliesTo \u00d7 5,000 Sessions, cache miss after a write) [analyzed]": {
+    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
       "executions": 10,
       "rows": 6207,
       "bytes": 1999943,
@@ -2797,7 +2818,7 @@
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 274,
       "rows": 32760,
-      "bytes": 2444088,
+      "bytes": 2444207,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2885,6 +2906,13 @@
           "to": 2444088,
           "issue": "#649",
           "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2444088,
+          "to": 2444207,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -2964,7 +2992,7 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -2991,11 +3019,18 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3022,6 +3057,13 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -3476,7 +3518,7 @@
       "appliesToUnits": 0
     },
     "getGraph (default first page)": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -3496,11 +3538,18 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
     "getGraph (default first page) [analyzed]": {
-      "executions": 38,
+      "executions": 39,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3520,8 +3569,47 @@
           "to": 38,
           "issue": "#649",
           "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
+    },
+    "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
+      "executions": 20,
+      "rows": 21,
+      "bytes": 2641,
+      "vmSteps": 1051,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (600 Knowledge citing another project's Sessions, next page)": {
+      "executions": 5,
+      "rows": 185,
+      "bytes": 23775,
+      "vmSteps": 6622,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (10-Knowledge project beside 30,000 Knowledge, first page) [analyzed]": {
+      "executions": 20,
+      "rows": 21,
+      "bytes": 2641,
+      "vmSteps": 1012,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (600 Knowledge citing another project's Sessions, next page) [analyzed]": {
+      "executions": 5,
+      "rows": 185,
+      "bytes": 23775,
+      "vmSteps": 6622,
+      "changes": 0,
+      "appliesToUnits": 0
     }
   },
   "retired": [
