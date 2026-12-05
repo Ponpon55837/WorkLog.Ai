@@ -26,6 +26,7 @@ type Detector = {
 };
 
 const PRIVATE_TAG = /<(\/?)private>/gi;
+const PRIVATE_TAG_TEST = /<\/?private>/i;
 const PRIVATE_BLOCK_MARKER = "[REDACTED:private_block]";
 const ENVIRONMENT_SECRET_KEYWORD = /api[_-]?key|secret|token|password/i;
 const ANY_DETECTOR_LITERAL =
@@ -454,14 +455,13 @@ const DETECTORS: readonly Detector[] = [
       /(?<![A-Za-z0-9+.-])([0-9+.-]*[A-Za-z][A-Za-z0-9+.-]*:\/\/[^:\s/@]*:)([^\s"'?#]{8,256}?)(@[^\s@/?#"'<>]+)(?![^\s/?#"'<>])/g,
     masksGroup: true,
     // `http://localhost:3000/user@example.com` is a port and a path, not a password.
-    accept: (groups) => !/^[0-9]{1,5}\//.test(groups[1] ?? "") && !(groups[1] ?? "").startsWith(REDACTED_MARKER_PREFIX),
+    accept: (groups) => !/^[0-9]{1,5}\//.test(groups[1] ?? ""),
     mayMatch: (text) => text.includes("://"),
   },
   {
     kind: "connection_string_password",
     pattern: /(?<![A-Za-z0-9+.-])([0-9+.-]*[A-Za-z][A-Za-z0-9+.-]*:\/\/[^:\s/@]+:)([^\s/@]{8,})(@[^\s/]+)/g,
     masksGroup: true,
-    accept: (groups) => !(groups[1] ?? "").startsWith(REDACTED_MARKER_PREFIX),
     mayMatch: (text) => text.includes("://"),
   },
   {
@@ -489,7 +489,7 @@ const DETECTORS: readonly Detector[] = [
     masksGroup: true,
     accept: (groups) => {
       const value = groups[1] ?? "";
-      return value.includes("=") && !value.startsWith(REDACTED_MARKER_PREFIX) && !value.startsWith("$");
+      return value.includes("=") && !value.startsWith("$");
     },
     mayMatch: (text) => /cookie/i.test(text),
   },
@@ -595,6 +595,25 @@ export function redactPrivateBlocksText(input: string): RedactedText {
   return { value: redactPrivateBlocks(input, redactions), redactions };
 }
 
+const MARKER = /\[REDACTED:[a-z_]+\]/g;
+function markerSpans(text: string): SecretRange[] {
+  if (!text.includes(REDACTED_MARKER_PREFIX)) return [];
+  const spans: SecretRange[] = [];
+  for (const m of text.matchAll(MARKER)) spans.push({ start: m.index, end: m.index + m[0].length });
+  return spans;
+}
+/** A marker is one unit: a range touching part of it covers all of it, and a range of nothing but markers is no secret. */
+function snapToMarkers(spans: readonly SecretRange[], range: SecretRange): SecretRange | undefined {
+  let { start, end } = range;
+  let covered = 0;
+  for (const span of spans) {
+    if (span.end <= start || span.start >= end) continue;
+    if (span.start < start) start = span.start;
+    if (span.end > end) end = span.end;
+    covered += span.end - span.start;
+  }
+  return end - start > covered ? { start, end } : undefined;
+}
 function redactSecrets(input: string, redactions: RedactionSummary): string {
   let value = input;
   if (!ANY_DETECTOR_LITERAL.test(value) && !ANY_CASE_SENSITIVE_LITERAL.test(value)) {
@@ -604,45 +623,75 @@ function redactSecrets(input: string, redactions: RedactionSummary): string {
   for (const detector of DETECTORS) {
     if (!detector.mayMatch(value)) continue;
     const marker = `[REDACTED:${detector.kind}]`;
+    const spans = markerSpans(value);
+    let found: SecretRange[];
     if (detector.scan) {
-      const ranges = detector.scan(value);
-      if (ranges.length === 0) continue;
-      let masked = "";
-      let cursor = 0;
-      for (const range of ranges) {
-        masked += value.slice(cursor, range.start) + marker;
-        cursor = range.end;
-        addRedaction(redactions, detector.kind);
+      found = detector.scan(value);
+    } else {
+      found = [];
+      const source = value;
+      for (const match of source.matchAll(detector.pattern!)) {
+        const groups = match.slice(1) as Array<string | undefined>;
+        if (detector.accept && !detector.accept(groups, source.charAt(match.index + match[0].length))) continue;
+        if (!detector.masksGroup) {
+          found.push({ start: match.index, end: match.index + match[0].length });
+        } else {
+          const from = match.index + (groups[0] ?? "").length;
+          found.push({ start: from, end: from + (groups[1] ?? "").length });
+        }
       }
-      value = masked + value.slice(cursor);
-      continue;
     }
-    value = value.replace(detector.pattern!, (match: string, ...rest: unknown[]) => {
-      const source = rest[rest.length - 1] as string;
-      const offset = rest[rest.length - 2] as number;
-      const groups = rest.slice(0, -2) as Array<string | undefined>;
-      if (detector.accept && !detector.accept(groups, source.charAt(offset + match.length))) {
-        return match;
-      }
+    const ranges: SecretRange[] = [];
+    let first = 0;
+    for (const candidate of found) {
+      while (first < spans.length && spans[first]!.end <= candidate.start) first += 1;
+      let stop = first;
+      while (stop < spans.length && spans[stop]!.start < candidate.end) stop += 1;
+      const range = snapToMarkers(first === stop ? [] : spans.slice(first, stop), candidate);
+      if (!range) continue;
       addRedaction(redactions, detector.kind);
-      if (!detector.masksGroup) {
-        return marker;
-      }
-      // Cut by group lengths, not by searching for the secret: a user name equal to the password must stay visible.
-      const before = groups[0] ?? "";
-      const secret = groups[1] ?? "";
-      return before + marker + match.slice(before.length + secret.length);
-    });
+      const last = ranges[ranges.length - 1];
+      if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
+      else ranges.push(range);
+    }
+    if (ranges.length === 0) continue;
+    let masked = "";
+    let cursor = 0;
+    for (const range of ranges) {
+      masked += value.slice(cursor, range.start) + marker;
+      cursor = range.end;
+    }
+    value = masked + value.slice(cursor);
   }
 
   return value;
 }
 
-export function redactText(input: string): RedactedText {
+const MAX_ROUNDS = 4;
+export function redactText(input: string, key?: string): RedactedText {
   const redactions = emptyRedactions();
-  // Private blocks go first so a credential inside one is counted once, as private_block.
-  const value = redactSecrets(redactPrivateBlocks(input, redactions), redactions);
-  return { value, redactions };
+  let value = input;
+  let lastKind: SensitiveDataKind = "environment_secret";
+  for (let round = 1; ; round += 1) {
+    let next = value;
+    if (key !== undefined) {
+      const keyed = keyedLeafRange(key, next);
+      const range = keyed && snapToMarkers(markerSpans(next), keyed.range);
+      if (keyed && range) {
+        addRedaction(redactions, keyed.kind);
+        next = next.slice(0, range.start) + `[REDACTED:${keyed.kind}]` + next.slice(range.end);
+      }
+    }
+    // Private blocks go first so a credential inside one is counted once, as private_block.
+    next = redactSecrets(redactPrivateBlocks(next, redactions), redactions);
+    if (next === value) return { value, redactions };
+    value = next;
+    if (round === MAX_ROUNDS) {
+      // Still changing: a whole-value marker is the one result that is certain to be stable and to hide everything.
+      for (const kind of Object.keys(redactions.byKind) as SensitiveDataKind[]) lastKind = kind;
+      return { value: `[REDACTED:${lastKind}]`, redactions };
+    }
+  }
 }
 
 /** Own data property: a JSON key such as "__proto__" must not change the prototype. */
@@ -650,12 +699,46 @@ function assignChild(target: unknown, key: string | number, value: unknown): voi
   Object.defineProperty(target as object, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+const AUTH_VALUE = /^((?:bearer|basic|token|digest|negotiate)[ \t]{1,4})([^\s"'\\]+)/i;
+const AWS_VALUE = /^[A-Za-z0-9/+=]{40}(?=["'\s,;}]|$)/;
+/** The JSON key is the context a `key: value` rule reads from text; here it is known exactly. */
+function keyedLeafRange(key: string, value: string): { kind: SensitiveDataKind; range: SecretRange } | undefined {
+  let start = key.length;
+  while (start > 0 && key.length - start < KEYED_MAX_KEY_LENGTH && isKeyCharCode(key.charCodeAt(start - 1))) start -= 1;
+  if (start === key.length) return undefined;
+  const run = key.slice(start).toLowerCase();
+  const word = (name: string) =>
+    run.endsWith(name) &&
+    (run.length === name.length || !isAlphanumericCode(run.charCodeAt(run.length - name.length - 1)));
+  if (word("aws_secret_access_key")) {
+    const m = AWS_VALUE.exec(value);
+    if (m) return { kind: "aws_secret_key", range: { start: 0, end: 40 } };
+  }
+  if (word("authorization")) {
+    const m = AUTH_VALUE.exec(value);
+    if (m && isLiteralSecretValue(m[2]!, 8) && !m[2]!.startsWith("$"))
+      return { kind: "environment_secret", range: { start: m[1]!.length, end: m[0].length } };
+  }
+  if (word("cookie")) {
+    const m = /^[^\r\n"']+/.exec(value);
+    if (m && m[0].includes("=") && !m[0].startsWith("$"))
+      return { kind: "environment_secret", range: { start: 0, end: m[0].length } };
+  }
+  const rule = keyedRuleFor(key, start, key.length);
+  if (!rule) return undefined;
+  const bare = key.length - start === BARE_TOKEN_KEY_LENGTH && rule.keyword === "token";
+  if (value.length > KEYED_MAX_QUOTED_LENGTH || /[\r\n]/.test(value)) return undefined;
+  return isAcceptedKeyedValue(value, rule, true, bare)
+    ? { kind: "environment_secret", range: { start: 0, end: value.length } }
+    : undefined;
+}
+
 /** Walks with an explicit stack, so a deeply nested value cannot overflow the call stack. */
 export function redactValue<T>(input: T): RedactedValue<T> {
   const redactions = emptyRedactions();
-  const redactLeaf = (value: unknown): unknown => {
+  const redactLeaf = (value: unknown, key?: string | number): unknown => {
     if (typeof value !== "string") return value;
-    const result = redactText(value);
+    const result = redactText(value, typeof key === "string" ? key : undefined);
     combineRedactions(redactions, result.redactions);
     return result.value;
   };
@@ -686,7 +769,7 @@ export function redactValue<T>(input: T): RedactedValue<T> {
         work.push({ source: child, target: created });
         assignChild(target, key, created);
       } else {
-        assignChild(target, key, redactLeaf(child));
+        assignChild(target, key, redactLeaf(child, Array.isArray(source) ? undefined : key));
       }
     };
     if (Array.isArray(source)) {
@@ -699,45 +782,30 @@ export function redactValue<T>(input: T): RedactedValue<T> {
   return { value: root as T, redactions };
 }
 
-// Stored JSON is masked value by value, so a match can never span two values or break the JSON syntax.
-function isValidJson(text: string): boolean {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+/** Stored JSON is masked value by value, so a match can never span two values or break the JSON syntax. */
 export function redactJsonText(input: string): RedactedText {
-  const plain = redactText(input);
-  if (plain.redactions.total === 0) {
-    return plain;
+  // Keys sit in the text, so the same literals that gate a value gate the whole document; an escape can hide one.
+  if (
+    !input.includes("\\") &&
+    !PRIVATE_TAG_TEST.test(input) &&
+    !ANY_DETECTOR_LITERAL.test(input) &&
+    !ANY_CASE_SENSITIVE_LITERAL.test(input)
+  ) {
+    return { value: input, redactions: emptyRedactions() };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(input);
   } catch {
-    return plain;
+    return redactText(input);
   }
   const structured = redactValue(parsed);
-  let base = input;
-  if (structured.redactions.total > 0) {
-    try {
-      base = JSON.stringify(structured.value);
-    } catch {
-      return plain;
-    }
+  if (structured.redactions.total === 0) return { value: input, redactions: structured.redactions };
+  try {
+    return { value: JSON.stringify(structured.value), redactions: structured.redactions };
+  } catch {
+    return redactText(input);
   }
-  // Key-aware rules need the JSON syntax around the value, so they run over the serialized text and are kept only
-  // while it stays valid JSON.
-  const keyed = emptyRedactions();
-  const keyedText = redactSecrets(base, keyed);
-  if (keyed.total > 0 && isValidJson(keyedText)) {
-    combineRedactions(keyed, structured.redactions);
-    return { value: keyedText, redactions: keyed };
-  }
-  return { value: base, redactions: structured.redactions };
 }
 
 export function combineRedactionSummaries(...summaries: readonly RedactionSummary[]): RedactionSummary {

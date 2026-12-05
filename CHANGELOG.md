@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.29] - 2026-12-05
+
+[繁體中文更新說明](docs/releases/1.7.29.md).
+
+### Fixed
+
+- Redaction no longer drops parts of stored JSON, gives the same result on a second pass, and masks values under credential key names when they are written (#675). `redactJsonText` (portable export, import and `db:redact`) used to re-run every detector over the serialized document after the per-value pass, so a private key whose `BEGIN` and `END` lines sat in different list entries, a PuTTY key, or a second connection-string `@` swallowed the keys and values between them: a work summary exported with only `outcomes`, `applies_to_json` paths merged into one, and `db:redact --apply` wrote the same loss into the database. Redaction now masks only the parsed string values, handing each leaf its key name (reusing the `key: value` rules, plus the `authorization`, `cookie` and `aws_secret_access_key` keys), so write, export, import and `db:redact` are one function and a match can never span two values. A `[REDACTED:kind]` marker is one unit that a later match cannot cut or nest into (`https://[REDACTED:[REDACTED:connection_string_password]@…`), and a value is masked until it stops changing (at most 4 rounds; a value still changing is replaced by one marker), so `redact(redact(x)) = redact(x)` and a stored value is unchanged on export, which also fixes a 300-character presentation title growing to 318 characters on export. Event details such as `{"password":"…","authorization":"Bearer …"}` are now masked when written and counted in `redactionCount`. Changes to know: a private key split across list entries (one line per entry) is no longer merged into one marker on export; a JSON field that is changed by redaction is written compact; the stored data is not migrated. Exports that already lost parts, databases that ran `db:redact --apply` or imported such an export, cannot be repaired automatically; databases written before this version still hold plain values under credential keys until `db:redact` runs. No API, MCP or schema change (schema stays 46).
+
 ## [1.7.28] - 2026-12-02
 
 [繁體中文更新說明](docs/releases/1.7.28.md).
