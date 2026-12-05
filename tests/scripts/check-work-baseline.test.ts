@@ -718,3 +718,53 @@ describe("the main push's base (red team gates round 4, L4)", () => {
     expect(forced.args).toBe(`--base ${forced.rev("HEAD~2")}`);
   });
 });
+
+// A fixture change is recorded apart from product changes, under one reason prefix, so a product raise cannot hide in
+// it (red team gates round 4, L5): a fixture-root record moves only bytes or appliesTo units, by a whole multiple of
+// the root's change in length, as its reason says.
+describe("the fixture-root records as committed", () => {
+  const FIXTURE_ROOT = /^fixture-root: root (\d+) -> (\d+) characters; difference = (\d+) x (\d+)\./;
+  const committed = (path: string) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
+
+  function fixtureRecordProblems(records: Array<{ measure: string; from: number; to: number; reason: string }>) {
+    return records
+      .filter((record) => record.reason.startsWith("fixture-root:"))
+      .flatMap((record) => {
+        const match = FIXTURE_ROOT.exec(record.reason);
+        if (!match) return [`${JSON.stringify(record)}: the reason does not state the root lengths and the multiple`];
+        const [, before, after, times, delta] = match.map(Number);
+        const problems = [];
+        if (!["bytes", "appliesToUnits"].includes(record.measure)) problems.push("moves another measure");
+        if (Math.abs(after! - before!) !== delta) problems.push(`the step ${delta} is not ${after} - ${before}`);
+        if (record.to - record.from !== times! * delta!)
+          problems.push(`${record.to - record.from} is not ${times} x ${delta}`);
+        return problems.map((problem) => `${JSON.stringify(record)}: ${problem}`);
+      });
+  }
+
+  it("checks the rule itself", () => {
+    const reason = (text: string) => `fixture-root: root 20 -> 128 characters; difference = ${text}. why`;
+    expect(fixtureRecordProblems([{ measure: "bytes", from: 100, to: 316, reason: reason("2 x 108") }])).toEqual([]);
+    expect(fixtureRecordProblems([{ measure: "rows", from: 100, to: 316, reason: reason("2 x 108") }])).toHaveLength(1);
+    expect(fixtureRecordProblems([{ measure: "bytes", from: 100, to: 317, reason: reason("2 x 108") }])).toHaveLength(
+      1,
+    );
+    expect(
+      fixtureRecordProblems([{ measure: "bytes", from: 100, to: 316, reason: "fixture-root: longer" }]),
+    ).toHaveLength(1);
+  });
+
+  it("holds for every record of the three files", () => {
+    const baseline = readBaseline(fileURLToPath(new URL(`../../${BASELINE}`, import.meta.url)));
+    const records = [
+      ...Object.values(baseline.cases ?? {}).flatMap((entry) => entry.raised ?? []),
+      ...[CEILINGS, GROWTH].flatMap((path) =>
+        Object.values(readKnownViolations(committed(path))).flatMap((entries) =>
+          entries.flatMap((entry) => entry.raised ?? []),
+        ),
+      ),
+    ];
+    expect(records.filter((record) => record.reason.startsWith("fixture-root:")).length).toBeGreaterThan(0);
+    expect(fixtureRecordProblems(records)).toEqual([]);
+  });
+});

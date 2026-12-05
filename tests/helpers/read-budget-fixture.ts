@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { mkdirSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fixtureRoot, seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
@@ -206,11 +205,8 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
 }
 
 function buildReadBudgetFixture(history: number): ReadBudgetFixture {
-  const base = mkdtempSync(join(tmpdir(), "wi-rb-"));
-  const padding = READ_BUDGET_ROOT_LENGTH - base.length - 1;
-  if (padding < 1) throw new Error(`The temp directory ${base} is longer than the fixed project root length.`);
-  const root = join(base, "r".repeat(padding));
-  mkdirSync(root);
+  const { directory: base, root } = fixtureRoot("wi-rb-", READ_BUDGET_ROOT_LENGTH);
+  const padding = basename(root).length;
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });

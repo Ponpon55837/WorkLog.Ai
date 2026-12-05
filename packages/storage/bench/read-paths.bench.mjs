@@ -2,18 +2,7 @@ import console from "node:console";
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -25,6 +14,7 @@ import { templateRow } from "./lib/synthetic-scale.mjs";
 import { setStatState, workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
+  fixtureRoot,
   measureCaseWork,
   measureWorkInStates,
   pinClock,
@@ -104,18 +94,9 @@ const { evaluateRecallQuestions, parseRecallEvaluationQuestions } = recallEvalua
 const { getMcpRuntimeDirectory, getMcpRuntimeStatus, readMcpBuildIdentity, registerMcpProcess } = mcpRuntime;
 const runs = 15;
 // The fixture's project paths are part of the rows the work baseline measures (`bytes`) and of the appliesTo matching
-// it counts (`appliesToUnits`), so the root has the same length whatever the temporary directory: a padding segment
-// fills it up to FIXTURE_ROOT_LENGTH characters. Before, `--work --check` passed only where os.tmpdir() was as long as
-// /tmp (red team gates round 3, L4: a longer TMPDIR, as on macOS, moved 180 values).
-const FIXTURE_ROOT_LENGTH = 128;
-const fixtureDirectory = mkdtempSync(join(tmpdir(), "wi-bench-"));
-const fixturePadding = FIXTURE_ROOT_LENGTH - join(fixtureDirectory, "p").length + 1;
-if (fixturePadding < 1)
-  throw new Error(
-    `The temporary directory ${fixtureDirectory} leaves no room for a ${FIXTURE_ROOT_LENGTH}-character fixture root; set TMPDIR to a shorter directory.`,
-  );
-const root = join(fixtureDirectory, "p".repeat(fixturePadding));
-mkdirSync(root);
+// it counts (`appliesToUnits`), so the root has the same length whatever the temporary directory (lib/work-baseline.mjs,
+// fixtureRoot; the scale bench uses the same root).
+const { directory: fixtureDirectory, root } = fixtureRoot("wi-bench-");
 const alphaRoot = join(root, "alpha");
 const betaRoot = join(root, "beta");
 mkdirSync(alphaRoot);

@@ -3,7 +3,12 @@
 // per-row trigger to the derived index tables (VM steps about 2x on the first read after 5,000 dirty documents).
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import {
+  fixtureRoot,
   measureCaseWork,
   measureWorkInStates,
   updateBaseline,
@@ -290,5 +295,63 @@ describe("work mode", () => {
     expect(unmerged.changes).toBeLessThan(merged.changes!);
     const { regressions } = compareToBaseline({ sync: merged }, { sync: unmerged }, clock);
     expect(regressions).toEqual([expect.stringMatching(/^sync: ftsSegments/)]);
+  });
+});
+
+// The benches' project root has one length whatever TMPDIR is (red team gates round 3, L4; round 4, L5): a longer
+// temporary directory moved the measured bytes of every row that carries a project path.
+describe("fixture root", () => {
+  function under(directory: string | undefined, run: () => void) {
+    const saved = process.env.TMPDIR;
+    if (directory === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = directory;
+    try {
+      run();
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+  }
+
+  it("is 128 ASCII characters under a short and a long TMPDIR, unchanged by the store's normalization", () => {
+    const outer = mkdtempSync(join(tmpdir(), "wi-root-"));
+    const long = join(outer, "a-much-longer-temporary-directory", "like", "macos", "var", "folders", "xy");
+    mkdirSync(long, { recursive: true });
+    try {
+      const roots: string[] = [];
+      for (const directory of [outer, long, `${long}/`])
+        under(directory, () => {
+          const { directory: created, root } = fixtureRoot("wi-test-");
+          roots.push(root);
+          expect(existsSync(root)).toBe(true);
+          rmSync(created, { recursive: true, force: true });
+        });
+      for (const root of roots) {
+        expect(root).toHaveLength(128);
+        expect(Buffer.byteLength(root, "utf8")).toBe(128);
+        expect(join(root)).toBe(root);
+      }
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a TMPDIR that leaves no room, is not ASCII or needs escaping in JSON", () => {
+    const outer = mkdtempSync(join(tmpdir(), "wi-root-"));
+    const accented = join(outer, "tëmp");
+    mkdirSync(accented);
+    try {
+      const tooLong = join(outer, "x".repeat(130));
+      mkdirSync(tooLong);
+      under(tooLong, () => expect(() => fixtureRoot("wi-test-")).toThrow(/set TMPDIR/));
+      under(accented, () => expect(() => fixtureRoot("wi-test-")).toThrow(/ASCII/));
+      // A quote or a backslash is escaped in JSON, so its serialized length would differ.
+      for (const name of ['te"mp', "te\\mp"]) {
+        mkdirSync(join(outer, name));
+        under(join(outer, name), () => expect(() => fixtureRoot("wi-test-")).toThrow(/no quote, backslash/));
+      }
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
   });
 });

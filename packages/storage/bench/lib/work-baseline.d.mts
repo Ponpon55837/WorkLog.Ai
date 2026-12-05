@@ -12,6 +12,7 @@ export declare function updateBaseline(
   options: { reason?: string; issue?: string; retire?: string[]; renamedTo?: string; clock: WorkClock },
 ): { refusals: string[]; baseline?: WorkBaseline };
 export declare function seedRandomUuids(seed?: number): () => void;
+export declare function fixtureRoot(prefix: string, length?: number): { directory: string; root: string };
 export declare function measureWorkInStates<Run>(options: {
   cases: Record<string, Run>;
   only?: string;

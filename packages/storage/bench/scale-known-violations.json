@@ -1480,21 +1480,21 @@
         "M": {
           "no-stats": {
             "rows": 109,
-            "bytes": 16866
+            "bytes": 16960
           },
           "analyzed": {
             "rows": 109,
-            "bytes": 16866
+            "bytes": 16960
           }
         },
         "L": {
           "no-stats": {
             "rows": 1009,
-            "bytes": 112048
+            "bytes": 112142
           },
           "analyzed": {
             "rows": 1009,
-            "bytes": 112048
+            "bytes": 112142
           }
         }
       },
@@ -1516,6 +1516,42 @@
           "to": 112048,
           "issue": "#659",
           "reason": "bytes 112,046 -> 112,048 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 16866,
+          "to": 16960,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 16866,
+          "to": 16960,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112048,
+          "to": 112142,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112048,
+          "to": 112142,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
         }
       ]
     },

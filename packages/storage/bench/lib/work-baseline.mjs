@@ -2,8 +2,10 @@
 // (bench/work-baseline.json) or written to it. docs/testing.md, "讀取工作量".
 import console from "node:console";
 import crypto from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import {
@@ -65,6 +67,37 @@ export function pinClock(startIso = "2026-12-01T12:00:00.000Z") {
     }
   }
   globalThis.Date = PinnedDate;
+}
+
+/** The length of the benches' fixture roots (read-paths, scale): /tmp's and macOS's temp directories fit under it. */
+const FIXTURE_ROOT_LENGTH = 128;
+
+/**
+ * A fixture's project root of exactly `length` characters under a new temporary directory: `directory` (remove it when
+ * done) holds `root`, a padding segment of "p" that fills it up. Every read of a project row returns its root path, and
+ * appliesTo matching walks it, so a root under the platform's temp directory (/tmp on Linux, /var/folders/… on macOS,
+ * a long TMPDIR) moved the measured bytes and appliesTo units with the directory's length (red team gates round 3, L4;
+ * round 4, L5). So the root must come out of the store's normalization (resolve and normalize,
+ * `canonicalizeProjectRoot`) unchanged, and be printable ASCII without a quote, a control character or a backslash
+ * other than Windows' separator: then its UTF-8 bytes, and its JSON, have the same length on every platform. Anything
+ * else (a temporary directory too long to leave room, or one outside that set) fails, naming TMPDIR; nothing is
+ * padded silently. A bench that stores the roots checks what the store kept too (scale.bench.mjs).
+ */
+export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  const padding = length - join(directory, "p").length + 1;
+  const root = join(directory, "p".repeat(Math.max(padding, 1)));
+  const plain = [...root].every((character) =>
+    character === "\\" ? sep === "\\" : character >= " " && character <= "~" && character !== '"',
+  );
+  if (padding < 1 || resolve(root) !== root || !plain || root.length !== length) {
+    rmSync(directory, { recursive: true, force: true });
+    throw new Error(
+      `The temporary directory ${directory} gives no ${length}-character fixture root of plain ASCII (no quote, backslash or control character); set TMPDIR to a shorter plain ASCII directory.`,
+    );
+  }
+  mkdirSync(root);
+  return { directory, root };
 }
 
 /**

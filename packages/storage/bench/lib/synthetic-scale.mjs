@@ -69,7 +69,7 @@ const MODULES = 20;
 const FILES_PER_MODULE = 50;
 const PATH_COUNT = AREAS * MODULES * FILES_PER_MODULE;
 const COLD_PATH = "src/cold/only-one.ts";
-const SEED = 20261202;
+export const SCALE_SEED = 20261202;
 
 export function mulberry32(seed) {
   let state = seed >>> 0;
@@ -142,12 +142,15 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
   mkdirSync(directory, { recursive: true });
   const databasePath = join(directory, `scale-${tier}.sqlite`);
   const started = performance.now();
-  const random = mulberry32(SEED);
-  const wideRandom = mulberry32(SEED + 1);
+  const random = mulberry32(SCALE_SEED);
+  const wideRandom = mulberry32(SCALE_SEED + 1);
   const store = new WorkIntelligenceStore(databasePath);
   const projects = [];
+  // Every project root has the same length (project-9 and project-10 differ by a digit), padded with "-", which sorts
+  // below every digit, so the roots keep their order (red team gates round 4, L5).
+  const digits = String(spec.projects - 1).length;
   for (let index = 0; index < spec.projects; index += 1) {
-    const root = join(directory, `project-${index}`);
+    const root = join(directory, `project-${index}`.padEnd("project-".length + digits, "-"));
     mkdirSync(root, { recursive: true });
     const project = store.addProject(`Synthetic project ${index}`, root);
     store.updateProject(project.id, { status: "tracked" });

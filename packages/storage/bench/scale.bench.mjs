@@ -1,12 +1,12 @@
 import { fork } from "node:child_process";
 import console from "node:console";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
   GROWTH as GROWTH_RULE,
   STAT_STATES,
@@ -16,7 +16,7 @@ import {
   setStatState,
   workGrowth,
 } from "./lib/work-gates.mjs";
-import { pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
+import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -537,17 +537,29 @@ function printTable(tier, summary) {
 }
 
 async function measureTier(tier) {
-  const workspace = mkdtempSync(join(tmpdir(), "work-intelligence-scale-"));
+  // The generated projects' paths are in the rows and bytes the work gates measure, so they live under a root of one
+  // length whatever the temporary directory, the read-paths bench's (lib/work-baseline.mjs, fixtureRoot): a long
+  // TMPDIR, as on macOS, moved the ceilings' bytes (red team gates round 4, L5).
+  const { directory: workspace, root } = fixtureRoot("work-intelligence-scale-");
   let store;
   try {
     console.log(`Generating tier ${tier}...`);
     const generated = await generateScaleDatabase({
       tier,
-      directory: join(workspace, tier),
+      directory: join(root, tier),
       repositoryRoot,
       log: (message) => console.log(`  ${message}`),
     });
     store = generated.store;
+    // What the store kept, after its normalization: one length in characters and in bytes for every project root.
+    const stored = store.databaseHandle
+      .prepare("SELECT DISTINCT length(root_path) AS chars, length(CAST(root_path AS BLOB)) AS bytes FROM projects")
+      .all();
+    const expected = generated.refs.projects[0].root.length;
+    if (stored.length !== 1 || stored[0].chars !== expected || stored[0].bytes !== expected)
+      throw new Error(
+        `The stored project roots are not all ${expected} characters and bytes long: ${JSON.stringify(stored)}; the bench's numbers would depend on TMPDIR.`,
+      );
     const request = store.requestKnowledgeCandidates(generated.refs.projects[0].root);
     if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
     const context = {
@@ -665,8 +677,11 @@ async function main() {
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {
+      // What makes two runs the same data and the same reads: compare reports only when these match.
       node: process.version,
+      sqlite: process.versions.sqlite,
       platform: process.platform,
+      seed: SCALE_SEED,
       tiers,
       results,
       knownViolationsReported: reported,

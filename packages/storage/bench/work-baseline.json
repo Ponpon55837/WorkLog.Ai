@@ -21,7 +21,7 @@
           "from": 335019,
           "to": 336207,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -38,7 +38,7 @@
           "from": 395366,
           "to": 396230,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 8 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -55,7 +55,7 @@
           "from": 394595,
           "to": 395459,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 8 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -72,7 +72,7 @@
           "from": 395366,
           "to": 396230,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 8 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -89,7 +89,7 @@
           "from": 694,
           "to": 910,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -122,7 +122,7 @@
           "from": 32006,
           "to": 32114,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -147,14 +147,14 @@
           "from": 1999619,
           "to": 1999943,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 58323846,
           "to": 84762678,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -171,7 +171,7 @@
           "from": 24176,
           "to": 24284,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -188,7 +188,7 @@
           "from": 24734,
           "to": 25058,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -205,7 +205,7 @@
           "from": 24734,
           "to": 25058,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -222,7 +222,7 @@
           "from": 24691,
           "to": 25015,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -239,7 +239,7 @@
           "from": 24705,
           "to": 25029,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -256,7 +256,7 @@
           "from": 48121,
           "to": 48445,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -345,7 +345,7 @@
           "from": 117754,
           "to": 118294,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -362,7 +362,7 @@
           "from": 61703,
           "to": 62351,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -379,7 +379,7 @@
           "from": 251743,
           "to": 252283,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -396,7 +396,7 @@
           "from": 356777,
           "to": 357317,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -413,7 +413,7 @@
           "from": 356777,
           "to": 357317,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -430,7 +430,7 @@
           "from": 334182,
           "to": 334614,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -478,7 +478,7 @@
           "from": 2454692,
           "to": 2455124,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -496,7 +496,7 @@
           "from": 341085,
           "to": 341193,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -513,14 +513,14 @@
           "from": 1010556,
           "to": 1011852,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 12 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6429574,
           "to": 6468022,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 356 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -537,7 +537,7 @@
           "from": 335019,
           "to": 336207,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -554,7 +554,7 @@
           "from": 335019,
           "to": 336207,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -571,14 +571,14 @@
           "from": 1388527,
           "to": 1392847,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 40 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 12690,
           "to": 29970,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 160 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -595,14 +595,14 @@
           "from": 1601566,
           "to": 1605886,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 40 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 14900,
           "to": 32180,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 160 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -619,14 +619,14 @@
           "from": 2278063,
           "to": 2282491,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 41 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6622572,
           "to": 6685212,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 580 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -643,7 +643,7 @@
           "from": 1371859,
           "to": 1373803,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 18 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -660,14 +660,14 @@
           "from": 1379476,
           "to": 1383688,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 39 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 15854,
           "to": 33134,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 160 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -693,7 +693,7 @@
           "from": 308165,
           "to": 308813,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -711,14 +711,14 @@
           "from": 608455,
           "to": 609211,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 7 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 1734904,
           "to": 3921688,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 20248 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -744,7 +744,7 @@
           "from": 307716,
           "to": 308364,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -762,7 +762,7 @@
           "from": 307836,
           "to": 308484,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -803,7 +803,7 @@
           "from": 181108,
           "to": 181216,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -820,7 +820,7 @@
           "from": 199300,
           "to": 199408,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -837,7 +837,7 @@
           "from": 285,
           "to": 393,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -862,7 +862,7 @@
           "from": 5509,
           "to": 5725,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -879,7 +879,7 @@
           "from": 5511,
           "to": 5727,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -896,7 +896,7 @@
           "from": 1197,
           "to": 1413,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -913,7 +913,7 @@
           "from": 13370,
           "to": 13586,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -930,7 +930,7 @@
           "from": 103027,
           "to": 103243,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -947,7 +947,7 @@
           "from": 115020,
           "to": 115236,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -964,7 +964,7 @@
           "from": 120288,
           "to": 120504,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -981,7 +981,7 @@
           "from": 350,
           "to": 566,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -998,14 +998,14 @@
           "from": 834721,
           "to": 835045,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6668227,
           "to": 6719203,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 472 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1022,14 +1022,14 @@
           "from": 343927,
           "to": 346519,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 24 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 15738,
           "to": 33882,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1046,14 +1046,14 @@
           "from": 680603,
           "to": 683303,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 25 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6362638,
           "to": 6418798,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 520 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1077,14 +1077,14 @@
           "from": 2430846,
           "to": 2436030,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 48 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 12895481,
           "to": 12996569,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 936 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1101,7 +1101,7 @@
           "from": 6814,
           "to": 7354,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1118,14 +1118,14 @@
           "from": 297447,
           "to": 300471,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 28 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 14476,
           "to": 32620,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1142,7 +1142,7 @@
           "from": 74,
           "to": 290,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1159,7 +1159,7 @@
           "from": 678437,
           "to": 786437,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1000 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1176,7 +1176,7 @@
           "from": 209415,
           "to": 209631,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1193,7 +1193,7 @@
           "from": 209415,
           "to": 209631,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1210,7 +1210,7 @@
           "from": 618879,
           "to": 619095,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1227,7 +1227,7 @@
           "from": 2964,
           "to": 3396,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1249,7 +1249,7 @@
           "from": 67734,
           "to": 67950,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1271,7 +1271,7 @@
           "from": 93538,
           "to": 93754,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1288,7 +1288,7 @@
           "from": 6860,
           "to": 7076,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1305,7 +1305,7 @@
           "from": 22006,
           "to": 23734,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 16 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1322,7 +1322,7 @@
           "from": 21548,
           "to": 23492,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 18 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1339,14 +1339,14 @@
           "from": 36754,
           "to": 36862,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 17000,
           "to": 35144,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1412,7 +1412,7 @@
           "from": 102976,
           "to": 103732,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 7 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1430,14 +1430,14 @@
           "from": 197543,
           "to": 198623,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 10 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 2995710,
           "to": 3349950,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3280 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1470,7 +1470,7 @@
           "from": 91216,
           "to": 91324,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1487,14 +1487,14 @@
           "from": 1517334,
           "to": 1517982,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 2290750,
           "to": 2528350,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2200 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1511,7 +1511,7 @@
           "from": 14492,
           "to": 15032,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1528,7 +1528,7 @@
           "from": 79659,
           "to": 167355,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 812 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1553,7 +1553,7 @@
           "from": 11092768,
           "to": 12805216,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 15856 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1570,7 +1570,7 @@
           "from": 1050,
           "to": 1590,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1587,7 +1587,7 @@
           "from": 1092,
           "to": 1632,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1604,14 +1604,14 @@
           "from": 425700,
           "to": 426348,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 10241242,
           "to": 11953258,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 15852 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1628,7 +1628,7 @@
           "from": 7166,
           "to": 7706,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1645,7 +1645,7 @@
           "from": 5796,
           "to": 6336,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1670,7 +1670,7 @@
           "from": 338292,
           "to": 339480,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1687,7 +1687,7 @@
           "from": 395772,
           "to": 396204,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1704,7 +1704,7 @@
           "from": 395001,
           "to": 395433,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1721,7 +1721,7 @@
           "from": 395772,
           "to": 396204,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1738,7 +1738,7 @@
           "from": 694,
           "to": 910,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1771,7 +1771,7 @@
           "from": 32006,
           "to": 32114,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1796,14 +1796,14 @@
           "from": 1999619,
           "to": 1999943,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 58288900,
           "to": 84727732,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1820,7 +1820,7 @@
           "from": 24176,
           "to": 24284,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1837,7 +1837,7 @@
           "from": 24734,
           "to": 25058,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1854,7 +1854,7 @@
           "from": 24734,
           "to": 25058,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1871,7 +1871,7 @@
           "from": 24691,
           "to": 25015,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1888,7 +1888,7 @@
           "from": 24705,
           "to": 25029,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1905,7 +1905,7 @@
           "from": 48121,
           "to": 48445,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -1994,7 +1994,7 @@
           "from": 117754,
           "to": 118294,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2011,7 +2011,7 @@
           "from": 61703,
           "to": 62351,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2028,7 +2028,7 @@
           "from": 251743,
           "to": 252283,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2045,7 +2045,7 @@
           "from": 357259,
           "to": 357367,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2062,7 +2062,7 @@
           "from": 356777,
           "to": 357317,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2079,7 +2079,7 @@
           "from": 337233,
           "to": 337665,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2127,7 +2127,7 @@
           "from": 2454692,
           "to": 2455124,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2145,7 +2145,7 @@
           "from": 341085,
           "to": 341193,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2162,14 +2162,14 @@
           "from": 1010556,
           "to": 1011852,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 12 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6429574,
           "to": 6468022,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 356 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2186,7 +2186,7 @@
           "from": 335019,
           "to": 336207,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2203,7 +2203,7 @@
           "from": 338292,
           "to": 339480,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 11 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2220,14 +2220,14 @@
           "from": 1394742,
           "to": 1399278,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 42 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 13462,
           "to": 31606,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2244,14 +2244,14 @@
           "from": 1617156,
           "to": 1621692,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 42 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 15738,
           "to": 33882,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2268,14 +2268,14 @@
           "from": 2297061,
           "to": 2301705,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 43 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6682549,
           "to": 6750805,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 632 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2292,7 +2292,7 @@
           "from": 1376038,
           "to": 1377982,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 18 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2309,14 +2309,14 @@
           "from": 1383839,
           "to": 1388267,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 41 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 16516,
           "to": 34660,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2342,7 +2342,7 @@
           "from": 308646,
           "to": 309294,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2360,14 +2360,14 @@
           "from": 610565,
           "to": 611321,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 7 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 1748584,
           "to": 3953512,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 20416 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2393,7 +2393,7 @@
           "from": 308198,
           "to": 308846,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2411,7 +2411,7 @@
           "from": 308318,
           "to": 308966,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2452,7 +2452,7 @@
           "from": 181588,
           "to": 181696,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2469,7 +2469,7 @@
           "from": 199780,
           "to": 199888,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2486,7 +2486,7 @@
           "from": 285,
           "to": 393,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2511,7 +2511,7 @@
           "from": 5509,
           "to": 5725,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2528,7 +2528,7 @@
           "from": 5511,
           "to": 5727,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2545,7 +2545,7 @@
           "from": 1197,
           "to": 1413,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2562,7 +2562,7 @@
           "from": 13476,
           "to": 13692,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2579,7 +2579,7 @@
           "from": 103027,
           "to": 103243,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2596,7 +2596,7 @@
           "from": 115020,
           "to": 115236,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2613,7 +2613,7 @@
           "from": 120288,
           "to": 120504,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2630,7 +2630,7 @@
           "from": 350,
           "to": 566,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2647,14 +2647,14 @@
           "from": 839506,
           "to": 839830,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6698785,
           "to": 6750625,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 480 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2671,14 +2671,14 @@
           "from": 346349,
           "to": 349157,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 26 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 16576,
           "to": 35584,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 176 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2695,14 +2695,14 @@
           "from": 685109,
           "to": 688025,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 27 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 6347095,
           "to": 6403255,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 520 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2726,14 +2726,14 @@
           "from": 2436972,
           "to": 2442372,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 50 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 12955321,
           "to": 13059001,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 960 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2750,7 +2750,7 @@
           "from": 6814,
           "to": 7354,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2767,14 +2767,14 @@
           "from": 298609,
           "to": 301849,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 30 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 15162,
           "to": 34170,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 176 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2791,7 +2791,7 @@
           "from": 74,
           "to": 290,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2808,7 +2808,7 @@
           "from": 678437,
           "to": 786437,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1000 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2825,7 +2825,7 @@
           "from": 211405,
           "to": 211621,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2842,7 +2842,7 @@
           "from": 211405,
           "to": 211621,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2859,7 +2859,7 @@
           "from": 622029,
           "to": 622245,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2876,7 +2876,7 @@
           "from": 2964,
           "to": 3396,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 4 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2898,7 +2898,7 @@
           "from": 67734,
           "to": 67950,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2920,7 +2920,7 @@
           "from": 93538,
           "to": 93754,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2937,7 +2937,7 @@
           "from": 6860,
           "to": 7076,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2954,7 +2954,7 @@
           "from": 22006,
           "to": 23734,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 16 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2971,7 +2971,7 @@
           "from": 21548,
           "to": 23492,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 18 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -2988,14 +2988,14 @@
           "from": 36551,
           "to": 36659,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 17990,
           "to": 36998,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 176 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3061,7 +3061,7 @@
           "from": 102976,
           "to": 103732,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 7 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3079,14 +3079,14 @@
           "from": 197543,
           "to": 198623,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 10 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 2995710,
           "to": 3349950,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 3280 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3119,7 +3119,7 @@
           "from": 91216,
           "to": 91324,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3136,14 +3136,14 @@
           "from": 1517334,
           "to": 1517982,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 2290750,
           "to": 2528350,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 2200 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3160,7 +3160,7 @@
           "from": 14492,
           "to": 15032,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3177,7 +3177,7 @@
           "from": 79659,
           "to": 167355,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 812 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3202,7 +3202,7 @@
           "from": 11092768,
           "to": 12805216,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 15856 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3219,7 +3219,7 @@
           "from": 1050,
           "to": 1590,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3236,7 +3236,7 @@
           "from": 1092,
           "to": 1632,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3253,14 +3253,14 @@
           "from": 425700,
           "to": 426348,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 6 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         },
         {
           "measure": "appliesToUnits",
           "from": 10241242,
           "to": 11953258,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 15852 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3277,7 +3277,7 @@
           "from": 7166,
           "to": 7706,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
@@ -3294,7 +3294,7 @@
           "from": 5796,
           "to": 6336,
           "issue": "#659",
-          "reason": "The fixture root is now 128 characters whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX, 20 characters), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
       ]
     },
