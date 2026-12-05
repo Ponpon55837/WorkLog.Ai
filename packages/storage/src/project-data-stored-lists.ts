@@ -4,6 +4,11 @@ import {
   type ProjectDataRow,
   type ProjectDataTable,
 } from "@work-intelligence/core";
+import {
+  MAX_PROJECT_DATA_VALUE_LENGTH,
+  projectDataValueTooLongMessage,
+  reportPresentationStateSchema,
+} from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { redactRow } from "./project-data-export.js";
 
@@ -29,7 +34,10 @@ const STORED_LISTS: Partial<Record<ProjectDataTable, string>> = {
   sessions: "changed_files_json",
 };
 
-/** Redaction is not idempotent (a marker inside a URL is masked again), but it settles in two rounds as measured. */
+/**
+ * Redaction is not idempotent (a marker inside a URL is masked again), but it settles in at most three rounds as
+ * measured (about 490,000 fuzzed rows and diagrams, red team round 6), so 8 only guards against a loop that never ends.
+ */
 const IMPORTED_FORM_ROUNDS = 8;
 
 function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | undefined {
@@ -39,6 +47,15 @@ function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | unde
     return Array.isArray(parsed) ? parsed : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function validPresentationState(value: ProjectDataRow[string] | undefined): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    return reportPresentationStateSchema.safeParse(JSON.parse(value)).success;
+  } catch {
+    return false;
   }
 }
 
@@ -60,8 +77,10 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
  * has not settled within IMPORTED_FORM_ROUNDS; the import refuses that row. A row the first round left alone is
  * already a fixed point and costs nothing more.
  *
- * The loop exists only because redaction is not idempotent (#675). Once redaction is idempotent, this function becomes
- * `compactStoredLists(table, redacted)`: the loop, IMPORTED_FORM_ROUNDS and the unsettled refusal in storedRowIssue go.
+ * The loop exists only because redaction is not idempotent (#675). Delete it when 1.7.29 is merged into the integration
+ * branch and #675's test is green there: `redactRow` returns the same row object, with a count of 0, the second time,
+ * for every table (architecture diagrams included). Then this function becomes `compactStoredLists(table, redacted)`:
+ * the loop, IMPORTED_FORM_ROUNDS and the unsettled refusal in storedRowIssue go.
  */
 export function importedForm(
   table: ProjectDataTable,
@@ -79,10 +98,18 @@ export function importedForm(
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s result), or undefined. appliesTo is checked here,
- * on the stored value, and nowhere before: at most 100 strings of at most 4,096 characters. Within that a compact list
- * is below MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list
- * an import stores, and every row an import stores passes this check again when its export is imported.
+ * Why an import refuses the row it would store (`importedForm`'s result), or undefined. Three checks, all on the stored
+ * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
+ * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
+ * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
+ * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
+ * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
+ * stores. Together: every row an import stores exports and imports again as the same row.
+ *
+ * Exceptions, known and open (tests/redesign/open, phase 3, to close before 1.8.0): the rule "an import's refusal
+ * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
+ * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
+ * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.
  */
 export function storedRowIssue(
   table: ProjectDataTable,
@@ -93,6 +120,17 @@ export function storedRowIssue(
     return {
       path: ["tables", table, index],
       message: `tables.${table}[${index}] 遮蔽憑證後在 ${IMPORTED_FORM_ROUNDS} 輪內沒有穩定。`,
+    };
+  for (const [column, value] of Object.entries(row))
+    if (typeof value === "string" && value.length > MAX_PROJECT_DATA_VALUE_LENGTH)
+      return {
+        path: ["tables", table, index, column],
+        message: projectDataValueTooLongMessage(["tables", table, index, column]),
+      };
+  if (table === "report_presentations" && !validPresentationState(row.state_json))
+    return {
+      path: ["tables", table, index, "state_json"],
+      message: `tables.${table}[${index}].state_json 遮蔽憑證之後不是有效的報告排版設定。`,
     };
   if (table !== "knowledge" && table !== "knowledge_candidates") return undefined;
   const value = row.applies_to_json;

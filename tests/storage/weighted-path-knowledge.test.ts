@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   appliesToStrength,
   createAppliesToBudget,
@@ -72,6 +72,7 @@ function setup() {
 
 afterEach(() => {
   setAppliesToBudgetProbe(undefined);
+  vi.useRealTimers();
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -246,15 +247,25 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     );
   });
 
+  // The scan reads rows by `ORDER BY updated_at DESC, id ASC`, so which of four records the budget cuts is the last one
+  // in that order, and when they share a millisecond the random id decides. The test therefore does not name the cut
+  // record: it counts them, in the real clock and with every record in one millisecond (red team round 6, L-2; the
+  // macOS runner hit the same millisecond).
   it.each([
-    [0, false],
-    [1, true],
+    [0, false, false],
+    [1, true, false],
+    [0, false, true],
+    [1, true, true],
   ])(
-    "says when the match budget runs out (knowledge.appliesTo.scan, work_budget), budget short by %i unit",
-    (short, cut) => {
+    "says when the match budget runs out (knowledge.appliesTo.scan, work_budget), budget short by %i unit, one millisecond %s",
+    (short, cut, oneMillisecond) => {
+      if (oneMillisecond) {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2031-01-01T00:00:00.000Z"));
+      }
       const { record, rank, scans } = setup();
-      const target = record("Oldest loom rule", ["src/loom/**"]);
-      for (let index = 0; index < 3; index += 1) record(`Newer loom rule ${index}`, ["src/loom/**"]);
+      const recorded = [record("Loom rule", ["src/loom/**"])];
+      for (let index = 0; index < 3; index += 1) recorded.push(record(`Other loom rule ${index}`, ["src/loom/**"]));
       const weights: Array<[string, number]> = [["src/loom/a.ts", 1]];
       const measured: AppliesToBudget[] = [];
       setAppliesToBudgetProbe(measured);
@@ -268,11 +279,8 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
         },
       } as unknown as AppliesToBudget[]);
 
-      expect(
-        rank(weights)
-          .map((item) => item.id)
-          .includes(target.id),
-      ).toBe(!cut);
+      const ranked = rank(weights).map((item) => item.id);
+      expect(ranked.filter((id) => recorded.some((item) => item.id === id))).toHaveLength(cut ? 3 : 4);
       expect(scans(weights).find((scan) => scan.state === "partial")).toEqual(
         cut
           ? {

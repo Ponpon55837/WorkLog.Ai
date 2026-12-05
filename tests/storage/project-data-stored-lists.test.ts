@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MAX_STORED_APPLIES_TO_ENTRY_LENGTH } from "../../packages/core/src/index.js";
-import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import {
+  MAX_STORED_APPLIES_TO_JSON_BYTES,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
+} from "../../packages/storage/src/applies-to-match.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm, storedRowIssue } from "../../packages/storage/src/project-data-stored-lists.js";
@@ -49,7 +52,13 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     // 100th comma), so the structural check alone keeps every stored list loadable.
     const atBound = escapes(100);
     expect(Buffer.byteLength(atBound)).toBe(MAX_STORED_APPLIES_TO_JSON_BYTES - 1);
-    expect(storedRowIssue("knowledge_candidates", { applies_to_json: atBound }, 3)).toBeUndefined();
+    // Every character a six-byte escape makes that text 2,457,901 characters, past the 2,000,000 a stored value may
+    // be (round 7), so the value bound refuses it first; the same list of plain characters passes the structure.
+    expect(storedRowIssue("knowledge_candidates", { applies_to_json: atBound }, 3)).toMatchObject({
+      message: "tables.knowledge_candidates[3].applies_to_json 超過每個值 2,000,000 字元的大小上限。",
+    });
+    const plain = JSON.stringify(Array.from({ length: 100 }, () => "a".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH)));
+    expect(storedRowIssue("knowledge_candidates", { applies_to_json: plain }, 3)).toBeUndefined();
     for (const refused of [
       escapes(101, 1),
       escapes(1, MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 1),
@@ -62,8 +71,10 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
         message: expect.stringContaining("tables.knowledge_candidates[3].applies_to_json"),
       });
     }
-    const huge = JSON.stringify(Array.from({ length: 14_001 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`));
-    expect(Buffer.byteLength(huge)).toBeGreaterThan(MAX_STORED_APPLIES_TO_JSON_BYTES);
+    // Above the changed-files read bound and within the 2,000,000-character value bound.
+    const huge = JSON.stringify(Array.from({ length: 1_900 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`));
+    expect(Buffer.byteLength(huge)).toBeGreaterThan(MAX_STORED_CHANGED_FILES_JSON_BYTES);
+    expect(huge.length).toBeLessThan(2_000_000);
     expect(storedRowIssue("sessions", { changed_files_json: huge }, 0)).toBeUndefined();
     expect(storedRowIssue("knowledge", undefined, 2)).toMatchObject({ path: ["tables", "knowledge", 2] });
   });

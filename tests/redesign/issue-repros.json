@@ -294,5 +294,37 @@
     "status": "open",
     "file": "tests/redesign/open/issue-659-applies-to-write-redaction.test.ts",
     "name": "#659 V2: a 999-character credential-like appliesTo a write stores exports and imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V3a: changed files merged until the list is 2,191,102 characters export and import again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V3b: a summary appended to until it is 2,020,204 characters exports and imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V4: an export with 200,000 work events imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V5: an event whose details are 120 levels deep exports and imports again"
   }
 ]

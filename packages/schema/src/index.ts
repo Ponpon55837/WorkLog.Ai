@@ -1952,7 +1952,7 @@ export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JS
   return false;
 }
 
-const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
+export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
 
 /** Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. */
 export function projectDataValueTooLongMessage(path: readonly PropertyKey[]): string {

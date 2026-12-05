@@ -71,8 +71,8 @@ export const APPLIES_TO_GRANT_FACTOR = 3;
 /**
  * The load bound: the import bound with every character a six-byte JSON escape, compactly serialized. Every list an
  * import stores fits (it checks the import bound on the stored, compact value), and so does every list a write stores
- * (30 entries of 1,000 characters; a redaction marker of at most 37 characters replaces at least one character, so at
- * most about 1.1 MB). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
+ * (30 entries of 1,000 characters; redaction lengthened an entry at most 4.11 times in about 490,000 fuzzed rows, so
+ * a write stores about a third of this at most: measured, not proved). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
  * and is counted in `unloadedRows`.
  */
 export const MAX_STORED_APPLIES_TO_JSON_BYTES =

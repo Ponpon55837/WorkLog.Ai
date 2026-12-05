@@ -11,6 +11,7 @@ import {
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
+import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -554,6 +555,57 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
         expect(storedText(db, "knowledge", "title"), `${path} ${table}`).toBe("Synthetic lease rule");
         expect(storedText(db, table, "applies_to_json"), `${path} ${table}`).toBe('["src/a.ts"]');
       }
+    }
+  });
+
+  it("M-1 (round 7): refuses on the first import a value that redaction lengthens past 2,000,000 characters", () => {
+    // Red team round 6 counterexample one: 1,998,000 characters are within the file's bound, redaction makes them
+    // 8,214,000, and the old import stored them and then refused its own export. A non-empty database stays as it was.
+    const value = 'cookie:="'.repeat(222_000);
+    expect(value).toHaveLength(1_998_000);
+    const { bundle } = source();
+    for (const path of IMPORT_PATHS) {
+      const { store, db } = open();
+      importThrough(path, store, bundle);
+      const revision = store.getChangeToken().dataRevision;
+      const audits = () =>
+        (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
+      const auditsBefore = audits();
+      const changed = withValue(withValue(bundle, "sessions", "summary", value), "sessions", "title", "Changed title");
+      expect(() => importThrough(path, store, changed), path).toThrow(
+        /tables\.sessions\[0\]\.summary 超過每個值 2,000,000 字元/,
+      );
+      expect(store.getChangeToken().dataRevision, path).toBe(revision);
+      expect(audits(), path).toBe(auditsBefore);
+      expect(storedText(db, "sessions", "title"), path).toBe("Synthetic lease change");
+    }
+  });
+
+  it("M-1 (round 7): refuses on the first import a report presentation that redaction makes invalid", () => {
+    // Red team round 6 counterexample two: a 297-character override title (the state allows 300) with a credential URL
+    // becomes 318 characters, the stored state fails its schema, and the report's layout would be unreadable. The
+    // credential literal is built at run time so no scanner sees one in the source.
+    const url = `https://${["glpat", "a1B2c3D4e5F6g7H8i9J0"].join("-")}@gitlab.com/x.git`;
+    const title = `${"t".repeat(297 - url.length - 1)} ${url}`;
+    expect(title).toHaveLength(297);
+    const state = { pinned: [], hidden: [], overrides: [{ section: "highlights", ordinal: 0, title, detail: "d" }] };
+    const origin = open();
+    const seeded = seedReportPresentation(origin.store, ROOT);
+    origin.store.updateReportPresentation({
+      summaryId: seeded.summary.id,
+      expectedRevision: 0,
+      state: { pinned: [], hidden: ["risks"], overrides: [] },
+    });
+    const bundle = withValue(
+      origin.store.exportProjectData({ type: "project", projectId: seeded.project.id }),
+      "report_presentations",
+      "state_json",
+      JSON.stringify(state),
+    );
+    for (const path of IMPORT_PATHS) {
+      const { store, db } = open();
+      expect(() => importThrough(path, store, bundle), path).toThrow(/tables\.report_presentations\[0\]\.state_json/);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM report_presentations").get(), path).toEqual({ n: 0 });
     }
   });
 
