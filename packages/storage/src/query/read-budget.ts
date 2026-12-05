@@ -72,9 +72,10 @@ export const READ_BUDGETS = {
   // 16 rows and 1,387 bytes at 400 Sessions and 200 versions; times 1.5. A version's sections never count here.
   "knowledgePage.versions": { rowsPerItem: 1, rowsFixed: 9, bytesPerItem: 120, bytesFixed: 900 },
   // One version by ID. Items are the Sessions it cites (id and title each). Fixed: the page's project and version, the
-  // two project-row reads of the scope check and the version row with its sections, so the fixed bytes follow the size
-  // of that one version. Measured 5 rows and 789 bytes for one cited Session at 40 and 400 Sessions; times 1.5.
-  "knowledgePage.version": { rowsPerItem: 1, rowsFixed: 6, bytesPerItem: 80, bytesFixed: 1200 },
+  // two project-row reads of the scope check, the version row with its sections (so the fixed bytes follow the size of
+  // that one version) and the ID of the version before it, one index entry. Measured 6 rows and 811 bytes for one cited
+  // Session at 40 Sessions, 6 rows and 814 bytes at 400; times 1.5.
+  "knowledgePage.version": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 80, bytesFixed: 1250 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },
 } as const satisfies Record<string, ReadBudget>;
 

@@ -2917,6 +2917,8 @@ export type KnowledgePageVersionResult =
       outcome: "knowledge_page_version";
       version: KnowledgePageVersionRecord;
       isCurrent: boolean;
+      /** The version before this one (the next lower number), absent for the first: what "compare" reads. */
+      previousVersionId?: string;
       sources: Array<{ id: string; title: string }>;
     }
   | { outcome: "not_found"; pageId: string; reason: string }

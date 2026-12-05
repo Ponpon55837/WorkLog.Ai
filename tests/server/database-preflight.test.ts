@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -548,6 +549,58 @@ describe("the settled preflight (M-1)", () => {
     expect({ hash: sha256(path), mtime: statSync(path).mtimeMs, wal: sha256(`${path}-wal`) }).toEqual(before);
     writer.close();
   });
+
+  // S-1 (B32 round 3): the last connection to close checkpoints the whole WAL under the database file's exclusive lock,
+  // and a reader opening then gets SQLITE_BUSY. That is "not known yet", as a busy write lock is: the settled read waits.
+  it("a writer that took the file's exclusive lock (as a closing writer's checkpoint does): waits, then reads 57", async () => {
+    const path = join(tempDir(), "exclusive.sqlite");
+    createDatabase(path, { wal: true, versions: [46], projects: 1 }).close();
+    const writer = new DatabaseSync(path);
+    writer.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE");
+    writer.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(57, "m57", "x");
+    writer.exec("COMMIT");
+    let releasedAt = 0;
+    setTimeout(() => {
+      writer.close();
+      releasedAt = Date.now();
+    }, 400);
+    const settled = await preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 20 });
+    expect(releasedAt).toBeGreaterThan(0);
+    expect(settled).toMatchObject({ status: "ok", schemaVersion: 57 });
+  });
+
+  it("an orphan commits, then its close checkpoints the WAL: the settled read during it ends on 57, not unreadable", async () => {
+    const path = join(tempDir(), "closing.sqlite");
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(path)});
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
+      db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL); CREATE TABLE projects (id INTEGER PRIMARY KEY); CREATE TABLE ballast (b BLOB)");
+      db.exec("INSERT INTO schema_migrations VALUES (46, 'm46', 'x')");
+      db.exec("BEGIN IMMEDIATE");
+      const insert = db.prepare("INSERT INTO ballast VALUES (randomblob(1048576))");
+      for (let i = 0; i < 160; i++) insert.run();
+      db.exec("INSERT INTO schema_migrations VALUES (57, 'm57', 'x'); COMMIT");
+      process.stdout.write("committed\\n");
+      process.stdin.once("data", () => { process.stdout.write("closing\\n"); db.close(); process.exit(0); });`;
+    const closer = spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "inherit"] });
+    const exited = new Promise((resolveExit) => closer.on("exit", resolveExit));
+    let output = "";
+    const settled = await new Promise<DatabasePreflightResult>((resolveRead) => {
+      closer.stdout.on("data", (chunk) => {
+        output += String(chunk);
+        if (output.includes("committed") && !output.includes("closing")) closer.stdin.write("x");
+        if (output.includes("closing") && !output.includes("@")) {
+          output += "@";
+          void preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 20 }).then(
+            resolveRead,
+          );
+        }
+      });
+    });
+    await exited;
+    expect(settled).toMatchObject({ status: "ok", schemaVersion: 57 });
+  }, 60_000);
 
   it("does not create a missing file and answers as the ordinary preflight does", async () => {
     const path = join(tempDir(), "absent.sqlite");

@@ -71,7 +71,7 @@ export function createShellTray(options: ShellTrayOptions): ShellTray {
       setup: { messages: setup, needsSetup: state.needsSetup },
       update: updateMessages(state.locale),
       ...(held ? { legacyHeld: setup } : {}),
-      ...(state.upgradeSettling ? { upgradeSettling: true } : {}),
+      ...(state.waitingForDatabaseWriter ? { waitingForDatabaseWriter: true } : {}),
     });
   }
 

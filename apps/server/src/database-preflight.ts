@@ -251,12 +251,14 @@ function isBusy(error: unknown): boolean {
 }
 
 /**
- * Takes the database's write lock and holds it until `release`, writing nothing. A busy lock means another writer is
- * still in its transaction (an upgrade left running by an App that died, an MCP write): that is "not known yet", never
- * "broken", so the wait has no limit. Each attempt waits `attemptMs` and then lets the event loop run, so the parent's
- * stop or a disconnect ends the wait. A read-only connection is opened first and closed last, so the writable one is
- * never the last connection to close and never checkpoints the file on its way out. `undefined` when the file cannot be
- * opened for writing: then no writer of this user can be in a transaction on it either, and the plain read stands.
+ * Takes the database's write lock and holds it until `release`, writing nothing. A busy file means another writer is
+ * still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or checkpointing the
+ * WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so every step, opening the
+ * read-only anchor as much as taking the lock, waits without a limit. Each attempt waits `attemptMs` and then lets the
+ * event loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed
+ * last, so the writable connection is never the last to close and never checkpoints the file on its way out.
+ * `undefined` when the file cannot be opened for writing (read-only, denied): then no writer of this user can be in a
+ * transaction on it either, and the plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
@@ -270,9 +272,21 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
       }
     }
   };
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, Math.max(1, Math.trunc(attemptMs))));
+  for (;;) {
+    try {
+      anchor ??= openReadOnly(path);
+      anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
+      break;
+    } catch (error) {
+      if (!isBusy(error)) {
+        close();
+        return undefined;
+      }
+      await pause();
+    }
+  }
   try {
-    anchor = openReadOnly(path);
-    anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
     writer = new DatabaseSync(path);
     writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(attemptMs))}`);
   } catch {

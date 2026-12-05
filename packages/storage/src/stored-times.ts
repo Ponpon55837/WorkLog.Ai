@@ -207,8 +207,10 @@ export function timeColumnCopyFollowSql(copy: TimeColumnCopy): string {
  * F-1 (B32): respelling a time in `TIME_ORDERED_INDEX_SOURCES` can change the order in which the indexer joins a
  * Session's rows, and so the document a full rebuild writes. `before` records, for each Session holding two or more
  * rows of which one is about to be respelled, every row's position in the old order (text, then rowid, as the indexer
- * reads it); `after`, run after the rewrite, marks the Sessions in which some row's position changed for rebuilding and
- * drops the record. A Session whose order is unchanged is not marked: its document already equals a rebuild.
+ * reads it); `after`, run after the rewrite, lists the Sessions in which some row's position changed in
+ * `temp.stored_time_reordered` and drops the record. The caller rebuilds those Sessions' documents with the indexer in
+ * the same transaction (`reindexReorderedSessions`) and drops the list, so no read is left a rebuild to catch up on
+ * (B32 round 3). A Session whose order is unchanged is not listed: its document already equals a rebuild.
  */
 export function storedTimeOrderMarks(
   columns: readonly TimeColumn[],
@@ -232,8 +234,8 @@ export function storedTimeOrderMarks(
   const after = listed.map(({ source }, index) => {
     const table = quoteIdentifier(source.table);
     const session = quoteIdentifier(source.sessionKey);
-    return `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id)
-      SELECT DISTINCT 'session', o.session_id FROM temp.stored_time_order o
+    return `INSERT OR IGNORE INTO temp.stored_time_reordered (session_id)
+      SELECT DISTINCT o.session_id FROM temp.stored_time_order o
       JOIN (SELECT rowid AS row_id, ${position(source)} AS position FROM ${table}
             WHERE ${session} IN (SELECT session_id FROM temp.stored_time_order WHERE source = ${index})) n
         ON n.row_id = o.row_id
@@ -242,7 +244,8 @@ export function storedTimeOrderMarks(
   return {
     before: [
       `CREATE TEMP TABLE stored_time_order (source INTEGER NOT NULL, session_id TEXT NOT NULL, row_id INTEGER NOT NULL,
-        position INTEGER NOT NULL, PRIMARY KEY (source, row_id)) WITHOUT ROWID;`,
+        position INTEGER NOT NULL, PRIMARY KEY (source, row_id)) WITHOUT ROWID;
+      CREATE TEMP TABLE stored_time_reordered (session_id TEXT PRIMARY KEY) WITHOUT ROWID;`,
       ...before,
     ].join("\n"),
     after: [...after, "DROP TABLE temp.stored_time_order;"].join("\n"),

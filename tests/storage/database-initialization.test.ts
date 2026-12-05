@@ -14,7 +14,8 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
-import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
+import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
+import { INTERRUPTED_UPGRADE_FROM, migrationsAfter } from "../helpers/schema-versions.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
 
 const tempDirs: string[] = [];
@@ -478,11 +479,11 @@ describe("database initialization", () => {
       const after = backupFiles(backupDirectory);
       const migration = after.filter((name) => name.includes("pre-migration-v"));
       expect(migration).toHaveLength(1);
-      expect(migration[0]).toContain(`pre-migration-v${DEFAULT_OLD_SCHEMA_VERSION + 1}-`);
+      expect(migration[0]).toContain(`pre-migration-v${migrationsAfter(INTERRUPTED_UPGRADE_FROM)[0]}-`);
       expect(after.filter((name) => /-\d+\.sqlite$/.test(name))).toEqual([]);
       expect([...after].sort()).toEqual([...existing, ...migration].sort());
       expect(listDatabaseBackups(databasePath, backupDirectory)).toHaveLength(3);
-      expect(inspectDatabase(join(backupDirectory, migration[0]!)).highestMigration).toBe(DEFAULT_OLD_SCHEMA_VERSION);
+      expect(inspectDatabase(join(backupDirectory, migration[0]!)).highestMigration).toBe(INTERRUPTED_UPGRADE_FROM);
       expect(inspectDatabase(databasePath)).toMatchObject({ integrity: "ok", highestMigration: LATEST_SCHEMA_VERSION });
     },
     60_000,

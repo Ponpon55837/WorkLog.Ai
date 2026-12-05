@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { isDatabaseSchemaChangedError } from "../../packages/storage/src/schema-write-gate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const connections: DatabaseSync[] = [];
@@ -95,7 +96,7 @@ describe("schema write gate", () => {
   it("rejects a caller built for a different schema version even when nothing changed", () => {
     const { store } = setup();
 
-    expect(() => store.withCompatibleSchema(LATEST_SCHEMA_VERSION - 1, () => "wrote")).toThrow(
+    expect(() => store.withCompatibleSchema(LAST_RELEASED_SCHEMA_VERSION, () => "wrote")).toThrow(
       expect.objectContaining({ code: "MCP_RESTART_REQUIRED" }),
     );
     expect(store.withCompatibleSchema(LATEST_SCHEMA_VERSION, () => "wrote")).toBe("wrote");

@@ -5,7 +5,8 @@ import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
-import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+import { DatabaseInitializationError } from "./database-connection.js";
+import { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
@@ -355,7 +356,7 @@ export function repairStoredTimes(options: {
       { report: string | null } | undefined;
     return {
       upgraded: true,
-      rewritten: row?.report ? (JSON.parse(row.report) as Record<string, number>) : {},
+      rewritten: row?.report ? (JSON.parse(row.report) as { rewritten: Record<string, number> }).rewritten : {},
       remaining: [],
       warnings: readingWarnings(database, touched),
     };

@@ -7,7 +7,7 @@ import {
   type BackupRetentionOptions,
   type ExportOptions,
 } from "./backup.js";
-import { assertDatabaseSchemaVersion, configureWorkIntelligenceDatabaseConnection } from "./database-initialization.js";
+import { assertDatabaseSchemaVersion, configureWorkIntelligenceDatabaseConnection } from "./database-connection.js";
 import { buildProjectDataExport, readProjectDataRows } from "./project-data-export.js";
 import { writeProjectDataExport } from "./project-data-export-stream.js";
 

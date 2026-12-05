@@ -19,7 +19,7 @@ export interface KnowledgePagesApi {
   updateKnowledgePage(input: UpdateKnowledgePageInput, signal?: AbortSignal): Promise<UpdateKnowledgePageResult>;
   listKnowledgePageVersions(
     pageId: string,
-    page?: { cursor?: string },
+    page?: { cursor?: string; limit?: number },
     signal?: AbortSignal,
   ): Promise<KnowledgePageVersionListResult>;
   getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal): Promise<KnowledgePageVersionResult>;
@@ -51,9 +51,12 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
       );
     },
 
-    listKnowledgePageVersions(pageId: string, page: { cursor?: string } = {}, signal?: AbortSignal) {
+    listKnowledgePageVersions(pageId: string, page: { cursor?: string; limit?: number } = {}, signal?: AbortSignal) {
       return client.request<KnowledgePageVersionListResult>(
-        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, { cursor: page.cursor }),
+        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, {
+          cursor: page.cursor,
+          limit: page.limit,
+        }),
         { signal },
       );
     },

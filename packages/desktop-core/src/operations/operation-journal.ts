@@ -9,11 +9,13 @@ import {
   withRecoveryNotice,
   withRepairOnly,
   withTerminalStatus,
+  withUpgradeRunRevoked,
   type JournalJson,
   type NewOperationInput,
   type OperationRecord,
   type RecoveryNotice,
 } from "./journal-record.js";
+import type { UpgradeRun } from "@work-intelligence/schema";
 import type { OperationJournalStore } from "./journal-store.js";
 import type { RecoveryDecision } from "./recovery.js";
 import type { ServiceOwnerState } from "./service-owner-state.js";
@@ -97,9 +99,14 @@ export class OperationJournal {
   markMigrationStarted(
     operationId: string,
     schemaVersion: number | null = null,
-    childPid: number | null = null,
+    run: Pick<UpgradeRun, "id" | "databasePath"> | null = null,
   ): Promise<OperationRecord> {
-    return this.update(operationId, (record) => withMigrationStarted(record, this.now(), schemaVersion, childPid));
+    return this.update(operationId, (record) => withMigrationStarted(record, this.now(), schemaVersion, run));
+  }
+
+  /** Persisted before it resolves: the child that reads the journal after this sees the run revoked (M-1). */
+  revokeUpgradeRun(operationId: string): Promise<OperationRecord> {
+    return this.update(operationId, (record) => withUpgradeRunRevoked(record, this.now()));
   }
 
   requestCancel(operationId: string): Promise<OperationRecord> {

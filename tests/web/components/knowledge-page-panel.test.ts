@@ -34,7 +34,7 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
       shownVersion,
       shownVersionLoading: ref(false),
       shownVersionUnavailable,
-      previousSummary: ref(undefined),
+      previousVersionId: ref(undefined),
       previousVersion: ref(undefined),
       previousVersionLoading: ref(false),
       comparing: ref(false),

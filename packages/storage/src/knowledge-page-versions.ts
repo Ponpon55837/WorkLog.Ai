@@ -32,6 +32,17 @@ export type VersionSummaryPage =
   | { versions: KnowledgePageVersionSummary[]; completeness: Completeness }
   | { outcome: "invalid_cursor"; reason: string };
 
+/** The version listed right after `version` (the next lower number): one seek in the list index. */
+export function readPreviousVersionId(db: DatabaseSync, pageId: string, version: number): string | undefined {
+  const row = db
+    .prepare(
+      `SELECT v.id FROM knowledge_page_versions v WHERE v.page_id = ? AND v.version < ?
+       ORDER BY v.version DESC, v.walk_seq DESC LIMIT 1`,
+    )
+    .get(pageId, version) as { id: string } | undefined;
+  return row?.id;
+}
+
 /**
  * Every column this reads is in `idx_knowledge_page_versions_list`, so the statement never touches the table rows and
  * so never a version's sections, whose overflow pages lie in front of `author`, `created_at` and `walk_seq`.

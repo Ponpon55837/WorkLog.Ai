@@ -26,10 +26,11 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
  * The search and related-work indexes copy their document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
- * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It marks only the
- * Sessions whose event or snapshot order the respelling changes (F-1); the plain run times the first search after it.
- * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade (and
- * the marked Sessions' rebuild) hash the same as after a full rebuild, and no copy differs from its source.
+ * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
+ * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
+ * plain run times the first search after it.
+ * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade hash
+ * the same as after a full rebuild, and no copy differs from its source.
  * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
  * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
@@ -274,7 +275,7 @@ async function runChild() {
   let firstSearchMs;
   let digest;
   if (mode === "digest") {
-    // The acceptance (S-1, F-1): the index after the upgrade, with what it marked rebuilt, equals a full rebuild.
+    // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
     const { SearchRepository } = await storageModule("search-repository.js");
     const writer = new DatabaseSync(databasePath);
     writer.exec("PRAGMA busy_timeout = 60000");
@@ -310,7 +311,7 @@ async function runChild() {
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
     if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
-      throw new Error("The first search must rebuild every marked document.");
+      throw new Error("The first search must leave no document to rebuild.");
   }
   db.close();
   store.close();
@@ -586,7 +587,7 @@ async function runDesktop(source, workspace, term) {
   }
 }
 
-/** The F-1 check's statements (the order record before the rewrite, the compare and mark after it). */
+/** The F-1 check's statements (the order record before the rewrite, the compare after it); the rebuild is not in it. */
 function eventOrderCheckMs(staged) {
   return staged.events.filter((event) => /stored_time_order/.test(event.sql)).reduce((sum, event) => sum + event.ms, 0);
 }
@@ -746,9 +747,11 @@ async function runParent() {
         values,
         respelled,
         indexCopiesRespelled: indexCopies.respelled,
-        rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
+        rewrittenByMigration57: Object.values(plain.report?.rewritten ?? {}).reduce((sum, count) => sum + count, 0),
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
-        eventOrderMarks: plain.dirtyAfterUpgrade.search - plain.dirtyBeforeUpgrade,
+        // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
+        // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
+        reindexedSessions: plain.report?.reindexedSessions,
         eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
         digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),

@@ -272,8 +272,8 @@ import {
   assertDatabaseSchemaVersion,
   configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
-  initializeWorkIntelligenceDatabase,
-} from "./database-initialization.js";
+} from "./database-connection.js";
+import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
@@ -497,6 +497,8 @@ export interface WorkIntelligenceStoreOptions {
   requireExistingDatabase?: boolean;
   /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
   migrationLockTimeoutMs?: number;
+  /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
+  upgradeFence?: () => UpgradeFenceVerdict;
 }
 
 const REPORT_HOTSPOT_LIMIT = 5;
@@ -590,6 +592,7 @@ export class WorkIntelligenceStore {
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
           ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
+          ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
         });
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);

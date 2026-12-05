@@ -20,15 +20,30 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
+import { SearchRepository } from "./search-repository.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
   /** Text → stored instant, from `db:repair-instants --read=<text> --as=<instant>`. */
   instantReadings?: ReadonlyMap<string, string>;
+  /**
+   * The stored hashes over time text that the respelling keeps current (`stored-time-hashes.ts`). Required, so no caller
+   * leaves them out by omission: `initializeWorkIntelligenceDatabase`, the one entry that upgrades a file, always passes
+   * `STORED_TIME_HASHES` (B32 round 4, MF-B); null is for a test that runs the migrations on bare tables. Passed in, so the
+   * migrations do not import the services that compute them.
+   */
+  timeHashes: StoredTimeHashCarrier | null;
+}
+
+export interface StoredTimeHashCarrier {
+  /** Before the respelling: which stored hashes are current. */
+  current(db: DatabaseSync): unknown;
+  /** After it: those set to the value their respelled sources give. */
+  carry(db: DatabaseSync, current: unknown): void;
 }
 
 /** What a migration recorded about its own run, stored on its `schema_migrations` row (`report`, from migration 57). */
-type SchemaMigrationReport = Readonly<Record<string, number>>;
+type SchemaMigrationReport = Readonly<Record<string, number | Readonly<Record<string, number>>>>;
 
 interface SchemaMigration {
   version: number;
@@ -317,6 +332,7 @@ const STORED_TIMES_MIGRATION_VERSION = 57;
 /** Business triggers taken off the listed tables while their values change, by connection, put back after. */
 const heldTriggers = new WeakMap<DatabaseSync, Array<{ sql: string }>>();
 const storedTimeRewrites = new WeakMap<DatabaseSync, Map<string, number>>();
+const timeHashes = new WeakMap<DatabaseSync, { carrier: StoredTimeHashCarrier; current: unknown }>();
 
 let generatedStoredTimeTriggers: Map<string, string> | undefined;
 
@@ -327,6 +343,7 @@ let generatedStoredTimeTriggers: Map<string, string> | undefined;
  * too. `stored_instant` is registered with the given readings.
  */
 function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
+  if (context.timeHashes) timeHashes.set(db, { carrier: context.timeHashes, current: context.timeHashes.current(db) });
   const tables = [
     ...new Set([...MIGRATION_57_TIME_COLUMNS, ...MIGRATION_57_TIME_JSON_FIELDS].map((entry) => entry.table)),
   ];
@@ -373,13 +390,39 @@ function storedTimesSql(db: DatabaseSync): string {
   ].join("\n");
 }
 
-/** Migration 57's step after its SQL: the saved triggers back, unchanged; the report is the rewrites per column. */
+/**
+ * The Sessions whose row order the respelling changed (`storedTimeOrderMarks`), rebuilt by the indexer, then the list
+ * dropped. Returns how many were rebuilt.
+ */
+function reindexReorderedSessions(db: DatabaseSync): number {
+  const listed = db.prepare("SELECT 1 FROM sqlite_temp_master WHERE name = 'stored_time_reordered'").get();
+  if (!listed) return 0;
+  const sessions = db.prepare("SELECT session_id FROM temp.stored_time_reordered").all() as Array<{
+    session_id: string;
+  }>;
+  new SearchRepository(db).reindexSessions(sessions.map((row) => row.session_id));
+  db.exec("DROP TABLE temp.stored_time_reordered");
+  return sessions.length;
+}
+
+/**
+ * Migration 57's step after its SQL: the saved triggers back, unchanged. The report is the rewrites per column and the
+ * Sessions the index rebuilt.
+ */
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
+  // Before the held triggers are back, so neither step stamps a revision.
+  const hashes = timeHashes.get(db);
+  hashes?.carrier.carry(db, hashes.current);
+  timeHashes.delete(db);
+  const reindexedSessions = reindexReorderedSessions(db);
   for (const trigger of heldTriggers.get(db) ?? []) db.exec(trigger.sql);
   heldTriggers.delete(db);
   const rewritten = storedTimeRewrites.get(db) ?? new Map<string, number>();
   storedTimeRewrites.delete(db);
-  return Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1)));
+  return {
+    rewritten: Object.fromEntries([...rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
+    reindexedSessions,
+  };
 }
 
 const MIGRATIONS: SchemaMigration[] = [
@@ -1852,8 +1895,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision and stamps stay as they were; the index
     // copies of a respelled time follow it in the same transaction, and a Session whose indexed row order changes is
-    // marked for rebuilding (`storedTimesSql`).
-    // The report on this row counts the values rewritten per column.
+    // rebuilt by the indexer in that transaction too (`storedTimesSql`, `reindexReorderedSessions`), so nothing is left
+    // for the first read. The stored hashes over time text are carried (`SchemaMigrationContext.timeHashes`).
+    // The report on this row counts the values rewritten per column (`rewritten`) and the Sessions rebuilt
+    // (`reindexedSessions`).
     before: beforeStoredTimes,
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${storedTimesSql(db)}`,
     after: afterStoredTimes,
@@ -1870,6 +1915,12 @@ const MIGRATIONS: SchemaMigration[] = [
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+/**
+ * @internal test-only: the versions in order. Numbers are assigned per work stream, so a branch may skip some (60 can
+ * follow 57); a test that needs "the version before" reads it here, not as LATEST_SCHEMA_VERSION - 1.
+ */
+export const SCHEMA_MIGRATION_VERSIONS: readonly number[] = MIGRATIONS.map((migration) => migration.version);
 
 /** @internal test-only: a migration's SQL as it would run on `db` (a generated migration reads the database). */
 export function schemaMigrationSql(version: number, db: DatabaseSync): string | undefined {
@@ -1894,7 +1945,7 @@ export function getNextPendingSchemaMigrationVersion(db: DatabaseSync): number |
   return MIGRATIONS.find((migration) => !applied.has(migration.version))?.version;
 }
 
-export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigrationContext): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1902,6 +1953,7 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
   )`);
   const applied = new Set(getAppliedSchemaVersions(db));
   const record = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)");
+  const unanalyzed = hasStatistics(db) ? indexesWithoutStatistics(db) : undefined;
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) {
       continue;
@@ -1916,6 +1968,36 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
         migration.version,
       );
     }
+  }
+  if (unanalyzed) analyzeNewIndexes(db, unanalyzed);
+}
+
+/** Whether the file holds planner statistics: Database maintenance runs ANALYZE, a new file has none. */
+function hasStatistics(db: DatabaseSync): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'").get() !== undefined;
+}
+
+function indexesWithoutStatistics(db: DatabaseSync): Set<string> {
+  const rows = db
+    .prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'index'
+       AND name NOT IN (SELECT idx FROM sqlite_stat1 WHERE idx IS NOT NULL)`,
+    )
+    .all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+/**
+ * Analyzes each index the migrations created or rebuilt (dropping an index or its table drops its statistics). Without
+ * this, an index added to a file that has statistics has none until the next maintenance, and the planner weighs it
+ * against indexes that do: a covering index can lose to a narrower one that reads the table rows. An index already
+ * without statistics before the upgrade (its table was empty at the last ANALYZE) is left as maintenance left it. Each
+ * ANALYZE reads that one index, not the table. A file without statistics gets none: the planner's defaults apply to
+ * every index alike there.
+ */
+function analyzeNewIndexes(db: DatabaseSync, before: ReadonlySet<string>): void {
+  for (const name of indexesWithoutStatistics(db)) {
+    if (!before.has(name)) db.exec(`ANALYZE "${name.replaceAll('"', '""')}"`);
   }
 }
 
@@ -1949,7 +2031,7 @@ export function storedTimesPending(db: DatabaseSync): boolean {
  * They are made again as migration 57 makes them, and a value written while they were missing is respelled, or stops
  * the upgrade like migration 57 (the preflight has listed such a value before anything was written).
  */
-export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext = {}): void {
+export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigrationContext): void {
   if (!getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimesPending(db)) return;
   beforeStoredTimes(db, context);
   db.exec(storedTimesSql(db));

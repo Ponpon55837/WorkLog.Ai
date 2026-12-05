@@ -101,25 +101,20 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       (Boolean(displayedQuery.error.value) || displayedQuery.data.value?.outcome !== "knowledge_page_version"),
   );
   const sources = computed(() => displayed.value?.sources ?? []);
-  const previousSummary = computed(() => {
-    const current =
-      shownVersionId.value === null
-        ? (openPage.value?.version ?? 0)
-        : (versions.value.find((version) => version.id === shownVersionId.value)?.version ?? 0);
-    return versions.value
-      .filter((version) => version.version < current)
-      .sort((left, right) => right.version - left.version)[0];
-  });
+  // The version before the shown one comes with the shown version's own read: the loaded list may not hold it (the
+  // oldest loaded version, or a version from "load older" after the first page was read again).
+  const previousVersionId = computed(() =>
+    displayed.value?.version.id === displayedVersionId.value ? displayed.value?.previousVersionId : undefined,
+  );
   const previousQuery = useQuery<KnowledgePageVersionResult>({
-    key: () => [...queryKeys.knowledge.pageVersion, openPageId.value ?? "", previousSummary.value?.id ?? ""],
-    enabled: () => Boolean(comparing.value && openPageId.value && previousSummary.value),
-    query: ({ signal }) =>
-      useApi().client.getKnowledgePageVersion(openPageId.value!, previousSummary.value!.id, signal),
+    key: () => [...queryKeys.knowledge.pageVersion, openPageId.value ?? "", previousVersionId.value ?? ""],
+    enabled: () => Boolean(comparing.value && openPageId.value && previousVersionId.value),
+    query: ({ signal }) => useApi().client.getKnowledgePageVersion(openPageId.value!, previousVersionId.value!, signal),
   });
   const previousVersionLoading = computed(() => comparing.value && previousQuery.isLoading.value);
   const previousVersion = computed(() =>
     previousQuery.data.value?.outcome === "knowledge_page_version" &&
-    previousQuery.data.value.version.id === previousSummary.value?.id
+    previousQuery.data.value.version.id === previousVersionId.value
       ? previousQuery.data.value.version
       : undefined,
   );
@@ -174,7 +169,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   /** The newest stored version in full: the first summary's ID, then that version by ID. */
   async function loadLatestPage(pageId: string): Promise<KnowledgePageVersionRecord | null> {
     const api = useApi().client;
-    const listed = await api.listKnowledgePageVersions(pageId);
+    const listed = await api.listKnowledgePageVersions(pageId, { limit: 1 });
     const newest = listed.outcome === "knowledge_page_version_list" ? listed.versions[0] : undefined;
     if (!newest) return null;
     const read = await api.getKnowledgePageVersion(pageId, newest.id);
@@ -248,7 +243,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     shownVersion,
     shownVersionLoading,
     shownVersionUnavailable,
-    previousSummary,
+    previousVersionId,
     previousVersion,
     previousVersionLoading,
     versionsLoading,

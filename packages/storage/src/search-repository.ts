@@ -459,6 +459,26 @@ export class SearchRepository {
     resetLastInsertRowid(this.db);
   }
 
+  /**
+   * Rebuilds these Sessions' documents now, by the same code `syncIndex` uses, inside the caller's transaction: the upgrade
+   * rebuilds the Sessions whose row order its respelling changed (F-1, B32 round 3) without leaving them to a read.
+   */
+  public reindexSessions(sessionIds: readonly string[]): void {
+    if (sessionIds.length === 0) return;
+    const rebuild = () => {
+      const statements = this.prepareIndexWrites();
+      for (const id of sessionIds) this.removeDocument(statements, "session", id);
+      const reads = this.prepareIndexReads();
+      for (const id of sessionIds) {
+        const document = this.loadSession(reads, id);
+        if (document) this.insertDocument(statements, "session", id, document);
+      }
+    };
+    if (this.db.isTransaction) rebuild();
+    else runImmediateTransaction(this.db, rebuild);
+    resetLastInsertRowid(this.db);
+  }
+
   /** Skipped after another process migrated past this build: a read must not fail because a write is refused. */
   public syncIndexForRead(): void {
     try {

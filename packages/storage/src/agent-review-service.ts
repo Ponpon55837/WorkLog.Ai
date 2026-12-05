@@ -1499,6 +1499,30 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * Each undecided item of an open request whose source is still there, by item row id: the fingerprint it stored and
+   * the one its source has now (carried across migration 57's respelling, `stored-time-hashes.ts`).
+   */
+  public openItemFingerprints(): Map<string, { stored: string; current: string }> {
+    const itemRows = this.db
+      .prepare(
+        `SELECT i.* FROM agent_review_request_items i
+         JOIN agent_review_requests r ON r.id = i.request_id AND r.status IN (SELECT value FROM json_each(?))
+         WHERE i.outcome IS NULL`,
+      )
+      .all(JSON.stringify(OPEN_STATUS_LIST)) as ItemRow[];
+    const fingerprints = new Map<string, { stored: string; current: string }>();
+    for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
+      const items = itemRows.filter((item) => item.project_id === projectId);
+      const rows = this.currentRows(projectId, items);
+      for (const item of items) {
+        const current = currentOf(item, rows);
+        if (current) fingerprints.set(item.id, { stored: item.fingerprint, current: current.fingerprint });
+      }
+    }
+    return fingerprints;
+  }
+
   private currentRows(projectId: string, itemRows: readonly ItemRow[]): CurrentRows {
     const idsOf = (kind: AgentReviewItemKind): string[] =>
       itemRows.filter((item) => item.item_kind === kind).map((item) => item.item_id);

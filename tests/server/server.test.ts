@@ -1662,6 +1662,32 @@ describe("Work Intelligence REST API", () => {
     expect(badCursor.body).toMatchObject({ outcome: "invalid_cursor" });
     const missing = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/versions");
     expect(missing.body).toMatchObject({ outcome: "not_found" });
+
+    await requestJson(baseUrl, `/api/knowledge-pages/${pageId}`, {
+      method: "PATCH",
+      body: { sections: [{ heading: "Layout", content: "Second.", sourceSessionIds: [finalized.session.id] }] },
+    });
+    // `limit` is clamped to 1–100 and a value that is not a number reads as the default 50; none of them is a 400.
+    for (const [limit, count] of [
+      ["0", 1],
+      ["1000", 2],
+      ["abc", 2],
+    ] as const) {
+      const clamped = await requestJson<{ versions: unknown[] }>(
+        baseUrl,
+        `/api/knowledge-pages/${pageId}/versions?limit=${limit}`,
+      );
+      expect(clamped.status, `limit=${limit}`).toBe(200);
+      expect(clamped.body.versions, `limit=${limit}`).toHaveLength(count);
+    }
+    const both = await requestJson<{ versions: Array<{ id: string }> }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/versions`,
+    );
+    const newest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[0]!.id}`);
+    expect(newest.body).toMatchObject({ isCurrent: true, previousVersionId: both.body.versions[1]!.id });
+    const oldest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[1]!.id}`);
+    expect(oldest.body).not.toHaveProperty("previousVersionId");
   });
 
   it("does not expose the internal section baseline in Knowledge page responses after a section update", async () => {

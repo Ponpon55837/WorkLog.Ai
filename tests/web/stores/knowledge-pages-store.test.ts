@@ -65,6 +65,7 @@ function responder({ url, method }: StoreRequest): unknown {
       outcome: "knowledge_page_version",
       version: { ...summary(number), pageId: "page-1", question: page.question, sections: sectionsOf(number) },
       isCurrent: number === page.version,
+      ...(number > 1 ? { previousVersionId: `v${number - 1}` } : {}),
       sources: [{ id: "session-1", title: `Source of version ${number}` }],
     };
   }
@@ -137,7 +138,7 @@ describe("Knowledge pages store", () => {
     store.showVersion("v1");
     await vi.waitFor(() => expect(store.shownVersion?.sections[0]?.content).toBe("Version 1 text."));
     expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 1" }]);
-    expect(store.previousSummary).toBeUndefined();
+    expect(store.previousVersionId).toBeUndefined();
 
     store.showVersion(null);
     store.comparing = true;
@@ -153,6 +154,16 @@ describe("Knowledge pages store", () => {
     expect(store.shownVersion).toBeUndefined();
   });
 
+  it("compares with the version before the shown one even when the loaded list does not hold it", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.versions.map((version) => version.id)).toEqual(["v2"]));
+    store.comparing = true;
+    await vi.waitFor(() => expect(store.previousVersion?.id).toBe("v1"));
+    expect(store.versions.map((version) => version.id)).toEqual(["v2"]);
+  });
+
   it("loads the newest stored version in full for the editor's merge", async () => {
     const store = useKnowledgePagesStore();
     await expect(store.loadLatestPage("page-1")).resolves.toMatchObject({
@@ -161,6 +172,12 @@ describe("Knowledge pages store", () => {
       title: `${page.title} 2`,
       sections: sectionsOf(2),
     });
+    // One summary names the newest version; the list's default 50 are not read for it.
+    expect(
+      harness.calls
+        .find((call) => call.url.pathname === "/api/knowledge-pages/page-1/versions")
+        ?.url.searchParams.get("limit"),
+    ).toBe("1");
   });
 
   it("keeps a committed edit successful when a background refresh is superseded", async () => {

@@ -1418,6 +1418,68 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel).toContainText("Body of version 56.");
   });
 
+  test("compares any shown version with the one before it, also at the list's edge and after the list refetches", async ({
+    page,
+    request,
+  }) => {
+    const slug = `e2e-compare-edge-${process.pid}`;
+    const saved = withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: "E2E compare edge", question: "Which body?" });
+      return saveKnowledgePageAfterReading(store, {
+        projectRoot,
+        slug,
+        idempotencyKey: `e2e-compare-edge-page-${process.pid}`,
+        sections: [{ heading: "Body", content: "Body of version 1.", sourceSessionIds: [sessionId] }],
+      });
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the compare-edge page to save.");
+    const pageId = saved.page.id;
+    const update = async (version: number) => {
+      const response = await request.patch(`/api/knowledge-pages/${pageId}`, {
+        data: {
+          baseVersion: version - 1,
+          sections: [{ heading: "Body", content: `Body of version ${version}.`, sourceSessionIds: [sessionId] }],
+        },
+      });
+      expect(response.ok()).toBeTruthy();
+    };
+    for (let version = 2; version <= 51; version += 1) await update(version);
+
+    await page.goto("/knowledge/pages");
+    const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E compare edge" });
+    await row.getByRole("button", { name: tt("knowledge.view") }).click();
+    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await expect(panel).toContainText("Body of version 51.");
+    const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
+
+    // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await expect(panel).toContainText("Body of version 2.");
+    await compare.click();
+    await expect(panel.getByRole("button", { name: tt("knowledge.closeComparison") })).toBeVisible();
+    await expect(panel).toContainText("Body of version 1.");
+    await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
+
+    // A version from "load older", then another client saves: the first page refetches and drops the older pages.
+    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await expect(panel).toContainText("Body of version 1.");
+    await expect(compare).toHaveCount(0);
+    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await expect(panel).toContainText("Body of version 2.");
+    await update(52);
+    await page.waitForTimeout(5_200);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 52 }) })).toBeVisible();
+    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) })).toHaveCount(0);
+    await expect(panel).toContainText("Body of version 2.");
+    await compare.click();
+    await expect(panel).toContainText("Body of version 1.");
+  });
+
   test("deletes a custom Knowledge page after confirming its versions and never offers it for a default page", async ({
     page,
   }) => {

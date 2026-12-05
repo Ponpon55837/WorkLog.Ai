@@ -37,7 +37,7 @@ const {
   shownVersion,
   shownVersionLoading,
   shownVersionUnavailable,
-  previousSummary,
+  previousVersionId,
   previousVersion,
   previousVersionLoading,
   comparing,
@@ -61,7 +61,7 @@ const shownNumber = computed(
   () => versions.value.find((version) => version.id === shownVersionId.value)?.version ?? shownVersion.value?.version,
 );
 const visibleSections = computed(() =>
-  comparing.value && previousSummary.value
+  comparing.value && previousVersionId.value
     ? []
     : (shown.value?.sections ?? []).map((section) => ({ section, blocks: pageTextBlocks(section.content) })),
 );
@@ -154,7 +154,7 @@ async function deletePage(): Promise<void> {
             t("knowledge.editedByHand")
           }}</UiButton>
           <UiButton
-            v-if="previousSummary && shown"
+            v-if="previousVersionId && shown"
             size="sm"
             :icon="GitCompare"
             :aria-pressed="comparing"

@@ -4,7 +4,7 @@ import type { SetupMessages } from "./setup-i18n.js";
 import type { UpdateMessages } from "./update-i18n.js";
 
 export type TrayItemId =
-  | "upgrade-settling"
+  | "database-writer-wait"
   | "legacy-status"
   | "complete-setup"
   | "open-dashboard"
@@ -29,8 +29,11 @@ export interface TrayMenuInputs {
   };
   readonly update?: Pick<UpdateMessages, "trayCheckUpdates">;
   readonly legacyHeld?: Pick<SetupMessages, "trayLegacyStatus">;
-  /** Start-up recovery waits for an upgrade an earlier App left running (M-1); "quit" stays the way out. */
-  readonly upgradeSettling?: boolean;
+  /**
+   * Start-up recovery reads an interrupted upgrade's file under its write lock and another program holds the lock: it
+   * may be that update or any other writer, so the label names neither (S-3). "quit" stays the way out.
+   */
+  readonly waitingForDatabaseWriter?: boolean;
 }
 
 function dashboardDisabledReason(inputs: TrayMenuInputs): string | undefined {
@@ -45,8 +48,8 @@ export function buildTrayMenu(inputs: TrayMenuInputs): TrayMenuItem[] {
   const { messages, legacyHeld, setup } = inputs;
   const reason = dashboardDisabledReason(inputs);
   return [
-    ...(inputs.upgradeSettling
-      ? [{ id: "upgrade-settling" as const, label: messages.trayUpgradeSettling, enabled: false }]
+    ...(inputs.waitingForDatabaseWriter
+      ? [{ id: "database-writer-wait" as const, label: messages.trayWaitingForDatabaseWriter, enabled: false }]
       : []),
     ...(legacyHeld ? [{ id: "legacy-status" as const, label: legacyHeld.trayLegacyStatus, enabled: false }] : []),
     ...(setup?.needsSetup

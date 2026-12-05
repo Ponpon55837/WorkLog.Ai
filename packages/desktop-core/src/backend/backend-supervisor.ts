@@ -44,6 +44,11 @@ export interface BackendStartRequest {
   readonly expectedIdentity?: DatabaseIdentity;
   readonly backupDirectory?: string;
   readonly allowSchemaMigration?: boolean;
+  /**
+   * The App's operations journal. With it, a start that upgrades sends the child its upgrade fence (`upgradeFence`):
+   * the child migrates only while the journal records the run unrevoked. `beforeStart` must record it there.
+   */
+  readonly upgradeJournalPath?: string;
   /** Runs after a passing preflight and before `start` is sent, i.e. before anything can write the database. */
   readonly beforeStart?: (summary: BackendPreflightSummary) => Promise<void>;
   readonly desktop?: DesktopFacts;
@@ -766,7 +771,8 @@ export class BackendSupervisor {
     const identity = this.verifyPreflight(preflight, request);
     this.maskPath(active.masker, identity.realPath);
     active.databaseIdentity = identity;
-    const migrates = await this.runBeforeStart(request, preflight, identity, hello.pid);
+    const upgradeRunId = this.deps.randomRunId();
+    const migrates = await this.runBeforeStart(request, preflight, identity, upgradeRunId);
 
     await channel.send({
       type: "start",
@@ -774,6 +780,9 @@ export class BackendSupervisor {
       port: request.port,
       database: { path: request.databasePath, identity },
       ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
+      ...(migrates && request.upgradeJournalPath
+        ? { upgradeFence: { journalPath: request.upgradeJournalPath, runId: upgradeRunId } }
+        : {}),
       ...(request.desktop ? { desktop: request.desktop } : {}),
     });
     // An upgrade runs while the store opens the file and grows with the data, so no timer ends that wait: only the
@@ -949,14 +958,19 @@ export class BackendSupervisor {
     request: BackendStartRequest,
     result: DesktopPreflightResultMessage,
     identity: DatabaseIdentity,
-    pid: number,
+    upgradeRunId: string,
   ): Promise<boolean> {
     const migrates = willMigrate(result);
     if (migrates && !request.allowSchemaMigration) {
       throw new BackendFailure("SCHEMA_MIGRATION_BLOCKED", "the database needs a schema update that was not approved");
     }
     try {
-      await request.beforeStart?.({ identity, schemaVersion: result.schemaVersion, willMigrate: migrates, pid });
+      await request.beforeStart?.({
+        identity,
+        schemaVersion: result.schemaVersion,
+        willMigrate: migrates,
+        upgradeRunId,
+      });
     } catch (error) {
       throw new BackendFailure(backendErrorCode(error), "the step before starting the backend failed", {
         cause: error,
