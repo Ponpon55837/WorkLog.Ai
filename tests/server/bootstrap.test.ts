@@ -65,7 +65,7 @@ describe("pnpm bootstrap", () => {
     expect(output).not.toContain("在 Agent 重新連線 MCP");
   });
 
-  it.each(["22.23.5", "24.6.0"])("stops before running anything on Node.js %s", async (nodeVersion) => {
+  it.each(["22.23.5", "24.6.0", "24.22.2"])("stops before running anything on Node.js %s", async (nodeVersion) => {
     const harness = createHarness({ nodeVersion });
     expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
     expect(harness.steps).toEqual([]);

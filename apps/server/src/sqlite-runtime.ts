@@ -4,16 +4,6 @@ import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-versio
 
 let cached: SqliteRuntimeStatus | undefined;
 
-/** Free of any `node:sqlite` import, so doctor can load it on a Node without node:sqlite. */
-export function sqliteRuntimeStatusFromVersion(version: string): SqliteRuntimeStatus {
-  const assessment = assessSqliteWalResetFix(version);
-  return {
-    version: assessment.version,
-    walResetFixed: !assessment.affected,
-    ...(assessment.fixedIn ? { fixedIn: assessment.fixedIn } : {}),
-  };
-}
-
 /** node:sqlite is required lazily so importing this module never throws. */
 export function getSqliteRuntimeStatus(): SqliteRuntimeStatus {
   if (cached) return cached;
@@ -25,6 +15,11 @@ export function getSqliteRuntimeStatus(): SqliteRuntimeStatus {
   } finally {
     db.close();
   }
-  cached = sqliteRuntimeStatusFromVersion(version);
+  const assessment = assessSqliteWalResetFix(version);
+  cached = {
+    version: assessment.version,
+    walResetFixed: !assessment.affected,
+    ...(assessment.fixedIn ? { fixedIn: assessment.fixedIn } : {}),
+  };
   return cached;
 }

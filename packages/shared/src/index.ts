@@ -10,8 +10,11 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
  */
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
-/** Node.js 24.7.0 is the first 24.x where `node:sqlite` binds `?NNN` parameters by position (nodejs/node#59350); the code uses them. */
-export const MINIMUM_NODE_VERSION = "24.7.0";
+/**
+ * The Node.js the desktop App bundles (Electron 45.5.0 also runs on it). Its SQLite (3.54.1) has the WAL-reset fix, and
+ * its `node:sqlite` binds the `?NNN` parameters the code uses (from 24.7.0, nodejs/node#59350).
+ */
+export const MINIMUM_NODE_VERSION = "24.22.3";
 
 /** The part of a `node:sqlite` connection the probe uses, so this package needs no `node:sqlite` import. */
 export interface PositionalParameterProbeTarget {

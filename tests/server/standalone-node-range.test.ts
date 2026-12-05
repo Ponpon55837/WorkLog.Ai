@@ -14,8 +14,9 @@ describe("Node.js minimum", () => {
   });
 
   it("checks the real engines.node at the edges of the supported range", () => {
-    const versions = ["22.23.5", "24.0.0", "24.6.9", "v24.7.0", "24.22.3", "26.13.0"];
+    const versions = ["22.23.5", "24.6.9", "24.14.0", "24.22.2", "v24.22.3", "24.23.0", "26.13.0"];
     expect(versions.map((version) => satisfiesNodeRange(ENGINES_NODE, version))).toEqual([
+      false,
       false,
       false,
       false,

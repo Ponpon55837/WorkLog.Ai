@@ -4,7 +4,7 @@
 
 ## 開發環境
 
-需求：Node.js 24.7 以上（建議 24.15 以上，`pnpm check` 才不會提醒內建 SQLite 的 WAL-reset 問題）及 `package.json` 指定版本的 pnpm。
+需求：Node.js 24.22.3 以上（與桌面 App 內建的版本相同）及 `package.json` 指定版本的 pnpm。
 
 ```sh
 pnpm install
