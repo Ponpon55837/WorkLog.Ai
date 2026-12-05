@@ -11,11 +11,14 @@ export interface ReadBudget {
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
-  "sessions.list": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, voided only)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, one Agent)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, commit)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  // Sessions list pages: per item the Session row and at most one project-name read (each project on the page once,
+  // so at most one per item), which a projects join no longer folds into the row (docs/architecture.md,
+  // "查詢計畫不依賴統計"). At L a voided-only page across projects read 33 rows for 20 items.
+  "sessions.list": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, voided only)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, one Agent)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, commit)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   // Per item one 36-byte id. Fixed: the two project-row reads of the scope check (about 121 bytes plus the root path
   // each; the test fixture pins the root at 96 characters), the 32-byte database id and the look-ahead id. Times 1.5.
   "outstanding.ids": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 54, bytesFixed: 760 },
