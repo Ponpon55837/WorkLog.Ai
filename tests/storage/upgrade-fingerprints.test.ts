@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT_REVIEW_ITEM_KINDS, ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -391,6 +391,10 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     expect(states(here.store)).toEqual(everyItemKindOpen);
 
     const upgraded = upgradeFrom56(here, here.store);
+    // The upgrade ran every later migration too, so a merged migration that breaks a carried hash fails here.
+    expect(handle(upgraded).prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({
+      v: LATEST_SCHEMA_VERSION,
+    });
     const after = upgraded.getAttention();
     if (after.outcome !== "attention") throw new Error("Expected Attention.");
     expect(after.items.filter((item) => hiddenKinds.has(item.kind))).toEqual([]);
