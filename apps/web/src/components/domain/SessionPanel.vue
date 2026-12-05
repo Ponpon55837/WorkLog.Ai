@@ -81,6 +81,10 @@ watch(
     }
     await nextTick();
     body.value?.closest(".ui-side-panel__body")?.scrollTo({ top: 0 });
+    // The panel stays open while one Session replaces another; focus left on a control that went away must stay inside,
+    // or Esc and the Tab trap no longer reach the panel.
+    const dialog = body.value?.closest<HTMLElement>("[role='dialog']");
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
   },
 );
 

@@ -404,13 +404,19 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     historyKnowledgeId.value = knowledgeId;
     historyProjectRoot.value = projectRoot;
     historyEnabled.value = true;
-    try {
-      const response = await historyQuery.refetch(true);
-      if (historyKnowledgeId.value !== knowledgeId || historyProjectRoot.value !== projectRoot) return;
-      if (response.status === "success" && response.data.outcome === "knowledge_history")
-        return response.data.knowledge;
-    } catch (error) {
-      if (!useApi().isAbortError(error)) return;
+    const current = () => historyKnowledgeId.value === knowledgeId && historyProjectRoot.value === projectRoot;
+    let read = () => historyQuery.refetch(true);
+    for (;;) {
+      try {
+        const response = await read();
+        if (current() && response.status === "success" && response.data.outcome === "knowledge_history")
+          return response.data.knowledge;
+        return;
+      } catch (error) {
+        if (!useApi().isAbortError(error) || !current()) return;
+        // An invalidation refetched this same entry and aborted our request; wait for that answer instead.
+        read = () => historyQuery.refresh(true);
+      }
     }
   }
 

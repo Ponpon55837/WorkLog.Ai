@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
 
 type Seeded = { id: string; root: string; knowledgeId: string };
@@ -11,6 +11,10 @@ const roots: string[] = [];
 test.afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
+
+function runTag(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 async function seedSameTitle(request: APIRequestContext, name: string, title: string): Promise<Seeded> {
@@ -31,43 +35,91 @@ async function seedSameTitle(request: APIRequestContext, name: string, title: st
     },
   });
   expect(saved.ok()).toBeTruthy();
+  const knowledgeId = await addKnowledge(request, root, "palette-rule", title, `Body of ${name}`);
+  return { id: project.id, root, knowledgeId };
+}
+
+async function addKnowledge(
+  request: APIRequestContext,
+  root: string,
+  idempotencyKey: string,
+  title: string,
+  body: string,
+): Promise<string> {
   const knowledge = await request.post("/api/knowledge", {
-    data: {
-      projectRoot: root,
-      idempotencyKey: "palette-rule",
-      kind: "gotcha",
-      title,
-      body: `Body of ${name}`,
-      appliesTo: ["src/a.ts"],
-    },
+    data: { projectRoot: root, idempotencyKey, kind: "gotcha", title, body, appliesTo: ["src/a.ts"] },
   });
-  expect(knowledge.ok()).toBeTruthy();
-  const { knowledge: record } = (await knowledge.json()) as { knowledge: { id: string } };
-  return { id: project.id, root, knowledgeId: record.id };
+  expect(knowledge.ok(), await knowledge.text()).toBeTruthy();
+  return ((await knowledge.json()) as { knowledge: { id: string } }).knowledge.id;
+}
+
+async function choosePaletteOption(page: Page, title: string, project: string, index: number): Promise<void> {
+  await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
+  const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
+  await palette.getByRole("combobox").fill(title);
+  await palette
+    .getByRole("option", { name: new RegExp(project) })
+    .nth(index)
+    .click();
 }
 
 test("choosing a Knowledge record in the palette opens that record, not every record with the same title @cross-browser", async ({
   page,
   request,
 }) => {
-  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const tag = runTag();
   const title = `Same fictional title ${tag}`;
-  for (const name of [`Palette Alpha ${tag}`, `Palette Beta ${tag}`]) await seedSameTitle(request, name, title);
+  const alpha = await seedSameTitle(request, `Palette Alpha ${tag}`, title);
+  await seedSameTitle(request, `Palette Beta ${tag}`, title);
+  const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
+
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
-  const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
-  await palette.getByRole("combobox").fill(title);
-  await palette.getByRole("option", { name: new RegExp(`Palette Alpha ${tag}`) }).click();
+  await choosePaletteOption(page, title, `Palette Alpha ${tag}`, 0);
+  await expect(page).toHaveURL(new RegExp(`[?&]knowledge=${alpha.knowledgeId}(?:&|$)`));
+  const url = new URL(page.url());
+  expect(url.searchParams.get("project")).toBe(alpha.id);
+  expect(url.searchParams.has("q")).toBe(false);
+  await expect(history).toBeVisible();
+  await expect(history).toContainText(`Body of Palette Alpha ${tag}`);
+  await expect(history).not.toContainText(`Body of Palette Beta ${tag}`);
   const main = page.locator("main");
   await expect(main).toContainText(`Body of Palette Alpha ${tag}`);
   await expect(main).not.toContainText(`Body of Palette Beta ${tag}`);
+
+  // Two records with one title in one project: the project filter alone cannot tell them apart, only the id can.
+  const twin = await seedSameTitle(request, `Palette Twin ${tag}`, `Twin fictional title ${tag}`);
+  const bodies = new Map([[twin.knowledgeId, `Body of Palette Twin ${tag}`]]);
+  const secondBody = `Other wording for the twin ${tag}`;
+  bodies.set(
+    await addKnowledge(request, twin.root, "palette-rule-2", `Twin fictional title ${tag}`, secondBody),
+    secondBody,
+  );
+  const opened = new Set<string>();
+  for (const index of [0, 1]) {
+    await page.keyboard.press("Escape");
+    await expect(history).toBeHidden();
+    // Closing the panel drops knowledge= from the address; let that land before the next choice writes its own.
+    await expect(page).not.toHaveURL(/[?&]knowledge=/);
+    await choosePaletteOption(page, `Twin fictional title ${tag}`, `Palette Twin ${tag}`, index);
+    await expect(page).toHaveURL(/[?&]knowledge=/);
+    const id = new URL(page.url()).searchParams.get("knowledge") ?? "";
+    const body = bodies.get(id);
+    expect(body, `opened ${id}`).toBeDefined();
+    await expect(history).toBeVisible();
+    for (const [otherId, text] of bodies) {
+      if (otherId === id) await expect(history).toContainText(text);
+      else await expect(history).not.toContainText(text);
+    }
+    opened.add(id);
+  }
+  expect([...opened].sort()).toEqual([...bodies.keys()].sort());
 });
 
 test("a link to an archived Knowledge says it is archived and opens only that record @cross-browser", async ({
   page,
   request,
 }) => {
-  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const tag = runTag();
   const title = `Archived fictional title ${tag}`;
   const alpha = await seedSameTitle(request, `Archive Alpha ${tag}`, title);
   await seedSameTitle(request, `Archive Beta ${tag}`, title);

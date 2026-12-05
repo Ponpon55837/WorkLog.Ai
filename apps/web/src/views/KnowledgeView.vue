@@ -137,6 +137,8 @@ const entryTab = ref<KnowledgeTab | null>(null);
 const selectedKnowledgeId = ref("");
 const targetedDecisionId = ref("");
 const openedKnowledgeId = ref("");
+// Address changes can start a second open before the first finishes; only the latest one may show or refuse.
+let latestOpen = 0;
 
 useRouteQuery("knowledge", selectedKnowledgeId, stringQuery());
 useRouteQuery("decision", targetedDecisionId, stringQuery());
@@ -241,17 +243,25 @@ const statusItems = (Object.keys(knowledgeStatusLabels) as KnowledgeStatus[]).ma
 }));
 
 async function openSelectedKnowledge(): Promise<void> {
+  const request = ++latestOpen;
   const id = selectedKnowledgeId.value;
   const projectId = knowledgeProjectId.value;
   if (!id || !projectsStore.projectsLoaded) return;
-  const project = projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
+  const findProject = () => projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
+  let project = findProject();
+  if (!project) {
+    // The cached list can predate a project added or tracked since (a link from the palette); ask once before refusing.
+    await projectsStore.loadProjects().catch(() => undefined);
+    if (request !== latestOpen) return;
+    project = findProject();
+  }
   if (!project) {
     knowledgeProjectId.value = "";
     rejectSelectedKnowledge(t("knowledge.knowledgeProjectNotFound"));
     return;
   }
   const item = await knowledgeStore.loadKnowledgeHistory(id, project.rootPath);
-  if (selectedKnowledgeId.value !== id || knowledgeProjectId.value !== projectId) return;
+  if (request !== latestOpen) return;
   if (item && item.id === id && item.projectId === projectId) {
     openedKnowledgeId.value = id;
     editorStore.knowledgeHistoryItem = item;
@@ -322,9 +332,13 @@ watch(
   },
   { immediate: true },
 );
-watch([selectedKnowledgeId, knowledgeProjectId, () => projectsStore.projects], () => void openSelectedKnowledge(), {
-  immediate: true,
-});
+watch(
+  [selectedKnowledgeId, knowledgeProjectId, () => projectsStore.projectsLoaded],
+  () => void openSelectedKnowledge(),
+  {
+    immediate: true,
+  },
+);
 watch(
   () => editorStore.knowledgeHistoryItem,
   (item) => {

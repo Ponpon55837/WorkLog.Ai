@@ -106,7 +106,11 @@ test("Next steps over a Session deleted elsewhere after the list was opened @cro
   expect((await request.patch(`/api/sessions/${middle}/void`, { data: { voided: true, reason: "test" } })).ok()).toBe(
     true,
   );
-  expect((await request.delete(`/api/sessions/${middle}`, { data: { confirm: true } })).ok()).toBeTruthy();
+  const removed = await request.delete(`/api/sessions/${middle}`, { data: { confirm: true } });
+  expect(removed.ok()).toBeTruthy();
+  // The deletion writes a pre-deletion snapshot; remove it so the backup specs that share this server start empty.
+  const { backupFileName } = (await removed.json()) as { backupFileName: string };
+  expect((await request.delete(`/api/backups/${encodeURIComponent(backupFileName)}`, { data: {} })).ok()).toBe(true);
   await expect(page.getByTestId("session-row").filter({ hasText: `Gone two ${tag}` })).toHaveCount(0, {
     timeout: 15_000,
   });
