@@ -14,6 +14,7 @@ import {
   type RepairStateInputs,
   type StorageRisk,
 } from "../../packages/desktop-core/src/index.js";
+import { errorMessageFor } from "../../packages/desktop-core/src/shell/i18n.js";
 
 const base: RepairStateInputs = {
   platform: "linux",
@@ -64,6 +65,48 @@ describe("the database status after an upgrade", () => {
     expect(shellMessages("zh-TW").repairOwnMigrationNote).toBe("資料庫需要更新才能在這個版本使用，更新前會自動備份。");
     expect(shellMessages("zh-TW").actionCopyAndMigrate).toBe("複製到本機資料夾後更新");
     expect(shellMessages("en").actionApproveMigration).toBe("Back up and update database");
+  });
+});
+
+describe("the text of a stopped update", () => {
+  const zh = shellMessages("zh-TW");
+  const en = shellMessages("en");
+
+  it("titles a failed update by what became of the database, and offers the update only when it is unchanged", () => {
+    const unchanged = errorMessageFor(zh, {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(unchanged).toMatchObject({ title: "資料庫更新失敗，已整個取消", offer: "update" });
+    expect(unchanged.hint).toContain("你的資料沒有被改動");
+    expect(unchanged.hint).toContain("先備份再更新資料庫");
+
+    const upgraded = errorMessageFor(en, {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      upgrade: { database: "upgraded", backup: "kept" },
+    });
+    expect(upgraded).toMatchObject({
+      title: "The database was updated, but the last step did not finish",
+      offer: "retry",
+    });
+    expect(upgraded.hint).toContain("stays in the backups folder");
+    expect(upgraded.hint).toContain("Retry start");
+    expect(upgraded.hint).not.toContain("not changed");
+  });
+
+  it("reads a code without facts as unconfirmed", () => {
+    const message = errorMessageFor(zh, "DB_DISK_FULL");
+    expect(message).toMatchObject({ title: "磁碟空間不夠，無法確認資料庫更新是否已還原", offer: "retry" });
+    expect(message.hint).not.toContain("沒有被改動");
+  });
+
+  it("offers nothing for times this version cannot read, and keeps the plain title", () => {
+    const message = errorMessageFor(en, {
+      code: "SCHEMA_TIMES_UNREADABLE",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(message).toMatchObject({ title: en.errors.SCHEMA_TIMES_UNREADABLE.title, offer: "none" });
+    expect(message.hint).not.toContain("Back up and update database");
   });
 });
 
