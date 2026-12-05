@@ -646,6 +646,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
           settingsLoad,
           state,
           supervisor,
+          storage,
           detectLegacy: () => legacy.refresh(),
           prepareRuntime: () => prepareRuntime(false),
           platform: process.platform,

@@ -719,6 +719,9 @@ export async function runDatabaseCli(
       if (result.safetyBackup) {
         print(`已先備份原本的資料：${result.safetyBackup}`);
       }
+      if (result.previousKeptAs) {
+        print(`原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`);
+      }
       print(`已還原 ${result.projects} 個專案、${result.sessions} 筆 Session（schema 版本 ${result.schemaVersion}）。`);
       if (remap.length) {
         print(`已更新 ${result.remapped.projects} 個專案路徑、${result.remapped.handoffSnapshots} 個 handoff 路徑。`);

@@ -28,6 +28,7 @@ export interface Actions {
   perform(id: RepairActionId): Promise<void>;
   confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): Promise<void>;
   copyToLocal(candidateId: string | undefined, migrates?: boolean): Promise<void>;
+  undoUnfinishedChange(candidateId: string | undefined): Promise<void>;
 }
 
 function failedAnswer(
@@ -86,6 +87,13 @@ export function createActions(host: ActionHost): Actions {
     });
   }
 
+  async function undoUnfinishedChange(candidateId: string | undefined): Promise<void> {
+    await guarded(async (messages) => {
+      const result = await host.api.undoUnfinishedChange(candidateId);
+      host.say(result.ok ? messages.unfinishedChangeUndone : (result.message ?? failedAnswer(messages, result)));
+    });
+  }
+
   async function perform(id: RepairActionId): Promise<void> {
     await guarded(async (messages, state) => {
       // The newest retry id, read when the button is pressed, not when it was drawn.
@@ -119,5 +127,5 @@ export function createActions(host: ActionHost): Actions {
     });
   }
 
-  return { perform, confirm, copyToLocal };
+  return { perform, confirm, copyToLocal, undoUnfinishedChange };
 }

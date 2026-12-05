@@ -356,20 +356,19 @@ export class BackendSupervisor {
 
   /**
    * `settled`: the child reads the file while holding its write lock, waiting with no deadline for any writer still in
-   * its transaction; only stopping the supervisor (quitting the App) ends that wait. `recover`: only for the configured
-   * database the App opens next; a hot journal beside it is applied once it is kept in the backups folder, where every
-   * other preview answers `needs-recovery` and writes nothing.
+   * its transaction; only stopping the supervisor (quitting the App) ends that wait. Taking that lock makes SQLite undo
+   * a hot journal beside the file, so the caller sends it only where the App may (`settleVerdict`, #677); every other
+   * preview answers `needs-recovery` and writes nothing.
    */
   preview(
     databasePath: string,
-    options: { quickCheck?: boolean; settled?: boolean; recover?: { readonly backupDirectory?: string } } = {},
+    options: { quickCheck?: boolean; settled?: boolean } = {},
   ): Promise<DatabasePreviewResult> {
-    if (options.settled || options.recover) {
+    if (options.settled) {
       const generation = this.previewGeneration;
-      const quickCheck = !options.settled && options.quickCheck === true;
-      return this.enqueuePreview(() =>
-        this.runPreview([databasePath], generation, false, quickCheck, options.settled === true, options.recover),
-      ).then((results) => results[0] as DatabasePreviewResult);
+      return this.enqueuePreview(() => this.runPreview([databasePath], generation, false, false, true)).then(
+        (results) => results[0] as DatabasePreviewResult,
+      );
     }
     return this.previewMany([databasePath], options).then((results) => results[0] as DatabasePreviewResult);
   }
@@ -644,7 +643,6 @@ export class BackendSupervisor {
     createIfMissing: boolean,
     quickCheck: boolean,
     settled = false,
-    recover?: { readonly backupDirectory?: string },
   ): Promise<DatabasePreviewResult[]> {
     const results: DatabasePreviewResult[] = [];
     let child: ActiveChild | undefined;
@@ -663,12 +661,6 @@ export class BackendSupervisor {
           ...(createIfMissing ? { createIfMissing: true as const } : {}),
           ...(quickCheck ? { quickCheck: true as const } : {}),
           ...(settled ? { settled: true as const } : {}),
-          ...(recover
-            ? {
-                recover: true as const,
-                ...(recover.backupDirectory ? { backupDirectory: recover.backupDirectory } : {}),
-              }
-            : {}),
         });
         const preflight = await child.channel.expect(
           "preflight-result",
@@ -781,13 +773,8 @@ export class BackendSupervisor {
     const hello = await channel.expect("hello", this.timeouts.helloMs);
     this.verifyHello(hello, active);
 
-    // The one read that may apply a hot journal: the App opens this database for writing next (#677 round 3).
-    await channel.send({
-      type: "preflight",
-      path: request.databasePath,
-      recover: true,
-      ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
-    });
+    // Read only: a hot journal beside the file stops the start as `DB_NEEDS_RECOVERY` and is left as it is (#677).
+    await channel.send({ type: "preflight", path: request.databasePath });
     const preflight = await channel.expect("preflight-result", this.timeouts.preflightMs);
     const identity = this.verifyPreflight(preflight, request);
     this.maskPath(active.masker, identity.realPath);

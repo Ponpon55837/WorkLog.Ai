@@ -1,4 +1,5 @@
 import { expect, test, type ElectronApplication } from "@playwright/test";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -214,3 +215,54 @@ for (const fixture of ["schema-34.sqlite", "schema-31.sqlite"]) {
     expect(settings.desired.databasePath).toBe(box.databasePath);
   });
 }
+
+/**
+ * issue 677: a write cut off in the configured database leaves a hot rollback journal. The start only reads, so it stops
+ * with the card that says so; the user, who knows whether the file was replaced by hand, presses
+ * 「撤銷沒有完成的變更」, SQLite undoes the write and the service starts on the file as it was before it.
+ */
+test("a hot journal beside the configured database stops the start; 撤銷沒有完成的變更 undoes it and the service starts", async () => {
+  test.setTimeout(180_000);
+  const box = await createSandbox({ withDatabase: true });
+  sandbox = box;
+  const writer = new DatabaseSync(box.databasePath);
+  writer.exec("PRAGMA journal_mode = DELETE");
+  writer.close();
+  const script = `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(${JSON.stringify(box.databasePath)});
+    db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE half_done (v BLOB)");
+    db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO half_done SELECT randomblob(600) FROM c");
+    process.kill(process.pid, "SIGKILL");`;
+  spawnSync(process.execPath, ["-e", script]);
+  const journal = `${box.databasePath}-journal`;
+  expect(existsSync(journal)).toBe(true);
+  const file = digestOf(box.databasePath);
+  const journalDigest = digestOf(journal);
+  app = await launchApp(box);
+
+  const window = await app.firstWindow({ timeout: 45_000 });
+  await waitForSnapshot(
+    app,
+    (state) => state.owner === "NEEDS_REPAIR" && state.recentErrors.includes("DB_NEEDS_RECOVERY"),
+  );
+  // The start wrote nothing: both files are as the cut-off write left them.
+  expect(digestOf(box.databasePath)).toBe(file);
+  expect(digestOf(journal)).toBe(journalDigest);
+  await expectTabShown(window, "status");
+  const text = await shellText(window);
+  await expect(window.locator("#panel-status")).toContainText(text.unfinishedChange.allowed);
+  const undo = window.locator('#panel-status [data-id="undo-unfinished-change"]');
+  await expect(undo).toHaveText(text.actionUndoUnfinishedChange);
+
+  await undo.click();
+  await waitForSnapshot(app, (state) => state.owner === "MANAGED" && state.backend !== null, 90_000);
+  expect(existsSync(journal)).toBe(false);
+  const database = new DatabaseSync(box.databasePath, { readOnly: true });
+  try {
+    const tables = database.prepare("SELECT name FROM sqlite_master WHERE name = 'half_done'").all();
+    expect(tables).toEqual([]);
+  } finally {
+    database.close();
+  }
+});

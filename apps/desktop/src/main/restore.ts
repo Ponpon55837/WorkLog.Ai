@@ -344,6 +344,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       return {
         ok: true,
         ...(child.result.safetyBackup ? { safetyBackup: child.result.safetyBackup } : {}),
+        ...(child.result.previousKeptAs ? { previousKeptAs: child.result.previousKeptAs } : {}),
         projects: child.result.projects ?? 0,
         sessions: child.result.sessions ?? 0,
         ...(child.result.remappedProjects ? { remapped: child.result.remappedProjects } : {}),
@@ -366,6 +367,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         backendRunning: false,
         errorCode: outcome.code,
         ...(child.result.safetyBackup ? { safetyBackup: child.result.safetyBackup } : {}),
+        ...(child.result.previousKeptAs ? { previousKeptAs: child.result.previousKeptAs } : {}),
       });
     }
     // Not replaced: classify why, bring the backend back on the original database.

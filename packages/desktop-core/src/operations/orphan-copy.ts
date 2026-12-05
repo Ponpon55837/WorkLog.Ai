@@ -1,10 +1,10 @@
 import { lstat, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { canonicalDatabasePath } from "../shell/setup-state.js";
 import type { CopySettlement } from "./startup-recovery.js";
 
 const COPY_FILE_NAME = /^work-intelligence-local(?:-\d+)?\.sqlite$/;
-const SIDE_FILES = ["-wal", "-shm", "-journal"] as const;
 
 export interface SettleOrphanCopyInput {
   readonly copyPath: string;
@@ -55,7 +55,7 @@ export async function settleOrphanCopy(input: SettleOrphanCopyInput): Promise<Co
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return "refused";
   }
   let removedAny = present;
-  for (const suffix of ["", ...SIDE_FILES]) {
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
     const path = `${copyPath}${suffix}`;
     if (await isMissing(path)) continue;
     const stat = await lstat(path);

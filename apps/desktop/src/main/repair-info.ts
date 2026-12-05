@@ -10,6 +10,7 @@ import {
   databaseStatusFor,
   legacyServiceRelevance,
   readMcpLeaseInput,
+  settleVerdict,
   storagePolicy,
   type AppTabInputs,
   type BackendSupervisor,
@@ -30,6 +31,7 @@ import type { DesktopPaths } from "./config.js";
 import type { LegacyGuard } from "./legacy.js";
 import type { StorageRiskService } from "./storage-risk.js";
 import type { ShellState } from "./state.js";
+import { walBytes } from "./unfinished-change.js";
 
 export interface RepairInfo {
   snapshot(): Promise<RepairState>;
@@ -106,6 +108,9 @@ export function createRepairInfo(options: RepairInfoOptions): RepairInfo {
       databaseStatus: databaseStatus(),
       ...(ownRisk ? { databaseStorageRisk: ownRisk } : {}),
       databaseMigrationBlocked: storagePolicy(ownStorage).migrationBlocked,
+      ...(ownPath !== null && databaseStatus() === "needs-recovery"
+        ? { databaseUnfinishedChange: settleVerdict(ownStorage, walBytes(ownPath)) }
+        : {}),
       candidates: state.candidates.list().map((entry) => {
         const needsMigration = entry.preview?.needsMigration ?? false;
         const storageRisk = buildStorageRiskView({
@@ -122,6 +127,9 @@ export function createRepairInfo(options: RepairInfoOptions): RepairInfo {
           ...(entry.preview?.errorCode ? { errorCode: entry.preview.errorCode } : {}),
           canConfirm: state.candidates.checkConfirm(entry.id, true, true).ok,
           ...(storageRisk ? { storageRisk } : {}),
+          ...(entry.preview?.status === "needs-recovery"
+            ? { unfinishedChange: settleVerdict(entry.storageRisk, walBytes(entry.path)) }
+            : {}),
         };
       }),
       recentErrors: state.recentErrors.list(),

@@ -1,5 +1,6 @@
 import type { UpgradeStop } from "@work-intelligence/schema";
 import type { BackendErrorCode } from "../backend/errors.js";
+import type { SettleVerdict } from "../db-source/storage-policy.js";
 import type { OperationKind, RecoveryNoticeKind } from "../operations/journal-record.js";
 import type { AppTab } from "./app-tabs.js";
 import type { ShellFailure } from "./recent-errors.js";
@@ -112,6 +113,13 @@ export interface ShellMessages {
   readonly repairOwnMigrationCopyNote: string;
   readonly actionApproveMigration: string;
   readonly actionCopyAndMigrate: string;
+  readonly actionUndoUnfinishedChange: string;
+  readonly actionUndoAndCheck: string;
+  readonly unfinishedChangeUndone: string;
+  /** The database card's words on `needs-recovery`, by `settleVerdict` (#677); a button only with `allowed`. */
+  readonly unfinishedChange: Readonly<Record<SettleVerdict, string>>;
+  /** The same for a found or chosen database, which 「從備份還原」 does not replace. */
+  readonly candidateUnfinishedChange: Readonly<Record<SettleVerdict, string>>;
   readonly migrationWorking: string;
   readonly migrationDone: string;
   readonly repairCandidateNotUsable: string;
@@ -304,6 +312,23 @@ const zhTW: ShellMessages = {
     "資料庫需要更新才能在這個版本使用，但它所在的位置不能直接更新。App 會先把它複製到本機資料夾，更新複本後改用它；原本的檔案不會被改動。",
   actionApproveMigration: "先備份再更新資料庫",
   actionCopyAndMigrate: "複製到本機資料夾後更新",
+  actionUndoUnfinishedChange: "撤銷沒有完成的變更",
+  actionUndoAndCheck: "撤銷沒有完成的變更後重新檢查",
+  unfinishedChangeUndone: "已撤銷那筆沒有完成的變更。資料庫是那次寫入開始之前的狀態。",
+  unfinishedChange: {
+    allowed:
+      "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個資料庫檔案（例如把備份複製到這個位置），這個檔案就不屬於現在的資料庫，請不要撤銷，改按「從備份還原」。",
+    wal: "資料庫旁同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這個「-journal」不屬於現在的資料庫。App 不會撤銷它，也沒有寫入任何東西。請按「從備份還原」；目前這組檔案會改名保留在同一個資料夾。",
+    location:
+      "資料庫旁有一筆沒有完成的變更。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入這個資料庫的那台電腦上開啟一次，或按「從備份還原」。",
+  },
+  candidateUnfinishedChange: {
+    allowed:
+      "旁邊有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到它的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更後重新檢查」，SQLite 會把它恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個檔案，這個「-journal」就不屬於它，請不要撤銷。",
+    wal: "旁邊同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這個「-journal」不屬於這個資料庫。App 不會撤銷它，也沒有寫入任何東西，所以不能使用這個檔案。",
+    location:
+      "旁邊有一筆沒有完成的變更（-journal 檔）。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入它的那台電腦上開啟一次，再回來重新檢查。",
+  },
   migrationWorking:
     "正在備份並更新資料庫。資料多時可能要幾分鐘，請讓 App 繼續執行。更新在最後一步一次存入：存入之前結束 App，資料庫維持更新前的版本，下次開啟可以再更新；存入之後結束 App，資料庫保留新版本，不需要再更新一次。",
   migrationDone: "資料庫已更新，更新前的備份放在備份資料夾。",
@@ -374,8 +399,8 @@ const zhTW: ShellMessages = {
     },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
     DB_NEEDS_RECOVERY: {
-      title: "資料庫旁有一個沒有完成的變更",
-      hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。App 只在要開始使用設定中的資料庫時處理它：先把資料庫和這個檔案原樣複製到備份資料夾裡名稱以「before-recovery-」開頭的資料夾，再讓 SQLite 還原這次變更；還原後的資料庫通不過檢查時，App 會放回原本的資料庫，這個檔案只留在備份資料夾。請按「重試啟動」；仍看到這個訊息時，請確認資料庫所在的資料夾和備份資料夾都可以寫入、空間足夠。",
+      title: "資料庫旁有一筆沒有完成的變更",
+      hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。可以怎麼做，見「資料庫」卡片的說明。",
     },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
@@ -683,6 +708,23 @@ const en: ShellMessages = {
     "The database needs an update before this version can use it, but it cannot be updated where it is stored. The App copies it to a local folder, updates the copy and switches to it; the original file is not changed.",
   actionApproveMigration: "Back up and update database",
   actionCopyAndMigrate: "Copy to a local folder and update",
+  actionUndoUnfinishedChange: "Undo the unfinished change",
+  actionUndoAndCheck: "Undo the unfinished change and check again",
+  unfinishedChangeUndone: "The unfinished change was undone. The database is as it was before that write began.",
+  unfinishedChange: {
+    allowed:
+      "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. Choose “Undo the unfinished change” and SQLite returns the database to how it was before that write began. If you replaced the database file by hand after that (for example by copying a backup to this location), the file does not belong to the current database: do not undo it; choose “Restore from backup” instead.",
+    wal: "Both a “-journal” and a “-wal” file are beside the database. SQLite never leaves that combination itself, so this “-journal” does not belong to the current database. The App will not undo it and has written nothing. Choose “Restore from backup”; the current files are renamed and kept in the same folder.",
+    location:
+      "An unfinished change is beside the database. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open the database once on the computer that normally writes to it, or choose “Restore from backup”.",
+  },
+  candidateUnfinishedChange: {
+    allowed:
+      "A file whose name ends in “-journal” is beside it, left by a write that was cut off. Until that change is undone the App cannot read it, and it has written nothing. Choose “Undo the unfinished change and check again” and SQLite returns it to how it was before that write began. If you replaced this file by hand after that, the “-journal” does not belong to it: do not undo it.",
+    wal: "Both a “-journal” and a “-wal” file are beside it. SQLite never leaves that combination itself, so this “-journal” does not belong to this database. The App will not undo it and has written nothing, so this file cannot be used.",
+    location:
+      "An unfinished change (a -journal file) is beside it. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open it once on the computer that normally writes to it, then check again.",
+  },
   migrationWorking:
     "Backing up and updating the database. With a lot of data this can take several minutes; keep the App running. The update is saved in one final step: if you quit before it is saved, the database stays at the version from before the update and you can update it next time; if you quit after it is saved, the new version is kept and does not need another update.",
   migrationDone: "The database was updated. The backup made before the update is in the backups folder.",
@@ -758,7 +800,7 @@ const en: ShellMessages = {
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
     DB_NEEDS_RECOVERY: {
       title: "An unfinished change is beside the database",
-      hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. The App handles it only when it is about to use the database in its settings: it first copies the database and that file unchanged into a folder whose name starts with “before-recovery-” in the backups folder, then lets SQLite roll the change back. If the rolled-back database fails its check, the App puts the original database back and keeps that file only in the backups folder. Choose “Retry start”; if this message comes back, make sure the database's folder and the backups folder can be written to and have free space.",
+      hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. What you can do is on the Database card.",
     },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",

@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
-  constants as fsConstants,
-  copyFileSync,
   existsSync,
-  fsyncSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -33,6 +30,7 @@ import {
   type BackupNameKind,
   toLocalCalendarDate,
 } from "@work-intelligence/shared";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
@@ -582,6 +580,8 @@ export interface RestoreDatabaseResult {
   sessions: number;
   remapped: { projects: number; handoffSnapshots: number };
   safetyBackup?: string;
+  /** The previous database could not be read, so it and its side files were renamed, unchanged, to this name. */
+  previousKeptAs?: string;
 }
 
 export type BackupInspection =
@@ -677,13 +677,29 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
   );
 }
 
+const SQLITE_LOCKED = 6;
+
+/** Only a lock means another program has the file open; any other failure is the file's own (#677). */
+function isLockError(error: unknown): boolean {
+  const code = sqliteResultCode(error);
+  return code === SQLITE_BUSY || code === SQLITE_LOCKED;
+}
+
+function inUseError(): RestoreDatabaseError {
+  return new RestoreDatabaseError(
+    "RESTORE_DATABASE_IN_USE",
+    "The database is in use. Stop the API server and close Agents first.",
+  );
+}
+
 function isInUse(databasePath: string): boolean {
   const probe = new DatabaseSync(databasePath);
   try {
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
-  } catch {
-    return true;
+  } catch (error) {
+    if (isLockError(error)) return true;
+    throw error;
   } finally {
     probe.close();
   }
@@ -719,43 +735,59 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
   }
 }
 
-function copyDurably(source: string, target: string): void {
-  copyFileSync(source, target, fsConstants.COPYFILE_EXCL);
-  const descriptor = openSync(target, "r+");
+/**
+ * Reads the database being replaced once, without writing (#677): its revisions, or `undefined` when it cannot be read
+ * (a hot rollback journal beside it, a damaged file, not a database). A writable connection would make SQLite apply such
+ * a journal, which may not even be this file's, so an unreadable file is never opened for writing here.
+ */
+function readCurrentRevisions(databasePath: string): { dataRevision: number; auditRevision: number } | undefined {
+  let reader: DatabaseSync | undefined;
   try {
-    fsyncSync(descriptor);
+    reader = new DatabaseSync(databasePath, { readOnly: true });
+    return readChangeRevisions(reader);
+  } catch (error) {
+    if (isLockError(error)) throw inUseError();
+    return undefined;
   } finally {
-    closeSync(descriptor);
-  }
-}
-
-function hasContent(path: string): boolean {
-  try {
-    return statSync(path).size > 0;
-  } catch {
-    return false;
+    try {
+      reader?.close();
+    } catch {
+      // The answer is already known.
+    }
   }
 }
 
 /**
- * Copies the database file and its rollback journal, unchanged, into a new `before-recovery-…` folder of the backups
- * folder, before anything lets SQLite apply the journal (#677 round 3). SQLite cannot tell whether a journal belongs to
- * the file beside it: applied to another file (the database replaced by hand, or gone and restored), it overwrites that
- * file's pages. With both copies kept, such a rollback can be undone. Throws when a copy cannot be written, and then
- * nothing may apply the journal. Returns the folder.
+ * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
+ * set stays whole and unchanged and nothing is copied. The main file moves first: a stop between the renames never
+ * leaves a journal's file without its journal at the old name. A rename that fails puts back what moved and refuses the
+ * restore, before anything was replaced. Returns the new file name.
  */
-export function preserveUnfinishedChange(
-  databasePath: string,
-  directory = defaultBackupDirectory(databasePath),
-): string {
-  const folder = join(directory, `before-recovery-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const name = basename(databasePath);
-  for (const suffix of ["", "-journal"]) {
-    if (existsSync(`${databasePath}${suffix}`))
-      copyDurably(`${databasePath}${suffix}`, join(folder, `${name}${suffix}`));
+function setAsideUnreadable(databasePath: string): string {
+  const kept = `${databasePath}.replaced-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
+  const moved: [string, string][] = [];
+  try {
+    for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
+      const from = `${databasePath}${suffix}`;
+      if (!existsSync(from)) continue;
+      renameSyncWithRetry(from, `${kept}${suffix}`);
+      moved.push([from, `${kept}${suffix}`]);
+    }
+  } catch (error) {
+    for (const [from, to] of moved.reverse()) {
+      try {
+        renameSync(to, from);
+      } catch {
+        // What could not move back keeps the new name beside the others; nothing was replaced.
+      }
+    }
+    throw new RestoreDatabaseError(
+      "RESTORE_FILES_LOCKED",
+      "The current database's files are held by another program (an antivirus scanner or an indexer). Try again in a moment.",
+      { cause: error },
+    );
   }
-  return folder;
+  return basename(kept);
 }
 
 /** Nothing is removed yet: if the replacement is refused, the WAL was already checkpointed into the database. */
@@ -792,41 +824,38 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
-  // A journal beside the path is kept before anything opens the file for writing (which applies it to the current file)
-  // and is emptied below with the other side files, so it is never applied to the restored one.
-  if (hasContent(`${databasePath}-journal`)) preserveUnfinishedChange(databasePath, options.backupDirectory);
-  if (existsSync(databasePath) && isInUse(databasePath)) {
-    throw new RestoreDatabaseError(
-      "RESTORE_DATABASE_IN_USE",
-      "The database is in use. Stop the API server and close Agents first.",
-    );
-  }
+  // The restore never depends on the database it replaces being readable: one that is not is kept whole under another
+  // name below instead of being backed up (#677).
+  const present = existsSync(databasePath);
+  const current = present ? readCurrentRevisions(databasePath) : undefined;
+  // Side files with no database file beside them (a stray rollback journal) leave with it too, never emptied unseen.
+  let unreadable =
+    (present && current === undefined) ||
+    (!present && SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => existsSync(`${databasePath}${suffix}`)));
+  if (current && isInUse(databasePath)) throw inUseError();
 
   let safetyBackup: string | undefined;
-  let previousRevisions = { dataRevision: 0, auditRevision: 0 };
-  if (existsSync(databasePath)) {
-    const current = new DatabaseSync(databasePath);
+  const previousRevisions = current ?? { dataRevision: 0, auditRevision: 0 };
+  if (current) {
+    const writer = new DatabaseSync(databasePath);
     try {
-      previousRevisions = readChangeRevisions(current);
-      safetyBackup = backupDatabase(current, databasePath, { directory: options.backupDirectory }).created.fileName;
+      safetyBackup = backupDatabase(writer, databasePath, { directory: options.backupDirectory }).created.fileName;
       // Everything the WAL holds goes into the database file, so the WAL beside it can be emptied before the replacement.
-      const checkpoint = current.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
-      if (checkpoint?.busy) {
-        throw new RestoreDatabaseError(
-          "RESTORE_DATABASE_IN_USE",
-          "The database is in use. Stop the API server and close Agents first.",
-        );
-      }
+      const checkpoint = writer.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
+      if (checkpoint?.busy) throw inUseError();
+    } catch (error) {
+      // A file damaged past its first pages reads its revisions and then fails its backup: it is kept whole instead.
+      if (isLockError(error)) throw inUseError();
+      const code = sqliteResultCode(error);
+      if (code !== SQLITE_CORRUPT && code !== SQLITE_NOTADB) throw error;
+      unreadable = true;
     } finally {
-      current.close();
+      writer.close();
     }
   }
 
   const staging = `${databasePath}.restoring`;
-  rmSync(staging, { force: true });
-  rmSync(`${staging}-wal`, { force: true });
-  rmSync(`${staging}-shm`, { force: true });
-  rmSync(`${staging}-journal`, { force: true });
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
   // Copying through SQLite, not the file system, includes writes still in the source's WAL.
   const reader = new DatabaseSync(source, { readOnly: true });
   try {
@@ -881,9 +910,7 @@ export function restoreDatabase(options: {
     db.close();
   }
   if (restoreFailed) {
-    rmSync(staging, { force: true });
-    rmSync(`${staging}-wal`, { force: true });
-    rmSync(`${staging}-shm`, { force: true });
+    for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
     throw restoreError;
   }
 
@@ -891,16 +918,22 @@ export function restoreDatabase(options: {
   rmSync(`${staging}-shm`, { force: true });
   // A leftover WAL or rollback journal would be applied to the new file, so the old side files must be neutralized, and
   // that is settled before the replacement: if a lock keeps them from being emptied, nothing has changed yet and the
-  // restore is refused. A journal still here is not the restored file's: it was kept above.
-  const sideFiles = [`${databasePath}-wal`, `${databasePath}-shm`, `${databasePath}-journal`];
-  // The staging copy took a while: an Agent or the API may have opened the database since the first check, and emptying its
-  // WAL under it could drop what it wrote. Look once more right before anything is emptied; nothing is touched when it is.
-  if (existsSync(databasePath) && isInUse(databasePath)) {
+  // restore is refused. An unreadable database leaves with its side files, so none of them is emptied.
+  const sideFiles = SQLITE_SIDE_FILE_SUFFIXES.map((suffix) => `${databasePath}${suffix}`);
+  let previousKeptAs: string | undefined;
+  if (unreadable) {
+    try {
+      previousKeptAs = setAsideUnreadable(databasePath);
+    } catch (error) {
+      rmSync(staging, { force: true });
+      throw error;
+    }
+  } else if (existsSync(databasePath) && isInUse(databasePath)) {
+    // The staging copy took a while: an Agent or the API may have opened the database since the first check, and
+    // emptying its WAL under it could drop what it wrote. Look once more right before anything is emptied; nothing is
+    // touched when it is.
     rmSync(staging, { force: true });
-    throw new RestoreDatabaseError(
-      "RESTORE_DATABASE_IN_USE",
-      "The database is in use. Stop the API server and close Agents first.",
-    );
+    throw inUseError();
   }
   if (!sideFiles.every(emptySideFile)) {
     rmSync(staging, { force: true });
@@ -918,5 +951,11 @@ export function restoreDatabase(options: {
     throw error;
   }
   for (const side of sideFiles) removeEmptiedSideFile(side);
-  return { ...inspected, schemaVersion: LATEST_SCHEMA_VERSION, remapped, safetyBackup };
+  return {
+    ...inspected,
+    schemaVersion: LATEST_SCHEMA_VERSION,
+    remapped,
+    ...(safetyBackup ? { safetyBackup } : {}),
+    ...(previousKeptAs ? { previousKeptAs } : {}),
+  };
 }

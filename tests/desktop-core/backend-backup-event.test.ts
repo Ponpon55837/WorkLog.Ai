@@ -255,23 +255,11 @@ describe("preview of a candidate database", () => {
     expect(harness.children[0]?.sent[0]).toEqual({ type: "preflight", path: "/synthetic/a.sqlite" });
   });
 
-  // #677 round 3: only start-up recovery's read of the configured database asks to apply a hot journal.
-  it("asks to recover only when told, with the backups folder it was given", async () => {
+  // issue 677: the settled read sends nothing else; whether SQLite may undo a hot journal is the App's question.
+  it("a settled preview sends only settled", async () => {
     const harness = makeHarness();
-    await harness.supervisor.preview("/synthetic/a.sqlite", { recover: { backupDirectory: "/synthetic/backups" } });
-    await harness.supervisor.preview("/synthetic/a.sqlite", { settled: true, recover: {} });
-    expect(harness.children[0]?.sent[0]).toEqual({
-      type: "preflight",
-      path: "/synthetic/a.sqlite",
-      recover: true,
-      backupDirectory: "/synthetic/backups",
-    });
-    expect(harness.children[1]?.sent[0]).toEqual({
-      type: "preflight",
-      path: "/synthetic/a.sqlite",
-      settled: true,
-      recover: true,
-    });
+    await harness.supervisor.preview("/synthetic/a.sqlite", { settled: true });
+    expect(harness.children[0]?.sent[0]).toEqual({ type: "preflight", path: "/synthetic/a.sqlite", settled: true });
   });
 
   it("createDatabase answers failed on a silent child and is serialized with other previews", async () => {

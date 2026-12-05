@@ -393,7 +393,8 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
     }
   });
 
-  // #677 round 3, M1: a hot journal a check left alone, or one the start could not apply.
+  // issue 677 round 4: a hot journal the checks leave alone. The card says which of three cases it is; only where the App
+  // may let SQLite undo it is there a button, and no sentence claims the data was not changed or names a kept folder.
   it("names an unfinished change beside the database, offers no update and claims nothing about the data", () => {
     const failure = { code: "DB_NEEDS_RECOVERY" };
     expect(databaseStatusFor(false, failure)).toBe("needs-recovery");
@@ -402,11 +403,72 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
       const messages = shellMessages(locale);
       const shown = errorMessageFor(messages, failure);
       expect(shown).toEqual({ ...messages.errors.DB_NEEDS_RECOVERY, offer: "none" });
-      expect(shown.hint).toContain("before-recovery-");
-      expect(shown.hint).toContain(messages.actionRetry);
-      for (const pattern of NOT_CHANGED) expect(`${shown.title} ${shown.hint}`).not.toMatch(pattern);
+      const texts = [
+        shown.title,
+        shown.hint,
+        ...Object.values(messages.unfinishedChange),
+        ...Object.values(messages.candidateUnfinishedChange),
+      ];
+      for (const text of texts) {
+        for (const pattern of NOT_CHANGED) expect(text).not.toMatch(pattern);
+        expect(text).not.toContain("before-recovery");
+      }
       expect(messages.databaseStatuses["needs-recovery"]?.length).toBeGreaterThan(0);
     }
+  });
+
+  it.each([
+    ["allowed", true],
+    ["wal", false],
+    ["location", false],
+  ] as const)(
+    "the database card on needs-recovery, %s: its own words, a button only where allowed",
+    (verdict, button) => {
+      const state = buildRepairState({
+        platform: "linux",
+        homeDirectory: "/synthetic/home",
+        locale: "en",
+        owner: "NEEDS_REPAIR",
+        backend: "stopped",
+        databasePath: "/synthetic/work.sqlite",
+        databaseStatus: "needs-recovery",
+        databaseUnfinishedChange: verdict,
+        candidates: [],
+        recentErrors: [{ code: "DB_NEEDS_RECOVERY", at: "2026-01-01T00:00:00.000Z" }],
+        lastBackup: { status: "none" },
+        retryOperationId: "00000000-0000-4000-8000-000000000000",
+        busy: false,
+      });
+      expect(state.database.unfinishedChange).toBe(verdict);
+      expect(state.actions.some((action) => action.id === "undo-unfinished-change")).toBe(button);
+      for (const locale of ["zh-TW", "en"] as const) {
+        const words = shellMessages(locale).unfinishedChange;
+        // Each case has its own sentence; the one with a button warns about a file replaced by hand.
+        expect(new Set(Object.values(words)).size).toBe(3);
+        if (verdict === "allowed") expect(words.allowed).toMatch(locale === "en" ? /by hand/ : /手動換過/);
+        expect(words[verdict]).toContain(locale === "en" ? "Restore from backup" : "從備份還原");
+      }
+    },
+  );
+
+  it("never offers the undo on a database whose status is not needs-recovery", () => {
+    const state = buildRepairState({
+      platform: "linux",
+      homeDirectory: "/synthetic/home",
+      locale: "en",
+      owner: "NEEDS_REPAIR",
+      backend: "stopped",
+      databasePath: "/synthetic/work.sqlite",
+      databaseStatus: "ok",
+      databaseUnfinishedChange: "allowed",
+      candidates: [],
+      recentErrors: [],
+      lastBackup: { status: "none" },
+      retryOperationId: "00000000-0000-4000-8000-000000000000",
+      busy: false,
+    });
+    expect(state.database.unfinishedChange).toBeUndefined();
+    expect(state.actions.some((action) => action.id === "undo-unfinished-change")).toBe(false);
   });
 
   // #677 L7: where the storage forbids an update in place, the hint names the copy button the card shows instead.

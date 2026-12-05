@@ -19,6 +19,8 @@ import {
   removeEmptyDirectories,
   resolveDbSource,
   runSetupStart,
+  settleVerdict,
+  shellMessages,
   type BackendSupervisor,
   type CandidatePreview,
   type DatabasePreviewResult,
@@ -42,6 +44,7 @@ import type { StorageRiskService } from "./storage-risk.js";
 import type { RepairWindow } from "./repair-window.js";
 import { applyLoginItem, commitSettings, defaultSettings } from "./settings.js";
 import type { ShellState } from "./state.js";
+import { undoUnfinishedChange, walBytes } from "./unfinished-change.js";
 
 export interface FirstRun {
   begin(): Promise<void>;
@@ -56,6 +59,8 @@ export interface FirstRun {
   }): Promise<SetupActionResult>;
   chooseFile(): Promise<SetupActionResult>;
   copyToLocal(sourceId: string, launchAtLogin: boolean): Promise<SetupActionResult>;
+  /** 「撤銷沒有完成的變更後重新檢查」 on a found database (#677). */
+  undoUnfinishedChange(sourceId: string): Promise<SetupActionResult>;
   later(): void;
   readonly detectionMs: number | undefined;
 }
@@ -166,6 +171,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         canUse,
         needsMigration: canUse && preview.needsMigration,
         ...(preview.errorCode ? { errorCode: preview.errorCode } : {}),
+        ...(preview.status === "needs-recovery"
+          ? { unfinishedChange: settleVerdict(group.storageRisk?.risk, walBytes(group.absolutePath)) }
+          : {}),
       },
     };
   }
@@ -470,6 +478,43 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         return { ok: true, state: snapshot() };
       } catch (error) {
         log(`[shell] first-run browse failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        return { ok: false, reason: "failed" };
+      } finally {
+        busy = false;
+        state.touch();
+      }
+    },
+    undoUnfinishedChange: async (sourceId) => {
+      if (busy) return { ok: false, reason: "busy" };
+      const source = sources.find((entry) => entry.input.id === sourceId);
+      if (!source) return { ok: false, reason: "invalid" };
+      busy = true;
+      state.touch();
+      try {
+        await options.prepareRuntime();
+        const undone = await undoUnfinishedChange({ state, supervisor, storage: options.storage }, source.path);
+        if ("refused" in undone) {
+          return {
+            ok: false,
+            reason: "invalid",
+            message: shellMessages(state.locale).candidateUnfinishedChange[undone.refused],
+            state: snapshot(),
+          };
+        }
+        // The same checks as any found database follow from what the read under the lock found.
+        const probe = probeResultFrom(undone.preview);
+        const group: DbSourceGroup = {
+          ...source.input.group,
+          status: probe.status,
+          probeStatus: probe.status,
+          identity: probe.identity ?? null,
+          preview: { schemaVersion: probe.schemaVersion, projectCount: probe.projectCount },
+        };
+        sources = sources.map((entry) => (entry === source ? entryFor(group, undone.preview) : entry));
+        log("[shell] first-run: the unfinished change beside a found database was undone at the user's request");
+        return { ok: true, state: snapshot() };
+      } catch (error) {
+        log(`[shell] first-run undo failed: ${error instanceof Error ? error.message : "unknown error"}`);
         return { ok: false, reason: "failed" };
       } finally {
         busy = false;

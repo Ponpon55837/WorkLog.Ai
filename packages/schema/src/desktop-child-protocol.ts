@@ -82,17 +82,14 @@ export const DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL = "the database failed its in
 // `createIfMissing` creates only when nothing at all exists at the path; without it the preflight stays read-only.
 // `settled` reads the file while holding its write lock (taken and given back with nothing written), waiting for as long
 // as another writer holds it, so the version it reports is final for every writer that had begun (M-1, B32).
-// `recover` is sent only for the configured database the App is about to open for writing: a hot rollback journal
-// beside it is applied after the file and the journal are copied unchanged into `backupDirectory` (the database's
-// default backups folder when absent). Without it a hot journal is answered `needs-recovery` and nothing is written.
+// Taking that lock is also what makes SQLite undo a hot rollback journal beside the file, so the App sends `settled`
+// only where it may (#677). Every other read answers a hot journal with `needs-recovery` and writes nothing.
 const preflightRequestSchema = z.strictObject({
   type: z.literal("preflight"),
   path: pathSchema,
   createIfMissing: z.literal(true).optional(),
   quickCheck: z.literal(true).optional(),
   settled: z.literal(true).optional(),
-  recover: z.literal(true).optional(),
-  backupDirectory: pathSchema.optional(),
 });
 
 export const SHELL_LANGUAGE_PREFERENCES = ["system", "zh-TW", "en"] as const;
@@ -291,7 +288,7 @@ const maintenanceHintSchema = z.strictObject({
 
 const copyResultSchema = z.strictObject({
   type: z.literal("copy-result"),
-  status: z.enum(["ok", "no-space", "target-exists", "integrity-failed", "failed"]),
+  status: z.enum(["ok", "no-space", "target-exists", "integrity-failed", "needs-recovery", "failed"]),
   identity: desktopDatabaseIdentitySchema.optional(),
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
 });
@@ -337,6 +334,8 @@ const restoreResultSchema = z.strictObject({
     "failed",
   ]),
   safetyBackup: z.string().max(512).optional(),
+  /** The previous database could not be read, so it was renamed, unchanged, to this name in its folder (#677). */
+  previousKeptAs: z.string().max(512).optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),

@@ -119,6 +119,7 @@ function viewActions(): ViewActions {
     perform: (id) => void actions.perform(id),
     confirm: (id, migrate, consent) => void actions.confirm(id, migrate, consent),
     copyToLocal: (id) => void actions.copyToLocal(id),
+    undoUnfinishedChange: (id) => void actions.undoUnfinishedChange(id),
     openTab: (tab) => {
       selectTab(tab);
       tabStrip.focusTab(tab);

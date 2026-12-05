@@ -3,6 +3,7 @@ import { stat, statfs } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dialog } from "electron";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import {
   COPY_PATH_DETAIL,
   errorMessageFor,
@@ -67,7 +68,8 @@ export function uniqueCopyTarget(directory: string, exists: (path: string) => bo
   for (let index = 1; ; index += 1) {
     const name = index === 1 ? `${COPY_BASE_NAME}.sqlite` : `${COPY_BASE_NAME}-${index}.sqlite`;
     const candidate = join(directory, name);
-    if (!exists(candidate) && !exists(`${candidate}-wal`) && !exists(`${candidate}-shm`)) return candidate;
+    // A leftover side file would be applied to the copy written under this name, so every name of the set must be free.
+    if (["", ...SQLITE_SIDE_FILE_SUFFIXES].every((suffix) => !exists(`${candidate}${suffix}`))) return candidate;
   }
 }
 

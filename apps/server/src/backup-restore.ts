@@ -139,6 +139,7 @@ export function restoreFromBackup(request: {
     return {
       status: "ok",
       ...(result.safetyBackup ? { safetyBackup: result.safetyBackup } : {}),
+      ...(result.previousKeptAs ? { previousKeptAs: result.previousKeptAs } : {}),
       schemaVersion: result.schemaVersion,
       projects: result.projects,
       sessions: result.sessions,

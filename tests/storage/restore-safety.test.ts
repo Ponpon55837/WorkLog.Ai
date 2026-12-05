@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -340,11 +340,8 @@ describe("a restore that cannot finish never loses data", () => {
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
   });
 
-  // #677 round 3, M1: the database file is gone but the hot journal of a write cut off in it is still there. Left beside
-  // the restored file, the next open would apply it to that file and damage it.
-  it("keeps a stray rollback journal in the backups folder and never applies it to the restored file", () => {
-    const { root, store, databasePath, snapshot } = fixture();
-    closeStore(store);
+  /** Kills a writer inside its transaction, leaving the hot rollback journal of that write beside `databasePath`. */
+  function cutOffWrite(databasePath: string): Buffer {
     const writer = new DatabaseSync(databasePath);
     writer.exec("PRAGMA journal_mode = DELETE");
     writer.close();
@@ -357,19 +354,101 @@ describe("a restore that cannot finish never loses data", () => {
     spawnSync(process.execPath, ["-e", script]);
     const journal = readFileSync(`${databasePath}-journal`);
     expect(journal.length).toBeGreaterThan(0);
+    return journal;
+  }
+
+  function integrityOf(databasePath: string): unknown {
+    const check = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      return check.prepare("PRAGMA integrity_check").get();
+    } finally {
+      check.close();
+    }
+  }
+
+  /** The files a restore kept under the `.replaced-` name, by the suffix after it. */
+  function replacedSet(root: string, keptAs: string | undefined): Record<string, Buffer> {
+    expect(keptAs).toMatch(/^work-intelligence\.sqlite\.replaced-\d{8}T\d{6}Z-[0-9a-f]{8}$/);
+    return Object.fromEntries(
+      readdirSync(root)
+        .filter((name) => name.startsWith(keptAs as string))
+        .map((name) => [name.slice((keptAs as string).length), readFileSync(join(root, name))]),
+    );
+  }
+
+  // issue 677: the database file is gone but the hot journal of a write cut off in it is still there. Left beside the
+  // restored file, the next open would apply it to that file and damage it; emptied, its bytes would be lost unseen.
+  it("moves a stray rollback journal aside under the kept name and never applies it to the restored file", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
     rmSync(databasePath);
 
-    restoreDatabase({ source: snapshot, databasePath, initializeStaging, backupDirectory: join(root, "backups") });
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
 
     expect(existsSync(`${databasePath}-journal`)).toBe(false);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
-    const check = new DatabaseSync(databasePath, { readOnly: true });
-    expect(check.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
-    check.close();
-    const kept = readdirSync(join(root, "backups")).filter((name) => name.startsWith("before-recovery-"));
-    expect(kept).toHaveLength(1);
-    expect(
-      readFileSync(join(root, "backups", kept[0] as string, "work-intelligence.sqlite-journal")).equals(journal),
-    ).toBe(true);
+    expect(integrityOf(databasePath)).toEqual({ integrity_check: "ok" });
+    expect(replacedSet(root, result.previousKeptAs)).toEqual({ "-journal": journal });
+    expect(existsSync(join(root, "backups"))).toBe(false);
+  });
+
+  // issue 677 (red team M4): a hot journal beside the current database. A writable connection to it would make SQLite
+  // apply that journal; the restore opens none, keeps the whole set under one new name and restores at once.
+  it("keeps the current database and its hot journal byte for byte under one new name, without opening it to write", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(result.safetyBackup).toBeUndefined();
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(integrityOf(databasePath)).toEqual({ integrity_check: "ok" });
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect(replacedSet(root, result.previousKeptAs)).toEqual({ "": file, "-journal": journal });
+  });
+
+  // issue 677: "the database is in use" was the answer for any current file that could not be read (advisor §4.4).
+  it.each(["middle", "first page", "header"] as const)(
+    "restores over a current database damaged in its %s and keeps that file unchanged under the new name",
+    (where) => {
+      const { root, store, databasePath, snapshot } = fixture();
+      closeStore(store);
+      const checkpoint = new DatabaseSync(databasePath);
+      checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      checkpoint.close();
+      rmSync(`${databasePath}-wal`, { force: true });
+      rmSync(`${databasePath}-shm`, { force: true });
+      const bytes = readFileSync(databasePath);
+      const noise = (length: number) => Buffer.from(Array.from({ length }, (_, index) => (index * 151 + 7) % 256));
+      if (where === "middle") for (let at = 8192; at < bytes.length; at += 4096) noise(4096).copy(bytes, at);
+      if (where === "first page") noise(3000).copy(bytes, 1000);
+      if (where === "header") noise(100).copy(bytes, 0);
+      writeFileSync(databasePath, bytes);
+
+      const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+      expect(result.safetyBackup).toBeUndefined();
+      expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+      expect(replacedSet(root, result.previousKeptAs)[""]?.equals(bytes)).toBe(true);
+    },
+  );
+
+  it("still answers in use when another connection holds the current database's lock", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const holder = new DatabaseSync(databasePath);
+    holder.exec("BEGIN IMMEDIATE");
+    try {
+      expect(codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }))).toBe(
+        "RESTORE_DATABASE_IN_USE",
+      );
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    expect(readdirSync(dirname(databasePath)).some((name) => name.includes(".replaced-"))).toBe(false);
   });
 });

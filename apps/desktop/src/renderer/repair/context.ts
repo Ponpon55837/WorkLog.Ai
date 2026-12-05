@@ -6,6 +6,7 @@ export interface ViewActions {
   perform(id: RepairActionId): void;
   confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): void;
   copyToLocal(candidateId?: string, migrates?: boolean): void;
+  undoUnfinishedChange(candidateId: string | undefined): void;
   openTab(tab: AppTab): void;
   openAgents(): void;
   dismissFinished(): void;

@@ -1,12 +1,12 @@
 import { closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { classifyFileError } from "@work-intelligence/shared/file-identity";
 import type { DatabasePreflightResult } from "./database-preflight.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
-const SQLITE_SIDECAR_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
 const ALREADY_THERE: DatabasePreflightResult = Object.freeze({ status: "unreadable", detail: "EEXIST" });
 
 function errorCode(error: unknown): string | undefined {
@@ -21,7 +21,7 @@ function failureFor(error: unknown, path: string): DatabasePreflightResult {
 }
 
 function removeCreated(path: string): void {
-  for (const suffix of ["", ...SQLITE_SIDECAR_SUFFIXES]) {
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
     try {
       rmSync(path + suffix, { force: true });
     } catch {

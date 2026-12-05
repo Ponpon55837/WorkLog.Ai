@@ -121,6 +121,10 @@ export function mountSetup(
     void act(() => api.setupCopyToLocal(source.id, login), undefined, saying);
   }
 
+  function undoUnfinishedChange(source: SetupSourceView): void {
+    void act(() => api.setupUndoUnfinishedChange(source.id));
+  }
+
   function sourceCard(
     state: SetupState,
     source: SetupSourceView,
@@ -155,6 +159,19 @@ export function mountSetup(
       card.append(
         actions(button(text.storageCopyToLocal, `copy-to-local:${source.id}`, !busy, () => copyToLocal(source))),
       );
+    }
+    // A rollback journal beside the file: what the App may do about it, and the button only where it may undo it.
+    if (source.unfinishedChange) {
+      card.append(hint(shell.candidateUnfinishedChange[source.unfinishedChange], "div"));
+      if (source.unfinishedChange === "allowed") {
+        card.append(
+          actions(
+            button(shell.actionUndoAndCheck, `undo-unfinished-change:${source.id}`, !busy, () =>
+              undoUnfinishedChange(source),
+            ),
+          ),
+        );
+      }
     }
     if (!source.canUse) return card;
     if (source.needsMigration) {

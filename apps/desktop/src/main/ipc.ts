@@ -44,6 +44,7 @@ import type { ShellLanguage } from "./language.js";
 import type { BackupDirectoryController } from "./backup-directory.js";
 import type { MaintenanceController } from "./maintenance.js";
 import type { UpdateController } from "./update-check.js";
+import { createUndoUnfinishedChange } from "./unfinished-change.js";
 
 interface Parser<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
@@ -289,6 +290,25 @@ export function registerRepairIpc(options: IpcOptions): void {
     }),
   );
 
+  // 「撤銷沒有完成的變更」(#677): the user's answer that the unfinished change beside the file is its own; main checks
+  // again where the App may let SQLite undo it.
+  const undoUnfinishedChange = createUndoUnfinishedChange({
+    state,
+    supervisor,
+    storage,
+    backend,
+    success,
+    info,
+    operationRunning: () => currentOperation() !== null,
+    busyReason,
+    log,
+  });
+  handle(REPAIR_CHANNELS.undoUnfinishedChange, parser(repairInputSchemas.undoUnfinishedChange), ({ candidateId }) =>
+    candidateId === undefined
+      ? withBusy("takeover", () => undoUnfinishedChange(undefined))
+      : withBusy("change-db", () => undoUnfinishedChange(candidateId)),
+  );
+
   handle(REPAIR_CHANNELS.openFolder, parser(repairInputSchemas.openFolder), async ({ target }) => {
     const directory = await info.folderFor(target);
     if (!directory) return { ok: false };
@@ -425,6 +445,16 @@ export function registerRepairIpc(options: IpcOptions): void {
     ),
   );
 
+  handle(
+    REPAIR_CHANNELS.setupUndoUnfinishedChange,
+    parser(repairInputSchemas.setupUndoUnfinishedChange),
+    ({ sourceId }) =>
+      exclusive(
+        "change-db",
+        () => ({ ok: false, reason: "busy" }) as const,
+        () => firstRun.undoUnfinishedChange(sourceId),
+      ),
+  );
   handle(REPAIR_CHANNELS.setupLater, parser(repairInputSchemas.setupLater), async () => {
     firstRun.later();
     return { ok: true };

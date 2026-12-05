@@ -50,8 +50,11 @@ export interface RestoreMessages {
   readonly dataIntact: string;
   readonly outcomeUnknown: string;
   readonly startFailed: string;
+  /** The previous database could not be read and was renamed, unchanged, instead of backed up (#677). */
+  readonly startFailedKept: string;
   readonly done: string;
   readonly doneNoSafety: string;
+  readonly doneKept: string;
   readonly pickTitle: string;
   readonly pickFilter: string;
   readonly confirmTitle: string;
@@ -143,8 +146,12 @@ const zhTW: RestoreMessages = {
     "還原沒有回報結果，無法確定資料庫目前是原本的資料還是還原後的資料。還原前 App 會先自動備份目前的資料，那份備份應該在備份資料夾中（可在這一頁的清單看到最新的備份）。請先確認資料是否正常，需要的話可以再選一份備份重新還原。",
   startFailed:
     "備份已還原，但服務沒能用還原後的資料啟動。還原前的資料已備份為「{safety}」，仍在備份資料夾中。請到「狀態」分頁查看，或選擇另一份備份還原。",
+  startFailedKept:
+    "備份已還原，但服務沒能用還原後的資料啟動。原本的資料庫讀不出來，或旁邊有沒有完成的變更，所以沒有另外備份；它已原樣改名為「{kept}」，留在同一個資料夾。請到「狀態」分頁查看，或選擇另一份備份還原。",
   done: "已還原：{projects} 個專案、{sessions} 筆 Session。還原前的資料已備份為「{safety}」。",
   doneNoSafety: "已還原：{projects} 個專案、{sessions} 筆 Session。",
+  doneKept:
+    "已還原：{projects} 個專案、{sessions} 筆 Session。原本的資料庫讀不出來，或旁邊有沒有完成的變更，所以沒有另外備份；它已原樣改名為「{kept}」，留在同一個資料夾。",
   pickTitle: "選擇備份檔",
   pickFilter: "資料庫備份",
   confirmTitle: "從備份還原",
@@ -246,8 +253,12 @@ const en: RestoreMessages = {
     "The restore did not report a result, so it is not certain whether the database now holds the original data or the restored data. Before replacing anything the App makes an automatic backup of the current data; it should be in the backup folder (the newest backup in the list on this page). Check that your data looks right, and restore a backup again if you need to.",
   startFailed:
     "The backup was restored, but the service could not start on the restored data. The data from before the restore was backed up as “{safety}” and is still in the backup folder. Check the Status tab, or restore another backup.",
+  startFailedKept:
+    "The backup was restored, but the service could not start on the restored data. The previous database could not be read, or had an unfinished change beside it, so no backup of it was made; it was renamed, unchanged, to “{kept}” in the same folder. Check the Status tab, or restore another backup.",
   done: "Restored: {projects} projects, {sessions} sessions. The data from before the restore was backed up as “{safety}”.",
   doneNoSafety: "Restored: {projects} projects, {sessions} sessions.",
+  doneKept:
+    "Restored: {projects} projects, {sessions} sessions. The previous database could not be read, or had an unfinished change beside it, so no backup of it was made; it was renamed, unchanged, to “{kept}” in the same folder.",
   pickTitle: "Choose a backup file",
   pickFilter: "Database backup",
   confirmTitle: "Restore from backup",
@@ -348,7 +359,9 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
     case "outcome-unknown":
       return `${messages.outcomeUnknown}${tail}`;
     case "start-failed":
-      return formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
+      return result.previousKeptAs
+        ? formatMessage(messages.startFailedKept, { kept: result.previousKeptAs })
+        : formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
     default:
       return `${messages.failed}${tail}`;
   }
@@ -359,8 +372,14 @@ export function runSuccessText(messages: RestoreMessages, result: Extract<Restor
     projects: String(result.projects),
     sessions: String(result.sessions),
     safety: result.safetyBackup ?? "",
+    kept: result.previousKeptAs ?? "",
   };
-  const base = formatMessage(result.safetyBackup ? messages.done : messages.doneNoSafety, values);
+  const template = result.previousKeptAs
+    ? messages.doneKept
+    : result.safetyBackup
+      ? messages.done
+      : messages.doneNoSafety;
+  const base = formatMessage(template, values);
   return result.remapped
     ? `${base} ${formatMessage(messages.doneRemapped, { mapped: String(result.remapped) })}`
     : base;

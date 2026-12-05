@@ -27,9 +27,8 @@ import { maintainForApp, readMaintenanceHint } from "./database-maintenance-app.
 import { copyDatabaseConsistently, type DatabaseCopyResult } from "./database-copy.js";
 import {
   preflightDatabase,
-  RECOVERY_DETAILS,
+  UNFINISHED_CHANGE_DETAIL,
   type DatabasePreflightResult,
-  type PreflightOptions,
   type RevalidationFailureReason,
 } from "./database-preflight.js";
 import { StartApiError, startApi, type StartApiOptions, type StartedApi } from "./start-api.js";
@@ -47,10 +46,7 @@ export interface DesktopChildHost {
 }
 
 export interface DesktopChildDependencies {
-  preflight: (
-    path: string,
-    options?: Pick<PreflightOptions, "quickCheck" | "settled" | "recover">,
-  ) => Promise<DatabasePreflightResult>;
+  preflight: (path: string, options?: { quickCheck?: boolean; settled?: boolean }) => Promise<DatabasePreflightResult>;
   createDatabase?: (path: string) => DatabasePreflightResult | undefined;
   copyDatabase?: (source: string, target: string) => Promise<DatabaseCopyResult>;
   inspectBackups?: typeof inspectBackups;
@@ -174,18 +170,14 @@ const PREFLIGHT_DETAILS: Record<DatabasePreflightResult["status"], string> = {
   denied: "the database file cannot be read",
   unreadable: "the database file cannot be read",
   busy: "another program kept the database locked; the check can be retried",
-  "needs-recovery": RECOVERY_DETAILS.found,
+  "needs-recovery": UNFINISHED_CHANGE_DETAIL,
   "unsupported-schema": "the database schema is not supported by this build",
 };
 
-const RECOVERY_DETAIL_TEXTS: ReadonlySet<string> = new Set(Object.values(RECOVERY_DETAILS));
-
 function preflightReplyDetail(result: DatabasePreflightResult): string {
-  if (result.status === "unreadable" && result.detail === "quick_check failed")
-    return DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL;
-  if (result.status === "needs-recovery" && result.detail && RECOVERY_DETAIL_TEXTS.has(result.detail))
-    return result.detail;
-  return PREFLIGHT_DETAILS[result.status];
+  return result.status === "unreadable" && result.detail === "quick_check failed"
+    ? DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL
+    : PREFLIGHT_DETAILS[result.status];
 }
 
 function preflightReply(result: DatabasePreflightResult): DesktopChildMessage {
@@ -286,9 +278,6 @@ export class DesktopChild {
       await this.preflight(message.path, message.createIfMissing === true, {
         ...(message.quickCheck ? { quickCheck: true } : {}),
         ...(message.settled ? { settled: true } : {}),
-        ...(message.recover
-          ? { recover: message.backupDirectory ? { backupDirectory: message.backupDirectory } : {} }
-          : {}),
       });
     } else {
       await this.start(message);
@@ -422,7 +411,7 @@ export class DesktopChild {
   private async preflight(
     path: string,
     createIfMissing: boolean,
-    options: { quickCheck?: true; settled?: true; recover?: { backupDirectory?: string } },
+    options: { quickCheck?: true; settled?: true },
   ): Promise<void> {
     if (this.phase !== "idle") {
       this.host.log("[desktop-child] dropped a preflight request: already started");

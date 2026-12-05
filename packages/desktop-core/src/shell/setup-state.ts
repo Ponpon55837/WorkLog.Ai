@@ -7,7 +7,7 @@ import { canDisableLegacyService } from "../legacy-service/disable.js";
 import { systemSettingsField, type SystemSettingsTarget } from "../legacy-service/system-settings.js";
 import type { LegacyServiceDetection, LegacyServiceFound } from "../legacy-service/types.js";
 import { canCreateNewDatabase } from "./setup-start.js";
-import { storageBlocksUse } from "../db-source/storage-policy.js";
+import { storageBlocksUse, type SettleVerdict } from "../db-source/storage-policy.js";
 import { buildStorageRiskView, type StorageRiskView } from "./storage-risk-view.js";
 import type { LaunchMode } from "./launch-mode.js";
 import type { ShellLocale } from "./i18n.js";
@@ -29,6 +29,8 @@ export interface SetupSourceView {
   readonly errorCode?: string;
   readonly legacyConflict: boolean;
   readonly storageRisk?: StorageRiskView;
+  /** With `needs-recovery`: whether the App may undo the unfinished change beside it, or why not (#677). */
+  readonly unfinishedChange?: SettleVerdict;
 }
 
 export interface SetupLegacyView {
@@ -69,6 +71,7 @@ export interface SetupSourceInput {
   readonly canUse: boolean;
   readonly needsMigration: boolean;
   readonly errorCode?: string;
+  readonly unfinishedChange?: SettleVerdict;
 }
 
 export interface SetupStateInputs {
@@ -251,6 +254,7 @@ export function buildSetupState(inputs: SetupStateInputs): SetupState {
         ...(source.errorCode ? { errorCode: source.errorCode } : {}),
         legacyConflict: conflicts(source.group.absolutePath),
         ...(storageRisk ? { storageRisk } : {}),
+        ...(source.unfinishedChange ? { unfinishedChange: source.unfinishedChange } : {}),
       };
     }),
     legacy: legacy

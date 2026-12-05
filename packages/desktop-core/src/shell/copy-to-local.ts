@@ -7,6 +7,7 @@ export const COPY_TO_LOCAL_FAILURES = [
   "target-exists",
   "target-risky",
   "integrity-failed",
+  "needs-recovery",
   "copy-failed",
   "start-failed",
 ] as const;
@@ -56,6 +57,7 @@ const COPY_STATUS_FAILURE: Record<Exclude<DesktopCopyResultMessage["status"], "o
   "no-space": "no-space",
   "target-exists": "target-exists",
   "integrity-failed": "integrity-failed",
+  "needs-recovery": "needs-recovery",
   failed: "copy-failed",
 };
 

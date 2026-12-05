@@ -1,9 +1,9 @@
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
-const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm"];
 
 function enforcesPosixModes(databasePath: string): boolean {
   return process.platform !== "win32" && databasePath !== ":memory:";
@@ -35,7 +35,7 @@ export function prepareDatabaseFiles(databasePath: string): void {
 export function tightenDatabaseFiles(databasePath: string): void {
   if (!enforcesPosixModes(databasePath) || typeof process.getuid !== "function") return;
   const uid = process.getuid();
-  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
     const path = databasePath + suffix;
     try {
       // lstat: never follow a planted symlink to chmod some other file this user owns.

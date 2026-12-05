@@ -36,3 +36,10 @@ export function resolveDatabasePath(raw: string | undefined, options: ResolveDat
   assertNotDriveRelativePath(value, platform);
   return path.resolve(options.baseDirectory, value);
 }
+
+/**
+ * The files SQLite keeps beside a database, named by appending these to its path. The database and these are one set:
+ * a rollback journal or a WAL is applied to whatever main file has its name, so every copy, restore and replacement
+ * moves, clears or avoids all of them together (#677).
+ */
+export const SQLITE_SIDE_FILE_SUFFIXES = ["-journal", "-wal", "-shm"] as const;

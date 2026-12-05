@@ -28,7 +28,8 @@ interface ApproveMigrationOptions {
   readonly log: Logger;
 }
 
-const STATUS_CODES: Readonly<Partial<Record<DbProbeStatus, string>>> = {
+/** The failure code a preview's status reads as, for the actions that preview the App's own database again. */
+export const PREVIEW_STATUS_CODES: Readonly<Partial<Record<DbProbeStatus, string>>> = {
   missing: "DB_MISSING",
   offline: "DB_OFFLINE",
   busy: "DB_BUSY",
@@ -52,7 +53,7 @@ export function createApproveMigration(options: ApproveMigrationOptions): () => 
       return {
         ok: false,
         reason: "failed",
-        errorCode: preview.errorCode ?? STATUS_CODES[preview.status] ?? "REPAIR_REQUIRED",
+        errorCode: preview.errorCode ?? PREVIEW_STATUS_CODES[preview.status] ?? "REPAIR_REQUIRED",
       };
     }
     const gate = await checkActivity({ operationRunning: options.operationRunning, supervisor });
