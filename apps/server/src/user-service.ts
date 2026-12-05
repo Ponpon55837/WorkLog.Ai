@@ -1,13 +1,15 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, posix, resolve, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { databasePathFor } from "@work-intelligence/shared/database-location";
 import { windowsPowerShell, windowsSystemTool } from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
+import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 
 /** @internal test-only */
 export type UserServicePlatform = "darwin" | "linux" | "win32" | "unsupported";
@@ -32,6 +34,14 @@ export interface UserServicePlan {
   logPath: string;
   directories: string[];
   files: UserServiceFile[];
+}
+
+/** The Node.js an installed service's configuration names: the service runs on it, not on the shell's Node.js. */
+export interface UserServiceNode {
+  executable: string;
+  /** Null when the executable no longer runs (moved, or removed by a version manager). */
+  version: string | null;
+  supported: boolean;
 }
 
 export interface UserServiceOptions {
@@ -274,8 +284,13 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
     `  <string>${escapeXml(plan.repositoryRoot)}</string>`,
     "  <key>RunAtLoad</key>",
     "  <true/>",
+    // Restarted only after a failure, as systemd's Restart=on-failure: the runner exits 0 when it refuses an unsupported
+    // Node.js, so a refusal is not restarted every 10 seconds.
     "  <key>KeepAlive</key>",
-    "  <true/>",
+    "  <dict>",
+    "    <key>SuccessfulExit</key>",
+    "    <false/>",
+    "  </dict>",
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(plan.logPath)}</string>`,
     "  <key>StandardErrorPath</key>",
@@ -364,6 +379,80 @@ function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: 
     "</Task>",
     "",
   ].join("\n");
+}
+
+function unescapeXml(value: string): string {
+  return value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) =>
+    name === "amp" ? "&" : name === "lt" ? "<" : name === "gt" ? ">" : name === "quot" ? '"' : "'",
+  );
+}
+
+/**
+ * The Node.js executable a configuration written by buildPlan starts (the first program argument).
+ * @internal test-only
+ */
+export function configuredNodeExecutable(platform: SupportedPlatform, contents: string): string | undefined {
+  if (platform === "darwin") {
+    const first = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(contents)?.[1];
+    return first === undefined ? undefined : unescapeXml(first);
+  }
+  if (platform === "linux") {
+    const first = /^ExecStart="((?:[^"\\]|\\.)*)"/m.exec(contents)?.[1];
+    return first?.replace(/\\(.)|\$\$|%%/g, (match: string, escaped?: string) => escaped ?? match[0]!);
+  }
+  // After conhost's --headless; a Windows path cannot contain a double quote, so quoteWindowsArgument only wraps it.
+  const line = /<Arguments>([^<]*)<\/Arguments>/.exec(contents)?.[1];
+  const node = line === undefined ? undefined : /^--headless\s+(?:"([^"]*)"|(\S+))/.exec(unescapeXml(line));
+  return node ? (node[1] ?? node[2]) : undefined;
+}
+
+function runExecutable(executable: string, args: string[]): string {
+  return execFileSync(executable, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 10_000,
+    windowsHide: true,
+  });
+}
+
+/** The comparison the store, bootstrap, the standalone launcher and doctor use for the Node.js minimum. */
+export function meetsNodeMinimum(version: string): boolean {
+  return satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, version);
+}
+
+/**
+ * The Node.js an installed service starts, read from its configuration and asked for its version. Installation pins
+ * process.execPath, so a service installed on an older Node.js keeps it after the checkout moves on; undefined when no
+ * configuration is installed or it names no executable.
+ */
+export function readUserServiceNode(options: UserServiceOptions = {}): UserServiceNode | undefined {
+  const paths = resolveServicePaths(options);
+  if (paths.platform === "unsupported" || !paths.configPath) return undefined;
+  let contents: string;
+  try {
+    const bytes = readFileSync(paths.configPath);
+    // A Windows task file is UTF-16LE with a BOM (installUserService).
+    contents = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString("utf16le") : bytes.toString("utf8");
+  } catch {
+    return undefined;
+  }
+  const executable = configuredNodeExecutable(paths.platform, contents);
+  if (!executable) return undefined;
+  let output = "";
+  try {
+    output = (options.runCommand ?? runExecutable)(executable, ["--version"]);
+  } catch {
+    // A moved or removed executable reports no version.
+  }
+  const version = /^v?(\d+\.\d+\.\d+\S*)/.exec(output.trim())?.[1] ?? null;
+  return { executable, version, supported: version !== null && meetsNodeMinimum(version) };
+}
+
+/** What to tell the user about the Node.js a service runs on, or undefined when it meets the minimum. */
+export function userServiceNodeProblem(node: UserServiceNode | undefined, installCommand: string): string | undefined {
+  if (!node || node.supported) return undefined;
+  const found = node.version === null ? "無法執行" : `是 ${node.version}`;
+  return `登入啟動服務使用的 Node.js（${node.executable}）${found}，需要 Node.js ${MINIMUM_NODE_VERSION} 以上；服務會在啟動時停止。請在 Node.js ${MINIMUM_NODE_VERSION} 以上的終端機重新執行 ${installCommand}。`;
 }
 
 function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceOptions): string {
@@ -543,7 +632,7 @@ export async function installUserServiceWithConfirmation(
   return true;
 }
 
-export function formatUserServiceStatus(status: UserServiceStatus): string {
+export function formatUserServiceStatus(status: UserServiceStatus, node?: UserServiceNode): string {
   const stateLabel = {
     running: "執行中",
     stopped: "已安裝，未執行",
@@ -559,6 +648,10 @@ export function formatUserServiceStatus(status: UserServiceStatus): string {
     `備份：${status.backupDirectory}`,
     `日誌：${status.logPath}`,
     ...(status.configPath ? [`服務設定：${status.configPath}`] : []),
+    ...(node ? [`Node.js：${node.executable}（${node.version ?? "無法執行"}）`] : []),
+    ...(userServiceNodeProblem(node, "pnpm service:install")
+      ? [`注意：${userServiceNodeProblem(node, "pnpm service:install")}`]
+      : []),
   ].join("\n");
 }
 

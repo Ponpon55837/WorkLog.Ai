@@ -1,18 +1,26 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
 import {
+  configuredNodeExecutable,
   createUserServicePlan,
   formatUserServicePreview,
   getUserServiceStatus,
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
+  readUserServiceNode,
   restartUserService,
   uninstallUserService,
+  userServiceNodeProblem,
   type UserServicePlatform,
 } from "../../apps/server/src/user-service.js";
+
+const RUNNER = fileURLToPath(new URL("../../scripts/service-runner.mjs", import.meta.url));
 
 const temporaryDirectories: string[] = [];
 const supportedPlatforms = ["darwin", "linux", "win32"] as const;
@@ -112,7 +120,8 @@ describe("user-level login service definitions", () => {
 
     if (platform === "darwin") {
       expect(contents).toContain("<key>RunAtLoad</key>");
-      expect(contents).toContain("<key>KeepAlive</key>");
+      // Restarted only after a failure, so the runner's refusal of an unsupported Node.js (exit 0) stays stopped.
+      expect(contents).toMatch(/<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
       expect(contents).toContain("<key>ProgramArguments</key>");
     } else if (platform === "linux") {
       expect(contents).toContain("WantedBy=default.target");
@@ -370,5 +379,103 @@ describe("read-only login service status", () => {
       configPath: null,
       logPath: "/tmp/work-intelligence-unsupported/.work-intelligence/logs/server.log",
     });
+  });
+});
+
+describe("the Node.js a login service runs on", () => {
+  it.each([
+    ["darwin", "/opt/R&D <node>/bin/node"],
+    ["linux", '/opt/node "24" $HOME 100%/bin/node'],
+    ["win32", "C:\\Program Files\\node js\\node.exe"],
+    ["win32", "C:\\nodejs\\node.exe"],
+  ] as const)(
+    "reads back from a %s configuration the executable it was written with: %s",
+    (platform, nodeExecutable) => {
+      const root = temporaryDirectory();
+      const plan = createUserServicePlan({
+        platform,
+        homeDirectory: platform === "win32" ? "C:\\fixture\\home" : posix.join(root, "home"),
+        repositoryRoot: platform === "win32" ? "C:\\fixture\\repo with spaces" : posix.join(root, "repo with spaces"),
+        environment: {
+          WORK_INTELLIGENCE_DB: platform === "win32" ? "C:\\fixture\\db.sqlite" : posix.join(root, "db.sqlite"),
+        },
+        nodeExecutable,
+        packageManagerExecutable: platform === "win32" ? "C:\\pnpm\\pnpm.cmd" : "/usr/bin/pnpm",
+        userId: "S-1-5-21-1000",
+        uid: 501,
+      });
+      expect(configuredNodeExecutable(plan.platform, plan.files[0]?.contents ?? "")).toBe(nodeExecutable);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "reports a service installed on a Node.js below the minimum, or on one that no longer runs",
+    () => {
+      const root = temporaryDirectory();
+      const options = {
+        platform: "linux" as const,
+        homeDirectory: posix.join(root, "home"),
+        repositoryRoot: posix.join(root, "repo"),
+        environment: { HOME: posix.join(root, "home"), WORK_INTELLIGENCE_DB: posix.join(root, "db.sqlite") },
+      };
+      expect(readUserServiceNode(options)).toBeUndefined();
+      const plan = createUserServicePlan({
+        ...options,
+        nodeExecutable: "/opt/node-24.14.0/bin/node",
+        packageManagerExecutable: "/usr/bin/pnpm",
+      });
+      mkdirSync(dirname(plan.configPath), { recursive: true });
+      writeFileSync(plan.configPath, plan.files[0]?.contents ?? "");
+      const asked: string[][] = [];
+      const old = readUserServiceNode({
+        ...options,
+        runCommand: (command, args) => {
+          asked.push([command, ...args]);
+          return "v24.14.0\n";
+        },
+      });
+      expect(asked).toEqual([["/opt/node-24.14.0/bin/node", "--version"]]);
+      expect(old).toEqual({ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false });
+      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(
+        `需要 Node.js ${MINIMUM_NODE_VERSION} 以上`,
+      );
+      const gone = readUserServiceNode({
+        ...options,
+        runCommand: () => {
+          throw new Error("ENOENT");
+        },
+      });
+      expect(gone).toMatchObject({ version: null, supported: false });
+      expect(userServiceNodeProblem(gone, "pnpm service:install")).toContain("無法執行");
+      const current = readUserServiceNode({ ...options, runCommand: () => `v${MINIMUM_NODE_VERSION}\n` });
+      expect(current?.supported).toBe(true);
+      expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+    },
+  );
+
+  it("stops the runner before pnpm start on a Node.js below the minimum, with the status no manager restarts", () => {
+    const root = temporaryDirectory();
+    const logPath = join(root, "logs", "server.log");
+    mkdirSync(dirname(logPath));
+    // process.execPath stands in for pnpm: `node start` fails, so a started child shows up as exit code 1.
+    const run = (preload: string[]) =>
+      spawnSync(
+        process.execPath,
+        [...preload, RUNNER, root, join(root, "db.sqlite"), join(root, "backups"), process.execPath, logPath],
+        { cwd: root, encoding: "utf8" },
+      );
+    const refused = run([
+      '--import=data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.22.2"})',
+    ]);
+    expect(refused.status).toBe(0);
+    expect(refused.stderr).toContain(`needs Node.js ${MINIMUM_NODE_VERSION} or later`);
+    const log = readFileSync(logPath, "utf8");
+    expect(log).toContain("24.22.2");
+    expect(log).not.toContain("Starting pnpm start");
+    expect(existsSync(join(root, "backups"))).toBe(false);
+
+    const started = run([]);
+    expect(started.status).toBe(1);
+    expect(readFileSync(logPath, "utf8")).toContain("Starting pnpm start");
   });
 });

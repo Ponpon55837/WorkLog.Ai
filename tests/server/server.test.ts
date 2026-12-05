@@ -33,7 +33,6 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
-import { expectedSqliteStatus } from "../helpers/sqlite-runtime-expectation.js";
 
 const resources: Array<{
   server: Server;
@@ -363,7 +362,7 @@ describe("Work Intelligence REST API", () => {
       mcp: expectedMcpStatus,
       agents: expectedAgents,
       sseConnections: 1,
-      sqlite: expectedSqliteStatus(),
+      sqlite: { version: process.versions.sqlite, walResetFixed: true },
     });
     expect(response.body.database.bytes).toBeGreaterThan(0);
     expect(response.body.backups.totalBytes).toBe(automatic.created.bytes + manual.created.bytes);

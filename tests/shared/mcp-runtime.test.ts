@@ -172,6 +172,12 @@ describe("MCP runtime build identity and process leases", () => {
       updateAvailable: false,
       monitoringAvailable: true,
     });
+
+    // Storage imports the Node.js version comparison from the checkout's scripts, outside every dist directory.
+    writeFileSync(join(root, "scripts/standalone/node-range.mjs"), 'export const runtime = "node-range-b";\n');
+    const afterNodeRangeUpdate = finalizeFixtureBuild(root);
+    expect(afterNodeRangeUpdate.distHash).not.toBe(afterDependencyUpdate.distHash);
+    expect(getMcpRestartStatus(root, afterDependencyUpdate)).toMatchObject({ updateAvailable: true });
   });
 
   it.each(["schema version", "operation contract"])(

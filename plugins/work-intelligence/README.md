@@ -11,7 +11,7 @@ Work Intelligence keeps a local, searchable record of the work your coding agent
 
 ## Requirements
 
-- Node.js 24.7 or later (`node:sqlite` with FTS5).
+- Node.js 24.22.3 or later (`node:sqlite` with FTS5).
 - A local checkout of [WorkLog.Ai](https://github.com/Ponpon55837/WorkLog.Ai), built once:
 
 ```bash
