@@ -4,10 +4,11 @@ import type { GraphResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { capture, explain } from "../helpers/query-plan.js";
+import { capture, explain, inBothStatStates } from "../helpers/query-plan.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
+import { enterStatState, enterStats, HOSTILE_STAT_STATES, STAT_STATES, takeStats } from "../helpers/stat-states.js";
 
 function walk(maxEdges: number | undefined, pageSize: number) {
   const f = fixture();
@@ -118,6 +119,14 @@ function rich(sessions: number) {
       f.db.exec("ANALYZE");
     },
   };
+}
+
+/** The Knowledge nodes of a walk in first-seen order. */
+function firstSeenKnowledge(pages: readonly GraphResult[]): string[] {
+  const seen = new Set<string>();
+  for (const page of pages)
+    for (const node of page.nodes) if (node.kind === "knowledge") seen.add(node.id.slice("knowledge:".length));
+  return [...seen];
 }
 
 function secondPage(store: WorkIntelligenceStore, options: Record<string, unknown>, db: DatabaseSync) {
@@ -313,6 +322,201 @@ describe("the read cost of a graph page", () => {
   });
 });
 
+/** Pages with no node and no edge. */
+function emptyPages(pages: readonly GraphResult[]): number {
+  return pages.filter((page) => page.nodes.length === 0 && page.edges.length === 0).length;
+}
+
+describe("the end of the walk: Knowledge without a live Session (H2 of the graph red team)", () => {
+  it("lists something on every page when all Knowledge sits on live Sessions", () => {
+    const { f, owner } = rich(150);
+    const pages = pagesOf(f.store, { projectId: owner.id, pageSize: 30, maxEdges: 60 });
+    expect(emptyPages(pages)).toBe(0);
+    // The walk ends with the last Session: nothing is left to pass over after it.
+    expect(pages.at(-1)!.nodes.some((node) => node.kind === "session")).toBe(true);
+  });
+
+  it("lists Knowledge that cites no Session, then Knowledge under voided Sessions, and nothing else", () => {
+    const f = fixture();
+    const owner = f.project("tail");
+    const live = f.finalize(owner, "live", { completedAt: at(1), files: [] });
+    const voided = [0, 1, 2].map((index) =>
+      f.finalize(owner, `voided-${index}`, { completedAt: at(2, index), files: [] }),
+    );
+    const record = (key: string, sessionId?: string) => {
+      const result = f.store.recordKnowledge({
+        projectRoot: owner.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: "Tail.",
+        ...(sessionId ? { sessionId } : {}),
+      });
+      if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      return result.knowledge.id;
+    };
+    const onLive = record("on-live", live);
+    const unattached = [record("unattached-a"), record("unattached-b")];
+    // Five under the newest voided Session, so a page of three nodes ends inside it; none under the second.
+    const underNewest = [0, 1, 2, 3, 4].map((index) => record(`under-newest-${index}`, voided[2]));
+    const underOldest = record("under-oldest", voided[0]);
+    for (const id of voided) f.store.setSessionVoid({ sessionId: id, voided: true, reason: "synthetic" });
+    for (const pageSize of [3, 4, 180]) {
+      const pages = pagesOf(f.store, { projectId: owner.id, pageSize, maxEdges: 2 });
+      const order = firstSeenKnowledge(pages);
+      expect(order, `${pageSize}`).toEqual([onLive, ...unattached.reverse(), ...underNewest.reverse(), underOldest]);
+      unattached.reverse();
+      underNewest.reverse();
+      const edges = new Set(pages.flatMap((page) => page.edges.map((edge) => edge.id)));
+      for (const id of order.slice(1)) expect(edges.has(`has-knowledge:project:${owner.id}:${id}`), id).toBe(true);
+      expect(emptyPages(pages), `${pageSize}`).toBe(0);
+    }
+  });
+
+  it("reads at most a meter of voided Sessions per page, so only voided Sessions without Knowledge leave a page empty", () => {
+    const f = fixture();
+    const owner = f.project("voided");
+    const template = f.finalize(owner, "template", { completedAt: at(1), files: [] });
+    const addSession = copyRows(
+      f.db,
+      "sessions",
+      f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(template) as Record<string, unknown>,
+    );
+    const knowledge = f.store.recordKnowledge({
+      projectRoot: owner.root,
+      idempotencyKey: "under-voided",
+      kind: "gotcha",
+      title: "Under the oldest voided Session",
+      body: "Tail.",
+      sessionId: template,
+    });
+    if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    f.store.setSessionVoid({ sessionId: template, voided: true, reason: "synthetic" });
+    let added = 0;
+    const measure = (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        const id = `v-${String((added += 1)).padStart(5, "0")}`;
+        addSession({ id, idempotency_key: id, completed_at: at(2, index), voided_at: at(3) });
+      }
+      const pages = pagesOf(f.store, { projectId: owner.id, pageSize: 20 });
+      const rows = pages.slice(1).map((page, index) => {
+        const { totals } = withReadProbe(f.db, () =>
+          f.store.getGraph({ projectId: owner.id, pageSize: 20, cursor: pages[index]!.nextCursor }),
+        );
+        return totals.rows;
+      });
+      return { pages, rows };
+    };
+    const small = measure(30);
+    const large = measure(300);
+    const larger = measure(300);
+    // Every page decides as many voided Sessions as its meter, its node limit of 20, allows: 30, 330 and then 630 of
+    // them without Knowledge, and the one with Knowledge last.
+    for (const [{ pages }, voided] of [
+      [small, 30],
+      [large, 330],
+      [larger, 630],
+    ] as const) {
+      expect(firstSeenKnowledge(pages)).toEqual([knowledge.knowledge.id]);
+      expect(pages.length).toBe(Math.ceil((voided + 1) / 20));
+      expect(emptyPages(pages)).toBeLessThanOrEqual(Math.floor(voided / 20));
+    }
+    // A full page reads the same rows however many voided Sessions follow it.
+    expect(Math.max(...larger.rows)).toBe(Math.max(...large.rows));
+  });
+
+  it("reads the tail through its two partial indexes, with no sort, with and without statistics", () => {
+    const f = fixture();
+    const owner = f.project("tail-plans");
+    const ids = [0, 1, 2].map((index) => f.finalize(owner, `t-${index}`, { completedAt: at(1, index), files: [] }));
+    for (const [index, id] of ids.entries()) {
+      for (const sessionId of [id, undefined]) {
+        const result = f.store.recordKnowledge({
+          projectRoot: owner.root,
+          idempotencyKey: `k-${index}-${sessionId ?? "none"}`,
+          kind: "gotcha",
+          title: `K ${index}`,
+          body: "Tail.",
+          ...(sessionId ? { sessionId } : {}),
+        });
+        if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      }
+      if (index > 0) f.store.setSessionVoid({ sessionId: id, voided: true, reason: "synthetic" });
+    }
+    // The pages after the first: the first page's totals are a phase 2 read (P2-6d).
+    inBothStatStates(f.db, (state) => {
+      const options = { projectId: owner.id, pageSize: 3 };
+      const walked = pagesOf(f.store, options).map((page) => page.nextCursor);
+      const calls = capture(f.db, /knowledge|sessions/, () => {
+        for (const cursor of walked.slice(0, -1)) f.store.getGraph({ ...options, cursor });
+      });
+      const plans = calls.map((call) => explain(f.db, call)).join("\n");
+      expect(plans, state).toMatch(/idx_knowledge_project_unattached/);
+      expect(plans, state).toMatch(/idx_sessions_project_voided_walk/);
+      expect(plans, state).not.toMatch(/USE TEMP B-TREE|SCAN (sessions|knowledge)\b(?! USING)/);
+    });
+  });
+});
+
+describe("the plans of a later graph page in every statistics state", () => {
+  it("are the same plans, each through its index and without a sort, whatever sqlite_stat1 holds", () => {
+    const world = rich(8);
+    const { f, owner, ids } = world;
+    const record = (key: string, sessionId?: string) => {
+      const result = f.store.recordKnowledge({
+        projectRoot: owner.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: "Tail.",
+        ...(sessionId ? { sessionId } : {}),
+      });
+      if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    };
+    record("unattached-a");
+    record("under-voided", ids[0]);
+    f.store.setSessionVoid({ sessionId: ids[0]!, voided: true, reason: "synthetic" });
+    const old = takeStats(f.db);
+    world.inflate(3);
+    const fresh = takeStats(f.db);
+    const options = { projectId: owner.id, pageSize: 6, maxEdges: 6 };
+    const cursors = pagesOf(f.store, options)
+      .map((page) => page.nextCursor)
+      .filter((cursor): cursor is string => cursor !== undefined);
+    const plansIn = (state: string) => {
+      const calls = capture(f.db, /sessions|knowledge|evidence|session_links/, () => {
+        for (const cursor of cursors) f.store.getGraph({ ...options, cursor });
+      });
+      // A seek of one Session by id may use the primary key or `idx_sessions_id_project` (id first): the same one row.
+      const plans = new Map(
+        calls.map((call) => [
+          call.sql,
+          explain(f.db, call).replace(/idx_sessions_id_project \(id=\?\)/g, "sqlite_autoindex_sessions_1 (id=?)"),
+        ]),
+      );
+      for (const [sql, plan] of plans)
+        expect(plan, `${state}: ${sql.slice(0, 90)}`).not.toMatch(/USE TEMP B-TREE|SCAN (s|k|e|l)\b(?! USING)/);
+      return plans;
+    };
+    enterStatState(f.db, "none", old, fresh);
+    const reference = plansIn("none");
+    expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_unattached/);
+    expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
+    expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
+    const states: Array<[string, () => void]> = [
+      ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
+      ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [
+        state,
+        () => enterStats(f.db, make(fresh)),
+      ]),
+    ];
+    for (const [state, enter] of states) {
+      enter();
+      expect(plansIn(state), state).toEqual(reference);
+    }
+  });
+});
+
 describe("the indexes migration 59 keeps", () => {
   it("still serve the readers that read a Session's Knowledge and Evidence of every status", () => {
     const { f, owner, ids } = rich(4);
@@ -357,7 +561,7 @@ describe("migration 59", () => {
     const base = (f.db.prepare("SELECT data_revision FROM change_revisions").get() as { data_revision: number })
       .data_revision;
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(f.db.prepare("SELECT id, walk_seq FROM evidence ORDER BY rowid").all()).toEqual([
       { id: "e-c", walk_seq: base + 1 },

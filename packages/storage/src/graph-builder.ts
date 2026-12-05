@@ -18,6 +18,7 @@ import type {
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import type { CursorValue } from "./query/cursor-codec.js";
@@ -62,11 +63,12 @@ interface PageSession {
 
 /**
  * A place in the walk. `phase` 0 lists projects (`projectOffset` is the next project's place in the scope's list), 1
- * walks Sessions newest first by `(at, seq)` = `(completed_at, walk_seq)`, 2 walks Knowledge without a Session in the
- * scope by `(at, seq)` = `(updated_at, walk_seq)`. Inside a Session, `stage` names the part the next page resumes in
- * and `(subAt, subSeq)` the last row of it already decided: files by array place, Knowledge by `(updated_at,
- * walk_seq)` descending, Evidence by `(captured_at, walk_seq)` ascending, links by the link's `walk_seq`. `DONE` puts the
- * place after the whole Session (or at the start of a phase).
+ * walks Sessions newest first by `(at, seq)` = `(completed_at, walk_seq)`, 2 walks Knowledge without a Session newest
+ * first by `(at, seq)` = `(updated_at, walk_seq)`, 3 walks voided Sessions by `seq` = `walk_seq` descending for the
+ * Knowledge still active under them. Inside a Session, `stage` names the part the next page resumes in and `(subAt,
+ * subSeq)` the last row of it already decided: files by array place, Knowledge by `(updated_at, walk_seq)` descending,
+ * Evidence by `(captured_at, walk_seq)` ascending, links by the link's `walk_seq`. `DONE` puts the place after the whole
+ * Session (or at the start of a phase).
  */
 interface GraphPosition {
   phase: number;
@@ -92,11 +94,7 @@ type KnowledgeRow = {
   updated_at: string;
   walk_seq: number;
 };
-type TailKnowledgeRow = Omit<KnowledgeRow, "anchor"> & {
-  parent_id: string | null;
-  parent_voided: string | null;
-  parent_project: string | null;
-};
+type UnattachedKnowledgeRow = Omit<KnowledgeRow, "anchor">;
 type EvidenceRow = {
   anchor: number;
   id: string;
@@ -112,7 +110,14 @@ type EvidenceRow = {
 const PROJECTS = 0;
 const SESSIONS = 1;
 const PROJECT_KNOWLEDGE = 2;
-const PHASE_NAMES: readonly GraphPageInfo["phase"][] = ["projects", "sessions", "project_knowledge"];
+const VOIDED_KNOWLEDGE = 3;
+/** Both Knowledge phases list Knowledge under its project: the API names them as one. */
+const PHASE_NAMES: readonly GraphPageInfo["phase"][] = [
+  "projects",
+  "sessions",
+  "project_knowledge",
+  "project_knowledge",
+];
 const FILES = 1;
 const KNOWLEDGE = 2;
 const EVIDENCE = 3;
@@ -143,7 +148,7 @@ function compareGraphPositions(left: readonly CursorValue[], right: readonly Cur
   for (let index = 0; index < directions.length; index += 1) {
     if (left[index] !== right[index]) return (left[index]! < right[index]! ? -1 : 1) * directions[index]!;
   }
-  const subDirection = left[0] === SESSIONS && left[4] === KNOWLEDGE ? -1 : 1;
+  const subDirection = (left[0] === SESSIONS || left[0] === VOIDED_KNOWLEDGE) && left[4] === KNOWLEDGE ? -1 : 1;
   for (const index of [5, 6]) {
     if (left[index] !== right[index]) return (left[index]! < right[index]! ? -1 : 1) * subDirection;
   }
@@ -179,23 +184,35 @@ const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FR
  * after-key applies to every anchor, so a non-sentinel key goes with one anchor only.
  */
 const SESSION_BODIES_SQL = `SELECT a.key AS anchor, s.title, s.changed_files_json, s.verification_json
-  FROM json_each(?1) a CROSS JOIN sessions s ON s.id = a.value ORDER BY a.rowid`;
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.value ORDER BY a.rowid`;
 const SESSION_KNOWLEDGE_SQL = `SELECT a.key AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq
-  FROM json_each(?1) a CROSS JOIN knowledge k INDEXED BY idx_knowledge_session_active
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_knowledge_session_active", "k")}
   WHERE k.session_id = a.value AND k.status = 'active' AND (k.updated_at, k.walk_seq) < (?2, ?3)
   ORDER BY a.rowid`;
 const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary,
     e.captured_at, e.walk_seq
-  FROM json_each(?1) a CROSS JOIN evidence e INDEXED BY idx_evidence_session_live
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")}
   WHERE e.session_id = a.value AND e.voided_at IS NULL AND (e.captured_at, e.walk_seq) > (?2, ?3)
   ORDER BY a.rowid`;
-/** One project's active Knowledge after `(updated_at, walk_seq)`, newest first, with its Session as it is now. */
-const TAIL_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
-    k.updated_at, k.walk_seq, s.id AS parent_id, s.voided_at AS parent_voided, s.project_id AS parent_project
-  FROM knowledge k LEFT JOIN sessions s ON s.id = k.session_id
-  WHERE k.project_id = ? AND k.status = 'active' AND (k.updated_at, k.walk_seq) < (?, ?)
+/*
+ * Knowledge without a live Session has one of two causes: it cites no Session, or its Session is voided (a Session is
+ * never deleted while Knowledge cites it, and both belong to the same project: the write and import paths refuse
+ * anything else). Each cause is one exact index range, so every row read is a row the page lists.
+ */
+/** One project's active Knowledge that cites no Session, after `(updated_at, walk_seq)`, newest first. */
+const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
+    k.updated_at, k.walk_seq
+  FROM ${throughIndex("idx_knowledge_project_unattached", "k")}
+  WHERE k.project_id = ? AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
   ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`;
+/** One project's voided Sessions before `walk_seq`, newest first. Parameters: project, walk_seq, limit. */
+const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+  FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
+  WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
+  ORDER BY s.walk_seq DESC LIMIT ?`;
+const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+  WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
 /** `[]` for legacy rows whose JSON is malformed or not an array. */
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
     THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
@@ -211,8 +228,12 @@ function newestFirst(a: SessionKey, b: SessionKey): number {
   return b.walk_seq - a.walk_seq;
 }
 
-function newestKnowledgeFirst(a: TailKnowledgeRow, b: TailKnowledgeRow): number {
-  if (a.updated_at !== b.updated_at) return a.updated_at < b.updated_at ? 1 : -1;
+/** Knowledge in its read order, newest first: `(updated_at, walk_seq)` descending. */
+function descendingKnowledge(a: Omit<KnowledgeRow, "anchor">, b: Omit<KnowledgeRow, "anchor">): number {
+  return a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : b.walk_seq - a.walk_seq;
+}
+
+function newestStampFirst(a: SessionKey, b: SessionKey): number {
   return b.walk_seq - a.walk_seq;
 }
 
@@ -712,14 +733,12 @@ export class GraphBuilder {
       const knowledgeAfter: SQLInputValue[] = start?.stage === KNOWLEDGE ? [start.subAt, start.subSeq] : [NEWEST, LAST];
       const evidenceAfter: SQLInputValue[] = start?.stage === EVIDENCE ? [start.subAt, start.subSeq] : [OLDEST, 0];
       const linksAfter = start?.stage === LINKS ? start.subSeq : 0;
-      const descending = (a: { updated_at: string; walk_seq: number }, b: { updated_at: string; walk_seq: number }) =>
-        a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : b.walk_seq - a.walk_seq;
       return {
         keys,
         bodies: new AnchoredRows(this.db.prepare(SESSION_BODIES_SQL).iterate(ids) as Iterator<SessionBody>, () => -1),
         knowledge: new AnchoredRows(
           this.db.prepare(SESSION_KNOWLEDGE_SQL).iterate(ids, ...knowledgeAfter) as Iterator<KnowledgeRow>,
-          descending,
+          descendingKnowledge,
         ),
         evidence: new AnchoredRows(
           this.db.prepare(SESSION_EVIDENCE_SQL).iterate(ids, ...evidenceAfter) as Iterator<EvidenceRow>,
@@ -826,45 +845,132 @@ export class GraphBuilder {
       }
     }
 
+    /** Adds `row` under its project node; false when the page has no room for it (the page then ends). */
+    const addUnderProject = (row: Omit<KnowledgeRow, "anchor">): boolean => {
+      addProjectContext(row.project_id);
+      if (!nodeIds.has(`project:${row.project_id}`)) {
+        nodesCut = true;
+        cut = "page_limit";
+        return false;
+      }
+      if (!addKnowledge(row, `project:${row.project_id}`)) {
+        cut = "page_limit";
+        return false;
+      }
+      return true;
+    };
+
     if (phase === PROJECT_KNOWLEDGE && !cut) {
-      // Knowledge with no live Session in the scope, under its project. Every item read costs one from the meter.
+      // Knowledge that cites no Session, newest first: every row read is listed, or is the one look-ahead row.
+      const room = nodeLimit - nodes.length;
       const sources = projects.map(
         (project) =>
           this.db
-            .prepare(TAIL_KNOWLEDGE_SQL)
-            .iterate(project.id, position.at, position.seq, meter.remaining + 1) as Iterator<TailKnowledgeRow>,
+            .prepare(UNATTACHED_KNOWLEDGE_SQL)
+            .iterate(project.id, position.at, position.seq, room + 1) as Iterator<UnattachedKnowledgeRow>,
       );
-      const stream = mergedInKeyOrder(sources, newestKnowledgeFirst);
+      const stream = mergedInKeyOrder(sources, descendingKnowledge);
+      let ended = true;
       try {
         for (let next = stream.next(); !next.done; next = stream.next()) {
           const row = next.value;
-          if (meter.remaining <= 0) {
-            cut = "work_budget";
+          if (!addUnderProject(row)) {
+            ended = false;
             break;
           }
-          const orphan =
-            row.session_id === null ||
-            row.parent_id === null ||
-            row.parent_voided !== null ||
-            row.parent_project === null ||
-            !projectIds.has(row.parent_project);
-          if (orphan) {
-            addProjectContext(row.project_id);
-            if (!nodeIds.has(`project:${row.project_id}`)) {
-              nodesCut = true;
-              cut = "page_limit";
-              break;
-            }
-            if (!addKnowledge(row, `project:${row.project_id}`)) {
-              cut = "page_limit";
-              break;
-            }
-          }
-          meter.remaining -= 1;
           position = { ...START, phase: PROJECT_KNOWLEDGE, at: row.updated_at, seq: row.walk_seq };
         }
       } finally {
         stream.return();
+      }
+      if (ended) {
+        phase = VOIDED_KNOWLEDGE;
+        position = { ...START, phase: VOIDED_KNOWLEDGE };
+      }
+    }
+
+    if (phase === VOIDED_KNOWLEDGE && !cut) {
+      // Knowledge still active under a voided Session, one voided Session after another. A voided Session with no such
+      // Knowledge lists nothing, so each voided Session decided costs one from the meter: a page reads at most the
+      // meter's voided Sessions, and only voided Sessions without Knowledge can make a page list nothing.
+      const here = (key: SessionKey, stage: number, subAt: string, subSeq: number): GraphPosition => ({
+        ...START,
+        phase: VOIDED_KNOWLEDGE,
+        seq: key.walk_seq,
+        stage,
+        subAt,
+        subSeq,
+      });
+      /** Lists the active Knowledge of `key`, the anchor at `ordinal` of `knowledge`; false when the page ends inside. */
+      const walkVoided = (key: SessionKey, knowledge: AnchoredRows<KnowledgeRow>, ordinal: number): boolean => {
+        for (let row = knowledge.peek(ordinal); row; row = knowledge.peek(ordinal)) {
+          if (!addUnderProject(row)) return false;
+          knowledge.take();
+          position = here(key, KNOWLEDGE, row.updated_at, row.walk_seq);
+        }
+        position = here(key, DONE, OLDEST, 0);
+        return true;
+      };
+      const knowledgeOf = (keys: readonly SessionKey[], after: readonly SQLInputValue[]) =>
+        new AnchoredRows(
+          this.db
+            .prepare(SESSION_KNOWLEDGE_SQL)
+            .iterate(JSON.stringify(keys.map((key) => key.id)), ...after) as Iterator<KnowledgeRow>,
+          descendingKnowledge,
+        );
+      let open = true;
+      // A cursor inside a voided Session first finishes it, when it is still voided and in the scope.
+      if (position.stage === KNOWLEDGE) {
+        const anchor = this.db.prepare(VOIDED_SESSION_AT_SQL).get(position.seq) as SessionKey | undefined;
+        if (anchor && projectIds.has(anchor.project_id)) {
+          meter.remaining -= 1;
+          const knowledge = knowledgeOf([anchor], [position.subAt, position.subSeq]);
+          try {
+            open = walkVoided(anchor, knowledge, 0);
+          } finally {
+            knowledge.close();
+          }
+        }
+        if (open) position = { ...position, stage: DONE, subAt: OLDEST, subSeq: 0 };
+      }
+      if (open) {
+        const sources = projects.map(
+          (project) =>
+            this.db
+              .prepare(VOIDED_SESSION_KEYS_SQL)
+              .iterate(project.id, position.seq, Math.max(0, meter.remaining) + 1) as Iterator<SessionKey>,
+        );
+        const keys = mergedInKeyOrder(sources, newestStampFirst);
+        let batch: { keys: SessionKey[]; knowledge: AnchoredRows<KnowledgeRow> } | undefined;
+        let ordinal = 0;
+        let batchSize = FIRST_BATCH;
+        try {
+          for (;;) {
+            if (batch === undefined || ordinal >= batch.keys.length) {
+              batch?.knowledge.close();
+              const batchKeys: SessionKey[] = [];
+              while (batchKeys.length < Math.min(batchSize, Math.max(1, meter.remaining))) {
+                const next = keys.next();
+                if (next.done) break;
+                batchKeys.push(next.value);
+              }
+              if (batchKeys.length === 0) break;
+              batch = { keys: batchKeys, knowledge: knowledgeOf(batchKeys, [NEWEST, LAST]) };
+              ordinal = 0;
+              batchSize *= 2;
+            }
+            if (meter.remaining <= 0) {
+              cut = "work_budget";
+              break;
+            }
+            meter.remaining -= 1;
+            if (!walkVoided(batch.keys[ordinal]!, batch.knowledge, ordinal)) break;
+            ordinal += 1;
+          }
+        } finally {
+          batch?.knowledge.close();
+          keys.return();
+        }
       }
     }
 
