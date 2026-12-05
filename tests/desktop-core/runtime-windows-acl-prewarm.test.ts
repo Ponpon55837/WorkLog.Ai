@@ -152,14 +152,15 @@ describe("the prewarmed tier-1 PowerShell", () => {
     expect(processes).toHaveLength(1);
   });
 
+  // #678: a fake clock, not a 50 ms window of real time: start-up takes exactly 40 ms and the read comes 80 ms in.
   it("reports how long the process took to start, apart from the wait for the answer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { spawn } = fakeSpawner("answer", 40);
     const reader = createWindowsAclReader(fakeExec(), env, spawn);
     reader.prewarm?.();
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await vi.advanceTimersByTimeAsync(80);
     const snapshot = await reader.read(["a"]);
-    expect(snapshot.prewarmMs).toBeGreaterThanOrEqual(30);
-    expect(snapshot.prewarmMs).toBeLessThan(80);
+    expect(snapshot.prewarmMs).toBe(40);
   });
 
   it("through assertWindowsAcl: one tier-one attempt, the prewarm time in the report, the same SID rules", async () => {

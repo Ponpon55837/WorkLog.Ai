@@ -171,6 +171,16 @@ pnpm test:performance
 - 三個 MCP runtime 案例（`getMcpRuntimeStatus` 兩種、`registerMcpProcess`）：成本在檔案與 lease 處理。
 - `knowledgeCandidateOverlaps`：成本在 JavaScript 的重疊評分。
 
+vitest 裡也是同一條規則：**量工作量，不量毫秒**（#678）。用時間證明演算法是線性的斷言會因 runner 負載、GC 或覆蓋率模式而偶發失敗，比值加重量也只是用重試蓋住不確定性。改成：SQL 的一半用 `withReadProbe` 斷言語句數、列數與 `unbounded`（Node 26.8 起加 VM steps）；JavaScript 的一半讓演算法回報自己的步數或預算單位，斷言精確的閉式，在兩個大小都成立就是線性；計時器的行為用假時鐘（`vi.useFakeTimers({ toFake: [..., "performance"] })`）斷言確切的值。目前的例子：
+
+- `tests/storage/report-versions.test.ts`：`unreplaced` 回傳 `steps`（走訪每轉一次、關閉元件時每個成員與每條邊各加 1），chain、star、cycle、dense-20 與經過已刪除 ID 的形狀在 2,500 與 5,000 個版本都等於 `2 × (節點數 + 邊數)`。head 讀取（`reportGroupUnreplaced`）在同一個專案另有 20,000 個版本的組旁邊，沒有統計與 `ANALYZE` 後都是 2 次執行、列數正好是版本數加紀錄數、兩句的計畫都是以五個組欄位為鍵的 `SEARCH`（`ORDER BY created_at DESC, id DESC` 走 `idx_report_summaries_group` 的索引順序，沒有暫存 B-tree）；Node 26.8 起每句的 VM steps 是「每列固定步數 ＋ 50 以內的固定成本」（實測每個版本 4、每筆紀錄 6，各加 13）。取代了 2,500／5,000 的牆鐘倍增比（< 3，最多重量 3 輪）。
+- `tests/storage/applies-to-glob.test.ts` 的星號模式：預算單位等於閉式（`12 + 1 + 字面搜尋 + 16 × (字元數 + 1)`，500 與 1,000 個字元），實際迴圈計數（`setAppliesToWorkCounter`）不超過單位。取代 200 ms 的固定上限。
+- `tests/desktop-core/runtime-windows-acl-prewarm.test.ts`：啟動 40 ms、80 ms 後才讀取，`prewarmMs` 正好是 40。取代真實計時器下 30～80 ms 的窗口。
+
+**最弱的一環（照實說明）**：步數是被測的程式自己加的。新加一個沒有計數的迴圈（例如把 `onStack` 換成 `stack.includes`）不會反映在 `steps` 上。補強只是原始碼斷言：`unreplaced` 的本體不得含 `.sort(`、`.includes(`、`.indexOf(`、`.find(` 等線性搜尋或排序的寫法。這擋住常見的形狀，不是證明；改演算法的人要同時說出新的步數閉式。
+
+仍是牆鐘、尚未改的線性時間斷言：`applies-to-glob.test.ts` 的「file history 與 relaxed Knowledge search」1 秒上限、`transient-next-steps`、`handoff-parser-linear-time`、`schema/project-data-transfer` 的 500 萬字元 2 秒；正規表示式回溯（`secret-redaction*`、`diagnostics-linear-time`）JavaScript 數不到引擎內部的步數，保留校正後的上限；`runtime-install-prewarm.test.ts` 的 `attempt.ms < 100` 旁邊是真的檔案複製，假時鐘推不動真的 I/O，要先讓測試的 spawner 由夾具控制啟動時點才能改。
+
 Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛構資料組成 5,000 個 Session 與 50,000 筆 events，改以讀取探針限制語句數不超過「每列 3 個 ＋ 1,000」，Node 26.8 以上另限制 VM steps 不超過每列 600（實測約 2.7 與 300）；不再要求 20 秒。讀取基準在暫存目錄建立 2 個 tracked 專案與 5,000 個 Session，預熱後各執行 15 次。下表是 1.8.0 以前各讀取路徑的 p90 上限，保留作為歷史量測參考；除了上面列出的項目，這些上限已不再判定成敗：
 
 | 關鍵路徑 | p90 上限 |
@@ -390,7 +400,7 @@ CI 的 `scripts/check-work-baseline.mjs` 檢查三個記錄檔的歷史：`work-
 | 讀取預算測試的成長 | 只比列數 | 另比 40 → 400 筆歷史的語句數，Node 26 腿再比 VM steps（任一超出就失敗），兩種統計狀態各一份夾具；`read-budget-known-growth.json` 的項目有階段（結束即失敗）與 400 筆時的記錄上限，和規模基準的已知違規是同一種帳本、同一個比對（`knownCeilingProblems`） |
 | 搜尋索引同步 | 1,500 ms | 語句數、VM steps 與寫入列數（含 FTS5 內部）對 N 與 4N 線性（`search-sync-work.test.ts`），寫入列數在基準裡完全相同 |
 | 查詢計畫測試 | 各測試自訂、只在無統計狀態 | `expectBoundedPlan`，無統計與 ANALYZE 後兩種狀態都檢查 |
-| vitest 內的毫秒斷言 | 匯入 20 s、報告版本 100 ms、啟動復原 250 ms、內建 runtime 250 ms | 匯入改語句數與 VM steps 每列上限、報告版本改倍增比、其餘兩個刪除（行為斷言已涵蓋工作） |
+| vitest 內的毫秒斷言 | 匯入 20 s、報告版本 100 ms、啟動復原 250 ms、內建 runtime 250 ms、星號模式 200 ms、ACL 預熱 30～80 ms 窗口 | 匯入改語句數與 VM steps 每列上限；報告版本先改倍增比，#678 再改成步數等式 `2 × (節點數 + 邊數)` 與 head 讀取的探針斷言；星號模式改預算單位閉式；ACL 預熱改假時鐘；其餘兩個刪除（行為斷言已涵蓋工作） |
 
 ## 規模基準（S／M／L）
 

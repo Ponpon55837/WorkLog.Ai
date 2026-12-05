@@ -5,11 +5,13 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { doublingGrowth } from "../helpers/timing.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   LEGACY_OPEN_REQUEST_REASON,
+  REPORT_GROUP_COLUMNS,
   reportGroupUnreplaced,
   unreplaced,
+  type ReportGroup,
   type ReportReplacement,
 } from "../../packages/storage/src/report-versions.js";
 
@@ -116,15 +118,44 @@ function records(m: Machine): string {
   return JSON.stringify(m.db.prepare("SELECT * FROM report_summary_replacements ORDER BY id").all());
 }
 
+/**
+ * `n` versions of one group (a request of `date`), oldest first one millisecond apart, each replaced by the next
+ * `width` versions, written directly in one transaction. Returns the IDs oldest first.
+ */
+function seedGroup(m: Machine, n: number, width: number, options: { date?: string; prefix?: string } = {}): string[] {
+  clock(T0);
+  const requestId = createRequest(m, options.date ? { date: options.date } : {});
+  m.db.exec("BEGIN");
+  const version = m.db.prepare(
+    `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
+       executive_summary, generated_by_agent, prompt_version, created_at)
+     SELECT ?, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a', 'v', ?
+     FROM report_synthesis_requests r WHERE r.id = ?`,
+  );
+  const record = m.db.prepare(
+    `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
+     SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
+     FROM report_summaries s WHERE s.id = ?2`,
+  );
+  const ids = Array.from({ length: n }, (_, index) => `${options.prefix ?? "v"}${String(index).padStart(5, "0")}`);
+  ids.forEach((id, index) => {
+    version.run(id, new Date(T0 + index).toISOString(), requestId);
+    for (let back = 1; back <= width && index - back >= 0; back += 1) record.run(ids[index - back]!, id);
+  });
+  m.db.exec("COMMIT");
+  return ids;
+}
+
 // Gate B13 (head).
 describe("the head function", () => {
   const chain = (ids: string[]): ReportReplacement[] =>
     ids.slice(1).map((id, index) => ({ replaced_id: ids[index]!, replaced_by_id: id }));
+  const heads = (ids: readonly string[], records: readonly ReportReplacement[]) => unreplaced(ids, records).heads;
 
   it("follows head.mjs: cycles do not replace each other, missing IDs are passed through", () => {
     // Versions are given newest first (X at 30, Y at 20, Z at 10, P at 40).
     expect(
-      unreplaced(
+      heads(
         ["X", "Y"],
         [
           { replaced_id: "X", replaced_by_id: "Y" },
@@ -136,16 +167,16 @@ describe("the head function", () => {
       { replaced_id: "X", replaced_by_id: "Y" },
       { replaced_id: "Y", replaced_by_id: "X" },
     ];
-    expect(unreplaced(["X", "Y", "Z"], cycle)[0]).toBe("X");
+    expect(heads(["X", "Y", "Z"], cycle)[0]).toBe("X");
     const withP = [...cycle, ...["X", "Y", "Z"].map((id) => ({ replaced_id: id, replaced_by_id: "P" }))];
-    expect(unreplaced(["P", "X", "Y", "Z"], withP)).toEqual(["P"]);
+    expect(heads(["P", "X", "Y", "Z"], withP)).toEqual(["P"]);
     // P deleted: its ID is passed through and the cycle is unreplaced again.
-    expect(unreplaced(["X", "Y", "Z"], withP)[0]).toBe("X");
+    expect(heads(["X", "Y", "Z"], withP)[0]).toBe("X");
     // A self record on the latest leaves it the latest.
-    expect(unreplaced(["L", "K"], [{ replaced_id: "L", replaced_by_id: "L" }])[0]).toBe("L");
+    expect(heads(["L", "K"], [{ replaced_id: "L", replaced_by_id: "L" }])[0]).toBe("L");
     // A → gone → B: B replaces A through the missing ID.
     expect(
-      unreplaced(
+      heads(
         ["A", "B"],
         [
           { replaced_id: "A", replaced_by_id: "gone" },
@@ -175,7 +206,7 @@ describe("the head function", () => {
           id: string;
         }>
       ).map((row) => row.id);
-      const free = unreplaced(ordered, recordSet);
+      const free = heads(ordered, recordSet);
       const sqlHead = (
         m.db
           .prepare(
@@ -187,13 +218,18 @@ describe("the head function", () => {
     }
   });
 
-  it("contains no sort: the order is the SQL order", () => {
+  it("contains no sort and no linear search: the order is the SQL order and every lookup is indexed", () => {
     const source = readFileSync(new URL("../../packages/storage/src/report-versions.ts", import.meta.url), "utf8");
     const body = source.slice(source.indexOf("export function unreplaced"), source.indexOf("/** The IDs of a group"));
     expect(body).not.toMatch(/\.sort\(|toSorted|localeCompare/);
+    // The weakest link of the step count below: `steps` is counted by the pass itself, so a new uncounted loop (an
+    // `onStack` turned into `stack.includes`) would not show in it. This catches the usual shapes of one, nothing more.
+    expect(body).not.toMatch(/\.includes\(|\.indexOf\(|\.lastIndexOf\(|\.find\(|\.findIndex\(|\.some\(|\.every\(/);
   });
 
-  it("finds the head of 5,000 versions in linear time as a chain, a star, one cycle and dense-20", () => {
+  // #678: work, not milliseconds. The pass counts its own steps; 2 x (nodes + edges) at 2,500 and at 5,000 is linear,
+  // where a walk per version would add a term that grows with the square and break the equation at both sizes.
+  it("finds the head of 5,000 versions in exactly 2 x (nodes + edges) steps as a chain, a star, one cycle and dense-20", () => {
     const shapesOf = (n: number) => {
       const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
       const oldestFirst = [...ids].reverse();
@@ -204,21 +240,23 @@ describe("the head function", () => {
         dense: oldestFirst.flatMap((id, index) =>
           oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
         ),
+        // Records through IDs that are not versions (deleted ones): they are nodes of the walk all the same.
+        missing: oldestFirst.flatMap((id, index) => [
+          { replaced_id: id, replaced_by_id: `gone${index}` },
+          { replaced_id: `gone${index}`, replaced_by_id: oldestFirst[index + 1] ?? `gone${index}` },
+        ]),
       };
       return { ids, shapes };
     };
-    const half = shapesOf(2_500);
-    const full = shapesOf(5_000);
-    for (const shape of Object.keys(full.shapes)) {
-      expect(unreplaced(full.ids, full.shapes[shape]!)[0], shape).toBe(full.ids[0]);
-      // Doubling the versions doubles linear work and quadruples a quadratic walk; the ratio, not a time, is the gate.
-      const { smallMs, largeMs } = doublingGrowth({
-        small: () => unreplaced(half.ids, half.shapes[shape]!),
-        large: () => unreplaced(full.ids, full.shapes[shape]!),
-        floorMs: 2,
-        withinLimit: (small, large) => large < small * 3,
-      });
-      expect(largeMs, shape).toBeLessThan(smallMs * 3);
+    const nodes = (ids: readonly string[], records: readonly ReportReplacement[]) =>
+      new Set([...ids, ...records.flatMap((record) => [record.replaced_id, record.replaced_by_id])]).size;
+    for (const n of [2_500, 5_000]) {
+      const { ids, shapes } = shapesOf(n);
+      for (const [shape, records] of Object.entries(shapes)) {
+        const { heads: found, steps } = unreplaced(ids, records);
+        expect(found[0], `${shape} ${n}`).toBe(ids[0]);
+        expect(steps, `${shape} ${n}`).toBe(2 * (nodes(ids, records) + records.length));
+      }
     }
   });
 });
@@ -430,6 +468,64 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     void g;
   });
 
+  // #678, the SQL half of a head read: two statements, each bounded by its group index, returning exactly the group's
+  // versions and records, with no planner statistics and after ANALYZE. A larger group of the same project sits beside
+  // them, so a read that walks the project (or the table) and filters shows in the plan and, on Node 26.8+, the VM steps.
+  it("reads a group's head with two index-bounded statements whose rows are exactly its versions and records", () => {
+    const m = machine(join(workspace(), "p"));
+    const groups = [
+      { ids: seedGroup(m, 2_500, 20, { date: "2026-01-03", prefix: "h" }), records: 20 * 2_500 - 210 },
+      { ids: seedGroup(m, 5_000, 20, { date: "2026-01-02", prefix: "f" }), records: 20 * 5_000 - 210 },
+    ];
+    seedGroup(m, 20_000, 1, { date: "2026-01-04", prefix: "u" });
+    const groupOf = (id: string): ReportGroup =>
+      m.db.prepare(`SELECT ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_summaries WHERE id = ?`).get(id) as never;
+    expect(m.db.prepare("SELECT name FROM sqlite_master WHERE name = 'sqlite_stat1'").all()).toEqual([]);
+    for (const stats of ["none", "analyzed"] as const) {
+      if (stats === "analyzed") m.db.exec("ANALYZE");
+      const work = new Map<string, Array<{ rows: number; steps: number }>>();
+      for (const { ids, records } of groups) {
+        const label = `${stats} ${ids.length}`;
+        const group = groupOf(ids[0]!);
+        const { value, totals } = withReadProbe(m.db, () => reportGroupUnreplaced(m.db, group));
+        expect(value[0], label).toBe(ids.at(-1));
+        expect(totals.executions, label).toBe(2);
+        expect(totals.rows, label).toBe(ids.length + records);
+        expect(totals.sortedRows, label).toBe(0);
+        expect(totals.unbounded, label).toEqual([]);
+        for (const sql of totals.bySql.keys()) {
+          const plan = (m.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map(
+            (row) => row.detail,
+          );
+          // Every group column is a key of the seek: no shorter prefix (the project index) and no sort.
+          expect(plan, `${label}: ${sql}`).toEqual([
+            expect.stringMatching(
+              /^SEARCH [sx] USING (?:COVERING )?INDEX idx_report_(?:summaries|summary_replacements)_group \(project_id=\? AND period=\? AND range_from=\? AND range_to=\? AND calendar_key=\?\)$/,
+            ),
+          ]);
+        }
+        for (const [sql, statement] of totals.bySql) {
+          if (statement.vmSteps === undefined) continue;
+          work.set(sql, [...(work.get(sql) ?? []), { rows: statement.rows, steps: statement.vmSteps }]);
+        }
+      }
+      // VM steps (Node 26.8+) are deterministic and, per statement, the same steps per returned row at both sizes plus a
+      // fixed setup (measured: 4 per version + 13, 6 per record + 13). Rows a statement walks without returning them
+      // (the other groups) show as a setup that is no longer small.
+      if (vmStepsAvailable()) {
+        expect(work.size, stats).toBe(2);
+        for (const [sql, [half, full]] of work) {
+          const perRow = (full!.steps - half!.steps) / (full!.rows - half!.rows);
+          const setup = half!.steps - perRow * half!.rows;
+          expect({ integer: Number.isInteger(perRow), small: setup >= 0 && setup <= 50 }, `${stats}: ${sql}`).toEqual({
+            integer: true,
+            small: true,
+          });
+        }
+      }
+    }
+  });
+
   // Bounded by work, not wall clock: each delete is one keyed row change, nothing scans or rewrites the records.
   // Gate B13 (5,000-chain and dense-20 delete cost).
   it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order with keyed work per row", () => {
@@ -438,27 +534,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
       ["dense", 2_000],
     ] as const) {
       const m = machine(join(workspace(), shape));
-      clock(T0);
-      const requestId = createRequest(m);
-      m.db.exec("BEGIN");
-      const version = m.db.prepare(
-        `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
-           executive_summary, generated_by_agent, prompt_version, created_at)
-         SELECT ?, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a', 'v', ?
-         FROM report_synthesis_requests r WHERE r.id = ?`,
-      );
-      const record = m.db.prepare(
-        `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
-         SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
-         FROM report_summaries s WHERE s.id = ?2`,
-      );
-      const ids = Array.from({ length: n }, (_, index) => `v${String(index).padStart(5, "0")}`);
-      ids.forEach((id, index) => {
-        version.run(id, new Date(T0 + index).toISOString(), requestId);
-        const width = shape === "chain" ? 1 : 20;
-        for (let back = 1; back <= width && index - back >= 0; back += 1) record.run(ids[index - back]!, id);
-      });
-      m.db.exec("COMMIT");
+      const ids = seedGroup(m, n, shape === "chain" ? 1 : 20);
       const count = m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get();
       let seed = 3;
       const order =
