@@ -207,7 +207,9 @@ type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_i
  * `EXISTS` that SQLite turns into a join, the statistics could make SQLite build a Bloom filter over every Session first.
  * `sessions` pins the source Sessions as the outer loop, in the order of one project's live-Session index, so a list in
  * Session order stops at its LIMIT instead of sorting every matching item; its cost is the Sessions walked, so a status
- * that few items have walks more of them. Without the pin, after ANALYZE of a small database the planner scans the
+ * that few items have walks more of them. Its first parameter is the project id, matched by each side on its own:
+ * with `i.project_id = s.project_id` the planner statistics chose which side of that equality seeks the item index and
+ * which one is checked per item. Without the pin, after ANALYZE of a small database the planner scans the
  * projects first and sorts every match. A read of one project its caller already found tracked (`projectChecked`) joins
  * no project: the project is not a third table whose place in the join the planner statistics decide
  * (docs/architecture.md, "查詢計畫不依賴統計").
@@ -227,8 +229,7 @@ function baseSelect(
           JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id`
       : walk === "sessions"
         ? `FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-          CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")}
-            ON i.project_id = s.project_id AND i.source_session_id = s.id
+          CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = s.id
           ${project && `CROSS ${project}`}`
         : `FROM ${throughIndex(walk, "i")}
           ${project && `CROSS ${project}`}`;
@@ -241,7 +242,7 @@ function baseSelect(
   }
   return `SELECT ${columns}
           ${from}
-          WHERE ${projectChecked ? "" : "p.status = 'tracked' AND"} s.voided_at IS NULL ${where} ${sessionWhere}`;
+          WHERE ${walk === "sessions" ? "s.project_id = ? AND" : ""} ${projectChecked ? "" : "p.status = 'tracked' AND"} s.voided_at IS NULL ${where} ${sessionWhere}`;
 }
 
 function appendEvent(
@@ -345,6 +346,8 @@ export class OutstandingItemService {
     // One project's count walks what its filter bounds: the Sessions of a completion range, or else the project's items
     // of the status (one index range each); the planner statistics chose between the two.
     const countWalk = !checked ? "planner" : scope.range ? "sessions" : "idx_outstanding_items_project_status";
+    // The Sessions walk binds the project id first, for its Sessions side (`baseSelect`).
+    const sessionsParams = scope.projectId === undefined ? params : [scope.projectId, ...params];
     const total = (
       this.db
         .prepare(
@@ -352,7 +355,7 @@ export class OutstandingItemService {
             ? baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, checked, scope.sessionWhere)
             : baseSelect(where, "COUNT(*) AS count", countWalk, checked),
         )
-        .get(...params) as { count: number }
+        .get(...(countWalk === "sessions" ? sessionsParams : params)) as { count: number }
     ).count;
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
@@ -363,7 +366,11 @@ export class OutstandingItemService {
       .prepare(
         `${baseSelect(where, checked ? itemColumns(PROJECT_NAME_SQL("i")) : ITEM_COLUMNS, walk, checked)} ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
       )
-      .all(...params, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
+      .all(
+        ...(walk === "sessions" ? sessionsParams : params),
+        pageInfo.pageSize,
+        (pageInfo.page - 1) * pageInfo.pageSize,
+      ) as OutstandingItemRow[];
     return {
       outcome: "outstanding_items",
       items: rows.map(toOutstandingItem),

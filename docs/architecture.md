@@ -156,7 +156,7 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 - **改寫成只有一個候選**（`query/single-candidate.ts`）：
   - id 清單當驅動表，經過指名的索引：`FROM ${byIdList(index, "t")} ON t.id = ids.value`。索引是必要參數，因為只有清單還不夠：統計說表只有幾列時，規劃器會對每個 id 掃一次整張表（contracts 第二輪紅隊 H1：小庫時 `ANALYZE`、之後資料長大，工作量是基底的 23 倍）。
   - 以唯一鍵讀單一表的純量子查詢（`(SELECT ... FROM t WHERE id = x.id)`）：專案名稱、Agent 審查的「另一端是否屬於這個專案」、未結項依項目順序走訪時「來源 Session 是否有效」。寫成 join 或 `EXISTS`（SQLite 會把它轉成 join）時，統計可能讓 SQLite 先掃過整張 `sessions` 建 Bloom filter。
-  - 列表不 join `projects`：有統計時 SQLite 認為 `projects` 很小，改成每列掃一次 `projects`，或先讀 `projects`。名稱在 JS 依每個不同的專案讀一次；「專案為追蹤中」寫成 `project_id IN (追蹤中的專案 id)`，專案 id 經 `idx_projects_status_id` 讀出，放在條件最後，只在走法已由其他條件固定時當過濾。跨專案的計數改成 `projects p CROSS JOIN t ON t.project_id = p.id`，每個專案一次索引查找。
+  - 列表不 join `projects`：有統計時 SQLite 認為 `projects` 很小，改成每列掃一次 `projects`，或先讀 `projects`。一頁裡各專案的名稱以一條語句、由 `byIdList("sqlite_autoindex_projects_1", ...)` 依主鍵讀出，每個專案一列；單一專案的列表改為一條 `SELECT name, status FROM projects WHERE id = ?`，同時是追蹤檢查與名稱來源；「專案為追蹤中」寫成 `project_id IN (追蹤中的專案 id)`，專案 id 經 `idx_projects_status_id` 讀出，放在條件最後，只在走法已由其他條件固定時當過濾。跨專案的計數改成 `projects p CROSS JOIN t ON t.project_id = p.id`，每個專案一次索引查找。
   - commit 前綴：每個前綴是 `idx_sessions_commit_sha` 的一段範圍，讀出 id，再以主鍵索引讀 Session。`s.rowid IN (...)` 有統計時曾變成整表掃描；以 rowid join 時，統計說只有 1 列就變成每個命中掃一次 `sessions`。
   - 一個專案的未結項計數，走它的條件能界定的那一側：有完成日期範圍時走範圍內的 Session，沒有時走該狀態的項目。
   - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，傳不傳由統計決定，計畫文字相同但工作量不同。

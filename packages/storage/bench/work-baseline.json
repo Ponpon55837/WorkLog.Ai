@@ -3546,7 +3546,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5725,
-      "vmSteps": 21364,
+      "vmSteps": 21975,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3563,6 +3563,13 @@
           "to": 21364,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 21364,
+          "to": 21975,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659), follow-up: one project's outstanding list walks its live Sessions and seeks each Session's items with the project id bound on each side on its own (s.project_id = ? and i.project_id = ?), not through i.project_id = s.project_id, whose equivalence let the planner statistics choose which value seeks the item index and which one is checked per item (2,964 vs 3,061 VM steps for the same plan in the plan test). Same rows; measured on Node 26.14.0."
         }
       ]
     },
@@ -3570,7 +3577,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5727,
-      "vmSteps": 4569,
+      "vmSteps": 4739,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3580,6 +3587,13 @@
           "to": 5727,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "vmSteps",
+          "from": 4569,
+          "to": 4739,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659), follow-up: one project's outstanding list walks its live Sessions and seeks each Session's items with the project id bound on each side on its own (s.project_id = ? and i.project_id = ?), not through i.project_id = s.project_id, whose equivalence let the planner statistics choose which value seeks the item index and which one is checked per item (2,964 vs 3,061 VM steps for the same plan in the plan test). Same rows; measured on Node 26.14.0."
         }
       ]
     },

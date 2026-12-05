@@ -84,19 +84,39 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "The exact page total joins each item to its Session for the voided check (356 -> 3,416 steps); the page is 863 at both sizes. Phase 3 per-project counters.",
+      "note": "The exact page total checks each item's Session for the voided check, a key lookup per item (356 -> 3,416 steps before round 2); the page is 863 at both sizes. Phase 3 per-project counters.",
       "at": {
         "400": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 4527
+            "vmSteps": 4769
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 3398
+            "vmSteps": 4769
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "400",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 4527,
+          "to": 4769,
+          "issue": "#659",
+          "reason": "vmSteps 4,527 -> 4,769 at 400 (no-stats). The contracts stream (round 2, red team M2) counts one project's pending items through idx_outstanding_items_project_status and checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, whose plan after ANALYZE built a Bloom filter that only statistics built; the count is now the same plan and the same VM steps in every statistics state (4,769 at 400 with and without statistics). Still linear in the project's items of the status, as the note says. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "400",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 3398,
+          "to": 4769,
+          "issue": "#659",
+          "reason": "vmSteps 3,398 -> 4,769 at 400 (analyzed). The contracts stream (round 2, red team M2) counts one project's pending items through idx_outstanding_items_project_status and checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, whose plan after ANALYZE built a Bloom filter that only statistics built; the count is now the same plan and the same VM steps in every statistics state (4,769 at 400 with and without statistics). Still linear in the project's items of the status, as the note says. Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "agentReads.list": [
