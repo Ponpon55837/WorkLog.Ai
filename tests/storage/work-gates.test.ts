@@ -1,8 +1,14 @@
 // The read-work gates on the numbers of the two regressions they were built against (#659): F3 read the timeline
 // sources once per project (executions 49 -> 149 at the scale tiers, 17 -> 441 in read-paths), K2 re-attached a
 // per-row trigger to the derived index tables (VM steps about 2x on the first read after 5,000 dirty documents).
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { updateBaseline } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import {
+  measureCaseWork,
+  measureWorkInStates,
+  updateBaseline,
+} from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   CURRENT_PHASE,
   compareToBaseline,
@@ -12,7 +18,7 @@ import {
   workGrowth,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
 
-const clock = { version: "1.7.28", today: "2026-12-04" };
+const clock = { version: "1.7.28" };
 const pending = { reason: "re-record with the timeline stream", issue: "#659", until: "1.8.0" };
 
 describe("scale growth gate", () => {
@@ -68,7 +74,7 @@ describe("work baseline", () => {
     expect(toleranceBand("vmSteps", 10_000).high).toBe(10_250);
   });
 
-  it("fails a value below its band as stale, and skips a pending case until its deadline", () => {
+  it("fails a value below its band as stale, and lets a pending case be stale, never above its band", () => {
     const low = toleranceBand("vmSteps", 3_305_602).low - 1;
     expect(
       compareToBaseline(
@@ -81,14 +87,16 @@ describe("work baseline", () => {
       ).stale,
     ).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
     const marked = { "getTimeline (month)": { ...baseline["getTimeline (month)"], pending } };
-    expect(compareToBaseline(marked, { "getTimeline (month)": { executions: 441 } }, clock)).toEqual({
-      regressions: [],
-      stale: [],
-      missing: [],
-    });
-    expect(
-      compareToBaseline(marked, { "getTimeline (month)": { executions: 441 } }, { ...clock, version: "1.8.0" }).missing,
-    ).toEqual([expect.stringContaining("pending ended at 1.8.0")]);
+    const lower = { "getTimeline (month)": { executions: 9, rows: 300, bytes: 40_000, vmSteps: 90_000 } };
+    expect(compareToBaseline(marked, lower, clock)).toEqual({ regressions: [], stale: [], missing: [] });
+    // Red team round 2 (M2): a pending mark switched the case off, so plant B's 3.4x VM steps passed.
+    const planted = { "getTimeline (month)": { ...baseline["getTimeline (month)"], vmSteps: 126_902 * 3.4 } };
+    expect(compareToBaseline(marked, planted, clock).regressions).toEqual([
+      expect.stringMatching(/^getTimeline \(month\): vmSteps/),
+    ]);
+    expect(compareToBaseline(marked, lower, { ...clock, version: "1.8.0" }).missing).toEqual([
+      expect.stringContaining("pending ended at 1.8.0"),
+    ]);
   });
 
   it("fails a measure on one side only, and a case missing on either side", () => {
@@ -213,5 +221,67 @@ describe("known scale violations", () => {
     expect(phaseEnded(CURRENT_PHASE)).toBeUndefined();
     expect(phaseEnded(CURRENT_PHASE - 1)).toMatch(/has ended/);
     expect(phaseEnded(undefined)).toMatch(/no phase/);
+  });
+});
+
+describe("work mode", () => {
+  it("measures a selected case exactly as the full run does, whatever the cases before it wrote (red team M3)", async () => {
+    // A writer before the reader changes what the reader sees in the second state, as the finalize cases change
+    // getContext's [analyzed] rows in read-paths.
+    const run = async (only?: string) => {
+      let sessions = 0;
+      let state = "";
+      const cases = { finalize: () => (sessions += 1), getContext: () => sessions };
+      return measureWorkInStates({
+        cases,
+        only,
+        enterState: (next) => {
+          state = next;
+        },
+        measure: async (name, caseRun) => ({ rows: Number(caseRun()) + (state === "analyzed" ? 1000 : 0) }),
+      });
+    };
+    const full = await run();
+    const selected = await run("getContext");
+    expect(selected.measured).toEqual({
+      getContext: full.measured.getContext,
+      "getContext [analyzed]": full.measured["getContext [analyzed]"],
+    });
+  });
+
+  it("counts FTS5 segments, so a merge policy that writes less and reads more is a regression (red team M5)", async () => {
+    const sync = (automerge: boolean) => {
+      const db = new DatabaseSync(":memory:");
+      db.prepare("CREATE VIRTUAL TABLE search_fts USING fts5(body)").run();
+      if (!automerge) db.prepare("INSERT INTO search_fts (search_fts, rank) VALUES ('automerge', 0)").run();
+      let seed = 7;
+      const word = () => `w${((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 5000).toString()}`;
+      return {
+        db,
+        run: () => {
+          const insert = db.prepare("INSERT INTO search_fts (body) VALUES (?)");
+          for (let index = 0; index < 600; index += 1) {
+            db.prepare("BEGIN").run();
+            insert.run(Array.from({ length: 20 }, word).join(" "));
+            db.prepare("COMMIT").run();
+          }
+        },
+      };
+    };
+    const measure = async (automerge: boolean) => {
+      const { db, run } = sync(automerge);
+      try {
+        return await measureCaseWork({ run, probe: withProcessReadProbe, setAppliesToBudgetProbe: () => undefined });
+      } finally {
+        db.close();
+      }
+    };
+    const merged = await measure(true);
+    const unmerged = await measure(false);
+    expect(unmerged.ftsSegments).toBeGreaterThan(merged.ftsSegments!);
+    // Fewer merges write fewer rows: on `changes` alone the planted policy reads as an improvement.
+    expect(unmerged.changes).toBeLessThan(merged.changes!);
+    const { regressions } = compareToBaseline({ sync: merged }, { sync: unmerged }, clock);
+    expect(regressions).toEqual([expect.stringMatching(/^sync: ftsSegments/)]);
   });
 });

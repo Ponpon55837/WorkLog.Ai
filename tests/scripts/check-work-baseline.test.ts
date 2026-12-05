@@ -1,9 +1,11 @@
-// The base check of work-baseline.json against the red team's bypasses of round 1 (#659, F3): a second push, a rename,
-// a deleted measure, a pending mark and a drift inside the band each passed; each now fails here.
+// The history check of work-baseline.json and the known violations' ceilings against the red team's bypasses (#659):
+// round 1 (F3) a second push, a rename, a deleted measure, a pending mark and a drift inside the band; round 2 (H1) a
+// merge base without the file, (M2) an unbounded pending mark and (M4) a hand-raised ceiling. Each passed; each fails
+// here.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkWorkBaseline } from "../../scripts/check-work-baseline.mjs";
@@ -11,7 +13,7 @@ import { checkWorkBaseline } from "../../scripts/check-work-baseline.mjs";
 const script = fileURLToPath(new URL("../../scripts/check-work-baseline.mjs", import.meta.url));
 const values = { executions: 10, rows: 40, bytes: 900, vmSteps: 5000, changes: 0, appliesToUnits: 0 };
 const base = { cases: { search: values } };
-const clock = { version: "1.7.28", today: "2026-12-04" };
+const clock = { version: "1.7.28" };
 const pending = { reason: "re-record with the timeline stream", issue: "#659", until: "1.8.0" };
 const directories: string[] = [];
 
@@ -25,6 +27,35 @@ function head(change: Record<string, unknown>, raised?: unknown[]) {
 
 function check(from: unknown, to: unknown) {
   return checkWorkBaseline(from, to, clock);
+}
+
+const BASELINE = "packages/storage/bench/work-baseline.json";
+const CEILINGS = "packages/storage/bench/scale-known-violations.json";
+
+function write(repo: { root: string }, path: string, content: unknown) {
+  mkdirSync(dirname(join(repo.root, path)), { recursive: true });
+  writeFileSync(join(repo.root, path), typeof content === "string" ? content : JSON.stringify(content));
+}
+
+/** A temporary git repository on `branch`, with the package.json version the pending deadlines read. */
+function repository(branch: string) {
+  const root = temporaryDirectory();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  git("init", "-q", "-b", branch);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ version: "1.7.28" }));
+  return {
+    root,
+    git,
+    commit(message: string) {
+      git("add", "-A");
+      git("commit", "-q", "--allow-empty", "-m", message);
+    },
+    check: (...args: string[]) => spawnSync(process.execPath, [script, "--repo", root, ...args], { encoding: "utf8" }),
+  };
 }
 
 function temporaryDirectory() {
@@ -83,7 +114,7 @@ describe("check-work-baseline", () => {
     ]);
   });
 
-  it("refuses a pending mark without a reason, issue or deadline, one past its deadline, and one hiding a raise", async () => {
+  it("refuses a pending mark without a reason, issue or release deadline, one past it, and one hiding a raise", async () => {
     expect(await check(base, head({ pending }))).toEqual([]);
     for (const wrong of [
       "re-record later, #1",
@@ -91,46 +122,129 @@ describe("check-work-baseline", () => {
       { ...pending, reason: "" },
       { ...pending, until: undefined },
       { ...pending, until: "soon" },
+      { ...pending, until: "2026-12-31" },
     ]) {
       expect(await check(base, head({ pending: wrong })), JSON.stringify(wrong)).toHaveLength(1);
     }
     expect(await checkWorkBaseline(base, head({ pending }), { ...clock, version: "1.8.0" })).toEqual([
       expect.stringContaining("search: pending ended at 1.8.0"),
     ]);
-    const dated = { ...pending, until: "2026-12-03" };
-    expect(await check(base, head({ pending: dated }))).toEqual([expect.stringContaining("pending ended")]);
-    expect(await check(base, head({ pending: { ...dated, until: "2026-12-04" } }))).toEqual([]);
     expect(await check(base, head({ pending, vmSteps: 15000 }))).toEqual([
       expect.stringContaining("search: vmSteps raised 5000 -> 15000"),
     ]);
   });
 
-  it("compares with the merge base, so a second push does not make the first one's raise its own base", () => {
-    const repo = temporaryDirectory();
-    const file = join(repo, "packages/storage/bench/work-baseline.json");
-    mkdirSync(join(repo, "packages/storage/bench"), { recursive: true });
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ version: "1.7.28" }));
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
-        cwd: repo,
-        encoding: "utf8",
-      });
-    git("init", "-q", "-b", "integration");
-    writeFileSync(file, JSON.stringify(base));
-    git("add", ".");
-    git("commit", "-q", "-m", "base");
-    git("checkout", "-q", "-b", "stream");
-    writeFileSync(file, JSON.stringify(head({ vmSteps: 15000 })));
-    git("commit", "-q", "-am", "push A: raise without a reason");
-    writeFileSync(join(repo, "other.txt"), "b");
-    git("add", ".");
-    git("commit", "-q", "-m", "push B");
-    const run = (...args: string[]) =>
-      spawnSync(process.execPath, [script, "--repo", repo, ...args], { encoding: "utf8" });
-    expect(run("--base", "HEAD~1").status).toBe(0);
-    const merged = run("--merge-base-with", "integration");
+  it("bounds a pending mark by the next minor release (red team round 2, M2)", async () => {
+    // A mark until 2099 switched the case off for good; --check then skipped it, so plant B's 3.4x VM steps passed.
+    expect(await check(base, head({ pending: { ...pending, until: "2099.1.0" } }))).toEqual([
+      expect.stringContaining("outlives the next minor release 1.8.0"),
+    ]);
+    expect(await check(base, head({ pending: { ...pending, until: "1.9.0" } }))).toHaveLength(1);
+    expect(await check(base, head({ pending: { ...pending, until: "1.7.30" } }))).toEqual([]);
+    expect(
+      await checkWorkBaseline(base, head({ pending: { ...pending, until: "1.9.0" } }), { version: "1.8.3" }),
+    ).toEqual([]);
+  });
+
+  it("compares every commit after the merge base, so a second push does not make the first one's raise its base", () => {
+    const repo = repository("integration");
+    write(repo, BASELINE, base);
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, head({ vmSteps: 15000 }));
+    repo.commit("push A: raise without a reason");
+    write(repo, "other.txt", "b");
+    repo.commit("push B");
+    expect(repo.check("--base", "HEAD~1").status).toBe(0);
+    const merged = repo.check("--merge-base-with", "integration");
     expect(merged.status).toBe(1);
     expect(merged.stderr).toContain("vmSteps raised 5000 -> 15000");
+  });
+
+  it("checks the integration branch, whose merge base with main has no baseline (red team round 2, H1)", () => {
+    const repo = repository("main");
+    repo.commit("main before the gates");
+    repo.git("checkout", "-q", "-b", "claude/backend-redesign-1.8");
+    write(repo, BASELINE, { cases: { "getFileHistory (3 paths)": { ...values, vmSteps: 56115 } } });
+    repo.commit("integrate the gates stream");
+    write(repo, BASELINE, { cases: { "getFileHistory (3 paths)": { ...values, vmSteps: 189118 } } });
+    repo.commit("integrate another stream: raise without a record");
+    // ci.yml: a push to claude/backend-redesign-1.8 compares with main.
+    const run = repo.check("--merge-base-with", "main");
+    expect(run.status, run.stdout + run.stderr).toBe(1);
+    expect(run.stderr).toContain("vmSteps raised 56115 -> 189118");
+  });
+
+  it("checks a merge against each parent, so a raise made while merging is not its own base", () => {
+    const repo = repository("integration");
+    write(repo, BASELINE, base);
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, "stream.txt", "work");
+    repo.commit("stream work");
+    repo.git("checkout", "-q", "integration");
+    write(repo, BASELINE, { cases: { ...base.cases, recall: values } });
+    repo.commit("integration adds a case");
+    repo.git("checkout", "-q", "stream");
+    repo.git("merge", "-q", "--no-commit", "integration");
+    write(repo, BASELINE, { cases: { search: { ...values, rows: 80 }, recall: values } });
+    repo.commit("merge integration, raising search while resolving");
+    const run = repo.check("--merge-base-with", "integration");
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("search: rows raised 40 -> 80");
+  });
+
+  it("lets a record added later explain a raise pushed without one", () => {
+    const repo = repository("integration");
+    write(repo, BASELINE, base);
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, head({ vmSteps: 15000 }));
+    repo.commit("raise without a record");
+    expect(repo.check("--merge-base-with", "integration").status).toBe(1);
+    const record = { measure: "vmSteps", from: 5000, to: 15000, issue: "#659", reason: "reads every kind now" };
+    write(repo, BASELINE, head({ vmSteps: 15000 }, [record]));
+    repo.commit("record the raise");
+    expect(repo.check("--merge-base-with", "integration").status).toBe(0);
+  });
+
+  it("checks the known violations' ceilings the same way (red team round 2, M4)", () => {
+    const ceiling = { statements: 4, vmSteps: 36159, rows: 20, bytes: 3000 };
+    const known = (at: unknown, raised?: unknown[]) => ({
+      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", at, ...(raised ? { raised } : {}) }],
+    });
+    const repo = repository("integration");
+    write(repo, CEILINGS, known({ M: { "no-stats": ceiling } }));
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }));
+    repo.commit("hand-raise a ceiling");
+    const raised = repo.check("--merge-base-with", "integration");
+    expect(raised.status).toBe(1);
+    expect(raised.stderr).toContain("sessions.list (growth) at M (no-stats): vmSteps raised 36159 -> 90000");
+    const record = {
+      tier: "M",
+      state: "no-stats",
+      measure: "vmSteps",
+      from: 36159,
+      to: 90000,
+      issue: "#659",
+      reason: "x",
+    };
+    write(repo, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }, [record]));
+    repo.commit("record it");
+    expect(repo.check("--merge-base-with", "integration").status).toBe(0);
+    // A tier cannot leave an entry that stays (it could come back higher); a whole entry can leave (its gate applies).
+    write(repo, CEILINGS, known({}, [record]));
+    repo.commit("drop the M ceiling");
+    expect(repo.check("--merge-base-with", "integration").stderr).toContain("gone from the head");
+    write(repo, CEILINGS, {});
+    repo.commit("the violation is fixed");
+    expect(repo.check("--merge-base-with", "integration").status).toBe(1);
+    repo.git("reset", "-q", "--hard", "HEAD~2");
+    write(repo, CEILINGS, {});
+    repo.commit("the violation is fixed");
+    expect(repo.check("--merge-base-with", "integration").status).toBe(0);
   });
 
   it("exits non-zero from the command line on a raise without a reason", () => {

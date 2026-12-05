@@ -5,11 +5,12 @@ export interface WorkValues {
   vmSteps?: number;
   changes?: number;
   appliesToUnits?: number;
+  ftsSegments?: number;
 }
 export interface PendingMark {
   reason: string;
   issue: string;
-  /** A release version (x.y.z) or a date (yyyy-mm-dd). */
+  /** A release version (x.y.z), at most the next minor release. */
   until: string;
 }
 export interface BaselineCase extends WorkValues {
@@ -28,7 +29,6 @@ export interface WorkBaselineCases {
 }
 export interface WorkClock {
   version: string;
-  today: string;
 }
 export declare const CURRENT_PHASE: number;
 export declare function phaseEnded(phase: unknown): string | undefined;
@@ -47,7 +47,12 @@ export declare function compareToBaseline(
   measuredCases: Record<string, WorkValues>,
   clock: WorkClock,
 ): { regressions: string[]; stale: string[]; missing: string[] };
-export declare function unexplainedRaises(base: WorkBaselineCases, head: WorkBaselineCases, clock: WorkClock): string[];
+export declare function pendingProblems(baseline: WorkBaselineCases, clock: WorkClock): string[];
+export declare function unexplainedRaises(
+  base: WorkBaselineCases,
+  head: WorkBaselineCases,
+  later?: WorkBaselineCases[],
+): string[];
 export type StatState = "no-stats" | "analyzed";
 export interface ScaleWork {
   statements?: number;
@@ -72,6 +77,13 @@ export interface KnownScaleViolation {
     reason: string;
   }>;
 }
+export declare const CEILING_FIELDS: Array<[keyof ScaleWork, keyof WorkValues]>;
+export declare function ceilingCases(knownViolations: Record<string, KnownScaleViolation[]>): WorkBaselineCases;
+export declare function unexplainedCeilingRaises(
+  base: Record<string, KnownScaleViolation[]>,
+  head: Record<string, KnownScaleViolation[]>,
+  later?: Array<Record<string, KnownScaleViolation[]>>,
+): string[];
 export declare function knownCeilingProblems(
   name: string,
   entry: KnownScaleViolation,

@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { BASELINE_MEASURES, compareToBaseline, pendingProblem, toleranceBand } from "./work-gates.mjs";
+import { BASELINE_MEASURES, STAT_STATES, compareToBaseline, pendingProblem, toleranceBand } from "./work-gates.mjs";
 
 /**
  * Replaces node:crypto's randomUUID with a seeded generator for the whole process. Every module of the store imports
@@ -60,6 +60,52 @@ export function pinClock(startIso = "2026-12-01T12:00:00.000Z") {
   globalThis.Date = PinnedDate;
 }
 
+/**
+ * The FTS5 segments of the search index (`search_fts`) in the databases `writers` holds (each file once), summed;
+ * undefined when none of them has one. A connection the case closed is skipped. BASELINE_TOLERANCE says why it is a
+ * measure.
+ */
+export function ftsSegments(writers) {
+  let total;
+  const files = new Set();
+  for (const db of writers) {
+    if (!db.isOpen) continue;
+    const file = db.location() ?? db;
+    if (files.has(file)) continue;
+    files.add(file);
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'search_fts_idx'").get()) continue;
+    total = (total ?? 0) + db.prepare("SELECT COUNT(DISTINCT segid) AS segments FROM search_fts_idx").get().segments;
+  }
+  return total;
+}
+
+/**
+ * The work of every case in each planner-statistics state (STAT_STATES): `enterState(state)` puts every database into
+ * the state, then each case runs in order under `measure`. Every case runs whatever `only` selects; `only` picks which
+ * measurements are returned. A case's work depends on what the cases before it wrote (four finalize cases add Sessions
+ * that `getContext` reads in the second state) and on the statistics ANALYZE took from that data, so a `--case` run
+ * measures exactly what the full run does by running the same sequence (red team M3: `--case` measured rows 2,572
+ * where the full run measured 2,580). Work a probe refused is collected for every case, keyed like the measurement.
+ */
+export async function measureWorkInStates({ cases, only, enterState, measure }) {
+  const measured = {};
+  const uncounted = [];
+  for (const state of STAT_STATES) {
+    enterState(state);
+    for (const [name, run] of Object.entries(cases)) {
+      const key = state === "no-stats" ? name : `${name} [analyzed]`;
+      try {
+        const values = await measure(name, run);
+        if (only === undefined || name === only) measured[key] = values;
+      } catch (error) {
+        if (!Array.isArray(error?.uncounted)) throw error;
+        uncounted.push(...error.uncounted.map((item) => `${key}: ${item}`));
+      }
+    }
+  }
+  return { measured, uncounted };
+}
+
 /** One case's work: warm once, then one run under the process-wide probe and the appliesTo budget probe. */
 export async function measureCaseWork({ run, before, probe, setAppliesToBudgetProbe }) {
   before?.();
@@ -69,6 +115,7 @@ export async function measureCaseWork({ run, before, probe, setAppliesToBudgetPr
   setAppliesToBudgetProbe(budgets);
   try {
     const { totals } = await probe(run);
+    const segments = ftsSegments(totals.writers);
     return {
       executions: totals.executions,
       rows: totals.rows,
@@ -76,6 +123,7 @@ export async function measureCaseWork({ run, before, probe, setAppliesToBudgetPr
       ...(totals.vmSteps === undefined ? {} : { vmSteps: totals.vmSteps }),
       changes: totals.changes,
       appliesToUnits: budgets.reduce((sum, budget) => sum + budget.units, 0),
+      ...(segments === undefined ? {} : { ftsSegments: segments }),
     };
   } finally {
     setAppliesToBudgetProbe(undefined);

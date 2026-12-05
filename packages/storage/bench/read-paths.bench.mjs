@@ -22,10 +22,11 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { templateRow } from "./lib/synthetic-scale.mjs";
-import { STAT_STATES, setStatState, workClock } from "./lib/work-gates.mjs";
+import { setStatState, workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
   measureCaseWork,
+  measureWorkInStates,
   pinClock,
   printWork,
   readBaseline,
@@ -2096,10 +2097,7 @@ try {
     // Each case twice: every database without planner statistics, then after ANALYZE (`<case> [analyzed]`). A file
     // reached by several connections takes the state once, through its first writable connection; the others reload
     // the statistics (ANALYZE of the schema table loads sqlite_stat1 into that connection's planner).
-    const measured = {};
-    // Work the probe could not count fails the run, every case listed, before any baseline is read or written.
-    const uncounted = [];
-    for (const state of STAT_STATES) {
+    const enterState = (state) => {
       const files = new Set();
       let skipped = 0;
       for (const connection of workConnections) {
@@ -2128,22 +2126,18 @@ try {
         }
       }
       console.log(`Statistics state ${state}: ${files.size} databases (${skipped} read-only connections skipped).`);
-      for (const [name, run] of Object.entries(cases)) {
-        if (benchmarkCaseFilter && name !== benchmarkCaseFilter) continue;
-        const key = state === "no-stats" ? name : `${name} [analyzed]`;
-        try {
-          measured[key] = await measureCaseWork({
-            run,
-            before: beforeEachRun[name],
-            probe: withProcessReadProbe,
-            setAppliesToBudgetProbe,
-          });
-        } catch (error) {
-          if (!Array.isArray(error?.uncounted)) throw error;
-          uncounted.push(...error.uncounted.map((item) => `${key}: ${item}`));
-        }
-      }
-    }
+    };
+    // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
+    // case runs under --case too, so the selected one measures what the full run measures (measureWorkInStates).
+    const { measured, uncounted } = await measureWorkInStates({
+      cases,
+      only: benchmarkCaseFilter,
+      enterState,
+      measure: (name, run) =>
+        measureCaseWork({ run, before: beforeEachRun[name], probe: withProcessReadProbe, setAppliesToBudgetProbe }),
+    });
+    if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
+      throw new Error(`No work case matched --case=${caseFilter}.`);
     if (uncounted.length > 0) {
       throw new Error(`The work probe could not count ${uncounted.length} statement(s):\n${uncounted.join("\n")}`);
     }

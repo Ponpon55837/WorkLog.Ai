@@ -34,7 +34,45 @@
             "bytes": 178579
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 70600,
+          "to": 70606,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 70600,
+          "to": 70606,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 178565,
+          "to": 178579,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 178565,
+          "to": 178579,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -70,7 +108,45 @@
             "bytes": 178579
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 70600,
+          "to": 70606,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 70600,
+          "to": 70606,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 178565,
+          "to": 178579,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 178565,
+          "to": 178579,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "knowledge.search.compact": [
@@ -182,7 +258,27 @@
             "bytes": 2375343
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 494478,
+          "to": 494489,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 494478,
+          "to": 494489,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -218,7 +314,27 @@
             "bytes": 2375343
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 494478,
+          "to": 494489,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 494478,
+          "to": 494489,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "graph (path search)": [
@@ -405,7 +521,27 @@
             "bytes": 186941
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 91551,
+          "to": 91559,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 91551,
+          "to": 91559,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -441,7 +577,27 @@
             "bytes": 186941
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 91551,
+          "to": 91559,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 91551,
+          "to": 91559,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "hotspots (all time)": [
@@ -517,7 +673,45 @@
             "bytes": 31415
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 32573,
+          "to": 34005,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 32573,
+          "to": 34005,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -553,7 +747,45 @@
             "bytes": 31415
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 32573,
+          "to": 34005,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 32573,
+          "to": 34005,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "timeline (month)": [
@@ -999,7 +1231,18 @@
             "bytes": 3692957
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 129804621,
+          "to": 129964206,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1035,7 +1278,18 @@
             "bytes": 3692957
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 129804621,
+          "to": 129964206,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "recall": [
@@ -1073,7 +1327,27 @@
             "bytes": 5116171
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 5116169,
+          "to": 5116171,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 5116169,
+          "to": 5116171,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1109,7 +1383,27 @@
             "bytes": 5116171
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 5116169,
+          "to": 5116171,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 5116169,
+          "to": 5116171,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "relatedWork": [
@@ -1147,7 +1441,153 @@
             "bytes": 1502935
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 48920,
+          "to": 198004,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 132440,
+          "to": 883338,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 15480,
+          "to": 165094,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 132440,
+          "to": 883338,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 395550,
+          "to": 1034916,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 427493,
+          "to": 1502935,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 48700,
+          "to": 173866,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 427493,
+          "to": 1502935,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1183,7 +1623,153 @@
             "bytes": 1502935
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 48920,
+          "to": 198004,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 132440,
+          "to": 883338,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 15480,
+          "to": 165094,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 132440,
+          "to": 883338,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 395550,
+          "to": 1034916,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 427493,
+          "to": 1502935,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 48700,
+          "to": 173866,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 427493,
+          "to": 1502935,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "report (year)": [
@@ -1221,7 +1807,27 @@
             "bytes": 1423986
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 841371,
+          "to": 841419,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 841371,
+          "to": 841419,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1257,7 +1863,27 @@
             "bytes": 1423986
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 841371,
+          "to": 841419,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 841371,
+          "to": 841419,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "agentReview.pending": [
@@ -1295,7 +1921,27 @@
             "bytes": 4723031
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 4722900,
+          "to": 4723031,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 4722900,
+          "to": 4723031,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1331,7 +1977,27 @@
             "bytes": 4723031
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 4722900,
+          "to": 4723031,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 4722900,
+          "to": 4723031,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "outstanding.list": [
@@ -1407,7 +2073,45 @@
             "bytes": 2375329
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 494470,
+          "to": 494481,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 494470,
+          "to": 494481,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 2375324,
+          "to": 2375329,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 2375324,
+          "to": 2375329,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1443,7 +2147,45 @@
             "bytes": 2375329
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 494470,
+          "to": 494481,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 494470,
+          "to": 494481,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 2375324,
+          "to": 2375329,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 2375324,
+          "to": 2375329,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -1557,7 +2299,27 @@
             "bytes": 46332
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 46238,
+          "to": 46260,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 46238,
+          "to": 46260,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "sessions.list (all projects)": [
@@ -1595,7 +2357,45 @@
             "bytes": 46320
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 46260,
+          "to": 46290,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 46260,
+          "to": 46290,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 46252,
+          "to": 46320,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 46252,
+          "to": 46320,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "agentReads.list": [
@@ -1671,7 +2471,27 @@
             "bytes": 14865
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 9348,
+          "to": 9352,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 9348,
+          "to": 9352,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1708,7 +2528,27 @@
             "bytes": 14865
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 9348,
+          "to": 9352,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 9348,
+          "to": 9352,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ],
   "timeline (year)": [
@@ -1822,7 +2662,27 @@
             "bytes": 112048
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     },
     {
       "gate": "growth",
@@ -1858,7 +2718,27 @@
             "bytes": 112048
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "R3 (19d691a9) re-recorded the ceilings on the M and L data after the wide Session's paths moved back to the shared generator stream, without records; recorded in round 3 (red team gates round 2, M4)"
+        }
+      ]
     }
   ]
 }

@@ -294,19 +294,28 @@ pnpm build
 pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；CI 在 Storage (Node 26) 腿執行
 ```
 
-`read-paths.bench.mjs 5000 --work` 對每個讀取案例預熱一次，再在行程層級的讀取探針（`withProcessReadProbe`，`packages/storage/src/query/read-probe.ts`）下量一次：執行的語句數（`executions`）、回到 Node.js 的列數與位元組、SQLite 的 VM steps（Node 26.8 起的 `StatementSync.stat('vmStep')`，每次執行前 `resetStats()`，trigger 的步數算在觸發它的語句上），寫入的列數（`changes`，SQLite 的 `total_changes`），以及 `appliesTo` 比對預算用掉的單位。`--check` 拿結果對照已提交的 `packages/storage/bench/work-baseline.json`。
+`read-paths.bench.mjs 5000 --work` 對每個讀取案例預熱一次，再在行程層級的讀取探針（`withProcessReadProbe`，`packages/storage/src/query/read-probe.ts`）下量一次：執行的語句數（`executions`）、回到 Node.js 的列數與位元組、SQLite 的 VM steps（Node 26.8 起的 `StatementSync.stat('vmStep')`，每次執行前 `resetStats()`，trigger 的步數算在觸發它的語句上），寫入的列數（`changes`，SQLite 的 `total_changes`），`appliesTo` 比對預算用掉的單位，以及寫入過的資料庫在案例結束後的 FTS5 段數（`ftsSegments`，見下）。`--check` 拿結果對照已提交的 `packages/storage/bench/work-baseline.json`。
 
 - **看不到的工作判失敗**：探針同時包住 `prepare` 與 `exec`。`exec` 執行的 SQL 沒有語句物件，計數器看不到；探針期間除了單一條交易控制語句（`BEGIN`、`COMMIT`、`END`、`ROLLBACK`、`SAVEPOINT`、`RELEASE`），任何 `exec` 都記成 `uncounted`。在探針開始前就準備好的語句也一樣（它不經過探針的包裝），記成 `prepared outside the probe`。探針結束時只要有 `uncounted` 就丟出 `ReadProbeUncountedError`，`--work` 列出每個案例的每一筆後失敗，所以看不到的工作不可能以 0 通過。storage 讀取路徑會走到的 `exec`（搜尋索引同步的四處刪除與 `resetLastInsertRowid`、連線的 PRAGMA、recall 評估器的 `query_only`）都改成 `prepare()`。
-- **FTS5 內部的工作**：FTS5 對 shadow table 的段寫入與合併使用它自己準備的語句，語句數與 VM steps 都看不到。可計數的痕跡是寫入的列：`changes` 是連線的 `total_changes` 差值，包含 FTS5 寫進 `search_fts_data`、`search_fts_idx`、`search_fts_docsize` 的列。每個連線在探針第一次於其上準備語句時讀一次，探針結束或連線關閉時再讀一次。`changes` 在基準裡必須完全相同；`tests/storage/search-sync-work.test.ts` 另外斷言 150 與 600 份 dirty 文件的同步，語句數、VM steps 與 `changes` 都是線性的。紅隊的植入退化 A（在 `search_paths` 刪除的子查詢加一次相關全掃描）在 `--work --check` 是 VM steps 4,320,858 → 254,290,788，在這個 vitest 是 VM steps 超出線性上限；逐份交錯刪除與寫入在 5,000 份文件時 `changes` 多 14%（274,224 → 312,788），耗時 2.4 倍。`search_fts_data` 留下的位元組不能當代理量：合併會讓它變小，同一種做法的兩次執行也會一增一減。FTS5 讀取 doclist 的內部工作（`MATCH` 查詢）仍沒有計數器，只有回傳的列數與外層語句的 VM steps。
+  第三輪（紅隊 M1）補上另外五條會量成 0 的路，各有測試（`tests/storage/read-probe-escapes.test.ts`）：
+  - 語句屬於「這一個」探針：探針準備過的語句集合每個探針各一份，上一個探針準備、被快取下來的語句在下一個探針執行時記成 `prepared outside the probe`。
+  - 手動 `.next()`、沒有 `return()` 的 `iterate()`：取到的列與 VM steps 在迭代結束、同一個語句再次執行、或探針結束時（三者取先）記錄，不再只靠 generator 的 `finally`。
+  - 以 `Symbol.dispose`（`using`）關閉的連線，和 `close()` 一樣先結算 `changes`。
+  - `exec` 改在 `DatabaseSync.prototype` 上檢查，所以 `withReadProbe(db)` 期間別條連線的 `exec` 也記成 `uncounted`。
+  - node:sqlite 其他不經過語句的路：tag store（`createTagStore`，在 node:sqlite 內部準備並快取語句）、`applyChangeset`、Session 的 `changeset`／`patchset`、`serialize`／`deserialize`，在探針期間呼叫就記成 `uncounted`。Node 24 每個 tag store 有自己的原型，所以在探針之前建立的 tag store 只有 Node 26 看得到（工作量門檻在 Node 26 執行）。Node 26 的 `Database`／`Statement` 與 `DatabaseSync`／`StatementSync` 是同一個類別。測試列出 node:sqlite 每個類別的每個方法並分類，新版 Node 多出方法或類別時測試先失敗。
+  模組函式 `backup()` 仍不計（recall 評估器需要它），用 `function()`／`aggregate()` 註冊的 JavaScript 回呼也只算到呼叫它的語句的 VM steps（見下「純 JavaScript 的工作」）。
+- **FTS5 內部的工作**：FTS5 對 shadow table 的段寫入與合併使用它自己準備的語句，語句數與 VM steps 都看不到。可計數的痕跡是寫入的列：`changes` 是連線的 `total_changes` 差值，包含 FTS5 寫進 `search_fts_data`、`search_fts_idx`、`search_fts_docsize` 的列。每個連線在探針第一次於其上準備語句時讀一次，探針結束或連線關閉時再讀一次。`changes` 在基準裡必須完全相同；`tests/storage/search-sync-work.test.ts` 另外斷言 150 與 600 份 dirty 文件的同步，語句數、VM steps 與 `changes` 都是線性的。紅隊的植入退化 A（在 `search_paths` 刪除的子查詢加一次相關全掃描）在 `--work --check` 是 VM steps 4,320,858 → 254,290,788，在這個 vitest 是 VM steps 超出線性上限；逐份交錯刪除與寫入在 5,000 份文件時 `changes` 多 14%（274,224 → 312,788），耗時 2.4 倍。`search_fts_data` 留下的位元組不能當代理量：合併會讓它變小，同一種做法的兩次執行也會一增一減。
+- **FTS5 段數（第三輪，紅隊 M5）**：`MATCH` 在 FTS5 內部讀每個段的 doclist，對外層語句只是每列一次 `VFilter`／`VNext`，所以語句數、列數與 VM steps 都看不到。少做合併時寫入變少（`changes` 下降，看起來像改善），之後每次讀取卻要走更多段：紅隊在 4,000 筆插入上關掉 automerge，段數 10 → 94、讀取慢 10 倍，計數完全相同。代理量是段數：案例寫入過的每個資料庫（探針的 `writers`，每個檔案一次），案例結束後 `search_fts_idx` 的 `COUNT(DISTINCT segid)` 加總，記為 `ftsSegments`，容差 0、雙向失敗；只有寫入過搜尋索引的案例有這個量值。`tests/storage/work-gates.test.ts` 用 600 筆、每筆一個交易的插入重現：關掉 automerge 時 `changes` 變少、段數變多，基準比對判為 `ftsSegments` 的回歸。**明文接受**：prefix 索引與查詢形狀（例如改用沒有 prefix 索引的 `w*` 前綴查詢，紅隊量到讀取 4.5 倍）沒有可計數的代理，段數與計數都不變；這一類只靠 `tests/storage/` 的搜尋行為測試與 review，#659 列為已知缺口。
 
-- **兩種統計狀態**：每個工作量門檻都在「沒有規劃器統計」與「`ANALYZE` 之後」各量一次，兩者都要過。同一欄位同一側有兩個條件時，規劃器拿哪一個界定索引範圍會隨 `sqlite_stat1` 翻面（一條每日分桶的 SQL：沒有統計約 6.9 萬 VM steps，`ANALYZE` 後約 132 萬）；合成資料庫沒有統計，產品的資料庫維護（`database-maintenance.ts`）卻會執行 `ANALYZE`，只量一種狀態只會抓到一半。做法是同一份資料量兩次：工作模式在 store 載入前記下每個準備過語句的連線，第一輪前把每個資料庫的 `sqlite_stat1` 清空並讓規劃器重新載入（`lib/work-gates.mjs` 的 `setStatState`），第二輪前對每個資料庫執行 `ANALYZE`（唯讀連線的檔案另開一個可寫連線處理）。基準因此有 208 個案例：每個案例本身（沒有統計）與 `<案例> [analyzed]`。成本：本機 `--work` 從約 60～130 秒變成約 180 秒（夾具建置不變，多一輪量測與 `ANALYZE`）；CI 的 Storage (Node 26) 腿多約 1～2 分鐘。
+- **兩種統計狀態**：每個工作量門檻都在「沒有規劃器統計」與「`ANALYZE` 之後」各量一次，兩者都要過。同一欄位同一側有兩個條件時，規劃器拿哪一個界定索引範圍會隨 `sqlite_stat1` 翻面（一條每日分桶的 SQL：沒有統計約 6.9 萬 VM steps，`ANALYZE` 後約 132 萬）；合成資料庫沒有統計，產品的資料庫維護（`database-maintenance.ts`）卻會執行 `ANALYZE`，只量一種狀態只會抓到一半。做法是同一份資料量兩次：工作模式在 store 載入前記下每個準備過語句的連線，第一輪前把每個資料庫的 `sqlite_stat1` 清空並讓規劃器重新載入（`lib/work-gates.mjs` 的 `setStatState`），第二輪前對每個資料庫執行 `ANALYZE`（唯讀連線的檔案另開一個可寫連線處理）。基準因此有 208 個案例：每個案例本身（沒有統計）與 `<案例> [analyzed]`。一個案例的工作取決於前面的案例寫了什麼（四個 finalize 案例新增的 Session，第二輪的 `getContext` 會讀到），以及 `ANALYZE` 在那份資料上取得的統計，所以 `--case` 也照完整順序跑每個案例，只回報（與寫入）選中的那一個（`lib/work-baseline.mjs` 的 `measureWorkInStates`）：`--case` 量到的數字與完整執行在構造上相同。第二輪之前 `--case` 只跑選中的案例，`getContext (project with pages) [analyzed]` 量到列數 2,572，完整執行是 2,580，`--update-baseline --case` 寫入的值之後讓完整檢查失敗（紅隊 M3）。代價是 `--case` 和完整執行一樣久（本機約 3 分鐘）。成本：本機 `--work` 從約 60～130 秒變成約 180 秒（夾具建置不變，多一輪量測與 `ANALYZE`）；CI 的 Storage (Node 26) 腿多約 1～2 分鐘。
 
 - **確定性**：工作模式在 store 載入前把 `crypto.randomUUID` 換成固定種子的產生器（ID 仍是亂數順序，B-tree 形狀不變），並把時鐘固定從 2026-12-01 12:00 UTC 起算（之後照實際經過時間前進），所以以「現在」為基準的讀取每天都看到同樣的日期；storage 的 SQL 不讀時鐘。兩次一般執行、一次固定時鐘執行，以及在 4 核心上同時跑 8 個忙迴圈加另一個 bench 的執行，104 個案例的五項數值完全相同（加入第二種統計狀態後，208 個案例的兩次執行也完全相同）。
 - **容差**（`packages/storage/bench/lib/work-gates.mjs` 的 `BASELINE_TOLERANCE`，不在基準檔裡，改基準檔不能放寬容差）：語句數、列數、位元組、寫入列數與 `appliesTo` 單位必須完全相同；VM steps 允許基準的 2%（最多 5,000）加 50，讓幾步的差異（不相關的 trigger、條件順序）不必記錄理由。上限讓帶寬不隨案例變大：在既有語句裡多一次 5,000 筆 Session 的全表掃描要 15,511～20,010 VM steps（紅隊 F4），大於最寬的帶寬 5,050。實測的執行間差異是 0。
 - **冷路徑**：每個案例先暖機一次再量，所以只在行程第一次呼叫時發生的工作不在基準裡。評估結果見下面「冷路徑」。
+- **純 JavaScript 的工作（明文接受，紅隊 M6）**：計數器只看得到 SQL；`appliesToUnits` 是唯一的 JavaScript 計數器。對回傳列做的打分、組裝、去重與 JSON 處理沒有通用的可計數代理：紅隊在 `knowledgePagesForContext` 植入兩兩 `JSON.stringify` 比對的 O(n²) 運算，`getContext (project with pages)` 的 p50 從 12.5 ms 變成 19.0 ms（+52%），四個計數完全不變。紅隊建議的寬牆鐘上限（CI p90 的 5 倍）擋不住這個植入（+52% 遠低於 5 倍），只擋得住在夾具大小下就超過 5 倍的二次方，又把毫秒門檻加回 C6 刪掉的地方，所以沒有採用。這一類退化目前只靠 review 與規模基準的計時輸出（印出、不判定），#659 列為已知缺口。匯入的 JSON 解析、驗證與雜湊同樣不受計數把關（`project-data-transfer.test.ts` 的 20 秒上限已在第一輪換成每列的語句數與 VM steps）。
 - **雙向失敗**：高於容差上界是回歸；低於下界是過期的基準（它會讓下一次回歸在舊值以下藏住），兩者都失敗。工作變少時，在同一個提交以 `--update-baseline` 降低基準。
 - **版本**：VM steps 跟著 Node 內建的 SQLite 走。基準記錄 `measuredWith`（Node 與 SQLite 版本），`--check` 在其他版本上直接失敗並說明；Node 26.8 以前沒有 `stat`，VM steps 記為無法量測（不是 0），工作檢查也失敗。CI 的 `node-version: 26` 目前解析為 26.13.1，所以工作檢查那一步另外固定 `node-version: 26.14.0`。
-- **待重新記錄**：帶 `pending` 的案例只量測、不比對，這是基準唯一的豁免。`pending` 是 `{ reason, issue, until }`，`until` 是版本（`package.json` 到達該版本時結束）或日期（過了那一天就結束）；結束的 pending 讓 `--check`、`--update-baseline` 與 CI 的基準檢查都失敗，所以豁免不會比理由活得久。pending 也不豁免提高：超出容差仍要 `raised`。`getTimeline (month)` 與 `getTimeline (year)`（兩種狀態）目前是 pending；`getTimeline (year) [analyzed]` 的 VM steps 是沒有統計時的 20 倍（672 萬對 33 萬），正是每日分桶取錯界線的那一面，由時間軸工作流修正：F3 讓時間軸每個專案各讀一次來源（語句數 17 → 441／515），時間軸工作流修正後在整合時重新記錄，不把 F3 的數字當成預期值。
+- **待重新記錄**：帶 `pending` 的案例可以低於容差（過期的基準不必馬上重新記錄，要等它等待的工作落地），但不能高於容差：回歸照樣失敗，這是基準唯一的豁免。`pending` 是 `{ reason, issue, until }`，`until` 只能是版本，而且不晚於 `package.json` 版本的下一個 minor（1.7.28 → 最晚 1.8.0），`package.json` 到達該版本時結束；所以一個 pending 最多活到下一個 minor 發行。結束的 pending 讓 `--check`、`--update-baseline` 與 CI 的基準檢查都失敗。pending 也不豁免提高：超出容差仍要 `raised`。第二輪之前 pending 完全略過比對、`until` 可以寫 `2099-12-31`，紅隊用它讓 3.4 倍的 VM steps 退化通過（M2）。`getTimeline (month)` 與 `getTimeline (year)`（兩種狀態）目前是 pending；`getTimeline (year) [analyzed]` 的 VM steps 是沒有統計時的 20 倍（672 萬對 33 萬），正是每日分桶取錯界線的那一面，由時間軸工作流修正：F3 讓時間軸每個專案各讀一次來源（語句數 17 → 441／515），時間軸工作流修正後在整合時重新記錄，不把 F3 的數字當成預期值。
 
 ### 調整基準
 
@@ -322,16 +331,24 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-baseline --retire="<舊名稱>" --renamed-to="<新名稱>" --reason="<為什麼>" --issue=#<n>
 ```
 
-`--update-baseline` 只往基準檢查接受的方向移動：低於記錄值就寫入；高於記錄值但在容差內的不寫入，保留記錄值，所以容差內的小幅提高不會累積成漂移（每次 2%，約 35 次就變成 2 倍）；超出容差的提高要 `--reason` 與 `--issue`，寫進該案例的 `raised`（`{ measure, from, to, issue, reason }`），數值回到 `from` 以下時該項被移除。這次沒有量到的案例保持原樣（`--case` 只更新一個案例），要移除就用 `--retire`。記錄過的量值這次沒量到時拒絕寫入。有任何拒絕時不寫檔並列出每一項。換 Node 版本也需要理由。
+`--update-baseline` 只往基準檢查接受的方向移動：低於記錄值就寫入；高於記錄值但在容差內的不寫入，保留記錄值，所以容差內的小幅提高不會累積成漂移（每次 2%，約 35 次就變成 2 倍）；超出容差的提高要 `--reason` 與 `--issue`，寫進該案例的 `raised`（`{ measure, from, to, issue, reason }`），數值回到 `from` 以下時該項被移除。`--case` 照完整順序跑所有案例，只寫入選中的案例；其他案例保持原樣，要移除就用 `--retire`。記錄過的量值這次沒量到時拒絕寫入。有任何拒絕時不寫檔並列出每一項。換 Node 版本也需要理由。
 
-CI 的 `scripts/check-work-baseline.mjs` 拿目標分支的 merge base 上的基準比對（PR 對它的基底分支，stream 分支對整合分支，整合分支對 `main`；`main` 的 push 對第一個父提交，因為它的 PR 已檢查過）。比 merge base 而不是推送前的提交：連推兩次時，第二次的基底不會是第一次已經含有的、沒附理由的提高。規則（`lib/work-gates.mjs` 的 `unexplainedRaises`）：
+CI 的 `scripts/check-work-baseline.mjs` 檢查 `work-baseline.json` 與 `scale-known-violations.json` 的上限的歷史：目標分支的 merge base 之後（PR 對它的基底分支，stream 分支對整合分支，整合分支對 `main`；`main` 的 push 從第一個父提交之後，因為它的 PR 已檢查過），每個改動任一檔案的提交都和它的每個父提交比對，沒有該檔案的一側當成空的。
+
+- **為什麼逐提交**：第二輪只比 merge base 與 head 兩端，merge base 沒有基準檔時就沒有東西可比，什麼都通過。整合分支對 `main`、1.8 結束時開往 `main` 的 PR、在 gates 之前分出去的 stream 都在這條路上，所以整個 1.8 開發期間整合分支上的每一次推送都不檢查（紅隊 H1）。逐提交比對從建立檔案的那個提交開始檢查每一次變動，不需要基底有檔案，也不受推送邊界或 force push 影響：連推兩次時，第二次的基底不會是第一次已經含有的、沒附理由的提高；merge 對每個父提交比對，所以解衝突時提高的值也要有記錄。成本是每個改動檔案的提交幾次 `git show`，不到 1 秒（本分支對 `main` 是 21 次比對）。
+- **事後補記錄**：提高可以由同一個提交的 `raised` 說明，也可以由分支上任何一個版本的 `raised` 說明。歷史不改寫，所以一個沒附記錄就推上去的提高，是由之後的提交補上記錄來修正，而不是永遠讓這個分支失敗。R3（`19d691a9`）在新資料上重新記錄已知違規的上限時，92 個列數與位元組的小幅提高沒有記錄，第三輪就是這樣補上的。
+
+規則（`lib/work-gates.mjs` 的 `unexplainedRaises`）：
 
 - 超出容差的提高要有一筆新的、`from` 與 `to` 正好等於前後值且帶理由與 issue 的 `raised`，所以手動改大數字無法通過。
 - 基底有的量值，head 不能拿掉。
 - 基底有的案例，head 要嘛保留，要嘛列在 `retired`（`{ name, issue, reason, renamedTo? }`）；改名的新案例拿舊案例的值比對。
-- 每個 `pending` 都要有理由、issue 與尚未到期的 `until`。
+- HEAD 的每個 `pending` 都要有理由、issue 與尚未到期、不晚於下一個 minor 的 `until`。
+- 已知違規的上限（`at[層級][統計狀態]`）用同一個函式比對：`lib/work-gates.mjs` 的 `ceilingCases` 把每一項、每個層級、每種統計狀態攤平成一個案例（`<案例> (<門檻>) at <層級> (<狀態>)`，語句數對應 `executions`），`raised` 帶 `tier` 與 `state`。整個項目離開名單不需要記錄（它豁免的門檻重新生效，比較嚴）；項目還在時，層級、狀態或量值不能拿掉（拿掉之後再加回來就能變高）。第二輪的 `raised` 帳本沒有任何程式比對，手改 `at.M.no-stats.vmSteps` 不會被擋下（紅隊 M4）。
 
-每種繞過（連推兩次、改名、刪掉量值、pending、容差內漂移）在 `tests/scripts/check-work-baseline.test.ts` 與 `tests/storage/work-gates.test.ts` 各有一個失敗測試。
+每種繞過（連推兩次、改名、刪掉量值、pending 的期限與上限、容差內漂移、merge base 沒有基準檔、merge 時提高、手改上限）在 `tests/scripts/check-work-baseline.test.ts` 與 `tests/storage/work-gates.test.ts` 各有一個失敗測試。
+
+剩下的低嚴重度缺口（紅隊 L2、L3）：先在一個提交 retire 案例、之後用同名加回，或 retire 後換新名稱，提高只需要刪除的理由；已知違規整項離開後再加回也一樣；把 `fixture.sessions` 與 `test:work` 的 5000 一起調小，所有值都會變低。這些都在 diff 上看得到，靠 review。
 
 ### 冷路徑
 
@@ -348,7 +365,8 @@ CI 的 `scripts/check-work-baseline.mjs` 拿目標分支的 merge base 上的基
 | 門檻 | 之前 | 之後 |
 | --- | --- | --- |
 | `read-paths` 讀取路徑 p90 上限 | 103 個案例 | 9 個（5 個重操作、3 個 MCP runtime、`knowledgeCandidateOverlaps`），另有 2 個 finalize 交易上限 |
-| `read-paths` 工作量基準 | 無 | 104 個案例 × 兩種統計狀態 = 208（4 個 pending，期限 1.8.0）；`exec` 與探針外準備的語句判失敗；含寫入列數 |
+| `read-paths` 工作量基準 | 無 | 104 個案例 × 兩種統計狀態 = 208（4 個 pending，期限 1.8.0，只能低於、不能高於容差）；`exec`、探針外準備的語句與 node:sqlite 其他不經過語句的路判失敗；含寫入列數與 FTS5 段數；`--case` 與完整執行量到相同的數字 |
+| 基準與上限的變更記錄 | 無 | 目標分支 merge base 之後每個改動 `work-baseline.json` 或 `scale-known-violations.json` 的提交都對每個父提交比對（`check-work-baseline.mjs`） |
 | 規模基準成長比 | p90 毫秒比（M/S 2 倍、L/S 3 倍、2 ms 下限） | 語句數 ≤ S ＋ 2，VM steps ≤ 1.25 × S ＋ 500，沒有統計與 `ANALYZE` 後都要過 |
 | 規模基準已知違規 | 以名稱豁免 | 名稱加階段（階段結束即失敗）加最大層級的記錄上限（基準容差） |
 | `scale-compare` 前後比較 | p90 ≤ 1.25 × max(前, 2 ms) | 同一層級是同一份資料，用基準容差：語句數與列數相同、VM steps ≤ 前 ＋ min(2%, 5,000) ＋ 50（finalize 仍比 p90） |
@@ -393,7 +411,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 2. **工作成長**（1.8.0，#659 起；之前是 p90 毫秒比）：較大一級的語句數不得超過 S 級加 2，VM steps 不得超過 S 級的 1.25 倍加 500（`lib/work-gates.mjs` 的 `GROWTH`）。有界的讀取在兩級執行同樣的語句、走同樣多的索引步數；每列多一次讀取（F3）讓語句數成長，沒有界限的聚合或掃描讓 VM steps 成長。CI 的規模基準固定 Node 26.14.0 並要求 VM steps；在沒有 `StatementSync.stat` 的 Node 上只比語句數並印出「VM steps not checked」。每一級先在沒有統計時量計時與工作，再 `ANALYZE` 並對每個案例多跑一次只量工作（M 級 `ANALYZE` 約 1 秒）；成長、列數與預算門檻在兩種狀態都要過，報告的 `analyzed` 欄位記第二輪，`scale-compare` 也比較它。
 3. **列數成長**：沒有 `READ_BUDGETS` 項目的案例，L（或 M）的列數不得超過 S 的 1.2 倍加 10。
 4. **寫入成本**：最大資料量下，`finalizeSession` 的交易 p90 不得超過 50 ms。
-5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數、預算與工作成長門檻都是確定的，一次通過就算過期；只有寫入門檻（finalize 交易 p90）有雜訊，通過的寫入項目會在新的子行程重新量測，兩次都通過才算過期。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長與列數項目仍有上限：`at[層級][統計狀態]` 記錄該案例在 M 與 L 的語句數、VM steps 與列數，同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：降低直接寫，容差內的提高不寫，超出容差要 `--reason` 與 `--issue` 並記進該項的 `raised`。每項的 `phase` 若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它。
+5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數、預算與工作成長門檻都是確定的，一次通過就算過期；只有寫入門檻（finalize 交易 p90）有雜訊，通過的寫入項目會在新的子行程重新量測，兩次都通過才算過期。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長與列數項目仍有上限：`at[層級][統計狀態]` 記錄該案例在 M 與 L 的語句數、VM steps 與列數，同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：降低直接寫，容差內的提高不寫，超出容差要 `--reason` 與 `--issue` 並記進該項的 `raised`；CI 用與工作量基準相同的歷史檢查比對上限，手改上限沒有對應的 `raised` 就失敗（見「讀取工作量」的「調整基準」）。每項的 `phase` 若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它。
 
 每個案例每條門檻的判定與所依規則寫在 JSON 報告的 `verdicts`（`pass`、`fail`、`known` 列在名單內、`not-applied`、`exempt`），結尾印出各判定的數量。列數成長公式不套用在有 `READ_BUDGETS` 的案例（由預算門檻判定）；公式在這種案例上不成立時判為 `exempt`，列在報告的 `exempted` 並印出 `exempt by budget:`，不算通過。名單裡的列數違規因為案例加了預算而不再出現時，失敗訊息寫的是「被預算豁免，不是修好」，`scale-compare` 也把它列成 `exempted, not fixed`，與真正通過規則的 `fixed` 分開計數。工作成長門檻與工作量基準沒有預算豁免；基準唯一的例外是 `pending`。
 

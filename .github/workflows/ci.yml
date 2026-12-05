@@ -258,13 +258,14 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-      # work-baseline.json against the baseline at the merge base with the target branch (scripts/check-work-baseline.mjs):
-      # a raise needs a matching `raised` entry, a case that leaves a `retired` entry, a measure cannot disappear, and a
-      # pending mark needs a deadline that has not passed, so a hand edit cannot widen the baseline. The merge base, not
-      # the commit before the push: a second push must not make the first one's unexplained raise its own base. Targets:
-      # a PR's base branch, the integration branch for a stream branch, main for the integration branch; a push to main
-      # (its PR was checked) compares with its first parent.
-      - name: Work baseline changes carry a record
+      # work-baseline.json and the ceilings of scale-known-violations.json (scripts/check-work-baseline.mjs): every
+      # commit after the merge base with the target branch that changes either file is compared with each of its parents,
+      # a side without the file counting as empty, so a merge base from before the files (the integration branch against
+      # main, its final PR, a stream branched before the gates) is no bypass. A raise needs a matching `raised` entry, a
+      # case that leaves a `retired` entry, a measure cannot disappear, and a pending mark ends by the next minor release,
+      # so a hand edit cannot widen either file. Targets: a PR's base branch, the integration branch for a stream branch,
+      # main for the integration branch; a push to main (its PR was checked) checks the commits after its first parent.
+      - name: Work baseline and ceiling changes carry a record
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}

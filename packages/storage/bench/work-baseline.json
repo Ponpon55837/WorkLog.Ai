@@ -279,6 +279,7 @@
       "vmSteps": 4320858,
       "changes": 274224,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "executions",
@@ -302,7 +303,8 @@
       "bytes": 341085,
       "vmSteps": 292170,
       "changes": 2,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 1
     },
     "getContext with knowledge backlog (cold token)": {
       "executions": 50,
@@ -382,7 +384,8 @@
       "bytes": 308165,
       "vmSteps": 206369,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 1
     },
     "finalizeSession (changed files, Knowledge review)": {
       "executions": 32,
@@ -390,7 +393,8 @@
       "bytes": 608455,
       "vmSteps": 289113,
       "changes": 9,
-      "appliesToUnits": 1734904
+      "appliesToUnits": 1734904,
+      "ftsSegments": 1
     },
     "listKnowledgePages (staleness)": {
       "executions": 9,
@@ -406,7 +410,8 @@
       "bytes": 307716,
       "vmSteps": 206653,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 1
     },
     "MCP guarded finalize (schema check)": {
       "executions": 27,
@@ -414,7 +419,8 @@
       "bytes": 307836,
       "vmSteps": 206795,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 1
     },
     "getMcpRuntimeStatus (cached identity)": {
       "executions": 0,
@@ -753,7 +759,8 @@
       "bytes": 102976,
       "vmSteps": 313040,
       "changes": 1506,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 0
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
       "executions": 252,
@@ -761,7 +768,8 @@
       "bytes": 197543,
       "vmSteps": 155075,
       "changes": 606,
-      "appliesToUnits": 2995710
+      "appliesToUnits": 2995710,
+      "ftsSegments": 0
     },
     "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": {
       "executions": 2,
@@ -1146,6 +1154,7 @@
       "vmSteps": 4320859,
       "changes": 274224,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "executions",
@@ -1169,7 +1178,8 @@
       "bytes": 341085,
       "vmSteps": 292290,
       "changes": 2,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 1
     },
     "getContext with knowledge backlog (cold token) [analyzed]": {
       "executions": 50,
@@ -1249,7 +1259,8 @@
       "bytes": 308646,
       "vmSteps": 204282,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 2
     },
     "finalizeSession (changed files, Knowledge review) [analyzed]": {
       "executions": 32,
@@ -1257,7 +1268,8 @@
       "bytes": 610565,
       "vmSteps": 288130,
       "changes": 9,
-      "appliesToUnits": 1748584
+      "appliesToUnits": 1748584,
+      "ftsSegments": 2
     },
     "listKnowledgePages (staleness) [analyzed]": {
       "executions": 9,
@@ -1273,7 +1285,8 @@
       "bytes": 308198,
       "vmSteps": 204566,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 2
     },
     "MCP guarded finalize (schema check) [analyzed]": {
       "executions": 27,
@@ -1281,7 +1294,8 @@
       "bytes": 308318,
       "vmSteps": 204708,
       "changes": 9,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 2
     },
     "getMcpRuntimeStatus (cached identity) [analyzed]": {
       "executions": 0,
@@ -1620,7 +1634,8 @@
       "bytes": 102976,
       "vmSteps": 325209,
       "changes": 1506,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "ftsSegments": 0
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page) [analyzed]": {
       "executions": 252,
@@ -1628,7 +1643,8 @@
       "bytes": 197543,
       "vmSteps": 152147,
       "changes": 606,
-      "appliesToUnits": 2995710
+      "appliesToUnits": 2995710,
+      "ftsSegments": 0
     },
     "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only) [analyzed]": {
       "executions": 2,

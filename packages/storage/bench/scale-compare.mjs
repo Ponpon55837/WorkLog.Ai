@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { STAT_STATES, toleranceBand } from "./lib/work-gates.mjs";
+import { CEILING_FIELDS, STAT_STATES, toleranceBand } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -148,13 +148,6 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
   }
   return { rows, tiers, problems, moved };
 }
-
-const CEILING_FIELDS = [
-  ["statements", "executions"],
-  ["vmSteps", "vmSteps"],
-  ["rows", "rows"],
-  ["bytes", "bytes"],
-];
 
 /**
  * Writes each known growth, rows or budget violation's ceiling (`at[tier][state]`: statements, VM steps, rows, bytes)
