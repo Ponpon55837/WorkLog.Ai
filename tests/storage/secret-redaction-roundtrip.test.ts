@@ -8,8 +8,9 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
-// Fictional data only. A Session whose private-key header and footer sit in different list entries, and an event
-// whose details name credential keys, must come out of write, export, import and db:redact with the same shape.
+// Fictional data only. A Session whose private-key header and footer sit in different sections of its work summary,
+// and an event whose details name credential keys, must come out of write, export, import and db:redact with the same
+// shape and the same masking.
 const roots: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
@@ -24,6 +25,15 @@ const WORK_SUMMARY = {
   decisions: [],
   verification: ["checked"],
   nextSteps: ["footer -----END PRIVATE KEY----- too"],
+};
+// The work summary is one stored field: from the header to the footer every entry is masked, as 1.7.28 masked it on
+// export; every section keeps its entries.
+const MASKED_WORK_SUMMARY = {
+  outcomes: ["header [REDACTED:private_key]"],
+  scope: ["[REDACTED:private_key]"],
+  decisions: [],
+  verification: ["[REDACTED:private_key]"],
+  nextSteps: ["[REDACTED:private_key] too"],
 };
 const MASKED_DETAILS = {
   password: "[REDACTED:environment_secret]",
@@ -66,7 +76,7 @@ function detailsRow(db: DatabaseSync): string {
 }
 
 describe("redaction across write, export, import and db:redact", () => {
-  it("masks credential keys when the details are written, and keeps every work summary part", () => {
+  it("masks credential keys and a key split across sections when written, and keeps every work summary entry", () => {
     const { store } = createSource();
     const db = (store as unknown as { db: DatabaseSync }).db;
     expect(JSON.parse(detailsRow(db))).toEqual(MASKED_DETAILS);
@@ -74,8 +84,9 @@ describe("redaction across write, export, import and db:redact", () => {
       v: string;
       n: number;
     };
-    expect(JSON.parse(summary.v)).toMatchObject(WORK_SUMMARY);
-    expect(summary.n).toBe(2);
+    expect(JSON.parse(summary.v)).toMatchObject(MASKED_WORK_SUMMARY);
+    // Two in the details, one marker for each of the four work summary entries the key covers.
+    expect(summary.n).toBe(6);
   });
 
   it("exports what was stored, byte for byte, and imports it without losing a part", () => {
@@ -99,11 +110,11 @@ describe("redaction across write, export, import and db:redact", () => {
     const copy = (destination as unknown as { db: DatabaseSync }).db;
     expect(
       JSON.parse((copy.prepare("SELECT work_summary_json AS v FROM sessions").get() as { v: string }).v),
-    ).toMatchObject(WORK_SUMMARY);
+    ).toMatchObject(MASKED_WORK_SUMMARY);
     expect(JSON.parse(detailsRow(copy))).toEqual(MASKED_DETAILS);
   });
 
-  it("db:redact masks old plain details in place and leaves the work summary whole", () => {
+  it("db:redact masks old plain details in place and leaves the masked work summary as stored", () => {
     const { databasePath, store, root } = createSource();
     store.close();
     stores.splice(0);
@@ -119,7 +130,7 @@ describe("redaction across write, export, import and db:redact", () => {
       expect(JSON.parse(detailsRow(read))).toEqual(MASKED_DETAILS);
       expect(
         JSON.parse((read.prepare("SELECT work_summary_json AS v FROM sessions").get() as { v: string }).v),
-      ).toMatchObject(WORK_SUMMARY);
+      ).toMatchObject(MASKED_WORK_SUMMARY);
     } finally {
       read.close();
     }
@@ -199,7 +210,8 @@ describe("redaction across write, export, import and db:redact", () => {
       bundle = copy.exportProjectData({ type: "project", projectId });
     }
     expect(seen[0]!.diagram).not.toContain("Hunter2abcd");
-    expect(seen[0]!.diagram).toContain('"label":"[REDACTED:environment_secret]"');
+    // Masking makes the label longer than 200 characters, so its tail becomes one marker.
+    expect(seen[0]!.diagram).toContain(`"label":"${"x".repeat(171)}[REDACTED:environment_secret]"`);
     expect(seen[1]).toEqual(seen[0]);
     expect(seen[2]).toEqual(seen[0]);
   });

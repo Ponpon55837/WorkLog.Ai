@@ -847,10 +847,13 @@ export class SessionRecordService {
       const previousWorkSummaryResult = parseWorkSummarySections(currentRow.work_summary_json ?? null);
       const sanitizedPrevious = previousWorkSummaryResult ? redactValue(previousWorkSummaryResult) : undefined;
       const previousWorkSummary = sanitizedPrevious?.value;
-      const appliedWorkSummary = replacement ?? mergeWorkSummary(previousWorkSummary, normalizedPatch);
+      // The merged work summary is one stored field: masked as one document, as export reads it.
+      const appliedResult = redactValue(replacement ?? mergeWorkSummary(previousWorkSummary, normalizedPatch));
+      const appliedWorkSummary = appliedResult.value;
       const redactions = combineRedactionSummaries(
         normalizedPatchResult.redactions,
         sanitizedPrevious?.redactions ?? { total: 0, byKind: {} },
+        appliedResult.redactions,
       );
       const createdAt = nowIso();
       this.db

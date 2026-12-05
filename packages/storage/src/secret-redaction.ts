@@ -220,7 +220,8 @@ function looksLikeCredential(value: string): boolean {
   let digit = false;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if (code <= 32) return false;
+    if (code === 32) return false;
+    if (code < 32) continue;
     if (code >= 97 && code <= 122) lower = true;
     else if (code >= 65 && code <= 90) upper = true;
     else if (code >= 48 && code <= 57) digit = true;
@@ -330,7 +331,8 @@ function finishKeyed(
   if (end > start && isAcceptedKeyedValue(text.slice(start, end), rule, quoted, bareJsonToken)) {
     return { range: { start, end }, next };
   }
-  return { next };
+  // A quoted value the rule turns down is still text: scanning goes on inside it.
+  return { next: quoted ? start : next };
 }
 
 function scanKeyedSecrets(text: string): SecretRange[] {
@@ -632,145 +634,413 @@ function markerSpans(text: string): SecretRange[] {
   for (const m of text.matchAll(MARKER)) spans.push({ start: m.index, end: m.index + m[0].length });
   return spans;
 }
-/** A marker is one unit: a range touching part of it covers all of it, and a range of nothing but markers is no secret. */
-function snapToMarkers(spans: readonly SecretRange[], range: SecretRange): SecretRange | undefined {
-  let { start, end } = range;
-  let covered = 0;
-  for (const span of spans) {
-    if (span.end <= start || span.start >= end) continue;
-    if (span.start < start) start = span.start;
-    if (span.end > end) end = span.end;
-    covered += span.end - span.start;
+
+/** What one detector finds in `text`, in order. */
+function detectorRanges(detector: Detector, text: string): SecretRange[] {
+  if (detector.scan) return detector.scan(text);
+  const found: SecretRange[] = [];
+  for (const match of text.matchAll(detector.pattern!)) {
+    const groups = match.slice(1) as Array<string | undefined>;
+    if (detector.accept && !detector.accept(groups, text.charAt(match.index + match[0].length))) continue;
+    if (!detector.masksGroup) {
+      found.push({ start: match.index, end: match.index + match[0].length });
+    } else {
+      const from = match.index + (groups[0] ?? "").length;
+      found.push({ start: from, end: from + (groups[1] ?? "").length });
+    }
   }
-  return end - start > covered ? { start, end } : undefined;
+  return found;
 }
 
-/** What one detector masks in `value`: its matches widened to whole markers, merged, and in order. */
-function detectorRanges(detector: Detector, value: string, spans: readonly SecretRange[]): SecretRange[] {
-  let found: SecretRange[];
-  if (detector.scan) {
-    found = detector.scan(value);
-  } else {
-    found = [];
-    for (const match of value.matchAll(detector.pattern!)) {
-      const groups = match.slice(1) as Array<string | undefined>;
-      if (detector.accept && !detector.accept(groups, value.charAt(match.index + match[0].length))) continue;
-      if (!detector.masksGroup) {
-        found.push({ start: match.index, end: match.index + match[0].length });
-      } else {
-        const from = match.index + (groups[0] ?? "").length;
-        found.push({ start: from, end: from + (groups[1] ?? "").length });
+/** Whether a key's rule takes the whole value under it, as the text scanner judges `"key":"value"`. */
+function keyedWhole(key: string, value: string): boolean {
+  let start = key.length;
+  while (start > 0 && key.length - start < KEYED_MAX_KEY_LENGTH && isKeyCharCode(key.charCodeAt(start - 1))) start -= 1;
+  if (start === key.length) return false;
+  const run = key.slice(start).toLowerCase();
+  const word = (name: string) =>
+    run.endsWith(name) &&
+    (run.length === name.length || !isAlphanumericCode(run.charCodeAt(run.length - name.length - 1)));
+  // A cookie header holds every cookie it sends, on one line or several.
+  if (word("cookie") && value.includes("=") && !value.startsWith("$")) return true;
+  const rule = keyedRuleFor(key, start, key.length);
+  if (!rule) return false;
+  const bare = key.length - start === BARE_TOKEN_KEY_LENGTH && rule.keyword === "token";
+  // Without the newline a value read from a file often ends with, which would otherwise make a token look like prose.
+  const trimmed = value.trimEnd();
+  return (
+    isAcceptedKeyedValue(value, rule, true, bare) ||
+    (trimmed !== value && isAcceptedKeyedValue(trimmed, rule, true, bare))
+  );
+}
+const COOKIE_KEY = /cookie/i;
+function mayBeKeyed(key: string): boolean {
+  return KEYED_KEY_LITERAL.test(key) || COOKIE_KEY.test(key);
+}
+
+// eslint-disable-next-line no-control-regex -- the characters JSON text escapes
+const NEEDS_ESCAPE = /[\u0000-\u001f"\\\ud800-\udfff]/;
+/** A string as JSON text writes it, without the quotes. */
+function escaped(value: string): string {
+  return NEEDS_ESCAPE.test(value) ? JSON.stringify(value).slice(1, -1) : value;
+}
+/** No detector literal holds a character JSON escapes, so a literal in a string is also in its escaped form. */
+function mayHoldSecret(value: string): boolean {
+  return mayContainSecret(escaped(value)) || PRIVATE_TAG_TEST.test(value);
+}
+
+/**
+ * One document: one stored field. Its strings, keys and values alike, in document order, and the glue between them as
+ * the JSON text reads (`glue[i]` comes before string `i`, the last entry after the last string). A text field is one
+ * string and no glue.
+ */
+interface StreamInput {
+  glue?: readonly string[];
+  texts: readonly string[];
+  /** The key a value sits under; none for a key, a list item or a lone string. */
+  keyOf: ReadonlyArray<string | undefined>;
+  isKey: readonly boolean[];
+  /** Longest a text field may be, for the few that have a limit. */
+  limitOf?: ReadonlyArray<number | undefined>;
+  /** How the JSON text wrote each string, so an unchanged string is matched as written. */
+  raw?: readonly string[];
+}
+
+interface Piece {
+  start: number;
+  end: number;
+  kind: SensitiveDataKind;
+}
+/** In order, overlapping pieces merged; pieces lie inside one string each, so only pieces of one string overlap. */
+function mergePieces(pieces: Piece[]): Piece[] {
+  for (let index = 1; index < pieces.length; index += 1) {
+    if (pieces[index]!.start < pieces[index - 1]!.start) {
+      pieces.sort((a, b) => a.start - b.start);
+      break;
+    }
+  }
+  const merged: Piece[] = [];
+  for (const piece of pieces) {
+    const last = merged[merged.length - 1];
+    if (last && piece.start < last.end) last.end = Math.max(last.end, piece.end);
+    else merged.push(piece);
+  }
+  return merged;
+}
+
+const ONE_MARKER = /^\[REDACTED:[a-z_]+\]$/;
+/** From this round on, a value that still changes is masked whole. */
+const WHOLE_VALUE_ROUND = 4;
+/** In this round every value is masked whole, after which nothing is left to change. */
+const LAST_ROUND = 8;
+
+function lastMarkerKind(value: string): SensitiveDataKind {
+  let kind: SensitiveDataKind = "environment_secret";
+  for (const span of markerSpans(value)) {
+    kind = value.slice(span.start + REDACTED_MARKER_PREFIX.length, span.end - 1) as SensitiveDataKind;
+  }
+  return kind;
+}
+
+/** Where escape sequences start in a segment of JSON text, in order. */
+function escapeStarts(body: string): number[] {
+  const starts: number[] = [];
+  for (let index = body.indexOf("\\"); index !== -1; index = body.indexOf("\\", index)) {
+    starts.push(index);
+    index += body.charCodeAt(index + 1) === 117 ? 6 : 2;
+  }
+  return starts;
+}
+
+/**
+ * Masks one document. Every round lays its strings out twice and runs every detector over each layout: first each
+ * string decoded and closed off from the next by `"\n"`, then the document as its JSON text reads. What a detector
+ * finds is cut back to the strings it covers: glue is never changed, a key a range only passes over keeps its name, a
+ * marker and an escape are units, and each piece becomes one marker. Rounds run until nothing changes; the count is
+ * read from the output at the end. Returns undefined when nothing changed.
+ */
+function maskStream(input: StreamInput): { texts: string[]; redactions: RedactionSummary } | undefined {
+  const { glue, isKey, keyOf, limitOf, raw } = input;
+  const count = input.texts.length;
+  if (count === 0) return undefined;
+  const cur = input.texts.slice();
+  const starts: number[] = new Array<number>(count);
+  const lens: number[] = new Array<number>(count);
+  let text = "";
+  let docView = false;
+  /** Whether the strings in the text read as they do decoded. */
+  let sameStrings = true;
+  let spans: SecretRange[] | undefined;
+  let escapes = new Map<number, number[]>();
+  /** Pieces applied so far. */
+  let applied = 0;
+  const dirty = new Set<number>();
+  /** Per string, which of its markers this run made; a string not listed holds only markers that came with the input. */
+  const made = new Map<number, boolean[]>();
+
+  const lay = (doc: boolean): void => {
+    docView = doc;
+    let next = doc ? glue![0]! : glue ? '"' : "";
+    sameStrings = true;
+    for (let seg = 0; seg < count; seg += 1) {
+      const value = cur[seg]!;
+      const asWritten =
+        doc &&
+        raw &&
+        value === input.texts[seg] &&
+        !(raw[seg]!.includes("\\") && value.includes(REDACTED_MARKER_PREFIX));
+      const body = !doc ? value : asWritten ? raw[seg]! : escaped(value);
+      if (body !== value) sameStrings = false;
+      starts[seg] = next.length;
+      lens[seg] = body.length;
+      next += body + (doc ? glue![seg + 1]! : seg + 1 < count ? '"\n"' : glue ? '"' : "");
+    }
+    text = next;
+    spans = undefined;
+    escapes = new Map();
+  };
+  /** Reads the strings back from the text after it changed. */
+  const settle = (): void => {
+    for (const seg of dirty) {
+      const body = text.slice(starts[seg]!, starts[seg]! + lens[seg]!);
+      cur[seg] = docView && body.includes("\\") ? (JSON.parse(`"${body}"`) as string) : body;
+    }
+    dirty.clear();
+  };
+  const markers = (): SecretRange[] => (spans ??= markerSpans(text));
+  const segmentAt = (offset: number): number => {
+    let low = 0;
+    let high = count - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (starts[mid]! <= offset) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+  /** Widens `[start, end)` inside segment `seg` of the JSON text to whole escape sequences. */
+  const wholeEscapes = (seg: number, start: number, end: number): SecretRange => {
+    const segStart = starts[seg]!;
+    let list = escapes.get(seg);
+    if (!list) {
+      list = escapeStarts(text.slice(segStart, segStart + lens[seg]!));
+      escapes.set(seg, list);
+    }
+    const widen = (offset: number, toEnd: boolean): number => {
+      // The last escape starting before `offset`.
+      let low = 0;
+      let high = list.length - 1;
+      let found = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (segStart + list[mid]! < offset) {
+          found = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      if (found === -1) return offset;
+      const from = segStart + list[found]!;
+      const to = from + (text.charCodeAt(from + 1) === 117 ? 6 : 2);
+      return offset < to ? (toEnd ? to : from) : offset;
+    };
+    return { start: widen(start, false), end: widen(end, true) };
+  };
+  /** Cuts ranges back to the strings they cover, as pieces in order. */
+  const cut = (ranges: SecretRange[], kind: SensitiveDataKind): Piece[] => {
+    const pieces: Piece[] = [];
+    if (ranges.length === 0) return pieces;
+    const all = markers();
+    let span = 0;
+    for (const range of ranges) {
+      for (let seg = segmentAt(range.start); seg < count && starts[seg]! < range.end; seg += 1) {
+        const segStart = starts[seg]!;
+        const segEnd = segStart + lens[seg]!;
+        let start = Math.max(range.start, segStart);
+        let end = Math.min(range.end, segEnd);
+        if (end <= start) continue;
+        // A key the range only passes over keeps its name.
+        if (isKey[seg] && range.start < segStart && range.end > segEnd) continue;
+        if (docView) ({ start, end } = wholeEscapes(seg, start, end));
+        while (span > 0 && all[span - 1]!.end > start) span -= 1;
+        while (span < all.length && all[span]!.end <= start) span += 1;
+        let covered = 0;
+        for (let at = span; at < all.length && all[at]!.start < end; at += 1) {
+          const marker = all[at]!;
+          if (marker.start < start) start = marker.start;
+          if (marker.end > end) end = marker.end;
+          covered += marker.end - marker.start;
+        }
+        // A piece of nothing but markers hides nothing new.
+        if (end - start > covered) pieces.push({ start, end, kind });
       }
     }
-  }
-  const ranges: SecretRange[] = [];
-  let first = 0;
-  for (const candidate of found) {
-    while (first < spans.length && spans[first]!.end <= candidate.start) first += 1;
-    let stop = first;
-    while (stop < spans.length && spans[stop]!.start < candidate.end) stop += 1;
-    const range = snapToMarkers(first === stop ? [] : spans.slice(first, stop), candidate);
-    if (!range) continue;
-    const last = ranges[ranges.length - 1];
-    if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
-    else ranges.push(range);
-  }
-  return ranges;
-}
-
-function uncountRedaction(summary: RedactionSummary, kind: SensitiveDataKind): void {
-  const count = summary.byKind[kind];
-  if (!count) return;
-  summary.total -= 1;
-  if (count === 1) delete summary.byKind[kind];
-  else summary.byKind[kind] = count - 1;
-}
-
-/**
- * Each range becomes one marker and counts once. A marker it swallows hides nothing on its own any more, so it stops
- * counting; one that came with the input was never counted.
- */
-function maskRanges(
-  value: string,
-  ranges: readonly SecretRange[],
-  kind: SensitiveDataKind,
-  spans: readonly SecretRange[],
-  redactions: RedactionSummary,
-): string {
-  let masked = "";
-  let cursor = 0;
-  let span = 0;
-  for (const range of ranges) {
-    for (; span < spans.length && spans[span]!.start < range.end; span += 1) {
-      const { start, end } = spans[span]!;
-      if (start >= range.start)
-        uncountRedaction(redactions, value.slice(start + REDACTED_MARKER_PREFIX.length, end - 1) as SensitiveDataKind);
+    return mergePieces(pieces);
+  };
+  /** Every piece becomes one new marker; a piece lies inside one string. */
+  const apply = (pieces: readonly Piece[]): void => {
+    if (pieces.length === 0) return;
+    applied += pieces.length;
+    const all = markers();
+    let span = 0;
+    let output = "";
+    let cursor = 0;
+    let delta = 0;
+    let at = 0;
+    for (let seg = segmentAt(pieces[0]!.start); seg < count; seg += 1) {
+      const start = starts[seg]!;
+      const end = start + lens[seg]!;
+      starts[seg] = start + delta;
+      if (at === pieces.length) {
+        if (delta === 0) break;
+        continue;
+      }
+      if (pieces[at]!.start >= end) continue;
+      dirty.add(seg);
+      escapes.delete(seg);
+      while (span < all.length && all[span]!.start < start) span += 1;
+      const was = made.get(seg);
+      const now: boolean[] = [];
+      let ordinal = 0;
+      for (; at < pieces.length && pieces[at]!.start < end; at += 1) {
+        const piece = pieces[at]!;
+        for (; span < all.length && all[span]!.start < piece.start; span += 1, ordinal += 1) {
+          now.push(was?.[ordinal] ?? false);
+        }
+        // Markers the piece swallows are gone.
+        for (; span < all.length && all[span]!.start < piece.end; span += 1) ordinal += 1;
+        now.push(true);
+        const marker = `[REDACTED:${piece.kind}]`;
+        output += text.slice(cursor, piece.start) + marker;
+        const change = marker.length - (piece.end - piece.start);
+        lens[seg] = lens[seg]! + change;
+        delta += change;
+        cursor = piece.end;
+      }
+      for (; span < all.length && all[span]!.start < end; span += 1, ordinal += 1) now.push(was?.[ordinal] ?? false);
+      made.set(seg, now);
     }
-    addRedaction(redactions, kind);
-    masked += value.slice(cursor, range.start) + `[REDACTED:${kind}]`;
-    cursor = range.end;
-  }
-  return masked + value.slice(cursor);
-}
+    text = output + text.slice(cursor);
+    spans = undefined;
+  };
+  /**
+   * Runs every detector whose literal is in the text. `known` holds which literals an earlier layout of the same,
+   * unchanged strings held: no literal spans a quote, so the glue cannot hold or join one.
+   */
+  const sweep = (known?: readonly boolean[]): boolean[] => {
+    const found: boolean[] = [];
+    if (known ? known[DETECTORS.length] : PRIVATE_TAG_TEST.test(text)) {
+      found[DETECTORS.length] = true;
+      // A private block pairs inside one string.
+      const blocks: SecretRange[] = [];
+      let opens: number[] = [];
+      let seg = 0;
+      for (const match of text.matchAll(PRIVATE_TAG)) {
+        let at = seg;
+        while (at + 1 < count && starts[at + 1]! <= match.index) at += 1;
+        if (at !== seg) {
+          seg = at;
+          opens = [];
+        }
+        if (match[1] !== "/") {
+          opens.push(match.index);
+          continue;
+        }
+        const start = opens.pop();
+        if (start === undefined) continue;
+        while (blocks.length > 0 && blocks[blocks.length - 1]!.start > start) blocks.pop();
+        blocks.push({ start, end: match.index + match[0].length });
+      }
+      apply(cut(blocks, "private_block"));
+    }
+    DETECTORS.forEach((detector, index) => {
+      found[index] = known ? known[index]! : detector.literal.test(text);
+      if (found[index]) apply(cut(detectorRanges(detector, text), detector.kind));
+    });
+    return found;
+  };
 
-function redactSecrets(input: string, redactions: RedactionSummary): string {
-  if (!mayContainSecret(input)) return input;
-  let value = input;
-  for (const detector of DETECTORS) {
-    if (!detector.literal.test(value)) continue;
-    const spans = markerSpans(value);
-    const ranges = detectorRanges(detector, value, spans);
-    if (ranges.length > 0) value = maskRanges(value, ranges, detector.kind, spans, redactions);
+  const keyed: number[] = [];
+  for (let seg = 0; seg < count; seg += 1) {
+    const key = keyOf[seg];
+    if (!isKey[seg] && key !== undefined && mayBeKeyed(key)) keyed.push(seg);
   }
-  return value;
-}
-
-/**
- * Tokens are whole runs and markers are units, so a second pass finds nothing new on every input measured; the cap is
- * a guarantee of termination, not a step the detectors are expected to reach.
- */
-const MAX_ROUNDS = 4;
-function redactContent(input: string): RedactedText {
-  const redactions = emptyRedactions();
-  let value = input;
   for (let round = 1; ; round += 1) {
-    // Private blocks go first so a credential inside one is counted once, as private_block.
-    const next = redactSecrets(redactPrivateBlocks(value, redactions), redactions);
-    if (next === value) return { value, redactions };
-    value = next;
-    if (round === MAX_ROUNDS) {
-      // Still changing: one marker for the whole value is certain to be stable and to hide everything. It is one
-      // marker, so it counts once, as the kind found most often.
-      let kind: SensitiveDataKind = "environment_secret";
-      for (const [found, count] of Object.entries(redactions.byKind) as Array<[SensitiveDataKind, number]>) {
-        if (count > (redactions.byKind[kind] ?? 0)) kind = found;
-      }
-      return { value: `[REDACTED:${kind}]`, redactions: { total: 1, byKind: { [kind]: 1 } } };
+    const appliedBefore = applied;
+    const before = round >= WHOLE_VALUE_ROUND ? cur.slice() : undefined;
+    // The key's rule judges the value as the round found it, and is applied after the content rules, so a value that
+    // is one known secret keeps that secret's kind.
+    const whole = new Set<number>();
+    for (const seg of keyed) if (keyedWhole(keyOf[seg]!, cur[seg]!)) whole.add(seg);
+    if (round === 1 || docView) lay(false);
+    const appliedBeforeSweep = applied;
+    const literals = sweep();
+    settle();
+    if (glue) {
+      lay(true);
+      sweep(applied === appliedBeforeSweep && sameStrings ? literals : undefined);
+      settle();
+      lay(false);
     }
+    const pieces: Piece[] = [];
+    for (let seg = 0; seg < count; seg += 1) {
+      const value = cur[seg]!;
+      const all = { start: starts[seg]!, end: starts[seg]! + lens[seg]! };
+      const limit = limitOf?.[seg];
+      if (value === "" || ONE_MARKER.test(value)) continue;
+      if (round >= LAST_ROUND && (!isKey[seg] || value !== before![seg])) {
+        pieces.push({ ...all, kind: lastMarkerKind(value) });
+      } else if (whole.has(seg)) {
+        pieces.push({ ...all, kind: "environment_secret" });
+      } else if (before && !isKey[seg] && value !== before[seg]) {
+        // Past the cap a value that still changes is masked whole, so it cannot change again.
+        pieces.push({ ...all, kind: lastMarkerKind(value) });
+      } else if (limit !== undefined && value.length > limit) {
+        // The tail becomes one marker, so the value fits; the next round sees what is left.
+        const kind = lastMarkerKind(value);
+        let from = Math.max(0, limit - `[REDACTED:${kind}]`.length);
+        for (const span of markerSpans(value)) if (span.start < from && span.end > from) from = span.start;
+        pieces.push({ start: all.start + from, end: all.end, kind });
+      }
+    }
+    apply(pieces);
+    settle();
+    if (applied === appliedBefore) break;
   }
+  if (applied === 0) return undefined;
+  const redactions = emptyRedactions();
+  for (const [seg, flags] of made) {
+    const value = cur[seg]!;
+    const found = markerSpans(value);
+    flags.forEach((fresh, ordinal) => {
+      if (!fresh) return;
+      const marker = found[ordinal];
+      if (!marker) return;
+      addRedaction(
+        redactions,
+        value.slice(marker.start + REDACTED_MARKER_PREFIX.length, marker.end - 1) as SensitiveDataKind,
+      );
+    });
+  }
+  return { texts: cur, redactions };
 }
 
 /**
- * `key` is the JSON key the string sits under. The content rules run first, so a value that is one known secret
- * keeps that secret's kind; the key's rule then judges what is left.
+ * A text field: one string, matched as it reads. With a `limit`, a value masking makes longer has its tail turned into
+ * one marker, so it fits.
  */
-export function redactText(input: string, key?: string): RedactedText {
-  const content = redactContent(input);
-  if (key === undefined) return content;
-  // A value the key's rule takes as written stays masked whole, even when what the content rules leave of it would
-  // not pass on its own; the content output is judged too, so a second pass finds nothing new.
-  const asWritten = content.value === input ? undefined : keyedLeafRange(key, input);
-  const keyed =
-    keyedLeafRange(key, content.value) ??
-    (asWritten && asWritten.range.start === 0 && asWritten.range.end === input.length
-      ? { kind: asWritten.kind, range: { start: 0, end: content.value.length } }
-      : undefined);
-  if (!keyed) return content;
-  const spans = markerSpans(content.value);
-  const range = snapToMarkers(spans, keyed.range);
-  if (!range) return content;
-  const redactions = content.redactions;
-  return { value: maskRanges(content.value, [range], keyed.kind, spans, redactions), redactions };
+export function redactText(input: string, limit?: number): RedactedText {
+  if (!mayContainSecret(input) && !PRIVATE_TAG_TEST.test(input)) return { value: input, redactions: emptyRedactions() };
+  const result = maskStream({
+    texts: [input],
+    keyOf: [undefined],
+    isKey: [false],
+    ...(limit === undefined ? {} : { limitOf: [limit] }),
+  });
+  return result
+    ? { value: result.texts[0]!, redactions: result.redactions }
+    : { value: input, redactions: emptyRedactions() };
 }
 
 /** Own data property: a JSON key such as "__proto__" must not change the prototype. */
@@ -778,260 +1048,171 @@ function assignChild(target: unknown, key: string | number, value: unknown): voi
   Object.defineProperty(target as object, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
-const AUTH_VALUE = /^((?:bearer|basic|token|digest|negotiate)[ \t]{1,4})([^\s"'\\]+)/i;
-const AWS_VALUE = /^[A-Za-z0-9/+=]{40}(?=["'\s,;}]|$)/;
-/** The JSON key is the context a `key: value` rule reads from text; here it is known exactly, and so is the value's end. */
-function keyedLeafRange(key: string, value: string): { kind: SensitiveDataKind; range: SecretRange } | undefined {
-  let start = key.length;
-  while (start > 0 && key.length - start < KEYED_MAX_KEY_LENGTH && isKeyCharCode(key.charCodeAt(start - 1))) start -= 1;
-  if (start === key.length) return undefined;
-  const run = key.slice(start).toLowerCase();
-  const word = (name: string) =>
-    run.endsWith(name) &&
-    (run.length === name.length || !isAlphanumericCode(run.charCodeAt(run.length - name.length - 1)));
-  const whole = { kind: "environment_secret" as const, range: { start: 0, end: value.length } };
-  if (word("aws_secret_access_key")) {
-    const m = AWS_VALUE.exec(value);
-    if (m) return { kind: "aws_secret_key", range: { start: 0, end: 40 } };
-  }
-  if (word("authorization")) {
-    const m = AUTH_VALUE.exec(value);
-    if (m && isLiteralSecretValue(m[2]!, 8) && !m[2]!.startsWith("$"))
-      return { kind: "environment_secret", range: { start: m[1]!.length, end: m[0].length } };
-  }
-  // A cookie header holds every cookie it sends, on one line or several.
-  if (word("cookie") && value.includes("=") && !value.startsWith("$")) return whole;
-  const rule = keyedRuleFor(key, start, key.length);
-  if (!rule) return undefined;
-  const bare = key.length - start === BARE_TOKEN_KEY_LENGTH && rule.keyword === "token";
-  // Judged as written, as the text scanner judges `"key":"value"`, and without the newline a value read from a file
-  // often ends with, which would otherwise make a token look like prose.
-  const trimmed = value.trimEnd();
-  return isAcceptedKeyedValue(value, rule, true, bare) ||
-    (trimmed !== value && isAcceptedKeyedValue(trimmed, rule, true, bare))
-    ? whole
-    : undefined;
-}
-
-const PRIVATE_KEY_DETECTORS = DETECTORS.filter((detector) => detector.kind === "private_key");
 /**
- * A key printed line by line sits in several list entries or sibling fields. It is found in the container's strings
- * joined by newlines and masked piece by piece, so every entry stays and keeps its place. A key inside one string is
- * left to that string's own pass. Counts once per key.
+ * `input` is one document, one stored field, laid out as `JSON.stringify` would write it; a string is a JSON string
+ * document. Walks with an explicit stack, so a deeply nested value cannot overflow the call stack.
  */
-function maskPrivateKeysAcross(values: readonly unknown[], redactions: RedactionSummary): readonly unknown[] {
-  const indexes: number[] = [];
-  let opens = false;
-  for (let index = 0; index < values.length; index += 1) {
-    const value = values[index];
-    if (typeof value !== "string") continue;
-    indexes.push(index);
-    if (!opens) opens = PRIVATE_KEY_DETECTORS.some((detector) => detector.literal.test(value));
-  }
-  if (!opens || indexes.length < 2) return values;
-  const strings = indexes.map((index) => values[index] as string);
-  const starts: number[] = [];
-  let length = 0;
-  for (const text of strings) {
-    starts.push(length);
-    length += text.length + 1;
-  }
-  const joined = strings.join("\n");
-  const spans = markerSpans(joined);
-  const cuts: SecretRange[][] = strings.map(() => []);
-  for (const detector of PRIVATE_KEY_DETECTORS) {
-    if (!detector.literal.test(joined)) continue;
-    let entry = 0;
-    for (const range of detectorRanges(detector, joined, spans)) {
-      while (entry + 1 < starts.length && starts[entry + 1]! <= range.start) entry += 1;
-      let last = entry;
-      while (last + 1 < starts.length && starts[last + 1]! < range.end) last += 1;
-      if (last === entry) continue;
-      addRedaction(redactions, "private_key");
-      for (let piece = entry; piece <= last; piece += 1) {
-        const from = Math.max(range.start - starts[piece]!, 0);
-        const to = Math.min(range.end - starts[piece]!, strings[piece]!.length);
-        if (to > from) cuts[piece]!.push({ start: from, end: to });
-      }
-    }
-  }
-  if (cuts.every((pieces) => pieces.length === 0)) return values;
-  const result = values.slice();
-  cuts.forEach((pieces, piece) => {
-    if (pieces.length === 0) return;
-    pieces.sort((a, b) => a.start - b.start);
-    let text = "";
-    let cursor = 0;
-    for (const { start, end } of pieces) {
-      if (end <= cursor) continue;
-      text +=
-        strings[piece]!.slice(cursor, Math.max(start, cursor)) + (start >= cursor ? "[REDACTED:private_key]" : "");
-      cursor = end;
-    }
-    result[indexes[piece]!] = text + strings[piece]!.slice(cursor);
-  });
-  return result;
-}
-
-interface StringLeaf {
-  /** The object key it sits under; none in a list. */
-  key?: string;
-  value: string;
-}
-
-/**
- * The one place a container's strings are masked, for a value being written and for stored JSON text alike: a private
- * key split across them first, then each string with its key as context.
- */
-function redactContainerStrings(leaves: readonly StringLeaf[], redactions: RedactionSummary): string[] {
-  const each = (values: readonly string[]): string[] =>
-    values.map((value, index) => {
-      const result = redactText(value, leaves[index]!.key);
-      combineRedactions(redactions, result.redactions);
-      return result.value;
-    });
-  let values = each(
-    maskPrivateKeysAcross(
-      leaves.map((leaf) => leaf.value),
-      redactions,
-    ) as string[],
-  );
-  // Each string is now a fixed point by itself. Masking them can pair a header with a different footer across
-  // strings, so the group is a fixed point only when no key spans it any more; same cap and fallback as one string.
-  for (let round = 2; ; round += 1) {
-    const across = maskPrivateKeysAcross(values, redactions) as string[];
-    if (across === values) return values;
-    if (round === MAX_ROUNDS) {
-      return across.map((value) =>
-        PRIVATE_KEY_DETECTORS.some((detector) => detector.literal.test(value)) ? "[REDACTED:private_key]" : value,
-      );
-    }
-    values = each(across);
-  }
-}
-
-/** Walks with an explicit stack, so a deeply nested value cannot overflow the call stack. */
 export function redactValue<T>(input: T): RedactedValue<T> {
-  const redactions = emptyRedactions();
   const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
-  const createContainer = (value: object): unknown => (Array.isArray(value) ? new Array(value.length) : {});
-  if (!isContainer(input)) {
-    if (typeof input !== "string") return { value: input, redactions };
-    return { value: redactContainerStrings([{ value: input }], redactions)[0] as T, redactions };
+  if (typeof input === "string") {
+    if (!mayHoldSecret(input)) return { value: input, redactions: emptyRedactions() };
+    const result = maskStream({ glue: ['"', '"'], texts: [input], keyOf: [undefined], isKey: [false] });
+    return result
+      ? { value: result.texts[0] as T, redactions: result.redactions }
+      : { value: input, redactions: emptyRedactions() };
   }
+  if (!isContainer(input)) return { value: input, redactions: emptyRedactions() };
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    serialized = undefined;
+  }
+  // The JSON text holds every literal either layout could: no literal holds a character JSON escapes. A value whose
+  // JSON text another `toJSON` writes is laid out in full.
+  const literal = serialized === undefined || mayContainSecret(serialized) || PRIVATE_TAG_TEST.test(serialized);
+  return walkValue(input, literal) ?? walkValue(input, true)!;
+}
 
-  const root = createContainer(input);
-  const ancestors = new Set<object>();
-  const work: Array<{ source: object; target: unknown } | { exit: object }> = [{ source: input, target: root }];
-  while (work.length > 0) {
-    const item = work.pop()!;
-    if ("exit" in item) {
-      ancestors.delete(item.exit);
+/**
+ * Copies a value and, when `lay` is set, lays its strings out as one document and masks it. Without `lay`, returns
+ * undefined on meeting a `toJSON` method, whose JSON text is not what the copy holds.
+ */
+function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undefined {
+  const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
+  const glue: string[] = [];
+  const texts: string[] = [];
+  const keyOf: Array<string | undefined> = [];
+  const isKey: boolean[] = [];
+  /** Where each string was copied to, so a masked one can be put in its place. */
+  const slotOf: object[] = [];
+  const slotKey: Array<string | number> = [];
+  let buffer = "";
+  const segment = (value: string, target: object, key: string | number, under: string | undefined, asKey: boolean) => {
+    if (!lay) return;
+    glue.push(buffer + '"');
+    buffer = '"';
+    texts.push(value);
+    keyOf.push(under);
+    isKey.push(asKey);
+    slotOf.push(target);
+    slotKey.push(key);
+  };
+  interface Frame {
+    source: object;
+    target: object;
+    keys: ReadonlyArray<string | number>;
+    index: number;
+    array: boolean;
+    wrote: boolean;
+  }
+  const write = (text: string) => {
+    if (lay) buffer += text;
+  };
+  const open = (source: object): Frame => {
+    const array = Array.isArray(source);
+    write(array ? "[" : "{");
+    return {
+      source,
+      target: array ? new Array<unknown>((source as unknown[]).length) : {},
+      keys: array ? Array.from((source as unknown[]).keys()) : Object.keys(source),
+      index: 0,
+      array,
+      wrote: false,
+    };
+  };
+  const omitted = (value: unknown): boolean =>
+    value === undefined || typeof value === "function" || typeof value === "symbol";
+  const hasToJson = (value: object) => typeof (value as { toJSON?: unknown }).toJSON === "function";
+  if (!lay && hasToJson(input)) return undefined;
+  const root = open(input);
+  const frames: Frame[] = [root];
+  const ancestors = new Set<object>([input]);
+  while (frames.length > 0) {
+    const frame = frames[frames.length - 1]!;
+    if (frame.index === frame.keys.length) {
+      write(frame.array ? "]" : "}");
+      ancestors.delete(frame.source);
+      frames.pop();
       continue;
     }
-    const { source, target } = item;
-    if (ancestors.has(source)) {
-      throw new TypeError("Cannot redact a circular value.");
-    }
-    ancestors.add(source);
-    work.push({ exit: source });
-    const isArray = Array.isArray(source);
-    const keys: ReadonlyArray<string | number> = isArray ? Array.from(source.keys()) : Object.keys(source);
-    const leaves: StringLeaf[] = [];
-    for (const key of keys) {
-      const child = (source as Record<string | number, unknown>)[key];
-      if (typeof child === "string") leaves.push(isArray ? { value: child } : { key: key as string, value: child });
-    }
-    const masked = leaves.length === 0 ? [] : redactContainerStrings(leaves, redactions);
-    let next = 0;
-    for (const key of keys) {
-      const child = (source as Record<string | number, unknown>)[key];
-      if (typeof child === "string") {
-        assignChild(target, key, masked[next]);
-        next += 1;
-      } else if (isContainer(child)) {
-        const created = createContainer(child);
-        work.push({ source: child, target: created });
-        assignChild(target, key, created);
-      } else {
-        assignChild(target, key, child);
+    const key = frame.keys[frame.index]!;
+    const child = (frame.source as Record<string | number, unknown>)[key];
+    frame.index += 1;
+    if (frame.wrote && (frame.array || !omitted(child))) write(",");
+    if (frame.array || !omitted(child)) frame.wrote = true;
+    if (!frame.array) {
+      // JSON leaves the property out.
+      if (omitted(child)) {
+        assignChild(frame.target, key, child);
+        continue;
       }
+      segment(key as string, frame.target, key, undefined, true);
+      write(":");
+    }
+    if (typeof child === "string") {
+      assignChild(frame.target, key, child);
+      segment(child, frame.target, key, frame.array ? undefined : (key as string), false);
+    } else if (isContainer(child)) {
+      if (ancestors.has(child)) throw new TypeError("Cannot redact a circular value.");
+      if (!lay && hasToJson(child)) return undefined;
+      ancestors.add(child);
+      const created = open(child);
+      assignChild(frame.target, key, created.target);
+      frames.push(created);
+    } else {
+      write(omitted(child) || (typeof child === "number" && !Number.isFinite(child)) ? "null" : String(child));
+      assignChild(frame.target, key, child);
     }
   }
+  glue.push(buffer);
+  const value = root.target as T;
+  const result = lay ? maskStream({ glue, texts, keyOf, isKey }) : undefined;
+  if (!result) return { value, redactions: emptyRedactions() };
 
-  return { value: root as T, redactions };
-}
-
-interface JsonFrame {
-  object: boolean;
-  expectsKey: boolean;
-  key?: string;
-  leaves: Array<StringLeaf & { start: number; end: number }>;
+  const renamed = new Map<object, Map<string, string>>();
+  for (let seg = 0; seg < texts.length; seg += 1) {
+    const masked = result.texts[seg]!;
+    if (masked === texts[seg]) continue;
+    if (!isKey[seg]) {
+      assignChild(slotOf[seg], slotKey[seg]!, masked);
+      continue;
+    }
+    let names = renamed.get(slotOf[seg]!);
+    if (!names) renamed.set(slotOf[seg]!, (names = new Map()));
+    names.set(slotKey[seg] as string, masked);
+  }
+  // A key that changed takes its old place; a later key masked to the same name replaces the earlier value, as JSON
+  // text with a repeated key reads.
+  for (const [target, names] of renamed) {
+    const record = target as Record<string, unknown>;
+    const entries = Object.keys(record).map((key) => [names.get(key) ?? key, record[key]] as const);
+    for (const key of Object.keys(record)) delete record[key];
+    for (const [key, child] of entries) assignChild(record, key, child);
+  }
+  return { value, redactions: result.redactions };
 }
 
 /**
- * Masks the string values of valid JSON text where they stand. Only a string that changes is rewritten; every other
- * character (numbers beyond double precision, a repeated key, spacing) is copied as written, which parsing and
- * serializing the document would not do.
+ * Each property is one stored field and so one document: a string is a text field, anything else a JSON document.
+ * Fields stored apart are masked apart, as export masks them.
  */
-function maskJsonStrings(input: string, redactions: RedactionSummary): string {
-  const edits: Array<{ start: number; end: number; text: string }> = [];
-  const close = (frame: JsonFrame) => {
-    if (frame.leaves.length === 0) return;
-    const masked = redactContainerStrings(frame.leaves, redactions);
-    frame.leaves.forEach((leaf, index) => {
-      if (masked[index] !== leaf.value)
-        edits.push({ start: leaf.start, end: leaf.end, text: JSON.stringify(masked[index]) });
-    });
-  };
-  const frames: JsonFrame[] = [{ object: false, expectsKey: false, leaves: [] }];
-  for (let index = 0; index < input.length; index += 1) {
-    const code = input.charCodeAt(index);
-    if (code === 34) {
-      let end = input.indexOf('"', index + 1);
-      for (;;) {
-        let slashes = 0;
-        while (input.charCodeAt(end - 1 - slashes) === 92) slashes += 1;
-        if (slashes % 2 === 0) break;
-        end = input.indexOf('"', end + 1);
-      }
-      const raw = input.slice(index + 1, end);
-      const value = raw.includes("\\") ? (JSON.parse(input.slice(index, end + 1)) as string) : raw;
-      const frame = frames[frames.length - 1]!;
-      if (frame.expectsKey) {
-        frame.key = value;
-        frame.expectsKey = false;
-      } else {
-        frame.leaves.push(
-          frame.object ? { key: frame.key, value, start: index, end: end + 1 } : { value, start: index, end: end + 1 },
-        );
-      }
-      index = end;
-    } else if (code === 123 || code === 91) {
-      frames.push({ object: code === 123, expectsKey: code === 123, leaves: [] });
-    } else if (code === 125 || code === 93) {
-      close(frames.pop()!);
-    } else if (code === 44) {
-      const frame = frames[frames.length - 1]!;
-      if (frame.object) frame.expectsKey = true;
-    }
+export function redactFields<T extends object>(input: T): RedactedValue<T> {
+  const redactions = emptyRedactions();
+  const value: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(input)) {
+    const result = typeof field === "string" ? redactText(field) : redactValue(field);
+    combineRedactions(redactions, result.redactions);
+    assignChild(value, key, result.value);
   }
-  close(frames.pop()!);
-  if (edits.length === 0) return input;
-  edits.sort((a, b) => a.start - b.start);
-  let output = "";
-  let cursor = 0;
-  for (const edit of edits) {
-    output += input.slice(cursor, edit.start) + edit.text;
-    cursor = edit.end;
-  }
-  return output + input.slice(cursor);
+  return { value: value as T, redactions };
 }
 
 /**
- * Stored JSON is masked string value by string value with the same function that masks a value when it is written,
- * so a match never spans two values and nothing but a masked string changes. A document none of the detectors'
- * literals appear in is returned as is; a key sits in the text too, and an escape could hide a literal.
+ * Stored JSON text is one document, masked with the same stream a value is masked with when it is written. Only a
+ * string that changes is rewritten; every other character (numbers beyond double precision, a repeated key, spacing)
+ * is copied as written. A document none of the detectors' literals appear in is returned as is; an escape could hide
+ * a literal.
  */
 export function redactJsonText(input: string): RedactedText {
   if (!input.includes("\\") && !PRIVATE_TAG_TEST.test(input) && !mayContainSecret(input)) {
@@ -1042,8 +1223,67 @@ export function redactJsonText(input: string): RedactedText {
   } catch {
     return redactText(input);
   }
-  const redactions = emptyRedactions();
-  return { value: maskJsonStrings(input, redactions), redactions };
+  const glue: string[] = [];
+  const texts: string[] = [];
+  const keyOf: Array<string | undefined> = [];
+  const isKey: boolean[] = [];
+  const bounds: number[] = [];
+  const raw: string[] = [];
+  const ARRAY = 1;
+  const EXPECTS_KEY = 2;
+  const EXPECTS_VALUE = 3;
+  const frames: number[] = [ARRAY];
+  const keys: Array<string | undefined> = [undefined];
+  let cursor = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    if (code === 34) {
+      let end = input.indexOf('"', index + 1);
+      for (;;) {
+        let slashes = 0;
+        while (input.charCodeAt(end - 1 - slashes) === 92) slashes += 1;
+        if (slashes % 2 === 0) break;
+        end = input.indexOf('"', end + 1);
+      }
+      const written = input.slice(index + 1, end);
+      const value = written.includes("\\") ? (JSON.parse(input.slice(index, end + 1)) as string) : written;
+      const top = frames.length - 1;
+      glue.push(input.slice(cursor, index + 1));
+      cursor = end;
+      bounds.push(index + 1, end);
+      texts.push(value);
+      raw.push(written);
+      if (frames[top] === EXPECTS_KEY) {
+        keys[top] = value;
+        frames[top] = EXPECTS_VALUE;
+        keyOf.push(undefined);
+        isKey.push(true);
+      } else {
+        keyOf.push(frames[top] === EXPECTS_VALUE ? keys[top] : undefined);
+        isKey.push(false);
+      }
+      index = end;
+    } else if (code === 123 || code === 91) {
+      frames.push(code === 123 ? EXPECTS_KEY : ARRAY);
+      keys.push(undefined);
+    } else if (code === 125 || code === 93) {
+      frames.pop();
+      keys.pop();
+    } else if (code === 44 && frames[frames.length - 1] === EXPECTS_VALUE) {
+      frames[frames.length - 1] = EXPECTS_KEY;
+    }
+  }
+  glue.push(input.slice(cursor));
+  const result = maskStream({ glue, texts, keyOf, isKey, raw });
+  if (!result) return { value: input, redactions: emptyRedactions() };
+  let output = "";
+  cursor = 0;
+  for (let seg = 0; seg < texts.length; seg += 1) {
+    if (result.texts[seg] === texts[seg]) continue;
+    output += input.slice(cursor, bounds[2 * seg]) + JSON.stringify(result.texts[seg]).slice(1, -1);
+    cursor = bounds[2 * seg + 1]!;
+  }
+  return { value: output + input.slice(cursor), redactions: result.redactions };
 }
 
 export function combineRedactionSummaries(...summaries: readonly RedactionSummary[]): RedactionSummary {

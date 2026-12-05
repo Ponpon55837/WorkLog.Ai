@@ -39,7 +39,7 @@ import { createPageInfo } from "./pagination.js";
 import { getReportRange } from "./report-utils.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
-import { redactValue } from "./secret-redaction.js";
+import { redactFields } from "./secret-redaction.js";
 import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 
 type ReportReaderOptions = {
@@ -770,7 +770,7 @@ export class ReportSynthesisService {
       }
     }
 
-    const sanitizedInput = redactValue({
+    const sanitizedInput = redactFields({
       title: input.title.trim(),
       executiveSummary: input.executiveSummary.trim(),
       themes: input.themes ?? [],

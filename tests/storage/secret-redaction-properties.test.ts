@@ -107,15 +107,25 @@ describe("redaction properties", () => {
     expect(reportPresentationStateSchema.safeParse(JSON.parse(exported)).success).toBe(true);
   });
 
-  it("masks a private key whose header and footer sit in different list entries without dropping entries", () => {
-    const text = JSON.stringify({
+  it("masks every entry from a private key's header to its footer in other sections, keeping every entry", () => {
+    const value = {
       outcomes: ["header -----BEGIN PRIVATE KEY----- first"],
       scope: ["src"],
       decisions: [],
       verification: ["checked"],
       nextSteps: ["footer -----END PRIVATE KEY----- too"],
-    });
-    expect(JSON.parse(redactJsonText(text).value)).toEqual(JSON.parse(text));
+    };
+    const masked = {
+      outcomes: ["header [REDACTED:private_key]"],
+      scope: ["[REDACTED:private_key]"],
+      decisions: [],
+      verification: ["[REDACTED:private_key]"],
+      nextSteps: ["[REDACTED:private_key] too"],
+    };
+    const exported = redactJsonText(JSON.stringify(value));
+    expect(JSON.parse(exported.value)).toEqual(masked);
+    expect(exported.redactions).toEqual({ total: 4, byKind: { private_key: 4 } });
+    expect(redactValue(value).value).toEqual(masked);
   });
 
   it("masks credential-named keys in a stored detail object when it is written", () => {
@@ -181,7 +191,8 @@ describe("redaction across values and under credential keys", () => {
     expect(written).toEqual({
       notes: ["Added key [REDACTED:private_key]", "[REDACTED:private_key]", "[REDACTED:private_key] to fixtures"],
     });
-    expect(redactValue(cases[1]).redactions).toEqual({ total: 1, byKind: { private_key: 1 } });
+    // One marker in each of the three entries, and one count for each marker.
+    expect(redactValue(cases[1]).redactions).toEqual({ total: 3, byKind: { private_key: 3 } });
     const lines = (bothWays(cases[0]).written as { lines: string[] }).lines;
     expect([lines[0], lines[5]]).toEqual(["$ cat id_rsa", "$ exit"]);
   });
@@ -438,6 +449,94 @@ describe("redaction of stored JSON text as written", () => {
       expect(twice.value, `seed ${seed}: ${JSON.stringify(value)}`).toEqual(once.value);
       expect(twice.redactions.total, `seed ${seed}: ${JSON.stringify(value)}`).toBe(0);
     });
+    // 12,000 documents of up to three 600-character strings, each redacted twice: several seconds on a loaded runner.
+  }, 60_000);
+});
+
+describe("redaction of one stored field as one document", () => {
+  const markersIn = (text: string) => (text.match(MARKERS) ?? []).length;
+  const keyedSorted = (summary: { byKind: Record<string, number | undefined> }) =>
+    JSON.stringify(Object.entries(summary.byKind).sort());
+
+  it("counts exactly the markers it adds, on write, export and text, with no exception", () => {
+    eachCase((random, seed) => {
+      const value = randomJsonValue(random);
+      const json = JSON.stringify(value);
+      const label = `seed ${seed}: ${json}`;
+      const exported = redactJsonText(json);
+      const written = redactValue(value);
+      const text = glueFragments(random, 8);
+      const masked = redactText(text);
+      for (const [input, output, total] of [
+        [json, exported.value, exported.redactions.total],
+        [json, JSON.stringify(written.value), written.redactions.total],
+        [text, masked.value, masked.redactions.total],
+      ] as const) {
+        // Nothing counted exactly when nothing changed; between the markers added and all markers left otherwise.
+        expect(total === 0, label).toBe(output === input);
+        expect(total, label).toBeGreaterThanOrEqual(markersIn(output) - markersIn(input));
+        expect(total, label).toBeLessThanOrEqual(markersIn(output));
+        if (markersIn(input) === 0) expect(total, label).toBe(markersIn(output));
+      }
+    });
+  });
+
+  it("writes what export makes of the same document, kinds included", () => {
+    eachCase((random, seed) => {
+      const value = randomJsonValue(random);
+      const json = JSON.stringify(value);
+      const written = redactValue(value);
+      const exported = redactJsonText(json);
+      expect(JSON.parse(exported.value), `seed ${seed}: ${json}`).toEqual(written.value);
+      expect(keyedSorted(exported.redactions), `seed ${seed}: ${json}`).toBe(keyedSorted(written.redactions));
+    });
+  });
+
+  it("keeps an architecture diagram within its limits, whole markers only, with one count per marker", () => {
+    const sized = (random: () => number, min: number, max: number) => {
+      const length = min + Math.floor(random() * (max - min));
+      let text = "";
+      while (text.length < length) text += glueFragments(random, 4);
+      return text.slice(0, length).replaceAll("[REDACTED", "[redacted").trim() || "x";
+    };
+    for (const seed of SEEDS) {
+      const random = seededRandom(seed);
+      for (let index = 0; index < 400; index += 1) {
+        const source = JSON.stringify({
+          version: 1,
+          nodes: [
+            { id: "a", label: sized(random, 160, 200), description: sized(random, 960, 1_000) },
+            { id: "b", label: sized(random, 160, 200), source: { path: "src/b.ts" } },
+          ],
+          groups: [{ id: "g", label: sized(random, 160, 200), description: sized(random, 960, 1_000) }],
+          edges: [{ id: "e", from: "a", to: "b", label: sized(random, 160, 200) }],
+          paths: [{ id: "p", label: sized(random, 160, 200), edgeIds: ["e"] }],
+        });
+        if (!parseArchitectureDiagram(source)) continue;
+        const once = redactArchitectureDiagramSource(source);
+        const diagram = parseArchitectureDiagram(once.value);
+        expect(diagram, `seed ${seed}: ${source}`).toBeDefined();
+        const fields = [
+          ...diagram!.nodes.flatMap((node) => [[node.label, 200] as const, [node.description ?? "", 1_000] as const]),
+          ...diagram!.groups.flatMap((group) => [
+            [group.label, 200] as const,
+            [group.description ?? "", 1_000] as const,
+          ]),
+          ...diagram!.edges.map((edge) => [edge.label ?? "", 200] as const),
+          ...diagram!.paths.map((path) => [path.label, 200] as const),
+        ];
+        for (const [field, limit] of fields) {
+          expect(field.length, `seed ${seed}: ${field}`).toBeLessThanOrEqual(limit);
+          expect(field, `seed ${seed}`).toBe(field.trimEnd());
+          expect(field.replace(MARKERS, ""), `seed ${seed}: ${field}`).not.toContain("[REDACTED");
+        }
+        expect(once.redactions.total, `seed ${seed}: ${source}`).toBe(markersIn(once.value));
+        expect(once.value, `seed ${seed}`).toContain('"src/b.ts"');
+        const twice = redactArchitectureDiagramSource(once.value);
+        expect(twice.value, `seed ${seed}`).toBe(once.value);
+        expect(twice.redactions.total).toBe(0);
+      }
+    }
   });
 });
 
