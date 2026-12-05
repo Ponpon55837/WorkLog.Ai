@@ -43,6 +43,24 @@ const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
 
 let probeActive = false;
 
+type PlanStep = { id: number; parent: number; detail: string };
+
+/**
+ * Whether the plan sorts the statement's own matches before its LIMIT: a full sort outside any correlated subquery. A
+ * correlated subquery runs once per outer row and ends at its own LIMIT, so its sort (for example the one decision of
+ * an item, ordered when the index order cannot be used) is not a sort of the page's matches.
+ */
+function sortsEveryMatch(plan: readonly PlanStep[]): boolean {
+  const byId = new Map(plan.map((step) => [step.id, step]));
+  return plan.some((step) => {
+    if (!FULL_SORT.test(step.detail)) return false;
+    for (let up = byId.get(step.parent); up; up = byId.get(up.parent)) {
+      if (up.detail.startsWith("CORRELATED ")) return false;
+    }
+    return true;
+  });
+}
+
 function valueBytes(value: unknown): number {
   if (value === null || value === undefined) return 0;
   if (typeof value === "string") return Buffer.byteLength(value, "utf8");
@@ -69,8 +87,8 @@ function sortedPageCounter(
 ): { counter: StatementSync; limitArguments: number } | undefined {
   const limit = PAGE_CLAUSE.exec(sql);
   if (!limit) return undefined;
-  const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>;
-  if (!plan.some((step) => FULL_SORT.test(step.detail))) return undefined;
+  const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as PlanStep[];
+  if (!sortsEveryMatch(plan)) return undefined;
   const body = sql.slice(0, limit.index);
   return {
     counter: prepare(`SELECT COUNT(*) AS matches FROM (${body})`),
@@ -87,9 +105,10 @@ function sortedPageCounter(
  * read), and of a constant row. A read's returned rows say nothing about such a step, so it is listed by plan.
  */
 function unboundedStepsOf(prepare: (sql: string) => StatementSync, sql: string): string[] {
-  const details = (prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((step) => step.detail);
+  const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as PlanStep[];
+  const details = plan.map((step) => step.detail);
   const intermediate = new Set(details.flatMap((detail) => INTERMEDIATE.exec(detail)?.[1] ?? []));
-  const paged = PAGE_CLAUSE.test(sql) && !details.some((detail) => FULL_SORT.test(detail));
+  const paged = PAGE_CLAUSE.test(sql) && !sortsEveryMatch(plan);
   return details.filter((detail) => {
     if (UNBOUNDED_TREE.test(detail)) return true;
     const scan = SCAN_STEP.exec(detail);

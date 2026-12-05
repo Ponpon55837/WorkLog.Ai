@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   READ_BUDGETS,
   UNBOUNDED_PLAN_ALLOWANCES,
@@ -22,9 +22,27 @@ import {
 } from "../helpers/read-budget-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import {
+  enterStatState,
+  enterStats,
+  HOSTILE_STAT_STATES,
+  observeReads,
+  STAT_STATES,
+  takeStats,
+  type ObservedRead,
+  type StatRow,
+} from "../helpers/stat-states.js";
 
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
+/**
+ * VM steps of the first page's exact total, per standing verdict and per project: one entry of the partial effective
+ * index, the effective-decision seek and the Knowledge primary-key seek per verdict. Measured 37.0 to 37.4 steps per
+ * verdict (4,935 for 133 verdicts in one project, 16,645 for 448 over five) in every statistics state below; the
+ * bound leaves room for another SQLite build, not for a scan or a project walk per verdict (hundreds of steps each).
+ */
+const COUNT_STEPS_PER_VERDICT = 45;
+const COUNT_STEPS_PER_PROJECT = 50;
 const fixtures: ReadBudgetFixture[] = [];
 
 afterEach(() => {
@@ -103,137 +121,135 @@ describe("read budgets", () => {
     }
   });
 
-  // The product makes no statistics (the upgrade does not analyze), so each read keeps its plan whatever a file holds:
-  // an analyzed 1.7 file upgrades with statistics for its old indexes and none for the ones 1.8 creates; a file
-  // analyzed while it was nearly empty, or small, keeps statistics from then as it grows; statistics of different ages
-  // sit side by side on one table. In the first state the Agent-reviewed list's per-item seek once took the older item
-  // index and sorted every item's decisions.
-  type Stat = { tbl: string; idx: string | null; stat: string };
-  let smallStatistics: Stat[] | undefined;
-  /** The statistics an ANALYZE writes for the fixture at its small size, taken once. */
-  function statisticsOfSmallFile(): Stat[] {
-    if (!smallStatistics) {
+  // The product makes no statistics (the upgrade does not analyze), so each read must keep its plan whatever a file
+  // holds: none; a fresh ANALYZE; statistics from when the file was small; statistics of different ages on one table;
+  // an analyzed 1.7 file, upgraded (statistics for its old indexes, none for the ones 1.8 creates); and statistics no
+  // ANALYZE of the data writes (`HOSTILE_STAT_STATES`: one row per table, garbage, every prefix unique, no prefix
+  // useful, only one table analyzed, skewed claims). This SQLite has no STAT4, so `sqlite_stat1` is all there is. The
+  // work is counted in VM steps where Node reports them (`StatementSync.stat`, Node 26): returned rows cannot see a
+  // correlated subquery that scans a table per row, or a count that returns one row. Without VM steps the plans are
+  // checked instead.
+  describe("Agent-reviewed Knowledge first pages in every statistics state", () => {
+    const histories = [400, 1200] as const;
+    const files = new Map<number, string>();
+    const directory = mkdtempSync(join(tmpdir(), "wi-rb-statistics-"));
+    let old: StatRow[] = [];
+    const roots = new Map<number, string>();
+    type Setup = (raw: DatabaseSync, stats: { old: StatRow[]; fresh: StatRow[] }) => void;
+    const states: Array<[string, Setup]> = [
+      ...STAT_STATES.map((state): [string, Setup] => [
+        state,
+        (raw, stats) => enterStatState(raw, state, stats.old, stats.fresh),
+      ]),
+      [
+        "an analyzed 1.7 file, upgraded",
+        (raw) => {
+          undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
+          raw.exec("ANALYZE");
+        },
+      ],
+      ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, Setup] => [
+        state,
+        (raw, stats) => enterStats(raw, make(stats.fresh)),
+      ]),
+    ];
+
+    beforeAll(() => {
       const small = createReadBudgetFixture(SMALL_HISTORY);
       try {
-        small.store.databaseHandle.exec("ANALYZE");
-        smallStatistics = small.store.databaseHandle.prepare("SELECT tbl, idx, stat FROM sqlite_stat1").all() as Stat[];
+        old = takeStats(small.store.databaseHandle);
       } finally {
         small.close();
       }
-    }
-    return smallStatistics;
-  }
-  /** Replaces the statistics of the indexes `chosen` picks with the small file's. */
-  function useSmallStatistics(raw: DatabaseSync, chosen: (index: string | null, position: number) => boolean): void {
-    const small = new Map(statisticsOfSmallFile().map((row) => [`${row.tbl}/${row.idx}`, row.stat]));
-    const rows = raw.prepare("SELECT rowid, tbl, idx FROM sqlite_stat1 ORDER BY tbl, idx").all() as Array<
-      Stat & { rowid: number }
-    >;
-    const update = raw.prepare("UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?");
-    const positions = new Map<string, number>();
-    for (const row of rows) {
-      const position = positions.get(row.tbl) ?? 0;
-      positions.set(row.tbl, position + 1);
-      const stat = small.get(`${row.tbl}/${row.idx}`);
-      if (stat !== undefined && chosen(row.idx, position)) update.run(stat, row.rowid);
-    }
-  }
-  const STATISTICS_STATES: ReadonlyArray<{ name: string; prepare: (raw: DatabaseSync) => void }> = [
-    {
-      name: "an analyzed 1.7 file, upgraded",
-      prepare: (raw) => {
-        undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
-        raw.exec("ANALYZE");
-      },
-    },
-    {
-      name: "statistics taken when every table held one row",
-      prepare: (raw) => {
-        raw.exec("ANALYZE");
-        const rows = raw.prepare("SELECT rowid, stat FROM sqlite_stat1").all() as Array<{
-          rowid: number;
-          stat: string;
-        }>;
-        const update = raw.prepare("UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?");
-        for (const row of rows)
-          update.run(
-            row.stat
-              .split(" ")
-              .map(() => "1")
-              .join(" "),
-            row.rowid,
-          );
-      },
-    },
-    {
-      name: "statistics taken while the file was small, kept as it grew",
-      prepare: (raw) => {
-        raw.exec("ANALYZE");
-        useSmallStatistics(raw, () => true);
-      },
-    },
-    {
-      name: "statistics of different ages on one table (every other index from the small file)",
-      prepare: (raw) => {
-        raw.exec("ANALYZE");
-        useSmallStatistics(raw, (_, position) => position % 2 === 1);
-      },
-    },
-  ];
-
-  for (const state of STATISTICS_STATES) {
-    it(`keeps the Agent-reviewed Knowledge first pages page-linear: ${state.name}`, () => {
-      const measured = [400, 1200].map((history) => {
+      for (const history of histories) {
         const fixture = createReadBudgetFixture(history);
-        fixtures.push(fixture);
-        const directory = mkdtempSync(join(tmpdir(), "wi-rb-statistics-"));
         try {
-          const path = join(directory, "work.sqlite");
+          const path = join(directory, `history-${history}.sqlite`);
           fixture.store.databaseHandle.exec(`VACUUM INTO '${path}'`);
-          const raw = new DatabaseSync(path);
-          state.prepare(raw);
-          raw.close();
-          const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
-          try {
-            const read = (run: () => unknown) => withReadProbe(store.databaseHandle, run).totals;
-            return {
-              one: read(() =>
-                store.listAgentReviewedKnowledge({ projectRoot: fixture.root, limit: READ_BUDGET_PAGE_SIZE }),
-              ),
-              all: read(() => store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE })),
-            };
-          } finally {
-            store.close();
-          }
+          files.set(history, path);
+          roots.set(history, fixture.root);
         } finally {
-          rmSync(directory, { recursive: true, force: true });
+          fixture.close();
         }
-      });
-      const [small, large] = measured as [(typeof measured)[0], (typeof measured)[0]];
-      expect(large.one.rows, "one project").toBe(small.one.rows);
-      expect(large.all.rows, "all projects").toBe(small.all.rows);
-      // The budgets are of a later page; a first page also counts the standing verdicts, one count row per project.
-      const projects = 1 + READ_BUDGET_SIBLING_PROJECTS;
-      const withoutCount = (totals: { rows: number; bytes: number }, counts: number) => ({
-        ...totals,
-        rows: totals.rows - counts,
-      });
-      for (const { one, all } of measured) {
-        expect(one.sortedRows + all.sortedRows, "sorted rows").toBe(0);
-        expect(
-          budgetViolation("agentReview.reviewedKnowledge", READ_BUDGET_PAGE_SIZE, withoutCount(one, 1)),
-          "one project",
-        ).toBeUndefined();
-        expect(
-          budgetViolation(
-            "agentReview.reviewedKnowledge (all projects)",
-            READ_BUDGET_PAGE_SIZE,
-            withoutCount(all, projects),
-            projects,
-          ),
-          "all projects",
-        ).toBeUndefined();
       }
     }, 300_000);
-  }
+
+    afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+    /** Each statement's work for the first page of one project and of every project, at one history size. */
+    function firstPages(history: number, setup: Setup) {
+      const path = join(directory, `state-${history}.sqlite`);
+      copyFileSync(files.get(history)!, path);
+      const raw = new DatabaseSync(path);
+      const fresh = takeStats(raw);
+      setup(raw, { old, fresh });
+      raw.close();
+      const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
+      try {
+        const read = (run: () => unknown) => {
+          const { result, reads } = observeReads(store.databaseHandle, run);
+          return { total: (result as { total?: number }).total ?? 0, reads };
+        };
+        return {
+          one: read(() =>
+            store.listAgentReviewedKnowledge({ projectRoot: roots.get(history)!, limit: READ_BUDGET_PAGE_SIZE }),
+          ),
+          all: read(() => store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE })),
+        };
+      } finally {
+        store.close();
+        rmSync(path, { force: true });
+      }
+    }
+
+    const isCount = (read: ObservedRead) => /\bCOUNT\(\*\)/.test(read.sql);
+    const steps = (reads: readonly ObservedRead[]) => reads.reduce((sum, read) => sum + (read.vmSteps ?? 0), 0);
+
+    for (const [name, setup] of states) {
+      it(
+        name,
+        () => {
+          const [small, large] = histories.map((history) => firstPages(history, setup)) as [
+            ReturnType<typeof firstPages>,
+            ReturnType<typeof firstPages>,
+          ];
+          for (const scope of ["one", "all"] as const) {
+            const label = `${name}, ${scope === "one" ? "one project" : "all projects"}`;
+            expect(large[scope].total, `${label}: the history grew`).toBeGreaterThan(small[scope].total);
+            if (small[scope].reads.some((read) => read.vmSteps !== undefined)) {
+              // The page, its Knowledge rows and their trust counts: the same work at 400 and 1,200 Sessions
+              // (measured 1,027 steps for one project and 1,252 for all, at both sizes, in every state).
+              const pageSteps = [small, large].map((run) => steps(run[scope].reads.filter((read) => !isCount(read))));
+              expect(pageSteps[1], `${label}: page steps ${pageSteps.join(" -> ")}`).toBeLessThanOrEqual(
+                pageSteps[0]! * 1.05 + 20,
+              );
+              // The exact total of the first page counts every standing verdict: linear in them, never per verdict
+              // times the history (Phase 3 replaces it with a counter). The per-verdict cost is a constant of the plan.
+              for (const run of [small, large]) {
+                const countSteps = steps(run[scope].reads.filter(isCount));
+                expect(countSteps, `${label}: count steps for ${run[scope].total} verdicts`).toBeLessThanOrEqual(
+                  COUNT_STEPS_PER_VERDICT * run[scope].total +
+                    COUNT_STEPS_PER_PROJECT * (1 + READ_BUDGET_SIBLING_PROJECTS),
+                );
+              }
+            }
+            for (const read of [...small[scope].reads, ...large[scope].reads]) {
+              // Every table these reads touch is sought by an index the statement names or by its primary key; only
+              // the ID list, the project list and the one-row revision table are scanned.
+              for (const step of read.plan.split("\n")) {
+                expect(step, `${label}: ${read.sql}`).not.toMatch(
+                  /^SCAN (?!\S+ VIRTUAL TABLE|projects\b|change_revisions\b|CONSTANT ROW)/,
+                );
+                expect(step, `${label}: ${read.sql}`).not.toMatch(
+                  /^SEARCH k (?!(?:EXISTS )?USING INDEX sqlite_autoindex_knowledge_1 \(id=\?\))/,
+                );
+                expect(step, `${label}: ${read.sql}`).not.toMatch(/TEMP B-TREE FOR (?:ORDER BY|DISTINCT)/);
+              }
+            }
+          }
+        },
+        120_000,
+      );
+    }
+  });
 });

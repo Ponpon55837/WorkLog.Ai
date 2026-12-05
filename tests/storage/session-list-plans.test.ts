@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   NAMED_READ_INDEXES,
   indexDefinition,
+  namedIndexForm,
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -133,25 +134,69 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
   }
 }
 
-const storageSource = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "packages", "storage", "src");
+const repository = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** Product source: every package's and app's `src`, in any language a statement could be written in. */
+const PRODUCT_SOURCE = /\.(?:ts|mts|cts|js|mjs|cjs|vue)$/;
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".ts") ? [path] : [];
+    if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "dist" ? [] : sourceFiles(path);
+    return PRODUCT_SOURCE.test(entry.name) ? [path] : [];
   });
 }
 
+function productSources(): Array<{ path: string; text: string }> {
+  return ["packages", "apps"]
+    .flatMap((group) =>
+      readdirSync(join(repository, group), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(repository, group, entry.name, "src")),
+    )
+    .filter((directory) => existsSync(directory))
+    .flatMap(sourceFiles)
+    .map((path) => ({ path, text: readFileSync(path, "utf8") }));
+}
+
+/** The form a named index has in a database: its definition, or `origin pk` for a primary-key index. */
+function namedIndexFormIn(db: DatabaseSync, name: NamedReadIndex): string | undefined {
+  const entry: { table: string; sql: string } | { table: string; origin: "pk" } = NAMED_READ_INDEXES[name];
+  if ("origin" in entry) {
+    const row = db.prepare("SELECT origin FROM pragma_index_list(?) WHERE name = ?").get(entry.table, name) as
+      { origin: string } | undefined;
+    return row ? `origin ${row.origin}` : undefined;
+  }
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as
+    { sql: string } | undefined;
+  return row ? indexDefinition(row.sql) : undefined;
+}
+
+/** The named indexes a migration creates; the primary-key ones cannot be dropped. */
+type CreatedNamedIndex = {
+  [K in NamedReadIndex]: (typeof NAMED_READ_INDEXES)[K] extends { sql: string } ? K : never;
+}[NamedReadIndex];
+
 describe("Sessions list query plans", () => {
   it("names indexes only through the list that opening a database puts back in their current form", () => {
-    const sources = sourceFiles(storageSource).map((path) => ({ path, text: readFileSync(path, "utf8") }));
-    // Every hint is built by `throughIndex`, whose names are the list's keys (a type error otherwise).
+    const sources = productSources();
+    expect(
+      sources.some(({ path }) => path.includes(join("apps", "server", "src"))),
+      "apps are read",
+    ).toBe(true);
+    // Every hint is built by `throughIndex`, whose names are the list's keys (a type error otherwise). SQL keywords
+    // ignore case and spacing, so neither does this.
     for (const { path, text } of sources) {
-      if (!path.endsWith("database-schema.ts")) expect(text, path).not.toMatch(/INDEXED BY/);
+      if (!path.endsWith(join("storage", "src", "database-schema.ts"))) {
+        expect(text, path).not.toMatch(/\bINDEXED\s+BY\b/i);
+      }
     }
+    // A name reaches `throughIndex` as a string literal, directly or through a variable (a range that picks one of
+    // two indexes), so every listed name appears as a literal somewhere outside the list.
     const named = new Set(
-      sources.flatMap(({ text }) => [...text.matchAll(/throughIndex\(\s*"(\w+)"/g)].map((match) => match[1] as string)),
+      sources
+        .filter(({ path }) => !path.endsWith(join("storage", "src", "database-schema.ts")))
+        .flatMap(({ text }) => [...text.matchAll(/(["'`])(\w+)\1/g)].map((match) => match[2]!))
+        .filter((literal) => Object.hasOwn(NAMED_READ_INDEXES, literal)),
     );
     expect([...named].sort(), "every listed index is used").toEqual(Object.keys(NAMED_READ_INDEXES).sort());
   });
@@ -173,25 +218,27 @@ describe("Sessions list query plans", () => {
         sections: [{ heading: "Layout", content: "資料不足", sourceSessionIds: [] }],
       });
       const pageId = (store.databaseHandle.prepare("SELECT id FROM knowledge_pages").get() as { id: string }).id;
+      // Knowledge to list, so the trust counts read the feedback index.
+      store.recordKnowledge({
+        projectRoot,
+        idempotencyKey: "named-indexes-knowledge",
+        kind: "gotcha",
+        title: "Named index gotcha",
+        body: "A listed Knowledge item.",
+      });
       store.close();
       // The read that names each index; it fails with "no such index" when the index is missing.
-      const reads: Record<NamedReadIndex, (opened: WorkIntelligenceStore) => unknown> = {
+      const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
         idx_agent_review_items_effective: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_agent_review_items_project_kind_decided: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_knowledge_page_versions_list: (opened) => opened.listKnowledgePageVersions(pageId, { limit: 5 }),
+        idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
       };
-      const current = Object.fromEntries(
-        Object.entries(NAMED_READ_INDEXES).map(([name, index]) => [name, indexDefinition(index.sql)]),
-      );
+      const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
+      const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));
       const definitions = (db: DatabaseSync) =>
-        Object.fromEntries(
-          Object.keys(NAMED_READ_INDEXES).map((name) => {
-            const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as
-              { sql: string } | undefined;
-            return [name, row ? indexDefinition(row.sql) : undefined];
-          }),
-        );
+        Object.fromEntries(names.map((name) => [name, namedIndexFormIn(db, name)]));
       const raw = new DatabaseSync(path);
       expect(definitions(raw), "fresh").toEqual(current);
       undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
@@ -201,7 +248,7 @@ describe("Sessions list query plans", () => {
       store.close();
       // One at a time, dropped by hand: opening puts it back in its current form (a base-schema index as well, which
       // the base schema alone brings back in its first form) and the read that names it answers.
-      for (const name of Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[]) {
+      for (const name of Object.keys(reads) as CreatedNamedIndex[]) {
         const dropped = new DatabaseSync(path);
         dropped.exec(`DROP INDEX ${name}`);
         dropped.close();

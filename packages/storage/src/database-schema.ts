@@ -184,14 +184,17 @@ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_w
 `;
 
 /**
- * The indexes a read names with `INDEXED BY`, each with its table and its form after the last migration. A statement
- * that names a missing index fails instead of reading another way, so the open-time check of the base schema's objects
- * (`schemaObjectsCurrent`) checks these too, by name and definition, from the one `sqlite_master` read it already makes,
- * and the migration path puts back one that is missing or in another form (a base-schema index comes back from the base
- * schema in its first form, before the migration that rebuilt it). A migration that changes one of these changes its
- * entry here. Reads name them only through `throughIndex`, so a name outside this list does not compile;
- * `session-list-plans.test.ts` checks that a fresh and an upgraded database have exactly these forms and that each is
- * put back after it is dropped.
+ * The indexes a read names with `INDEXED BY`, each with its table and either its form after the last migration or, for
+ * the index SQLite makes for a table's PRIMARY KEY, `origin: "pk"`. A statement that names a missing index fails instead
+ * of reading another way, so the open-time check of the base schema's objects (`schemaObjectsCurrent`) checks these too,
+ * from the one `sqlite_master` read it already makes: a created index by name and definition, a primary-key index by
+ * name and its origin in `pragma_index_list`. The migration path puts back a created index that is missing or in another
+ * form (a base-schema index comes back from the base schema in its first form, before the migration that rebuilt it). A
+ * primary-key index cannot be dropped and keeps its name unless its table is rebuilt with other constraints, so it is
+ * never put back: a file without it is refused. A migration that changes one of these changes its entry here. Reads
+ * name them only through `throughIndex`, so a name outside this list does not compile; `session-list-plans.test.ts`
+ * checks that a fresh and an upgraded database have exactly these, that each created index is put back after it is
+ * dropped, and that no product statement names an index another way.
  */
 export const NAMED_READ_INDEXES = {
   idx_sessions_completed: {
@@ -214,7 +217,14 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_knowledge_page_versions_list
       ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at)`,
   },
-} as const satisfies Record<string, { table: string; sql: string }>;
+  idx_knowledge_feedback_knowledge_occurred_walk: {
+    table: "knowledge_feedback",
+    sql: `CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk
+      ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC)`,
+  },
+  sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
+  sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
+} as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
 
@@ -229,4 +239,13 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
 /** An index definition as `sqlite_schema` stores it, with its whitespace made one space, for comparison. */
 export function indexDefinition(sql: string): string {
   return sql.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * What the open-time check compares for a named index: its definition with the whitespace made one space, or
+ * `origin pk` for a primary-key index (the form `SCHEMA_OBJECTS_SQL` reads for it).
+ */
+export function namedIndexForm(index: NamedReadIndex): string {
+  const entry: { sql: string } | { origin: "pk" } = NAMED_READ_INDEXES[index];
+  return "sql" in entry ? indexDefinition(entry.sql) : `origin ${entry.origin}`;
 }

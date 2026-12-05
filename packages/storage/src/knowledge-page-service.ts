@@ -1115,6 +1115,9 @@ export class KnowledgePageService {
     const decision = this.dependencies.checkProjectById(scope.project_id);
     if (!decision.allowed) return skipped(decision);
     const page = readVersionSummaries(this.db, pageId, options);
+    if ("outcome" in page && page.outcome === "not_found") {
+      return { outcome: "not_found", pageId, reason: "Knowledge page does not exist." };
+    }
     if ("outcome" in page) return page;
     return { outcome: "knowledge_page_version_list", pageId, ...page };
   }

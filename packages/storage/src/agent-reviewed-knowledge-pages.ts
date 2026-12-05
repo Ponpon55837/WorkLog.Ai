@@ -20,7 +20,7 @@ type ReviewedKnowledgeRow = {
  * its project. The list, its count and the reversal all name the same row.
  */
 const STANDING_SQL = `i.project_id = ? AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL
-  AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = i.item_id AND k.project_id = i.project_id)
+  AND (SELECT k.project_id FROM knowledge k WHERE k.id = i.item_id) = i.project_id
   AND i.id = ${effectiveDecisionIdSql("i.project_id", "i.item_kind", "i.item_id")}`;
 
 /**

@@ -76,6 +76,7 @@ import {
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -1551,14 +1552,21 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * One primary-key seek per ID and one for its project, in a fixed order. Written as `k.id IN (...) AND k.project_id = ?`, the planner walked
+   * the whole project's Knowledge through a project index on a file without statistics, and scanned the table when the
+   * statistics claimed one row per table.
+   */
   private knowledgeRows(projectId: string | undefined, ids: readonly string[]): KnowledgeRow[] {
     if (ids.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${projectId ? "AND k.project_id = ?" : ""}`,
+        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         ${projectId ? "WHERE k.project_id = ?" : ""}`,
       )
-      .all(JSON.stringify(ids), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
+      .all(JSON.stringify([...new Set(ids)]), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
   }
 
   private sessions(projectId: string, ids: readonly string[]): Map<string, SessionRow> {

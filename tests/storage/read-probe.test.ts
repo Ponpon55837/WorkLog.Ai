@@ -109,6 +109,28 @@ describe("read probe", () => {
     expect(totals.rows).toBe(25 + 5 + 5 + 50);
   });
 
+  it("does not take a sort inside a correlated subquery for a sort of the page's matches", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT, item TEXT, at TEXT)");
+    db.exec("CREATE INDEX k_project_at ON k (project, at DESC, id DESC)");
+    db.exec("CREATE INDEX k_item ON k (item)");
+    const insert = db.prepare("INSERT INTO k (project, item, at) VALUES (?, ?, ?)");
+    for (let index = 0; index < 50; index += 1) insert.run("a", `i${index % 5}`, `t${100 + index}`);
+    // Each row's newest sibling is sorted per row (no index orders `at` within an item); the page itself is read in
+    // index order and stops at its LIMIT.
+    const latestPerItem = `SELECT o.id FROM k o WHERE o.project = ?
+      AND o.id = (SELECT e.id FROM k e WHERE e.item = o.item ORDER BY e.at DESC LIMIT 1)
+      ORDER BY o.at DESC, o.id DESC LIMIT 3`;
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${latestPerItem}`).all() as Array<{ detail: string }>).map(
+      (step) => step.detail,
+    );
+    expect(plan).toContain("CORRELATED SCALAR SUBQUERY 1");
+    expect(plan).toContain("USE TEMP B-TREE FOR ORDER BY");
+    const { totals } = withReadProbe(db, () => db.prepare(latestPerItem).all("a"));
+    expect(totals.bySql.get(latestPerItem.replace(/\s+/g, " "))).toMatchObject({ rows: 3, sortedRows: 0 });
+  });
+
   it("lists the plan steps no index bounds, even when a read returns few rows", () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);

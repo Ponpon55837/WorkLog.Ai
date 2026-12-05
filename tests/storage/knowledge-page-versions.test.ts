@@ -2,6 +2,7 @@ import type { StatementSync } from "node:sqlite";
 import { type DatabaseSync, StatementSync as Statement } from "node:sqlite";
 import type { Completeness, KnowledgePageVersionListResult } from "../../packages/core/src/index.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
+import { readVersionSummaries } from "../../packages/storage/src/knowledge-page-versions.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { describe, expect, it } from "vitest";
 import { copyRows, at, fixture } from "../helpers/repro-fixture.js";
@@ -251,6 +252,19 @@ describe("page version list and by-ID read", () => {
       outcome: "invalid_cursor",
       reason: "version_renumbered",
     });
+  });
+
+  it("answers not_found, not a renumbered cursor, when the page is deleted after the caller found it", () => {
+    const { f, pageId } = pageWithVersions(30);
+    const first = listed(f.store.listKnowledgePageVersions(pageId, { limit: 10 }));
+    const cursor = cursorOf(first.completeness);
+    if (cursor === undefined) throw new Error("expected partial");
+    // The deletion commits between the service's page check and the cursor check: the reader sees only the latter.
+    f.db.exec("BEGIN");
+    f.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(pageId);
+    f.db.prepare("DELETE FROM knowledge_pages WHERE id = ?").run(pageId);
+    f.db.exec("COMMIT");
+    expect(readVersionSummaries(f.db, pageId, { cursor })).toEqual({ outcome: "not_found" });
   });
 });
 

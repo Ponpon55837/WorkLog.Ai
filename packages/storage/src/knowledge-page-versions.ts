@@ -41,7 +41,8 @@ const PAGE_VERSIONS_BY_VERSION: KeysetSpec<Pick<SummaryRow, "version" | "walk_se
 
 export type VersionSummaryPage =
   | { versions: KnowledgePageVersionSummary[]; completeness: Completeness }
-  | { outcome: "invalid_cursor"; reason: string };
+  | { outcome: "invalid_cursor"; reason: string }
+  | { outcome: "not_found" };
 
 /** The version listed right after `version` (the next lower number): one seek in the list index. */
 export function readPreviousVersionId(db: DatabaseSync, pageId: string, version: number): string | undefined {
@@ -57,7 +58,8 @@ export function readPreviousVersionId(db: DatabaseSync, pageId: string, version:
 /**
  * One page of a page's version summaries, from the list index alone. A later page first checks that the row its cursor
  * stood on still has its number; the check and the page are read in one transaction, so a renumbering that commits
- * between them (another process's import) cannot slip past it.
+ * between them (another process's import) cannot slip past it. When that row is gone because the page itself was
+ * deleted after the caller found it, the answer is `not_found`, not a renumbered cursor.
  */
 export function readVersionSummaries(
   db: DatabaseSync,
@@ -73,6 +75,9 @@ export function readVersionSummaries(
     const row = db
       .prepare("SELECT version FROM knowledge_page_versions WHERE walk_seq = ? AND page_id = ?")
       .get(walkSeq!, pageId) as { version: number } | undefined;
+    if (!row && !db.prepare("SELECT 1 AS found FROM knowledge_pages WHERE id = ?").get(pageId)) {
+      return { outcome: "not_found" };
+    }
     // The version the cursor stood on was renumbered or removed: a resumed walk could skip or repeat versions.
     if (row?.version !== version) return { outcome: "invalid_cursor", reason: "version_renumbered" };
     return readSummaryPage(db, pageId, request);
