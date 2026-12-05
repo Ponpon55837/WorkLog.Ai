@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
@@ -173,17 +174,34 @@ function installStageProbe({ firstPending, versions }) {
       enter("after commit");
     }
   };
-  const record = (db, sql, plan, ms, outcome) =>
+  // Repeated calls of one prepared statement in a row (migration 57 writes one row per call) are one event with
+  // `calls`, so the record stays the size of the statement list and each plan is read once.
+  let lastStatement;
+  const record = (db, statement, sql, plan, ms, outcome) => {
+    const last = events.at(-1);
+    const repeated = statement === lastStatement && last?.stage === stage;
+    lastStatement = statement;
+    if (repeated) {
+      last.ms += ms;
+      last.calls += 1;
+      if (outcome.rows !== undefined) last.rows += outcome.rows;
+      if (outcome.changes !== undefined) last.changes += outcome.changes;
+      return;
+    }
     events.push({
       stage,
+      calls: 1,
       connection: db === main ? "main" : main ? "other" : "open",
       sql: sql.replace(/\s+/g, " ").trim(),
       ms,
       ...outcome,
       scans: scansOf(plan, sql.trim()),
     });
+  };
+  const plans = new WeakMap();
   const runOne = (db, statement, sql, parameters, method) => {
-    const plan = planOf(db, sql);
+    if (!plans.has(statement)) plans.set(statement, planOf(db, sql));
+    const plan = plans.get(statement);
     before(db, sql);
     const at = performance.now();
     const result = original[method].call(statement, ...parameters);
@@ -194,7 +212,7 @@ function installStageProbe({ firstPending, versions }) {
         : method === "run"
           ? { changes: Number(result.changes) }
           : { rows: result === undefined ? 0 : 1 };
-    record(db, sql, plan, ms, outcome);
+    record(db, statement, sql, plan, ms, outcome);
     after(db, sql, parameters);
     return result;
   };
@@ -236,6 +254,65 @@ function installStageProbe({ firstPending, versions }) {
 }
 
 let databasePathForWal;
+
+/*
+ * MF-C (B32 round 5): what SQLite writes to the temporary folder lies outside `max_page_count` and the upgrade's space
+ * plan (a statement journal, a sorter's runs, a temporary table). Its files have no name (O_TMPFILE, or unlinked at
+ * open), so another process samples this one's open descriptors every 2 ms and keeps the largest total size of the
+ * unnamed files (Linux; elsewhere the field is null).
+ */
+const TEMPORARY_FILE_SAMPLER = `
+const { readdirSync, readlinkSync, statSync } = require("node:fs");
+const fdDirectory = "/proc/" + process.argv[1] + "/fd";
+let peakBytes = 0;
+let peakFiles = 0;
+let peakNames = [];
+let stopping = false;
+process.on("SIGTERM", () => { stopping = true; });
+const tick = () => {
+  let bytes = 0;
+  let files = 0;
+  const names = [];
+  let descriptors = [];
+  try { descriptors = readdirSync(fdDirectory); } catch {}
+  for (const fd of descriptors) {
+    try {
+      const target = readlinkSync(fdDirectory + "/" + fd);
+      if (!target.endsWith(" (deleted)") || target.startsWith("/memfd:")) continue;
+      const size = statSync(fdDirectory + "/" + fd).size;
+      bytes += size;
+      files += 1;
+      names.push(target + " " + size);
+    } catch {}
+  }
+  if (bytes > peakBytes) { peakBytes = bytes; peakFiles = files; peakNames = names; }
+  if (stopping) { process.stdout.write(JSON.stringify({ peakBytes, peakFiles, peakNames }) + "\\n"); process.exit(0); }
+  setTimeout(tick, 2);
+};
+process.stdout.write("ready\\n");
+tick();
+`;
+
+async function watchTemporaryFiles() {
+  if (process.platform !== "linux") return undefined;
+  const sampler = spawn(process.execPath, ["-e", TEMPORARY_FILE_SAMPLER, String(process.pid)], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let output = "";
+  sampler.stdout.on("data", (chunk) => (output += chunk));
+  const exited = new Promise((resolveExit) => sampler.once("exit", resolveExit));
+  await new Promise((resolveReady) => {
+    const check = () => (output.includes("ready\n") ? resolveReady() : setTimeout(check, 5));
+    check();
+  });
+  return {
+    async stop() {
+      sampler.kill("SIGTERM");
+      await exited;
+      return JSON.parse(output.slice(output.indexOf("ready\n") + "ready\n".length));
+    },
+  };
+}
 function walBytes() {
   const wal = `${databasePathForWal}-wal`;
   return existsSync(wal) ? statSync(wal).size : 0;
@@ -259,9 +336,11 @@ async function runChild() {
     (version) => !applied.includes(version),
   );
   const stageProbe = mode === "staged" ? installStageProbe({ firstPending: versions[0], versions }) : undefined;
+  const temporaryFiles = await watchTemporaryFiles();
   const started = performance.now();
   const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
   const totalMs = performance.now() - started;
+  const temporaryFilePeak = await temporaryFiles?.stop();
   const walOpen = walBytes();
   const staged = stageProbe?.finish(totalMs);
   const db = new DatabaseSync(databasePath, { readOnly: true });
@@ -322,6 +401,7 @@ async function runChild() {
       totalMs,
       walBytesWhenOpen: walOpen,
       walBytesAfterClose: walBytes(),
+      temporaryFilePeak: temporaryFilePeak ?? null,
       fromVersion: Math.max(...applied),
       versions,
       migratedTo: migrated?.version,
@@ -587,9 +667,11 @@ async function runDesktop(source, workspace, term) {
   }
 }
 
-/** The F-1 check's statements (the order record before the rewrite, the compare after it); the rebuild is not in it. */
+/** The F-1 check's statements (the read of each ordered source in its old order, before the respelling); the rebuild is not in it. */
 function eventOrderCheckMs(staged) {
-  return staged.events.filter((event) => /stored_time_order/.test(event.sql)).reduce((sum, event) => sum + event.ms, 0);
+  return staged.events
+    .filter((event) => /\bAS order_session\b/.test(event.sql))
+    .reduce((sum, event) => sum + event.ms, 0);
 }
 
 function summarizeStaged(staged) {
@@ -629,6 +711,7 @@ function summarizeStaged(staged) {
       .map((event) => ({
         sql: event.sql.slice(0, 160),
         ms: round(event.ms),
+        ...(event.calls > 1 ? { calls: event.calls } : {}),
         ...(event.rows !== undefined ? { rows: event.rows } : {}),
         ...(event.changes !== undefined ? { changes: event.changes } : {}),
         scans: event.scans.map((scan) => `${scan.table} (${scan.how}${scan.correlated ? ", per outer row" : ""})`),
@@ -714,6 +797,11 @@ async function runParent() {
       const { indexCopies, ...stored } = counts;
       const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
       const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
+      // What planUpgradeSpace counts for SQLite's temporary folder: twice the largest b-tree (temporaryBytesFor).
+      const sizes = new DatabaseSync(file, { readOnly: true });
+      const temporaryBytesCounted =
+        2 * sizes.prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1").get().largest;
+      sizes.close();
       console.error(
         `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow`,
       );
@@ -759,6 +847,10 @@ async function runParent() {
           totalMs: plainRuns.map((result) => round(result.totalMs)),
           coldCache: plainRuns.map((result) => result.coldCache),
           walBytesWhenOpen: plainRuns.map((result) => result.walBytesWhenOpen),
+          // MF-C: the largest total of unnamed temporary files the upgrade held open (bytes), and how many.
+          temporaryFilePeakBytes: plainRuns.map((result) => result.temporaryFilePeak?.peakBytes ?? null),
+          temporaryFilePeakFiles: plainRuns.map((result) => result.temporaryFilePeak?.peakFiles ?? null),
+          temporaryBytesCounted,
           fromVersion: plain.fromVersion,
           migratedTo: plain.migratedTo,
           overHalfReadyMs: plainRuns.map((result) => result.totalMs > readyMs / 2),

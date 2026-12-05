@@ -485,15 +485,24 @@ function upgradeSpaceOrRefuse(
     disk,
   );
   if (plan.fits) return plan.maxPageCount;
-  const { neededBytes, freeBytes, backupBytes, databaseVolume } = plan.shortfall;
-  const parts = databaseVolume
-    ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
-        backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
-      }更新過程的暫存最多約 ${gibibytes(neededBytes - backupBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
-    : `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
+  const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
+  // SQLite's temporary folder on this volume: index builds write there, outside the page cap (B32 round 5, MF-C).
+  const temporary =
+    temporaryBytes > 0
+      ? `SQLite 的暫存資料夾也在這個磁碟上，建立索引時的暫存檔最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；`
+      : "";
+  const place = { database: "資料庫", backup: "備份資料夾", temporary: "暫存資料夾" }[volume];
+  const parts =
+    volume === "database"
+      ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
+          backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
+        }${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(neededBytes - backupBytes - temporaryBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
+      : volume === "backup"
+        ? `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（${temporary}含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
+        : `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB，需要約 ${gibibytes(neededBytes)} GiB，這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
   throw new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，無法安全更新資料庫：${parts}。請在${databaseVolume ? "資料庫" : "備份資料夾"}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。Work Intelligence 尚未修改資料庫，也沒有寫入任何檔案。${leftoverJournalNote(databasePath)}`,
+    `磁碟空間不足，無法安全更新資料庫：${parts}。請在${place}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。Work Intelligence 尚未修改資料庫，也沒有寫入任何檔案。${leftoverJournalNote(databasePath)}`,
   );
 }
 
@@ -524,6 +533,24 @@ function upgradeDiskFull(
     `磁碟空間不足，資料庫更新沒有完成：更新需要的空間比資料庫所在磁碟目前可用的多。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
     }${kept}請釋放資料庫所在磁碟的空間後再試。`,
+    { cause: error },
+  );
+}
+
+/**
+ * A step after the upgrade committed failed (B32 round 5, S-f): the switch of a rollback-journal file to WAL, which
+ * writes. The file holds the new version and the backup from before it is kept, so the message says so; the next open
+ * finds the schema current and only switches.
+ */
+function failedAfterCommit(error: unknown): DatabaseInitializationError {
+  const diskFull = databaseUnavailableReason(error) === "disk_full";
+  return new DatabaseInitializationError(
+    diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
+    `資料庫已更新到新版本，更新前的備份已保留。更新完成後切換到 WAL 寫入模式時${
+      diskFull
+        ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
+        : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
+    }`,
     { cause: error },
   );
 }
@@ -599,6 +626,8 @@ export function initializeWorkIntelligenceDatabase(
   };
   const previousMaxPageCount = maxPageCount === undefined ? undefined : readMaxPageCount(db);
   let backup: PendingMigrationBackup | undefined;
+  // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
+  let committed = false;
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
@@ -617,10 +646,15 @@ export function initializeWorkIntelligenceDatabase(
         backup = written;
       });
     });
+    committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
     useWriteAheadLog(db);
   } catch (error) {
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
+    if (committed) {
+      keepBackup(backup);
+      throw failedAfterCommit(error);
+    }
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
       throw upgradeDiskFull(db, databasePath, backup, error);
     }

@@ -308,7 +308,7 @@ const zhTW: ShellMessages = {
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
-      hint: "你的資料沒有被改動：更新是一次存入的，空間不夠時會整個取消，資料庫仍是更新前的版本。更新需要放得下一份會保留的備份，以及更新過程的暫存（完成或取消後歸還）。請依訊息釋放資料庫與備份所在磁碟的空間後，在「狀態」分頁按「先備份再更新資料庫」。",
+      hint: "你的資料沒有遺失：更新是一次存入的，空間不夠時會整個取消，資料庫仍是更新前的版本。更新已經存入、只差最後切換寫入模式時，訊息會寫明，更新前的備份也會保留。更新需要放得下一份會保留的備份，以及更新過程的暫存（完成或取消後歸還）。請依訊息釋放磁碟空間後，在「狀態」分頁按「先備份再更新資料庫」。",
     },
     DB_IDENTITY_CHANGED: { title: "資料庫已不是先前確認的那一份", hint: "檔案可能被取代。請重新選擇並確認資料庫。" },
     DB_INTEGRITY_CHECK_FAILED: {
@@ -623,7 +623,7 @@ const en: ShellMessages = {
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",
-      hint: "Your data was not changed: the update is saved in one step, and when space runs out it is cancelled whole, leaving the database at the version it had. The update needs room for a backup copy it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free the space the message names on the disks that hold the database and its backups, then choose “Back up and update database” on the Status tab.",
+      hint: "None of your data is lost: the update is saved in one step, and when space runs out it is cancelled whole, leaving the database at the version it had. If the update was already saved and only the final switch of the write mode is left, the message says so and the backup from before the update is kept. The update needs room for a backup copy it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free the space the message names, then choose “Back up and update database” on the Status tab.",
     },
     DB_IDENTITY_CHANGED: {
       title: "The database is no longer the one you confirmed",
