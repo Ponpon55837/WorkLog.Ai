@@ -175,8 +175,9 @@ function explains(entry) {
   );
 }
 
-// A record is the raise or retirement it allows; its reason and issue may be reworded later, never dropped.
-const recordKey = (entry) => JSON.stringify([entry.measure, entry.from, entry.to]);
+// A record is the raise or retirement it allows; its reason and issue may be reworded later, never dropped. from and
+// to are written as text, so a base record whose `from` was a string once is the same record when the head makes it a number.
+const recordKey = (entry) => JSON.stringify([entry.measure, String(entry.from), String(entry.to)]);
 const retiredKey = (entry) => JSON.stringify([entry.name, entry.renamedTo ?? null]);
 
 /**
@@ -347,6 +348,7 @@ const LEDGERS = {
     rows: (file) =>
       Object.entries(isObject(file?.cases) ? file.cases : {}).map(([name, entry]) => ({
         name,
+        item: name,
         group: name,
         scope: {},
         values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry?.[m] === undefined ? [] : [[m, entry[m]]]))),
@@ -354,6 +356,10 @@ const LEDGERS = {
           isRecord(record, BASELINE_MEASURES),
         ),
       })),
+    rawRaised: (file) =>
+      Object.entries(isObject(file?.cases) ? file.cases : {}).flatMap(([name, entry]) =>
+        (Array.isArray(entry?.raised) ? entry.raised : []).filter(isObject).map((record) => [name, record]),
+      ),
     groups: (file) => Object.keys(isObject(file?.cases) ? file.cases : {}),
     retired: (file) => (Array.isArray(file?.retired) ? file.retired : []),
   },
@@ -367,6 +373,7 @@ const LEDGERS = {
           return Object.entries(isObject(entry.at) ? entry.at : {}).flatMap(([tier, states]) =>
             Object.entries(isObject(states) ? states : {}).map(([state, work]) => ({
               name: `${name} (${entry.gate}) at ${tier} (${state})`,
+              item: `${name} (${entry.gate})`,
               group: `${name} (${entry.gate})`,
               scope: { tier, state },
               values: Object.fromEntries(
@@ -378,6 +385,14 @@ const LEDGERS = {
             })),
           );
         }),
+      ),
+    rawRaised: (file) =>
+      Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
+        (Array.isArray(entries) ? entries.filter(isObject) : []).flatMap((entry) =>
+          (Array.isArray(entry.raised) ? entry.raised : [])
+            .filter(isObject)
+            .map((record) => [`${name} (${entry.gate})`, record]),
+        ),
       ),
     groups: (file) =>
       Object.entries(file).flatMap(([name, entries]) => entries.map((entry) => `${name} (${entry.gate})`)),
@@ -417,11 +432,13 @@ function covers(measure, records, floor, now) {
  * - The head is well formed as its readers take it (`recordFileProblems`: counts, no key twice, an issue and a note
  *   for each known violation, an `onlyAt` naming a tier); nothing else is judged until it is. These rules bind the
  *   head only: an older version is a fact that passed the rules of its day, so one a later, stricter rule refuses
- *   (an `onlyAt` without its tier, a measure no gate compares any more) still counts. Its values and records are read
- *   one by one with the same isCount, nothing converted: a value or a record that is not a count is not read, and
+ *   (an `onlyAt` without its tier, a measure no gate compares any more) still counts. Its values are read
+ *   one by one with the same isCount, nothing converted: a value that is not a count is not read, and
  *   only a version that is not JSON at all (a syntax error, a BOM) is left out. The merge base is what the change
- *   started from, so there a version that is not JSON, or a value that is not a count, fails the check instead
- *   (red team gates round 6, H1).
+ *   started from, so there a version that is not JSON fails the check instead; a value that is not a count reads as no
+ *   value, as a key that was not there (round 8, M2; red team gates round 6, H1). Its records are read raw (rawRaised): by
+ *   item and measure, from and to, whatever shape they have now, so the head cannot complete an old record and use it
+ *   (round 8, M1).
  * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
  *   issue) that the merge base did not have under the key or any name it was renamed from, and that carry the value
  *   from that lowest value up to the head's, each step from inside the band of the last. A pending mark does not
@@ -457,17 +474,21 @@ export function ledgerProblems(kind, history, head) {
     retired.set(entry.name, entry);
     retiredKeys.add(retiredKey(entry));
   }
-  const unknownBase = (what) =>
-    `${what} at the base (${history[0].label}), so nothing says what the change started from; fix it where the base is first`;
-  if (history.length > 0 && history[0].file === undefined) return [...problems, unknownBase("the file is not JSON")];
+  if (history.length > 0 && history[0].file === undefined)
+    return [
+      ...problems,
+      `the file is not JSON at the base (${history[0].label}), so nothing says what the change started from; if the base is a commit on main, revert it (docs/testing.md)`,
+    ];
+  // What the merge base already had, read as it was: its raw raised lists, by item and record, whatever shape the record
+  // has now (a record the current rules would not read is still one the base had).
   const baseRecords = new Set(
-    (history.length > 0 ? ledger.rows(history[0].file) : []).flatMap((row) =>
-      row.raised.map((record) => `${row.name}|${recordKey(record)}`),
+    (history.length > 0 ? ledger.rawRaised(history[0].file) : []).map(
+      ([item, record]) => `${item}|${recordKey(record)}`,
     ),
   );
   // Every value and record each key had, with where it had it; a record the merge base had is not kept.
   const seen = new Map();
-  for (const [index, { label, file }] of history.entries()) {
+  for (const { label, file } of history) {
     if (file === undefined) continue;
     for (const entry of ledger.retired(file))
       if (typeof entry?.name === "string" && !retiredKeys.has(retiredKey(entry))) {
@@ -478,16 +499,13 @@ export function ledgerProblems(kind, history, head) {
       }
     for (const row of ledger.rows(file)) {
       const known = seen.get(row.name) ?? { group: row.group, values: [], raised: new Map() };
-      // A value that is not a count is read as no value (nothing is converted); at the base it fails, as above.
+      // A value that is not a count is read as no value (nothing is converted), as if the key had not been there.
       const values = {};
-      for (const [measure, value] of Object.entries(row.values))
-        if (isCount(value)) values[measure] = value;
-        else if (index === 0)
-          problems.push(`${row.name}: ${unknownBase(`${measure} is ${shown(value)}, not a count,`)}`);
+      for (const [measure, value] of Object.entries(row.values)) if (isCount(value)) values[measure] = value;
       known.values.push({ label, values });
       for (const record of row.raised) {
         const key = recordKey(record);
-        if (!known.raised.has(key) && !baseRecords.has(`${row.name}|${key}`)) known.raised.set(key, label);
+        if (!known.raised.has(key) && !baseRecords.has(`${row.item}|${key}`)) known.raised.set(key, label);
       }
       seen.set(row.name, known);
     }
@@ -519,7 +537,8 @@ export function ledgerProblems(kind, history, head) {
     const label = names.length > 1 ? `${name} (renamed from ${names.slice(1).join(", ")})` : name;
     const past = names.flatMap((old) => seen.get(old)?.values ?? []);
     // A record carried over from the merge base under an old name explains nothing either (round 4, L1).
-    const added = now.raised.filter((record) => !names.some((old) => baseRecords.has(`${old}|${recordKey(record)}`)));
+    const items = kind === "ceilings" ? [now.item] : names;
+    const added = now.raised.filter((record) => !items.some((old) => baseRecords.has(`${old}|${recordKey(record)}`)));
     for (const measure of BASELINE_MEASURES) {
       const had = past.filter((version) => version.values[measure] !== undefined);
       if (had.length === 0) continue;

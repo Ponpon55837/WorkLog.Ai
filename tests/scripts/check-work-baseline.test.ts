@@ -885,7 +885,7 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     });
   });
 
-  it("C2: a quoted value at the base fails its key; other keys keep their floor", () => {
+  it("C2: a quoted value at the base reads as no value, as a key that was not there; other keys keep their floor", () => {
     const repo = repository("main");
     write(repo, BASELINE, { cases: { X: values, Y: values } });
     repo.commit("base");
@@ -896,7 +896,7 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     repo.commit("push 2: X fixed, and Y raised");
     const run = verdict(repo, "--base", before);
     expect(run.status).toBe(1);
-    expect(run.output).toContain('X: vmSteps is "5000", not a count, at the base');
+    expect(run.output).not.toContain("X:");
     expect(run.output).toContain("Y: vmSteps raised 5000 -> 9000");
     // In the middle of the history the quoted value is not read, and the lower value beside it is.
     const branch = repository("main");
@@ -908,5 +908,28 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     write(branch, BASELINE, { cases: { X: values, Y: values } });
     branch.commit("X fixed, Y back up");
     expect(verdict(branch, "--merge-base-with", "main").output).toContain("Y: vmSteps raised 3000 -> 5000");
+  });
+
+  it("K1: a record the base had without its state explains no raise; the head cannot fill the state in", () => {
+    const { state: _state, ...old } = raise(1000, 9000);
+    const repo = stream(known(1000, { withL: false, raised: [old] }));
+    write(repo, CEILINGS, known(9000, { raised: [raise(1000, 9000)] }));
+    repo.commit("give the base's record its state, and raise");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("vmSteps raised 1000 -> 9000");
+  });
+
+  it("K2: a record the base had with a quoted from explains no raise; the head cannot make it a number", () => {
+    const old = { measure: "vmSteps", from: "1000", to: 9000, issue: "#659", reason: "old" };
+    const repo = repository("integration");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, raised: [old] } } });
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 9000, raised: [{ ...old, from: 1000 }] } } });
+    repo.commit("make from a number, and raise");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("X: vmSteps raised 1000 -> 9000");
   });
 });

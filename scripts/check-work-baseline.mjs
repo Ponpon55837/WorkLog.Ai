@@ -12,12 +12,13 @@
 //   every commit that descends from the base and changes the file (merges that differ from any parent included), a
 //   commit without the file counting as an empty one. An older version passed the rules of its day, so a stricter rule
 //   added since does not leave it out: its values and records are read one by one as counts (nothing converted), and
-//   only a version that is not JSON is left out (the count is printed). A base that is not JSON, or holds a value
-//   that is not a count, fails: nothing says what the change started from (red team gates round 6, H1).
+//   only a version that is not JSON is left out (the count is printed). A base that is not JSON fails: nothing says
+//   what the change started from (red team gates round 6, H1); on main revert the commit that broke it. The base's
+//   records are read raw (item and measure, from, to), not by today's rules (round 8, M1).
 // - A key's head value is compared with the lowest value it had in any of those versions, and a value above that
 //   lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not have, carrying it
-//   there step by step; so neither a second push, a merge, a removal and re-add nor a retire and revive can make a
-//   raise its own base. A failure names the record that would carry it. `from` bounds a record's start from above (a
+//   there step by step; so within one push neither a second commit, a merge, a removal and re-add nor a retire and revive can make a
+//   raise its own base (several pushes to main are judged one after the other: docs/testing.md). A failure names the record that would carry it. `from` bounds a record's start from above (a
 //   record cannot claim a smaller raise than the value made), not from below.
 // - What is guaranteed is the target branch's value: every value above its band at the base carries a record. Only
 //   descendants of the base count, so a pull request's merge, that merge pushed to main, and a branch after it merges

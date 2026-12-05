@@ -263,8 +263,11 @@ jobs:
       # (scripts/check-work-baseline.mjs) are ledgers: the head must hold only counts (a quoted number would widen a band
       # in every reader), and it is judged against every version since the merge base with the target branch (the commits
       # that descend from it; a version without the file counting as empty, one that is not JSON left out), each value
-      # against the lowest its key had, so neither a merge base from
-      # before the files nor a removal and re-add is a bypass. A raise needs `raised` entries carrying it, records added
+      # against the lowest its key had, so within one push a merge base from before the files, a removal and re-add and
+      # drift inside the band are raises. Pushes to main split in several are judged one after the other, so a removal
+      # in one push and a re-add with a high ceiling in the next, or steps inside the band in separate pushes, pass
+      # (docs/testing.md). A commit on main that turns this check red is reverted, not fixed forward: it becomes the
+      # next push's base. A raise needs `raised` entries carrying it, records added
       # since the base are append-only, a key cannot be listed twice, a case that leaves needs a `retired` entry, and a
       # pending mark ends by the next minor release. What a file edit cannot change, the tolerances, the gates' measures
       # and the test:work arguments, only review guards (docs/testing.md). Targets: a PR's base branch, the integration
