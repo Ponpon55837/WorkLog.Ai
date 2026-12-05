@@ -176,8 +176,17 @@ function explains(entry) {
 }
 
 // A record is the raise or retirement it allows; its reason and issue may be reworded later, never dropped. from and
-// to are written as text, so a base record whose `from` was a string once is the same record when the head makes it a number.
-const recordKey = (entry) => JSON.stringify([entry.measure, String(entry.from), String(entry.to)]);
+// to are compared as numbers: a base record whose `from` was text ("1e3", "1000.0", " 1000", "01000", "+1000", "0x3e8")
+// is the same record when the head makes it the count it reads as. Text that is not a number stays text, so it matches
+// nothing the head can write (a value that is not a count explains no raise, as isCount says).
+const asText = (value) =>
+  typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))
+    ? String(Number(value))
+    : String(value);
+const recordKey = (entry) => JSON.stringify([entry.measure, asText(entry.from), asText(entry.to)]);
+// Where a base record applies: its tier and state when it names both, else every tier and state of its item.
+const scopeOf = (scope) =>
+  typeof scope?.tier === "string" && typeof scope?.state === "string" ? `${scope.tier}|${scope.state}` : "*";
 const retiredKey = (entry) => JSON.stringify([entry.name, entry.renamedTo ?? null]);
 
 /**
@@ -483,9 +492,13 @@ export function ledgerProblems(kind, history, head) {
   // has now (a record the current rules would not read is still one the base had).
   const baseRecords = new Set(
     (history.length > 0 ? ledger.rawRaised(history[0].file) : []).map(
-      ([item, record]) => `${item}|${recordKey(record)}`,
+      ([item, record]) => `${item}|${kind === "ceilings" ? scopeOf(record) : "*"}|${recordKey(record)}`,
     ),
   );
+  // Whether the base had this record for this item at this tier and state (round 9, M1): a record naming both only
+  // explains the raise at that tier and state; one that does not name both explains the item at any.
+  const baseHas = (item, scope, key) =>
+    baseRecords.has(`${item}|${scopeOf(scope)}|${key}`) || baseRecords.has(`${item}|*|${key}`);
   // Every value and record each key had, with where it had it; a record the merge base had is not kept.
   const seen = new Map();
   for (const { label, file } of history) {
@@ -505,7 +518,7 @@ export function ledgerProblems(kind, history, head) {
       known.values.push({ label, values });
       for (const record of row.raised) {
         const key = recordKey(record);
-        if (!known.raised.has(key) && !baseRecords.has(`${row.item}|${key}`)) known.raised.set(key, label);
+        if (!known.raised.has(key) && !baseHas(row.item, row.scope, key)) known.raised.set(key, label);
       }
       seen.set(row.name, known);
     }
@@ -538,7 +551,7 @@ export function ledgerProblems(kind, history, head) {
     const past = names.flatMap((old) => seen.get(old)?.values ?? []);
     // A record carried over from the merge base under an old name explains nothing either (round 4, L1).
     const items = kind === "ceilings" ? [now.item] : names;
-    const added = now.raised.filter((record) => !items.some((old) => baseRecords.has(`${old}|${recordKey(record)}`)));
+    const added = now.raised.filter((record) => !items.some((old) => baseHas(old, now.scope, recordKey(record))));
     for (const measure of BASELINE_MEASURES) {
       const had = past.filter((version) => version.values[measure] !== undefined);
       if (had.length === 0) continue;

@@ -932,4 +932,88 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(run.status).toBe(1);
     expect(run.output).toContain("X: vmSteps raised 1000 -> 9000");
   });
+
+  it.each(["1e3", "1000.0", " 1000", "01000", "+1000", "0x3e8", "1000 "])(
+    "L1: a base record whose from reads as the number 1000 (%j) explains no raise either",
+    (text) => {
+      const old = { measure: "vmSteps", from: text, to: 9000, issue: "#659", reason: "old" };
+      const repo = repository("integration");
+      write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, raised: [old] } } });
+      repo.commit("base");
+      repo.git("checkout", "-q", "-b", "stream");
+      write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 9000, raised: [{ ...old, from: 1000 }] } } });
+      repo.commit("make from a number, and raise");
+      expect(verdict(repo).output).toContain("X: vmSteps raised 1000 -> 9000");
+    },
+  );
+
+  it("L1: a base record whose to has a trailing space explains no raise", () => {
+    const old = { measure: "vmSteps", from: 1000, to: "9000 ", issue: "#659", reason: "old" };
+    const repo = repository("integration");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, raised: [old] } } });
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 9000, raised: [{ ...old, to: 9000 }] } } });
+    repo.commit("make to a number, and raise");
+    expect(verdict(repo).output).toContain("X: vmSteps raised 1000 -> 9000");
+  });
+
+  // Red team gates round 8, M1: the key of a record had no tier or state, so a record the base had at one tier or state
+  // made the head's own record at another one, with the same numbers, count as the base's, and a legitimate raise failed.
+  const rows = (at: unknown, raised?: unknown[]) => ({
+    X: [{ gate: "rows", phase: 2, issue: "#659", note: "n", at, ...(raised ? { raised } : {}) }],
+  });
+  const scoped = (tier: string, state: string, measure: string, from: number, to: number) => ({
+    tier,
+    state,
+    measure,
+    from,
+    to,
+    issue: "#659",
+    reason: "reads every kind now",
+  });
+
+  it("M1: a record the base had at another state does not explain this state's raise, and does not fail its own record", () => {
+    const old = scoped("M", "no-stats", "rows", 1000, 9000);
+    const repo = stream(rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 1000 } } }, [old]));
+    write(repo, CEILINGS, rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 9000 } } }, [old]));
+    repo.commit("raise analyzed on the other state's record");
+    expect(verdict(repo).output).toContain("M (analyzed): rows raised 1000 -> 9000");
+    write(
+      repo,
+      CEILINGS,
+      rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 9000 } } }, [
+        old,
+        scoped("M", "analyzed", "rows", 1000, 9000),
+      ]),
+    );
+    repo.commit("record it at its own state");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
+  });
+
+  it("M1: a record the base had at another tier does not fail this tier's own record (executions 4 -> 6)", () => {
+    const at = (m: number, l: number) => ({
+      M: { "no-stats": { statements: m, vmSteps: 100 } },
+      L: { "no-stats": { statements: l, vmSteps: 100 } },
+    });
+    const growth = (statements: [number, number], raised: unknown[]) => ({
+      X: [{ gate: "growth", phase: 2, issue: "#659", note: "n", at: at(...statements), raised }],
+    });
+    const old = scoped("M", "no-stats", "executions", 4, 6);
+    const repo = stream(growth([6, 4], [old]));
+    write(repo, CEILINGS, growth([6, 6], [old]));
+    repo.commit("raise L on M's record");
+    expect(verdict(repo).output).toContain("L (no-stats): executions raised 4 -> 6");
+    write(repo, CEILINGS, growth([6, 6], [old, scoped("L", "no-stats", "executions", 4, 6)]));
+    repo.commit("record it at L");
+    expect(verdict(repo).status).toBe(0);
+  });
+
+  it("M1: a record the base had at the same tier and state still explains nothing", () => {
+    const old = scoped("M", "no-stats", "rows", 1000, 9000);
+    const repo = stream(rows({ M: { "no-stats": { rows: 1000 } } }, [old]));
+    write(repo, CEILINGS, rows({ M: { "no-stats": { rows: 9000 } } }, [old]));
+    repo.commit("raise on the base's record");
+    expect(verdict(repo).output).toContain("rows raised 1000 -> 9000");
+  });
 });
