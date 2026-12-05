@@ -231,6 +231,14 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 現在的版本遇到磁碟相對路徑會拒絕啟動並說明原因，不會悄悄建立新檔。`pnpm check` 會列出 checkout 頂層的 `*.sqlite` 檔名（唯讀）。
 
+### Linux 登入服務的設定檔已寫入，但沒有啟動
+
+**症狀**：`pnpm service:install` 寫入設定檔後，啟動服務時出現錯誤，或服務一直沒有執行。`systemctl --user status work-intelligence.service` 顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute` 與 `Unit configuration has fatal error`。
+
+**原因**：1.7.30 以前在 systemd 設定檔的 `WorkingDirectory=` 路徑加上了引號，systemd 不接受，整個設定檔無法載入。
+
+**修正**：更新到 1.7.31 以上，重新執行 `pnpm service:install` 並確認預覽。如果安裝時說明 Node.js 或 repo 路徑無法寫進 systemd 設定檔，請依訊息改用一般路徑。細節見[登入自動啟動服務](service.md#安裝前)。
+
 ### 還原或維護時資料庫仍被開著（命令列）
 
 `pnpm db:restore` 與 `pnpm db:maintain` 需要獨占資料庫。請先停止 `pnpm start` 或 `pnpm dev`，關閉會啟動 `work-intelligence` MCP 的 Agent 對話，等待 Node 程序退出後再重試。CLI 沒有 `--force` 略過這項檢查，也不要手動覆蓋 SQLite 檔案。

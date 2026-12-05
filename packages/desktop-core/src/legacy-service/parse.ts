@@ -53,6 +53,7 @@ function parsePort(value: string | undefined): number | undefined {
   return value !== undefined && Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined;
 }
 
+/** The executable (first word) is not variable-expanded, so its "$$" stays two characters; later words halve "$$". */
 function splitSystemdWords(line: string): string[] | undefined {
   const words: string[] = [];
   let index = 0;
@@ -72,7 +73,7 @@ function splitSystemdWords(line: string): string[] | undefined {
       if (character === "\\" && (next === "\\" || next === '"')) {
         word += next;
         index += 2;
-      } else if ((character === "$" || character === "%") && next === character) {
+      } else if ((character === "%" || (character === "$" && words.length > 0)) && next === character) {
         word += character;
         index += 2;
       } else {
@@ -193,7 +194,11 @@ function interpretSystemdUnit(text: string): InterpretedDefinition {
   if (valuesOf("Description")[0] !== LEGACY_SYSTEMD_DESCRIPTION) return UNRECOGNISED;
   if (execStart.length !== 1 || workingDirectory.length !== 1) return UNRECOGNISED;
   const args = splitSystemdWords(execStart[0] ?? "");
-  const directory = splitSystemdWords(workingDirectory[0] ?? "");
+  // 1.7.31 and later write WorkingDirectory unquoted (systemd does not unquote it); 1.7.30 and earlier quoted it.
+  const directoryValue = workingDirectory[0] ?? "";
+  const directory = directoryValue.startsWith('"')
+    ? splitSystemdWords(directoryValue)
+    : [directoryValue.replaceAll("%%", "%")];
   if (!args || directory?.length !== 1) return UNRECOGNISED;
   const port = /WORK_INTELLIGENCE_PORT=(\d+)/.exec(valuesOf("Environment").join("\n"))?.[1];
   const interpreted = interpretRunnerArguments("linux", args, directory[0]);

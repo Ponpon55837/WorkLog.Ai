@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
@@ -234,6 +235,103 @@ describe("user-level login service definitions", () => {
     expect(readFileSync(join(plan.backupDirectory, "backup.sqlite"), "utf8")).toBe("synthetic backup");
     expect(readFileSync(plan.logPath, "utf8")).toBe("synthetic log");
   });
+});
+
+describe("systemd unit quoting", () => {
+  function linuxPlan(repositoryRoot: string, nodeExecutable: string, homeDirectory = "/home/tester") {
+    return createUserServicePlan({
+      platform: "linux",
+      homeDirectory,
+      repositoryRoot,
+      environment: { HOME: homeDirectory, WORK_INTELLIGENCE_DB: `${repositoryRoot}/data $HOME/db 100%.sqlite` },
+      nodeExecutable,
+      packageManagerExecutable: "/usr/bin/pnpm",
+    });
+  }
+
+  function unitLine(contents: string, key: string): string {
+    return contents.split("\n").find((line) => line.startsWith(`${key}=`)) ?? "";
+  }
+
+  it("writes WorkingDirectory unquoted, keeps $ in the executable and doubles $ only in the later arguments", () => {
+    const contents = linuxPlan("/srv/work $HOME 100%/repo", "/opt/node $HOME 100%/bin/node").files[0]?.contents ?? "";
+
+    // A quoted WorkingDirectory is read as a relative path and the unit fails to load.
+    expect(unitLine(contents, "WorkingDirectory")).toBe("WorkingDirectory=/srv/work $HOME 100%%/repo");
+    expect(unitLine(contents, "ExecStart")).toBe(
+      [
+        'ExecStart="/opt/node $HOME 100%%/bin/node"',
+        '"/srv/work $$HOME 100%%/repo/scripts/service-runner.mjs"',
+        '"/srv/work $$HOME 100%%/repo"',
+        '"/srv/work $$HOME 100%%/repo/data $$HOME/db 100%%.sqlite"',
+        '"/srv/work $$HOME 100%%/repo/data $$HOME/backups"',
+        '"/usr/bin/pnpm"',
+        '"/home/tester/.local/state/work-intelligence/logs/server.log"',
+      ].join(" "),
+    );
+  });
+
+  it("escapes backslashes and double quotes in the later arguments", () => {
+    const contents = linuxPlan('/srv/say "hi" \\ there', "/usr/bin/node").files[0]?.contents ?? "";
+    expect(unitLine(contents, "WorkingDirectory")).toBe('WorkingDirectory=/srv/say "hi" \\ there');
+    expect(unitLine(contents, "ExecStart")).toContain('"/srv/say \\"hi\\" \\\\ there"');
+  });
+
+  it.each([
+    ["a working directory ending in a backslash", "/srv/repo\\", "/usr/bin/node", "工作目錄"],
+    ["a working directory with trailing whitespace", "/srv/repo ", "/usr/bin/node", "工作目錄"],
+    ["a working directory with a line break", "/srv/re\npo", "/usr/bin/node", "工作目錄"],
+    ["a Node path with a double quote", "/srv/repo", '/opt/node "24"/bin/node', "Node 路徑"],
+    ["a Node path with a single quote", "/srv/repo", "/opt/node '24'/bin/node", "Node 路徑"],
+    ["a Node path with a backslash", "/srv/repo", "/opt/node\\24/bin/node", "Node 路徑"],
+    ["a Node path with a control character", "/srv/repo", "/opt/node\t24/bin/node", "Node 路徑"],
+  ])("refuses %s before writing any file", (_case, repositoryRoot, nodeExecutable, message) => {
+    const homeDirectory = temporaryDirectory();
+    expect(() => linuxPlan(repositoryRoot, nodeExecutable, homeDirectory)).toThrow(message);
+    expect(existsSync(join(homeDirectory, ".config"))).toBe(false);
+  });
+
+  it("refuses an argument with a line break", () => {
+    const homeDirectory = temporaryDirectory();
+    expect(() =>
+      createUserServicePlan({
+        platform: "linux",
+        homeDirectory,
+        repositoryRoot: "/srv/repo",
+        environment: { HOME: homeDirectory, WORK_INTELLIGENCE_DB: "/srv/data\n/db.sqlite" },
+        nodeExecutable: "/usr/bin/node",
+        packageManagerExecutable: "/usr/bin/pnpm",
+      }),
+    ).toThrow("換行");
+    expect(existsSync(join(homeDirectory, ".config"))).toBe(false);
+  });
+
+  // Required on Linux CI so the real parser keeps checking the unit; other platforms have no systemd.
+  const analyze =
+    process.platform === "linux" ? spawnSync("systemd-analyze", ["--version"], { encoding: "utf8" }) : null;
+  const analyzeAvailable = analyze !== null && analyze.status === 0;
+  it.runIf(process.platform === "linux" && (analyzeAvailable || Boolean(process.env.CI)))(
+    "passes systemd-analyze verify with spaces, $ and % in every path",
+    () => {
+      expect(analyzeAvailable, "systemd-analyze is required on Linux CI").toBe(true);
+      const root = join(temporaryDirectory(), "work $HOME 100%");
+      const repositoryRoot = join(root, "repository with spaces");
+      const nodeExecutable = join(root, "node $USER 100%", "node");
+      mkdirSync(repositoryRoot, { recursive: true });
+      mkdirSync(dirname(nodeExecutable), { recursive: true });
+      writeFileSync(nodeExecutable, "#!/bin/sh\nexit 0\n");
+      chmodSync(nodeExecutable, 0o755);
+      const plan = linuxPlan(repositoryRoot, nodeExecutable, join(root, "home"));
+      const unitPath = join(root, "work-intelligence.service");
+      writeFileSync(unitPath, plan.files[0]?.contents ?? "");
+
+      const result = spawnSync("systemd-analyze", ["verify", unitPath], { encoding: "utf8" });
+      const output = `${result.stdout}\n${result.stderr}`;
+      const unitErrors = output.split("\n").filter((line) => line.includes("work-intelligence.service"));
+      expect(unitErrors, output).toEqual([]);
+      expect(result.status, output).toBe(0);
+    },
+  );
 });
 
 describe("login service restart", () => {

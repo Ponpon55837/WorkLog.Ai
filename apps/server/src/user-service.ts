@@ -244,8 +244,40 @@ function quoteWindowsArgument(value: string): string {
   return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
-function quoteSystemdArgument(value: string): string {
-  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("$", "$$").replaceAll("%", "%%")}"`;
+/**
+ * systemd reads each field differently, so each has its own writer. Paths a field cannot represent are refused before any
+ * file is written. `$` is replaced with a function: in a replacement string "$$" means a single "$".
+ */
+function systemdWorkingDirectory(value: string): string {
+  // Not unquoted by systemd: a quoted value is read as a relative path and the unit fails to load.
+  if (/[\r\n]/.test(value) || value !== value.trim() || value.endsWith("\\")) {
+    throw new Error(
+      `無法為 systemd 寫入工作目錄：路徑含換行、開頭或結尾有空白，或以反斜線結尾（${JSON.stringify(value)}）。請把 checkout 移到一般路徑後再安裝。`,
+    );
+  }
+  return value.replaceAll("%", "%%");
+}
+
+function systemdExecutable(value: string): string {
+  // The executable is not variable-expanded, so "$" stays single; systemd rejects quotes, backslashes and control characters in it.
+  if (/["'\\\p{Cc}]/u.test(value)) {
+    throw new Error(
+      `無法為 systemd 寫入 Node 路徑：systemd 不接受執行檔路徑含引號、反斜線或控制字元（${JSON.stringify(value)}）。請改用一般路徑下的 Node 後再安裝。`,
+    );
+  }
+  return `"${value.replaceAll("%", "%%")}"`;
+}
+
+function systemdArgument(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`無法為 systemd 寫入服務參數：路徑不能含換行（${JSON.stringify(value)}）。`);
+  }
+  const escaped = value
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("%", "%%")
+    .replaceAll("$", () => "$$");
+  return `"${escaped}"`;
 }
 
 function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string {
@@ -288,7 +320,6 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
 
 function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string {
   const argumentsList = [
-    plan.nodeExecutable,
     runnerPath,
     plan.repositoryRoot,
     plan.databasePath,
@@ -296,7 +327,8 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     plan.packageManagerExecutable,
     plan.logPath,
   ];
-  const command = argumentsList.map(quoteSystemdArgument).join(" ");
+  const workingDirectory = systemdWorkingDirectory(plan.repositoryRoot);
+  const command = [systemdExecutable(plan.nodeExecutable), ...argumentsList.map(systemdArgument)].join(" ");
   return [
     "[Unit]",
     "Description=Work Intelligence local server",
@@ -304,7 +336,7 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     "",
     "[Service]",
     "Type=simple",
-    `WorkingDirectory=${quoteSystemdArgument(plan.repositoryRoot)}`,
+    `WorkingDirectory=${workingDirectory}`,
     `ExecStart=${command}`,
     "Restart=on-failure",
     "RestartSec=5",

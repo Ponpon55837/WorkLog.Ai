@@ -4,6 +4,15 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.31] - 2026-12-05
+
+[繁體中文更新說明](docs/releases/1.7.31.md).
+
+### Fixed
+
+- The Linux login service unit loads again (#691). `pnpm service:install` wrote `WorkingDirectory="/path"`; systemd does not unquote that field, reads the value as a relative path and refuses the whole unit (`WorkingDirectory= path is not absolute`, `Unit configuration has fatal error`), so on every Linux path the unit was written but the service never started. Each unit field now has its own writer: `WorkingDirectory=` is written unquoted with `%` doubled; the `ExecStart` executable (Node.js) is quoted with `%` doubled and `$` kept single, because systemd does not expand variables in the executable; every later argument is quoted with `\`, `"`, `%` and `$` escaped (`$` becomes `$$`, through a replacer function: the old `.replaceAll("$", "$$")` wrote a single `$`, so a path such as `/home/a$HOME` was expanded by systemd). Paths systemd cannot represent are refused before any file is written, with a message naming the field: a Node.js path with `"`, `'`, a backslash or a control character; a repository path with a line break, leading or trailing whitespace or a trailing backslash; any other path with a line break. Linux CI now runs `systemd-analyze verify` on a generated unit whose paths hold spaces, `$` and `%`. The desktop App's legacy login service detection reads both the new unit and the quoted `WorkingDirectory` written up to 1.7.30, and no longer halves `$$` in the executable. Linux users should run `pnpm service:install` again after updating. Windows Task Scheduler's `%VAR%` expansion is not addressed here. No API, MCP or schema change (schema stays 46).
+- Tests no longer write into the checkout's `data/` folder (#690). The shared isolation setup removed `WORK_INTELLIGENCE_DB`, so code that resolves the database from the checkout (the CLI import staging folder `data/.work-intelligence-transfer/`, backups) used the real `data/` beside the user's database. The setup now points `WORK_INTELLIGENCE_DB` at the temp root, and the checkout's `data/` is fingerprinted recursively: in CI or with `WORK_INTELLIGENCE_ISOLATION_STRICT=1` any change fails the run, locally it prints one warning. Developer-only; nothing in an existing `data/` is removed.
+
 ## [1.7.30] - 2026-12-05
 
 [繁體中文更新說明](docs/releases/1.7.30.md).
