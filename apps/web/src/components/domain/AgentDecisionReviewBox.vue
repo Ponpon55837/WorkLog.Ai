@@ -133,7 +133,7 @@ function promote(item: SessionDecisionRecord): void {
 }
 
 function openSource(item: SessionDecisionRecord): void {
-  void openSessionDetail(item.sessionId, t("knowledge.decisionSourceLoadFailed"));
+  void openSessionDetail(item.sessionId, { failureMessage: t("knowledge.decisionSourceLoadFailed") });
 }
 
 watch([() => props.highlightId, decisions], revealHighlighted, { immediate: true });

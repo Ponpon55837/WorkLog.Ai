@@ -243,17 +243,25 @@ const statusItems = (Object.keys(knowledgeStatusLabels) as KnowledgeStatus[]).ma
 async function openSelectedKnowledge(): Promise<void> {
   const id = selectedKnowledgeId.value;
   const projectId = knowledgeProjectId.value;
-  if (!id) return;
+  if (!id || !projectsStore.projectsLoaded) return;
   const project = projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
-  if (!project) return;
+  if (!project) {
+    rejectSelectedKnowledge(t("knowledge.knowledgeProjectNotFound"));
+    return;
+  }
   const item = await knowledgeStore.loadKnowledgeHistory(id, project.rootPath);
   if (selectedKnowledgeId.value !== id || knowledgeProjectId.value !== projectId) return;
   if (item && item.id === id && item.projectId === projectId) {
     openedKnowledgeId.value = id;
     editorStore.knowledgeHistoryItem = item;
   } else {
-    useToast().showToast(knowledgeStore.knowledgeHistoryError || t("knowledge.knowledgeGone"), "danger");
+    rejectSelectedKnowledge(knowledgeStore.knowledgeHistoryError || t("knowledge.knowledgeGone"));
   }
+}
+
+function rejectSelectedKnowledge(message: string): void {
+  selectedKnowledgeId.value = "";
+  useToast().showToast(message, "danger");
 }
 
 function removeKnowledgeFilter(key: string): void {

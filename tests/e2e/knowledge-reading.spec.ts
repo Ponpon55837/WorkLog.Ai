@@ -351,3 +351,30 @@ test.describe("Knowledge reading", () => {
     expect(JSON.stringify(await listed.json())).toContain("night-watch");
   });
 });
+
+test("a link to one Knowledge whose project is no longer tracked says so and opens nothing", async ({
+  page,
+  request,
+}) => {
+  const root = mkdtempSync(join(tmpdir(), "knowledge-link-fictional-"));
+  const created = await request.post("/api/projects", { data: { name: "!Paused link fixture", rootPath: root } });
+  const { id } = (await created.json()) as { id: string };
+  expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
+  const saved = await request.post("/api/knowledge", {
+    data: {
+      projectRoot: root,
+      idempotencyKey: "paused-link-rule",
+      kind: "gotcha",
+      title: "Fictional paused rule",
+      body: "Body of the paused rule.",
+    },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const { knowledge } = (await saved.json()) as { knowledge: { id: string } };
+  expect((await request.patch(`/api/projects/${id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
+
+  await page.goto(`/knowledge/list?project=${id}&knowledge=${knowledge.id}`);
+  await expect(page.getByText(tt("knowledge.knowledgeProjectNotFound"))).toBeVisible();
+  await expect(page).not.toHaveURL(/knowledge=/);
+  await expect(page.getByRole("dialog").filter({ hasText: "Body of the paused rule." })).toHaveCount(0);
+});

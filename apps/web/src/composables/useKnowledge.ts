@@ -257,11 +257,13 @@ function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
 }
 
 function openKnowledgeSession(item: KnowledgeRecord): Promise<void> {
-  return useSessionsStore().openSessionDetail(item.sessionId, t("knowledge.couldNotLoadTheSource"));
+  return useSessionsStore().openSessionDetail(item.sessionId, { failureMessage: t("knowledge.couldNotLoadTheSource") });
 }
 
 function openKnowledgeStaleSession(item: KnowledgeRecord): Promise<void> {
-  return useSessionsStore().openSessionDetail(item.possiblyStale?.sessionId, t("knowledge.couldNotLoadTheSession"));
+  return useSessionsStore().openSessionDetail(item.possiblyStale?.sessionId, {
+    failureMessage: t("knowledge.couldNotLoadTheSession"),
+  });
 }
 
 export function useKnowledgeActions() {

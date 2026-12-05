@@ -233,7 +233,9 @@ export const useMetadataBackfillStore = defineStore("metadata-backfill", () => {
   }
 
   function openMetadataBackfillSession(item: MetadataBackfillItem): Promise<void> {
-    return useSessionsStore().openSessionDetail(item.sessionId, t("projects.couldNotLoadTheSession"));
+    return useSessionsStore().openSessionDetail(item.sessionId, {
+      failureMessage: t("projects.couldNotLoadTheSession"),
+    });
   }
 
   return {

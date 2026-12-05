@@ -40,7 +40,9 @@ const feedbackVisual = {
 function openFeedbackSession(sessionId: string): void {
   // The Session panel is also a modal side panel; close this one so focus moves cleanly.
   closeKnowledgeHistory();
-  void sessionsStore.openSessionDetail(sessionId, t("knowledge.couldNotLoadTheSessionThatConfirmedOr"));
+  void sessionsStore.openSessionDetail(sessionId, {
+    failureMessage: t("knowledge.couldNotLoadTheSessionThatConfirmedOr"),
+  });
 }
 </script>
 
