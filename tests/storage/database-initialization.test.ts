@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -741,6 +750,69 @@ describe("database initialization", () => {
     expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
     expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+  });
+
+  // L-1 (red team on B32 round 9): an upgrade whose outcome cannot be confirmed keeps its backup and prunes nothing, so
+  // older, different pre-upgrade backups are not pushed out by a copy that only duplicates the file. Only the prune
+  // before the next backup bounds the folder, to the kept count plus that attempt's copy.
+  it("keeps older pre-upgrade backups when upgrades fail without a confirmed rollback", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removePendingMigration(paths.databasePath);
+    mkdirSync(paths.backupDirectory, { recursive: true });
+    const older = ["v40-20250101T000000Z", "v44-20250601T000000Z"].map(
+      (stamp) => `work-intelligence-pre-migration-${stamp}.sqlite`,
+    );
+    for (const name of older) copyFileSync(paths.databasePath, join(paths.backupDirectory, name));
+    const left: string[][] = [];
+    for (const attempt of [1, 2]) {
+      const db = new DatabaseSync(paths.databasePath);
+      const exec = db.exec.bind(db);
+      db.exec = (sql: string) => {
+        if (sql !== "COMMIT") return exec(sql);
+        exec("ROLLBACK");
+        throw Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 1034 });
+      };
+      const failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, {
+          directory: paths.backupDirectory,
+        }),
+      );
+      db.close();
+      expect(failure, `attempt ${attempt}`).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+      left.push(migrationBackups(paths.backupDirectory).sort());
+    }
+    // The first failure removes nothing: both older backups and its own are there.
+    expect(left[0]).toEqual(expect.arrayContaining(older));
+    expect(left[0]).toHaveLength(3);
+    // The second attempt's prune before its backup takes the folder to the kept count (2) first: the oldest goes, the
+    // other older backup stays beside the two copies of this file.
+    expect(left[1]).toContain(older[1]);
+    expect(left[1]).not.toContain(older[0]);
+    expect(left[1]).toHaveLength(3);
+  });
+
+  // L-2 (red team on B32 round 9): a transaction left open (here ROLLBACK fails and the error is swallowed) reads its own
+  // writes, so a read finding the migrations from before proves nothing: the backup stays.
+  it("keeps the backup when the failed upgrade's transaction is still open", () => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    interceptUpgrade(db, {
+      failure: new Error("injected migration failure"),
+      atStatement: (sql) => {
+        if (sql === "ROLLBACK") throw new Error("injected rollback failure");
+      },
+    });
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    const open = db.isTransaction;
+    db.close();
+    expect(open).toBe(true);
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
   });
 
   // External red team on B32 round 9: a full disk went straight to removing the backup. It follows the same decision

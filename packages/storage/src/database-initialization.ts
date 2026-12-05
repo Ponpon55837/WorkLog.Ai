@@ -627,7 +627,7 @@ function failedAfterCommit(error: unknown): DatabaseInitializationError {
   );
 }
 
-/** Older pre-migration snapshots are pruned once the upgrade has ended; a failure to prune leaves one more copy. */
+/** Older pre-migration snapshots are pruned once the upgrade has committed; a failure to prune leaves one more copy. */
 function keepBackup(backup: PendingMigrationBackup | undefined): void {
   try {
     backup?.keep();
@@ -654,20 +654,21 @@ function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCo
   }
 }
 
-/** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) is kept. */
+/** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) stays. */
 function discardBackup(backup: PendingMigrationBackup): boolean {
   try {
     backup.discard();
     return true;
   } catch {
-    keepBackup(backup);
     return false;
   }
 }
 
 /**
  * The backup of an upgrade that ended before it committed, whatever the cause (B32 round 9): removed only when the file
- * is shown unchanged, kept otherwise. The cause only shapes the message.
+ * is shown unchanged, kept otherwise. Nothing older is pruned here (B32 round 10, L-1): a kept copy may only duplicate
+ * the file, and must not push out an older, different snapshot; the prune before the next backup bounds the folder. The
+ * cause only shapes the message.
  */
 function settleBackup(
   db: DatabaseSync,
@@ -677,7 +678,6 @@ function settleBackup(
 ): SettledBackup {
   const unchanged = unchangedSinceBackup(db, before, reachedCommit);
   const discarded = unchanged && backup !== undefined && discardBackup(backup);
-  if (backup && !unchanged) keepBackup(backup);
   return { backup, unchanged, discarded };
 }
 
@@ -687,7 +687,7 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
   const known = knownInitializationError(error);
   if (known) return known;
   const disk = isDiskIoError(error)
-    ? "讀寫資料庫時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟正常、檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
+    ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
     : undefined;
   const kept = backup && !discarded ? "這次寫出的更新前備份已保留" : "";
   const message = unchanged
