@@ -98,6 +98,12 @@ describe("window registry", () => {
     }
   });
 
+  it("removes the appliesTo load bound with the appliesTo scan in Phase 3 (knowledge_applies stops reading the lists)", () => {
+    const byId = new Map(WINDOW_REGISTRY.map((entry) => [entry.id, entry.removedIn]));
+    expect(byId.get("knowledge.appliesTo.scan")).toBe(3);
+    expect(byId.get("knowledge.appliesToRowBytes")).toBe(3);
+  });
+
   it("explains every window that is kept", () => {
     for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.removedIn === "kept")) {
       expect(entry.reason?.trim().length ?? 0, entry.id).toBeGreaterThan(10);

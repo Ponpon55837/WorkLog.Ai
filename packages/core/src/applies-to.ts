@@ -12,11 +12,22 @@ export const MAX_APPLIES_TO_ENTRY_LENGTH = 1_000;
 export const MAX_APPLIES_TO_ENTRIES = 30;
 
 /**
- * Import bound, wider than the write limits: credential redaction can lengthen an entry (up to about 2.7 times), so
+ * Import bound, wider than the write limits: credential redaction can lengthen an entry (up to about 2.8 times, measured in #659 round 5), so
  * every list a write stores stays importable.
  */
 export const MAX_STORED_APPLIES_TO_ENTRIES = 100;
 export const MAX_STORED_APPLIES_TO_ENTRY_LENGTH = 4_096;
+
+/**
+ * The byte bound of a stored list: the import bound with every character a six-byte JSON escape, compactly serialized.
+ * Reads do not load a row above it; an import stores each list compactly (one spelling per list) and refuses a file
+ * whose list is still above it after redaction, so only a hand-edited database holds such a row.
+ */
+export const MAX_STORED_APPLIES_TO_JSON_BYTES =
+  MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
+
+/** The same bound for a Session's changed files: the write limit (200 paths of 1,000 characters), every character escaped. */
+export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
 
 export const APPLIES_TO_TOKEN_LITERAL = 0;
 export const APPLIES_TO_TOKEN_ONE = 1;

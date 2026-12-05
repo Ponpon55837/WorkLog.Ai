@@ -11,7 +11,7 @@ export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness
 export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "page.versions": "Older Knowledge page versions: pass nextCursor as cursor.",
   "knowledge.appliesTo.scan":
-    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out; pass fewer, more specific paths.",
+    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out; fewer, more specific paths help unless stored appliesTo lists are very large, in which case nothing in this request helps; find the Knowledge by title with work_search_knowledge.",
   "candidates.overlap":
     "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":

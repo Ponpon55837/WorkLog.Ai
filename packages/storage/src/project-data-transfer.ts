@@ -65,6 +65,7 @@ import {
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
+import { compactStoredLists, storedListIssue } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -383,8 +384,20 @@ export class ValidatedProjectDataImport {
     }
     assertImportableSchemaVersion(parsed.data.bundle.schemaVersion);
     const sanitized = redactProjectDataRows(parsed.data.bundle.tables);
+    // After redaction, as the streamed import does, so both store and digest the same text.
+    const tables = Object.fromEntries(
+      PROJECT_DATA_TABLES.map((table) => [
+        table,
+        sanitized.rows[table].map((row, index) => {
+          const compact = compactStoredLists(table, row);
+          const issue = storedListIssue(table, compact, index);
+          if (issue) throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${issue.message}`);
+          return compact;
+        }),
+      ]),
+    ) as unknown as typeof sanitized.rows;
     return new ValidatedProjectDataImport(
-      { ...parsed.data, bundle: { ...parsed.data.bundle, tables: sanitized.rows } },
+      { ...parsed.data, bundle: { ...parsed.data.bundle, tables } },
       sanitized.redactions,
     );
   }
@@ -941,7 +954,10 @@ function sameComparableColumns(
   return true;
 }
 
-/** The local row is redacted with the same rules first, so text masked only by newer rules is not a difference. */
+/**
+ * The local row is redacted with the same rules and its lists compacted first, as an import stores them, so text masked
+ * only by newer rules, or a list spelled with other whitespace, is not a difference.
+ */
 function equalRows(
   table: ProjectDataTable,
   local: ProjectDataRow,
@@ -955,7 +971,7 @@ function equalRows(
   }
   return (
     REDACTABLE_FIELDS[table] !== undefined &&
-    sameComparableColumns(table, redactRow(table, local).row, imported, ignored)
+    sameComparableColumns(table, compactStoredLists(table, redactRow(table, local).row), imported, ignored)
   );
 }
 

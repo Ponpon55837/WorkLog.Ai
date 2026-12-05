@@ -1,5 +1,5 @@
-import { COMPLETE, type ScanCompleteness } from "@work-intelligence/core";
-import { APPLIES_TO_SCAN_LIMIT, MAX_STORED_APPLIES_TO_JSON_BYTES, type AppliesToBudget } from "../applies-to-match.js";
+import { COMPLETE, MAX_STORED_APPLIES_TO_JSON_BYTES, type ScanCompleteness } from "@work-intelligence/core";
+import { APPLIES_TO_SCAN_LIMIT, type AppliesToBudget } from "../applies-to-match.js";
 
 const APPLIES_TO_WINDOW_ID = "knowledge.appliesTo.scan";
 const APPLIES_TO_ROW_BYTES_WINDOW_ID = "knowledge.appliesToRowBytes";

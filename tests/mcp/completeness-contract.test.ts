@@ -292,6 +292,13 @@ describe("MCP completeness contract", () => {
     expect(resource.length).toBeLessThanOrEqual(COMPLETENESS_RESOURCE_CHARACTER_LIMIT);
   });
 
+  // Red team a4 M1: large stored lists spend the budget whatever the paths, so narrowing alone is not the action.
+  it("does not promise that fewer paths finish an appliesTo scan cut by the match budget (#659 mcp-a round 5)", () => {
+    const action = COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.scan"];
+    expect(action).toContain("unless stored appliesTo lists are very large");
+    expect(action).toMatch(/work_budget:[^]*work_search_knowledge/);
+  });
+
   it("keeps the completeness rule in the index and out of the operation descriptions", async () => {
     const { client } = await connect();
     const index = await readText(client, CONTRACT_INDEX_URI);

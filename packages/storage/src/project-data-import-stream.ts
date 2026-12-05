@@ -21,6 +21,7 @@ import {
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { ProjectDataSpill } from "./project-data-spill.js";
+import { compactStoredLists, storedListIssue } from "./project-data-stored-lists.js";
 import { redactRow } from "./project-data-export.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
@@ -590,6 +591,13 @@ class ProjectDataImportStreamReader {
     if (frame.table === "projects") state.ids.add(String(row.id));
     if (this.contentFailure) return;
     const redacted = redactRow(frame.table, row, redactArchitectureDiagramSource);
+    const stored = compactStoredLists(frame.table, redacted.row);
+    const listIssue = storedListIssue(frame.table, stored, index);
+    if (listIssue) {
+      state.contentIssue ??= listIssue;
+      this.contentFailure = true;
+      return;
+    }
     const rowCount = redacted.redactions.total;
     if (rowCount > 0) {
       const totals = state.redactions;
@@ -602,7 +610,7 @@ class ProjectDataImportStreamReader {
     const keep = plannerColumns(frame.table);
     const light = this.spill.split(
       frame.table,
-      redacted.row,
+      stored,
       (column, value) => typeof value !== "string" || keep.has(column) || value.length <= this.inlineCharacters,
     );
     state.rows.push(light);

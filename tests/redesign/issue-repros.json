@@ -268,5 +268,23 @@
     "kind": "test",
     "file": "tests/web/stores/timeline-pages.test.ts",
     "name": "a first page with no rows and a cursor shows the same state and sends nothing by itself"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "regression": true,
+    "file": "tests/redesign/open/issue-659-applies-to-budget.test.ts",
+    "name": "#659 M1: two Knowledge rows of 100 long globs do not hide the Knowledge that applies to the path"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "regression": true,
+    "file": "tests/redesign/open/issue-659-staleness-order.test.ts",
+    "name": "#659 L2: 40 large appliesTo rows leave none of 40 ordinary Knowledge unchecked, in the Web list or the Agent review"
   }
 ]

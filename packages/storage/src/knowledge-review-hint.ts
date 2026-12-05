@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeReviewHint } from "@work-intelligence/core";
+import { MAX_STORED_CHANGED_FILES_JSON_BYTES, type KnowledgeReviewHint } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import {
   APPLIES_TO_GRANT_FACTOR,
@@ -12,7 +12,7 @@ import {
   compileAppliesTo,
   createAppliesToBudget,
   grantAppliesTo,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
+  hasAppliesToSql,
   storedAppliesTo,
   type AppliesToBudget,
   type AppliesToMatcher,
@@ -216,7 +216,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
               k.created_at, k.session_id,
               k.last_confirmed_at, k.last_confirmed_session_id
        FROM knowledge k
-       WHERE k.project_id = ? AND k.status = 'active' AND k.applies_to_json <> '[]'
+       WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
          AND (k.session_id IS NULL OR k.session_id <> ?)
          AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
                          WHERE f.knowledge_id = k.id AND f.session_id = ? AND ${LIVE_FEEDBACK_SQL("f")})

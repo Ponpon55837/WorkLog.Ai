@@ -9,11 +9,13 @@ import {
 } from "../../packages/core/src/list-search-terms.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  MAX_STORED_APPLIES_TO_JSON_BYTES,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
+} from "../../packages/core/src/applies-to.js";
+import {
   APPLIES_TO_MATCH_UNIT_LIMIT,
   appliesToStrength,
   createAppliesToBudget,
-  MAX_STORED_APPLIES_TO_JSON_BYTES,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   setAppliesToBudgetProbe,
   type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";

@@ -2360,7 +2360,7 @@ export function projectDataColumnValue(
  * Whether a stored appliesTo list (knowledge and knowledge_candidates.applies_to_json) is within the structural import
  * bound: an array of at most MAX_STORED_APPLIES_TO_ENTRIES strings of at most MAX_STORED_APPLIES_TO_ENTRY_LENGTH
  * characters. The bound is wider than the write limits so every export Work Intelligence produced imports (see the
- * constants); entries beyond the write limits are kept unchanged and matching skips them. A list beyond this bound
+ * constants); entries beyond the write limits are kept unchanged and matched like any other entry. A list beyond this bound
  * could only be crafted. The star bound is not checked either.
  */
 function validStoredAppliesTo(value: string | number | null | undefined): boolean {

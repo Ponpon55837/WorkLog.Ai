@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { KNOWLEDGE_CONVENTION_LIMIT, MAX_STORED_CHANGED_FILES_JSON_BYTES } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import type {
   AgentReviewLaterSession,
@@ -34,7 +34,7 @@ import {
   chargeAppliesTo,
   classifyAppliesTo,
   createAppliesToBudget,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
+  hasAppliesToSql,
   normalizedAppliesTo,
   type AppliesToBudget,
 } from "./applies-to-match.js";
@@ -849,7 +849,7 @@ export class KnowledgeService {
       this.db
         .prepare(
           `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE ${where} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+           WHERE ${where} AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
            ORDER BY k.created_at ASC, k.id ASC`,
         )
         .all(...parameters) as InDoubtRow[]

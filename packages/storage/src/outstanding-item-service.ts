@@ -26,6 +26,7 @@ import {
   COMPLETE,
   isCalendarRangeIssue,
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   OUTSTANDING_ITEM_STATUSES,
   readingZone,
   resolveCalendarRange,
@@ -42,7 +43,6 @@ import {
   spansOverlap,
   type RelatedPendingCandidate,
 } from "./outstanding-item-relevance.js";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";

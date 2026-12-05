@@ -9,8 +9,7 @@ import {
   APPLIES_TO_TOKEN_ONE,
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
-  MAX_STORED_APPLIES_TO_ENTRIES,
-  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  MAX_STORED_APPLIES_TO_JSON_BYTES,
   tokenizeAppliesToGlobCompact,
 } from "@work-intelligence/core";
 import { normalizePath, type PathContext } from "./search-text.js";
@@ -67,18 +66,6 @@ export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
  * before each row: ordinary work uses at most a third, while a crafted entry still runs out.
  */
 export const APPLIES_TO_GRANT_FACTOR = 3;
-
-/**
- * The load bound: the import bound with every character a six-byte JSON escape. Every list a write or an import stores
- * fits, so only a hand-edited row is above it; such a row is never loaded and is counted in `unloadedRows`.
- *
- * @internal test-only
- */
-export const MAX_STORED_APPLIES_TO_JSON_BYTES =
-  MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
-
-/** The write limit (200 paths of 1,000 characters) with every character a six-byte JSON escape. */
-export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
 
 const JSON_UNITS_PER_CHAR = 4;
 const NORMALIZE_UNITS_PER_CHAR = 4;
@@ -429,9 +416,21 @@ export function normalizedAppliesTo(
   return entries;
 }
 
-/** octet_length reads only the record header, so a value above the bound is never loaded into memory. */
+/**
+ * The value, or NULL when it is above the bound. `octet_length` of a TEXT value is the stored length, so SQLite reads
+ * the record header and not the value's overflow pages; an expression that compares the value itself (`<> '[]'`, a
+ * LIKE) would read every page of it. So the filter below and this CASE are the only places a scan names the column.
+ */
 export function appliesToColumnSql(column: string): string {
   return `CASE WHEN octet_length(${column}) > ${MAX_STORED_APPLIES_TO_JSON_BYTES} THEN NULL ELSE COALESCE(${column}, '[]') END`;
+}
+
+/**
+ * True for a row with a stored list: an import and every write store the empty list as `[]`, the only two-byte list,
+ * and the test reads only the length (see appliesToColumnSql).
+ */
+export function hasAppliesToSql(column: string): string {
+  return `octet_length(${column}) <> 2`;
 }
 
 export function chargeStoredJson(budget: AppliesToBudget, text: string, granted = false): boolean {

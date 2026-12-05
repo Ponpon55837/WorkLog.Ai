@@ -26,6 +26,7 @@ import {
   appliesToStrength,
   compileAppliesToStrengthEntry,
   createAppliesToBudget,
+  hasAppliesToSql,
 } from "./applies-to-match.js";
 import {
   excerptAround,
@@ -659,7 +660,7 @@ export class SearchRepository {
         `SELECT k.id, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, p.name, p.root_path
          FROM knowledge k
          JOIN projects p ON p.id = k.project_id
-         WHERE k.applies_to_json <> '[]' AND ${appliesToScope.clause}
+         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${appliesToScope.clause}
          ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
       .iterate(...appliesToScope.parameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
@@ -1240,7 +1241,7 @@ export class SearchRepository {
                 p.name, p.root_path
          FROM knowledge k
          JOIN projects p ON p.id = k.project_id
-         WHERE k.applies_to_json <> '[]' AND ${[clause, ...dateClauses].join(" AND ")}
+         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${[clause, ...dateClauses].join(" AND ")}
          ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
       .iterate(...parameters, ...dateParameters, APPLIES_TO_FETCH_ROWS) as Iterable<{

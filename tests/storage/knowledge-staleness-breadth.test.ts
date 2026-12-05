@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput, KnowledgeRecord } from "../../packages/core/src/index.js";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/core/src/applies-to.js";
 import {
   BREADTH_SCAN_LIMIT,
   BROAD_APPLIES_TO_SHARE,
