@@ -46,7 +46,8 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
-import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
 import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
@@ -531,7 +532,9 @@ function firstCompletedAfter(sorted: readonly CompletedSessionCursor[], complete
 }
 
 function storedSections(sections: readonly KnowledgePageSection[]) {
-  return redactValue(
+  return redactStored(
+    "knowledge_pages",
+    "sections_json",
     sections.map((section) => ({
       heading: section.heading,
       content: section.content,

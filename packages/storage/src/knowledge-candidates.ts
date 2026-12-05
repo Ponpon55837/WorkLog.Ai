@@ -45,7 +45,7 @@ import {
 } from "./knowledge-candidate-overlap.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -206,7 +206,7 @@ function candidateFingerprint(candidate: {
 }
 
 function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
-  return redactValue({
+  return redactFields({
     ...candidate,
     title: candidate.title.trim(),
     body: candidate.body.trim(),
