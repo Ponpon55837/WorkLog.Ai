@@ -448,9 +448,9 @@ export function deleteDatabaseBackup(
 export interface PendingMigrationBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The upgrade committed, or its rollback did not take: the snapshot stays, and older ones are pruned. */
+  /** The upgrade committed, or the file could not be shown unchanged: the snapshot stays, older ones are pruned. */
   keep(): DatabaseBackupCreated;
-  /** The upgrade rolled back whole: the snapshot copies the file as it still is, so it is removed. */
+  /** The upgrade was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
   discard(): void;
 }
 
@@ -464,8 +464,8 @@ export function backupDatabaseBeforeMigration(
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
   // What earlier attempts left (an attempt killed before it ended prunes nothing) goes down to the kept count first,
-  // so the snapshots of upgrades never pass that count by more than this one, and a rolled-back attempt that discards
-  // this one leaves every earlier snapshot it found.
+  // so the snapshots of upgrades never pass that count by more than this one. Only an extra copy a killed attempt left
+  // is removed here; a rolled-back attempt that discards this one leaves the kept count it found.
   pruneBucket(
     databasePath,
     options.directory ?? defaultBackupDirectory(databasePath),

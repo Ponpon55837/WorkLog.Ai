@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
+import { AGENT_REVIEW_ITEM_KINDS, ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
@@ -374,7 +374,20 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       if (context.outcome !== "agent_review_context") throw new Error("Expected the context.");
       return context.items.map((item) => `${item.itemKind}: ${item.state}`).sort();
     };
-    const everyItemKindOpen = ["candidate: open", "decision: open", "knowledge: open"];
+    // A new review item kind has to be held here too (L-3, B32 round 9): the kinds come from the one list the schema's
+    // CHECK is asserted to allow, not from a list written out here.
+    const itemKindCheck = (
+      handle(here.store)
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_review_request_items'")
+        .get() as { sql: string }
+    ).sql.match(/item_kind IN \(([^)]*)\)/)?.[1];
+    expect(
+      itemKindCheck
+        ?.split(",")
+        .map((kind) => kind.trim().replace(/'/g, ""))
+        .sort(),
+    ).toEqual([...AGENT_REVIEW_ITEM_KINDS].sort());
+    const everyItemKindOpen = AGENT_REVIEW_ITEM_KINDS.map((kind) => `${kind}: open`).sort();
     expect(states(here.store)).toEqual(everyItemKindOpen);
 
     const upgraded = upgradeFrom56(here, here.store);

@@ -68,6 +68,7 @@ import {
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   timeJsonFieldColumn,
+  AGENT_REVIEW_ITEM_KINDS,
   ATTENTION_KINDS,
   isTimeZone,
   reportCalendarIssue,
@@ -1864,7 +1865,7 @@ export const submitAgentReviewVerdictsInputSchema = submitAgentReviewVerdictsInp
 export const overturnAgentReviewInputSchema = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
-    itemKind: z.enum(["decision", "candidate", "knowledge"]),
+    itemKind: z.enum(AGENT_REVIEW_ITEM_KINDS),
     itemId: agentReviewIdSchema,
     expectedRequestId: agentReviewIdSchema.describe("The request of the Agent decision being reversed, as listed."),
     expectedKnowledgeRevision: z
@@ -2062,7 +2063,7 @@ const projectDataImportStatusValues: Partial<
   },
   agent_review_requests: { status: AGENT_REVIEW_REQUEST_STATUSES },
   agent_review_request_items: {
-    item_kind: ["decision", "candidate", "knowledge"],
+    item_kind: AGENT_REVIEW_ITEM_KINDS,
     verdict: ["confirm", "reject", "promote", "accept", "archive", "supersede"],
     outcome: ["applied", "skipped_stale", "skipped_reviewed"],
   },

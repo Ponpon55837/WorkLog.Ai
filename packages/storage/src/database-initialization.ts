@@ -2,7 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
-import { backupDatabaseBeforeMigration, defaultBackupDirectory, type PendingMigrationBackup } from "./backup.js";
+import {
+  backupDatabaseBeforeMigration,
+  defaultBackupDirectory,
+  MIGRATION_BACKUP_KEEP,
+  type PendingMigrationBackup,
+} from "./backup.js";
 import { DATABASE_SCHEMA } from "./database-schema.js";
 import {
   applySchemaMigrations,
@@ -21,7 +26,7 @@ import {
   UnsupportedTextEncodingError,
 } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
-import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
+import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import {
   configureWorkIntelligenceDatabaseConnection,
@@ -254,6 +259,12 @@ function assertSchemaVersionSupported(db: DatabaseSync): void {
       `資料庫 schema 版本 ${databaseVersion} 比此程式支援的版本 ${LATEST_SCHEMA_VERSION} 新。請更新 Work Intelligence 後再開啟資料庫。`,
     );
   }
+}
+
+/** What a failed upgrade's file is compared with: the applied migrations, and the journal mode, before it began. */
+interface BeforeUpgrade {
+  versions: string;
+  writeAheadLog: boolean;
 }
 
 interface MigrationState {
@@ -605,6 +616,71 @@ function keepBackup(backup: PendingMigrationBackup | undefined): void {
   }
 }
 
+/**
+ * Whether an upgrade that did not commit left the file as its backup copied it (B32 round 9, M-1), from what can be
+ * seen, not from the connection's transaction flag: SQLite ends the transaction on an I/O error, and can even answer
+ * ROLLBACK with success, while the journal it could not delete is still hot. So no transaction may be open (a read in
+ * one sees its own writes), and a read on this connection must find the migrations from before: before reading, SQLite
+ * plays back a hot journal, and the read fails when it cannot. In WAL an error from COMMIT does not say whether the
+ * commit frame reached the disk, where a later recovery would replay it unseen here, so there the upgrade must have
+ * failed before COMMIT.
+ */
+function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCommit: boolean): boolean {
+  if (db.isTransaction || (reachedCommit && before.writeAheadLog)) return false;
+  try {
+    return getAppliedSchemaVersions(db).join(",") === before.versions;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) is kept. */
+function discardBackup(backup: PendingMigrationBackup): boolean {
+  try {
+    backup.discard();
+    return true;
+  } catch {
+    keepBackup(backup);
+    return false;
+  }
+}
+
+/**
+ * An upgrade that ended before it committed, for a reason other than space. Its backup is removed only when the file is
+ * shown unchanged; otherwise it stays, and the message does not claim the file is as before (B32 round 9).
+ */
+function upgradeNotCommitted(
+  db: DatabaseSync,
+  backup: PendingMigrationBackup | undefined,
+  before: BeforeUpgrade,
+  reachedCommit: boolean,
+  error: unknown,
+): DatabaseInitializationError {
+  const unchanged = unchangedSinceBackup(db, before, reachedCommit);
+  const discarded = unchanged && backup !== undefined && discardBackup(backup);
+  if (backup && !unchanged) keepBackup(backup);
+  const known = knownInitializationError(error);
+  if (known) return known;
+  const disk = isDiskIoError(error)
+    ? "讀寫資料庫時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟正常、檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
+    : undefined;
+  const kept = backup && !discarded ? "這次寫出的更新前備份已保留" : "";
+  const message = unchanged
+    ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
+        discarded
+          ? `（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 ${MIGRATION_BACKUP_KEEP} 份）`
+          : kept
+            ? `（${kept}）`
+            : ""
+      }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
+    : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
+        disk
+          ? `${disk}；SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，請從備份還原。`
+          : "請從備份還原或更新 Work Intelligence。"
+      }`;
+  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error });
+}
+
 function readMaxPageCount(db: DatabaseSync): number {
   return Number((db.prepare("PRAGMA max_page_count").get() as { max_page_count?: number }).max_page_count);
 }
@@ -636,6 +712,8 @@ export function initializeWorkIntelligenceDatabase(
   let exclusiveLocking: boolean;
   let state: MigrationState;
   let maxPageCount: number | undefined;
+  // A failed upgrade's backup is removed only if the file is shown to be as it was here.
+  let before: BeforeUpgrade;
   try {
     assertUtf8(db);
     assertSchemaVersionSupported(db);
@@ -643,6 +721,7 @@ export function initializeWorkIntelligenceDatabase(
     if (isCurrent(db, state)) {
       return;
     }
+    before = { versions: getAppliedSchemaVersions(db).join(","), writeAheadLog: usesWriteAheadLog(db) };
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
@@ -669,6 +748,8 @@ export function initializeWorkIntelligenceDatabase(
   let backup: PendingMigrationBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
   let committed = false;
+  // Whether COMMIT ran: in WAL an error from it does not say which side of the commit the file is on.
+  let reachedCommit = false;
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
@@ -686,12 +767,17 @@ export function initializeWorkIntelligenceDatabase(
       migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context, upgradeFence, (written) => {
         backup = written;
       });
+      reachedCommit = true;
     });
     committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
     useWriteAheadLog(db);
   } catch (error) {
-    if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
+    try {
+      if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
+    } catch {
+      // SQLite left in its error state (a rollback it could not finish) refuses this too; the upgrade's error stands.
+    }
     if (committed) {
       keepBackup(backup);
       throw failedAfterCommit(error);
@@ -706,23 +792,7 @@ export function initializeWorkIntelligenceDatabase(
         error,
       );
     }
-    // Rolled back whole, the file is as the backup copied it: keeping the copy would only let an upgrade that fails on
-    // every start prune the earlier pre-migration backups (B32 round 8). A rollback that did not take keeps it.
-    const rolledBack = !db.isTransaction;
-    if (rolledBack) backup?.discard();
-    else keepBackup(backup);
-    throw (
-      knownInitializationError(error) ??
-      new DatabaseInitializationError(
-        "DATABASE_MIGRATION_FAILED",
-        rolledBack
-          ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
-              backup ? "（這次寫出的更新前備份與它相同，已刪除，較早的備份都保留）" : ""
-            }。請更新 Work Intelligence。`
-          : "Work Intelligence 無法安全完成資料庫升級；migration 前備份已保留（如果已成功建立）。請從備份還原或更新 Work Intelligence。",
-        { cause: error },
-      )
-    );
+    throw upgradeNotCommitted(db, backup, before, reachedCommit, error);
   } finally {
     restoreBusyTimeout();
   }
