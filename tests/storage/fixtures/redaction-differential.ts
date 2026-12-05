@@ -162,6 +162,9 @@ function cutAt(text: string, pattern: RegExp, keepSeparator: boolean): string[] 
   return at < 0 ? [text] : [text.slice(0, at + (keepSeparator ? 1 : 0)), text.slice(at + 1)];
 }
 
+/** What may join two tokens written back to back. */
+export const TOKEN_SEPARATORS = ["", "-", "_", ".", "/", ":", "=", "+", "~", "|", " ", "\n", ",", ";", '"', "'"];
+
 /** How a secret is laid out in a stored JSON document: whole, in a sentence, split across entries, fields or records. */
 export const DOCUMENT_SHAPES: Readonly<Record<string, (secret: SecretSample, random: Random) => unknown>> = {
   whole: (s) => ({ notes: s.text }),
@@ -240,6 +243,13 @@ export const DOCUMENT_SHAPES: Readonly<Record<string, (secret: SecretSample, ran
   keyedOuter: (s, r) => ({
     [pick(r, ["aws_secret_access_key", "password", "token", "secret", "api_key", "authorization", "cookie"])]:
       `${pick(r, ["api_key: ", "password=", "token: ", "see ", ""])}${s.text}${pick(r, ["@h/db", "", " end"])}`,
+  }),
+  // Another token written right after the secret, or right before it.
+  concatNext: (s, r) => ({
+    notes: `${s.text}${pick(r, TOKEN_SEPARATORS)}${pick(r, Object.values(SECRET_FAMILIES))(r).text}`,
+  }),
+  concatPrev: (s, r) => ({
+    notes: `${pick(r, Object.values(SECRET_FAMILIES))(r).text}${pick(r, TOKEN_SEPARATORS)}${s.text}`,
   }),
   // Records with fields that are not strings between the pieces.
   splitAcrossRecords: (s, r) => ({

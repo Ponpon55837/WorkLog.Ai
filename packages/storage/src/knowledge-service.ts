@@ -64,7 +64,8 @@ import {
 } from "./sqlite-transaction.js";
 import { cleanList, parseJson, toKnowledge, toKnowledgeAudit } from "./session-record-codecs.js";
 import type { KnowledgeAuditRow, KnowledgeRow } from "./session-record-codecs.js";
-import { combineRedactionSummaries, redactFields, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -1461,8 +1462,10 @@ export class KnowledgeService {
         action: audit.action,
         // Each snapshot of the record is one stored field, so it is masked as one document, as export reads it; its
         // parts were masked field by field already.
-        before: audit.before ? JSON.stringify(redactValue(audit.before).value) : null,
-        after: JSON.stringify(redactValue(audit.after).value),
+        before: audit.before
+          ? JSON.stringify(redactStored("knowledge_audit", "before_json", audit.before).value)
+          : null,
+        after: JSON.stringify(redactStored("knowledge_audit", "after_json", audit.after).value),
         changedFields: JSON.stringify(audit.changedFields),
         occurredAt: audit.occurredAt,
       });

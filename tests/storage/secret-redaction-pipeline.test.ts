@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/index.js";
+import {
+  reportPresentationStateSchema,
+  storedKnowledgeSnapshotSchema,
+  verificationSchema,
+} from "../../packages/schema/src/index.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
@@ -252,5 +257,206 @@ describe("redaction of every write API, field by field", () => {
     store.close();
     stores.splice(0);
     expect(redactDatabase({ databasePath }).redactions.total).toBe(0);
+  });
+});
+
+/** A tracked project with one finished Session, for the write APIs that cite Sessions. */
+function trackedSession() {
+  const root = mkdtempSync(join(tmpdir(), "wi-redaction-names-"));
+  roots.push(root);
+  const store = new WorkIntelligenceStore(join(root, "names.sqlite"));
+  stores.push(store);
+  const project = store.addProject("Names", root);
+  store.updateProject(project.id, { status: "tracked" });
+  const finalized = store.finalizeSession({
+    projectRoot: root,
+    idempotencyKey: "names",
+    title: "Synthetic",
+    summary: "Synthetic.",
+    completedAt: "2026-09-10T12:00:00.000Z",
+    workSummary: { outcomes: ["o"], scope: [], decisions: [], verification: [], nextSteps: [] },
+    verification: { status: "passed" },
+  });
+  if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+  return { store, root, project, sessionId: finalized.session.id };
+}
+
+function savedReport(store: WorkIntelligenceStore, projectId: string, sessionId: string) {
+  const report = store.createReportSynthesisRequest({ period: "week", date: "2026-09-10", projectId });
+  if (report.outcome !== "report_synthesis_request") throw new Error("Expected a report request.");
+  store.getReportSynthesisContext({ requestId: report.request.id });
+  const block = (title: string) => ({ title, detail: "detail", sourceSessionIds: [sessionId] });
+  const saved = store.saveReportSummary({
+    requestId: report.request.id,
+    title: "Report",
+    executiveSummary: "Summary.",
+    themes: [block(OPEN), block("plain middle"), block(CLOSE)],
+    highlights: [],
+    verification: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: [sessionId],
+    generatedByAgent: "agent",
+    promptVersion: "names-v1",
+  });
+  if (saved.outcome !== "report_summary_saved") throw new Error(`Expected a report: ${saved.outcome}`);
+  return saved.summary;
+}
+
+// A private key's header in one string and its footer in a later one mask the text between them, but never a name
+// the range only passes over: a Session id, an enum value, a time, a section heading.
+describe("redaction of names between a private key's header and footer", () => {
+  it("keeps report blocks' Session ids, so the presentation still reads, updates and exports", () => {
+    const { store, project, sessionId } = trackedSession();
+    const summary = savedReport(store, project.id, sessionId);
+    const themes = JSON.parse(
+      (dbOf(store).prepare("SELECT themes_json AS v FROM report_summaries").get() as { v: string }).v,
+    ) as Array<{ title: string; detail: string; sourceSessionIds: string[] }>;
+    expect(themes.map((block) => block.sourceSessionIds)).toEqual([[sessionId], [sessionId], [sessionId]]);
+    expect(themes.map((block) => block.title)).toEqual([
+      "header [REDACTED:private_key]",
+      "[REDACTED:private_key]",
+      "[REDACTED:private_key] closes",
+    ]);
+    expect(store.getReportPresentation(summary.id).revision).toBe(0);
+    const updated = store.updateReportPresentation({
+      summaryId: summary.id,
+      expectedRevision: 0,
+      state: { pinned: ["themes"], hidden: [], overrides: [] },
+    });
+    expect(updated.revision).toBe(1);
+    const exported = store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "en-US" });
+    expect(exported).toMatchObject({ outcome: "report_presentation_export", revision: 1 });
+    expect(exported.content).toContain("# Report");
+  });
+
+  it("keeps presentation overrides' sections, so the stored state stays valid", () => {
+    const { store, project, sessionId } = trackedSession();
+    const summary = savedReport(store, project.id, sessionId);
+    const updated = store.updateReportPresentation({
+      summaryId: summary.id,
+      expectedRevision: 0,
+      state: {
+        pinned: [],
+        hidden: [],
+        overrides: [
+          { section: "themes", ordinal: 0, title: OPEN, detail: "first" },
+          { section: "themes", ordinal: 2, title: "last", detail: CLOSE },
+        ],
+      },
+    });
+    expect(updated.state.overrides.map((item) => [item.section, item.title, item.detail])).toEqual([
+      ["themes", "header [REDACTED:private_key]", "[REDACTED:private_key]"],
+      ["themes", "[REDACTED:private_key]", "[REDACTED:private_key] closes"],
+    ]);
+    const stored = (dbOf(store).prepare("SELECT state_json AS v FROM report_presentations").get() as { v: string }).v;
+    expect(reportPresentationStateSchema.safeParse(JSON.parse(stored)).success).toBe(true);
+  });
+
+  it("keeps Knowledge page headings and Session ids, so sections stay distinct and addressable", () => {
+    const { store, root, sessionId } = trackedSession();
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
+    const context = store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
+    if (context.outcome !== "knowledge_page_context") throw new Error(context.outcome);
+    const saved = store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "architecture",
+      idempotencyKey: "page",
+      sections: [
+        { heading: "Keys", content: OPEN, sourceSessionIds: [sessionId] },
+        { heading: "Middle", content: "plain", sourceSessionIds: [sessionId] },
+        { heading: "End", content: CLOSE, sourceSessionIds: [sessionId] },
+      ],
+    });
+    expect(saved.outcome).toBe("knowledge_page_saved");
+    const sections = JSON.parse(
+      (dbOf(store).prepare("SELECT sections_json AS v FROM knowledge_pages").get() as { v: string }).v,
+    ) as Array<{ heading: string; content: string; sourceSessionIds: string[] }>;
+    expect(sections.map((section) => [section.heading, section.sourceSessionIds])).toEqual([
+      ["Keys", [sessionId]],
+      ["Middle", [sessionId]],
+      ["End", [sessionId]],
+    ]);
+    expect(sections.map((section) => section.content)).toEqual([
+      "header [REDACTED:private_key]",
+      "[REDACTED:private_key]",
+      "[REDACTED:private_key] closes",
+    ]);
+    const again = store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
+    if (again.outcome !== "knowledge_page_context") throw new Error(again.outcome);
+    const updated = store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "architecture",
+      idempotencyKey: "page-update",
+      reviewToken: again.reviewToken,
+      upsertSections: [{ heading: "Middle", content: "rewritten", sourceSessionIds: [sessionId] }],
+      removeHeadings: ["End"],
+    });
+    expect(updated.outcome).toBe("knowledge_page_saved");
+    const after = JSON.parse(
+      (dbOf(store).prepare("SELECT sections_json AS v FROM knowledge_pages").get() as { v: string }).v,
+    ) as Array<{ heading: string; content: string }>;
+    expect(after.map((section) => [section.heading, section.content])).toEqual([
+      ["Keys", "header [REDACTED:private_key]"],
+      ["Middle", "rewritten"],
+    ]);
+  });
+
+  it("keeps a verification status that sits between the summary and the gaps", () => {
+    const { store, root } = trackedSession();
+    const finalized = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "status-between",
+      title: "Status",
+      summary: "Status.",
+      completedAt: "2026-09-11T12:00:00.000Z",
+      workSummary: { outcomes: ["o"], scope: [], decisions: [], verification: [], nextSteps: [] },
+      verification: { summary: OPEN, status: "passed", gaps: [CLOSE] } as never,
+    });
+    if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
+    const stored = JSON.parse(
+      (
+        dbOf(store).prepare("SELECT verification_json AS v FROM sessions WHERE id = ?").get(finalized.session.id) as {
+          v: string;
+        }
+      ).v,
+    );
+    expect(stored).toEqual({
+      summary: "header [REDACTED:private_key]",
+      status: "passed",
+      gaps: ["[REDACTED:private_key] closes"],
+    });
+    expect(verificationSchema.safeParse(stored).success).toBe(true);
+  });
+
+  it("keeps a Knowledge audit snapshot's ids, kind, status and times", () => {
+    const { store, root } = trackedSession();
+    const recorded = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "audit",
+      kind: "gotcha",
+      title: OPEN,
+      body: "body",
+      appliesTo: [CLOSE],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
+    const updated = store.updateKnowledge({ projectRoot: root, knowledgeId: recorded.knowledge.id, body: "changed" });
+    if (updated.outcome !== "knowledge_updated") throw new Error(updated.outcome);
+    const audit = dbOf(store)
+      .prepare("SELECT before_json AS before, after_json AS after FROM knowledge_audit WHERE before_json IS NOT NULL")
+      .get() as { before: string; after: string };
+    for (const snapshot of [JSON.parse(audit.before), JSON.parse(audit.after)]) {
+      expect(snapshot).toMatchObject({
+        id: recorded.knowledge.id,
+        projectId: recorded.knowledge.projectId,
+        kind: "gotcha",
+        status: "active",
+        createdAt: recorded.knowledge.createdAt,
+        title: "header [REDACTED:private_key]",
+        appliesTo: ["[REDACTED:private_key] closes"],
+      });
+      expect(storedKnowledgeSnapshotSchema.safeParse(snapshot).success).toBe(true);
+    }
   });
 });

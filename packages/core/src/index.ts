@@ -9,6 +9,7 @@ export * from "./list-search-terms.js";
 export * from "./project-data-columns.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./stored-json-shape.js";
 export * from "./usage.js";
 
 export const PROJECT_STATUSES = ["unregistered", "tracked", "paused", "ignored"] as const;
@@ -809,7 +810,8 @@ export const KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS = [
   "import_changed",
 ] as const;
 export type KnowledgeConventionWithdrawalReason = (typeof KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS)[number];
-export type KnowledgeConventionActor = "user" | "agent" | "system";
+export const KNOWLEDGE_CONVENTION_ACTORS = ["user", "agent", "system"] as const;
+export type KnowledgeConventionActor = (typeof KNOWLEDGE_CONVENTION_ACTORS)[number];
 
 export interface KnowledgeConventionWithdrawal {
   at: string;

@@ -273,8 +273,7 @@ describe("secret redaction", () => {
         [`(gh${""}p_${"A".repeat(36)}), next`, `(${marker("github_token")}), next`],
         [`https://example.com/?key=sk-${"C".repeat(24)}&x=1`, `https://example.com/?key=${marker("openai_token")}&x=1`],
         [`"xox${""}b-${"1234567890-".repeat(2)}EEEE"`, `"${marker("slack_token")}"`],
-        // A token is the whole run of token characters, so `key-` goes with it.
-        [`key-AIza${"F".repeat(35)}`, marker("google_api_key")],
+        [`key-AIza${"F".repeat(35)}`, `key-${marker("google_api_key")}`],
         [`key.AIza${"F".repeat(35)}`, `key.${marker("google_api_key")}`],
         [`https://app.example/cb?jwt=${JWT}&next=1`, `https://app.example/cb?jwt=${marker("jwt")}&next=1`],
         [`aws_secret_access_key: "${"J".repeat(40)}"`, `aws_secret_access_key: "${marker("aws_secret_key")}"`],

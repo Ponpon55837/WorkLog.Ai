@@ -291,7 +291,7 @@ describe("redaction across values and under credential keys", () => {
     });
   });
 
-  it("masks a repeated token prefix as one token in one pass and keeps the text around it", () => {
+  it("masks a repeated token prefix until nothing changes, keeping the text around it", () => {
     for (const unit of ["-xoxb-", "AIza-", "glpat--", "-xapp-1-", "ya29.-"]) {
       for (const count of [67, 134, 400]) {
         const text = `Deploy log: ${unit.repeat(count)} finished OK`;
@@ -458,7 +458,7 @@ describe("redaction of one stored field as one document", () => {
   const keyedSorted = (summary: { byKind: Record<string, number | undefined> }) =>
     JSON.stringify(Object.entries(summary.byKind).sort());
 
-  it("counts exactly the markers it adds, on write, export and text, with no exception", () => {
+  it("counts exactly the markers it adds, on write, export and text", () => {
     eachCase((random, seed) => {
       const value = randomJsonValue(random);
       const json = JSON.stringify(value);
@@ -467,9 +467,10 @@ describe("redaction of one stored field as one document", () => {
       const written = redactValue(value);
       const text = glueFragments(random, 8);
       const masked = redactText(text);
+      // A written object keeps one of two keys masked to the same marker, so its count is checked against export's.
+      expect(written.redactions.total, label).toBe(exported.redactions.total);
       for (const [input, output, total] of [
         [json, exported.value, exported.redactions.total],
-        [json, JSON.stringify(written.value), written.redactions.total],
         [text, masked.value, masked.redactions.total],
       ] as const) {
         // Nothing counted exactly when nothing changed; between the markers added and all markers left otherwise.
@@ -479,6 +480,39 @@ describe("redaction of one stored field as one document", () => {
         if (markersIn(input) === 0) expect(total, label).toBe(markersIn(output));
       }
     });
+  });
+
+  it("keeps the later of two keys masked to the same marker on write, and counts both", () => {
+    const token = (fill: string) => `gh${""}p_${fill.repeat(36)}`;
+    const value = { [token("A")]: 1, [token("B")]: 2, keep: "x" };
+    const written = redactValue(value);
+    const exported = redactJsonText(JSON.stringify(value));
+    expect(written.value).toEqual({ "[REDACTED:github_token]": 2, keep: "x" });
+    expect(written.redactions).toEqual({ total: 2, byKind: { github_token: 2 } });
+    expect(exported.value).toBe('{"[REDACTED:github_token]":1,"[REDACTED:github_token]":2,"keep":"x"}');
+    expect(exported.redactions).toEqual(written.redactions);
+    expect(JSON.parse(exported.value)).toEqual(written.value);
+  });
+
+  it("past the round cap masks each run of non-space characters that still grows, keeping the other words", () => {
+    const openai = `sk-${"a1B2c3D4e5".repeat(3)}`;
+    const text = `部署紀錄：輪替了金鑰 ${openai} 之後 ${"AIza-".repeat(80)}完成，沒有其他問題。\n第二行 keep`;
+    const once = redactText(text);
+    expect(once).toEqual({
+      value: "部署紀錄：輪替了金鑰 [REDACTED:openai_token] 之後 [REDACTED:google_api_key]\n第二行 keep",
+      redactions: { total: 2, byKind: { openai_token: 1, google_api_key: 1 } },
+    });
+    expect(redactText(once.value).value).toBe(once.value);
+    // A JSON document is swept twice a round, so the same text may settle before the cap, with more markers.
+    const written = redactValue({ notes: [text, "second entry"] }).value;
+    expect(written.notes[0]).not.toContain("AIza");
+    expect(written.notes[0]).toMatch(
+      /^部署紀錄：輪替了金鑰 \[REDACTED:openai_token\] 之後 \[REDACTED:google_api_key\].*\n第二行 keep$/,
+    );
+    expect(written.notes[1]).toBe("second entry");
+    expect(redactJsonText(JSON.stringify({ notes: [text, "second entry"] })).value).toBe(
+      JSON.stringify({ notes: written.notes }),
+    );
   });
 
   it("writes what export makes of the same document, kinds included", () => {

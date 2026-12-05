@@ -40,6 +40,7 @@ import { getReportRange } from "./report-utils.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
+import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 
 type ReportReaderOptions = {
@@ -770,20 +771,23 @@ export class ReportSynthesisService {
       }
     }
 
-    const sanitizedInput = redactFields({
-      title: input.title.trim(),
-      executiveSummary: input.executiveSummary.trim(),
-      themes: input.themes ?? [],
-      highlights: input.highlights,
-      verification: input.verification ?? [],
-      comparison: input.comparison ?? [],
-      risks: input.risks,
-      decisions: input.decisions,
-      nextSteps: input.nextSteps,
-      generatedByAgent: input.generatedByAgent.trim(),
-      generatedByModel: input.generatedByModel?.trim(),
-      promptVersion: input.promptVersion.trim(),
-    });
+    const sanitizedInput = redactFields(
+      {
+        title: input.title.trim(),
+        executiveSummary: input.executiveSummary.trim(),
+        themes: input.themes ?? [],
+        highlights: input.highlights,
+        verification: input.verification ?? [],
+        comparison: input.comparison ?? [],
+        risks: input.risks,
+        decisions: input.decisions,
+        nextSteps: input.nextSteps,
+        generatedByAgent: input.generatedByAgent.trim(),
+        generatedByModel: input.generatedByModel?.trim(),
+        promptVersion: input.promptVersion.trim(),
+      },
+      reportBlockShapes(),
+    );
 
     const existingRow = this.db
       .prepare(

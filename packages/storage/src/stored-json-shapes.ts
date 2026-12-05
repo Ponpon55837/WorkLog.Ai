@@ -1,0 +1,172 @@
+import {
+  KNOWLEDGE_CONVENTION_ACTORS,
+  KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
+  KNOWLEDGE_KINDS,
+  KNOWLEDGE_STATUSES,
+  REPORT_SECTION_KEYS,
+  VERIFICATION_STATUSES,
+  type ProjectDataTable,
+  type ReportSectionKey,
+  type StoredJsonShape,
+  type StoredNameRule,
+} from "@work-intelligence/core";
+import { redactValue, type RedactedValue, type StoredShape } from "./secret-redaction.js";
+
+// Nothing here may import `@work-intelligence/schema` (zod): export masks with these shapes, and the backup worker
+// loads export on its own. The names are decided in the zod schemas; each entry here is `storedShapeOf` of the schema
+// named beside it, which stored-json-shapes.test.ts checks entry by entry.
+
+const oneOf = (values: readonly string[]): StoredJsonShape => ({ names: { oneOf: values } });
+/** `sessionReferenceSchema`. */
+const reference: StoredJsonShape = { names: { maxLength: 200 } };
+/** `storedRecordIdSchema`. */
+const recordId: StoredJsonShape = { names: { maxLength: 300 } };
+const time: StoredJsonShape = { names: { format: "datetime" } };
+
+/** `verificationSchema`. */
+const VERIFICATION: StoredJsonShape = { props: { status: oneOf(VERIFICATION_STATUSES) } };
+/** `storedReportBlocksSchema`. */
+const REPORT_BLOCKS: StoredJsonShape = { item: { props: { sourceSessionIds: { item: reference } } } };
+/** `reportPresentationStateSchema`. */
+const REPORT_PRESENTATION: StoredJsonShape = {
+  props: {
+    pinned: { item: oneOf(REPORT_SECTION_KEYS) },
+    hidden: { item: oneOf(REPORT_SECTION_KEYS) },
+    overrides: { item: { props: { section: oneOf(REPORT_SECTION_KEYS) } } },
+  },
+};
+/** `storedKnowledgePageSectionsSchema`. */
+const KNOWLEDGE_PAGE_SECTIONS: StoredJsonShape = {
+  item: {
+    props: { heading: { names: { maxLength: 120 } }, sourceSessionIds: { item: reference }, sourcedThrough: time },
+  },
+};
+/** `storedKnowledgeReviewSchema`. */
+const KNOWLEDGE_REVIEW: StoredJsonShape = {
+  props: { reason: oneOf(["contradicted"]), sessionId: reference, at: time },
+};
+/** `storedKnowledgeSnapshotSchema`. */
+const KNOWLEDGE_SNAPSHOT: StoredJsonShape = {
+  props: {
+    id: recordId,
+    projectId: recordId,
+    sessionId: reference,
+    idempotencyKey: recordId,
+    kind: oneOf(KNOWLEDGE_KINDS),
+    status: oneOf(KNOWLEDGE_STATUSES),
+    createdAt: time,
+    updatedAt: time,
+    lastConfirmedAt: time,
+    lastConfirmedSessionId: reference,
+    supersedesId: recordId,
+    review: KNOWLEDGE_REVIEW,
+    conventionConfirmedAt: time,
+    conventionWithdrawal: {
+      props: {
+        at: time,
+        by: oneOf(KNOWLEDGE_CONVENTION_ACTORS),
+        reason: oneOf(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
+      },
+    },
+  },
+};
+/** Lists of text, or free-form details: no string in them is a name. */
+const TEXT_ONLY = null;
+
+/**
+ * Every masked JSON column and its shape. Writing, export, both imports and `db:redact` all read a column's shape from
+ * here, so a document masks the same way on every path.
+ */
+export const STORED_JSON_SHAPES: {
+  readonly [T in ProjectDataTable]?: Readonly<Record<string, StoredJsonShape | null>>;
+} = {
+  sessions: { work_summary_json: TEXT_ONLY, verification_json: VERIFICATION },
+  knowledge_pages: { sections_json: KNOWLEDGE_PAGE_SECTIONS },
+  knowledge_page_versions: { sections_json: KNOWLEDGE_PAGE_SECTIONS },
+  work_events: { details_json: TEXT_ONLY },
+  session_verification_updates: { previous_json: VERIFICATION, resulting_json: VERIFICATION },
+  session_work_summary_updates: {
+    work_summary_json: TEXT_ONLY,
+    previous_work_summary_json: TEXT_ONLY,
+    resulting_work_summary_json: TEXT_ONLY,
+  },
+  knowledge: {
+    tags_json: TEXT_ONLY,
+    references_json: TEXT_ONLY,
+    applies_to_json: TEXT_ONLY,
+    review_json: KNOWLEDGE_REVIEW,
+  },
+  // `changed_fields_json` lists field names the service writes; no secret can sit beside them.
+  knowledge_audit: { before_json: KNOWLEDGE_SNAPSHOT, after_json: KNOWLEDGE_SNAPSHOT, changed_fields_json: TEXT_ONLY },
+  knowledge_candidates: { tags_json: TEXT_ONLY, references_json: TEXT_ONLY, applies_to_json: TEXT_ONLY },
+  report_presentations: { state_json: REPORT_PRESENTATION },
+  report_summaries: {
+    themes_json: REPORT_BLOCKS,
+    highlights_json: REPORT_BLOCKS,
+    verification_json: REPORT_BLOCKS,
+    comparison_json: REPORT_BLOCKS,
+    risks_json: REPORT_BLOCKS,
+    decisions_json: REPORT_BLOCKS,
+    next_steps_json: REPORT_BLOCKS,
+  },
+};
+
+/** A time as zod's `z.iso.datetime({ offset: true })` writes one, and only such characters. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+
+function nameTest(rule: StoredNameRule): (value: string) => boolean {
+  if ("oneOf" in rule) {
+    const values = new Set(rule.oneOf);
+    return (value) => values.has(value);
+  }
+  if ("format" in rule) return (value) => ISO_TIME.test(value);
+  return (value) => {
+    const trimmed = value.trim();
+    return trimmed.length > 0 && trimmed.length <= rule.maxLength;
+  };
+}
+
+const compiled = new WeakMap<StoredJsonShape, StoredShape>();
+function compile(shape: StoredJsonShape): StoredShape {
+  let result = compiled.get(shape);
+  if (!result) {
+    result = {
+      ...(shape.props
+        ? { props: new Map(Object.entries(shape.props).map(([key, child]) => [key, compile(child)])) }
+        : {}),
+      ...(shape.item ? { item: compile(shape.item) } : {}),
+      ...(shape.names ? { names: nameTest(shape.names) } : {}),
+    };
+    compiled.set(shape, result);
+  }
+  return result;
+}
+
+/** The shape masking reads for a stored JSON column; none for a column without names. */
+export function storedShape(table: ProjectDataTable, column: string): StoredShape | undefined {
+  const shape = STORED_JSON_SHAPES[table]?.[column];
+  if (shape === undefined) throw new Error(`No stored shape is listed for ${table}.${column}.`);
+  return shape ? compile(shape) : undefined;
+}
+
+const REPORT_BLOCK_COLUMNS: Readonly<Record<ReportSectionKey, string>> = {
+  themes: "themes_json",
+  highlights: "highlights_json",
+  verification: "verification_json",
+  comparison: "comparison_json",
+  risks: "risks_json",
+  decisions: "decisions_json",
+  nextSteps: "next_steps_json",
+};
+
+/** The shape of each report section's stored column, by section, for masking a report's fields apart. */
+export function reportBlockShapes(): Record<ReportSectionKey, StoredShape | undefined> {
+  return Object.fromEntries(
+    REPORT_SECTION_KEYS.map((key) => [key, storedShape("report_summaries", REPORT_BLOCK_COLUMNS[key])]),
+  ) as Record<ReportSectionKey, StoredShape | undefined>;
+}
+
+/** Masks a value about to be stored in `table.column` as one document, with that column's shape. */
+export function redactStored<T>(table: ProjectDataTable, column: string, value: T): RedactedValue<T> {
+  return redactValue(value, storedShape(table, column));
+}

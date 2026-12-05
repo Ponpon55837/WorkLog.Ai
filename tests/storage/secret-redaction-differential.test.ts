@@ -7,24 +7,26 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { redactJsonText, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
+import { storedShape } from "../../packages/storage/src/stored-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
   DOCUMENT_SHAPES,
   SECRET_FAMILIES,
+  TOKEN_SEPARATORS,
   decodedDocument,
   leaksBody,
   sentenceAround,
   xorshift,
 } from "./fixtures/redaction-differential.js";
 import * as released from "./fixtures/secret-redaction-1.7.28.js";
+import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
 
 // Whatever 1.7.28 masked, this release must mask too, on every path: write, export, import, the written value once it
 // is exported, a text field, and db:redact. Fictional secrets only, built at runtime.
 //
-// Two kinds of difference are not counted as leaks, and the leak check does not see them: 1.7.28 sometimes swallowed
-// a whole field, so text next to a secret disappeared with it; and a SendGrid key or a JWT immediately followed by
-// `-xoxb-…` or `-GOCSPX-…` is read as the later token first (see the 1.7.29 release notes). Neither happens in this
-// corpus. The same corpus runs to 60,000 documents per seed outside the suite.
+// One kind of difference is not counted as a leak, and the leak check does not see it: 1.7.28 sometimes deleted a
+// whole field or object, so text no detector recognised disappeared with it. That does not happen in this corpus. The
+// same corpus runs to 60,000 documents per seed outside the suite.
 const SEEDS = [1, 2, 3, 11];
 const PER_PAIR = 4;
 
@@ -91,6 +93,105 @@ describe("redaction against the released 1.7.28 engine", () => {
     expect(checked).toBe(
       SEEDS.length * PER_PAIR * Object.keys(SECRET_FAMILIES).length * Object.keys(DOCUMENT_SHAPES).length,
     );
+    expect(leaks).toEqual([]);
+  });
+
+  it("masks two tokens written back to back as 1.7.28 did, for every pair of families and every separator", () => {
+    const random = xorshift(5);
+    const families = Object.values(SECRET_FAMILIES);
+    const visible = (text: string, bodies: readonly string[]) => {
+      const windows = new Set<string>();
+      for (const body of bodies) {
+        for (let index = 0; index + 8 <= body.length; index += 4) {
+          const window = body.slice(index, index + 8);
+          if (text.includes(window)) windows.add(window);
+        }
+      }
+      return windows;
+    };
+    const leaks: string[] = [];
+    let checked = 0;
+    for (const first of families) {
+      for (const second of families) {
+        for (const separator of TOKEN_SEPARATORS) {
+          const a = first(random);
+          const b = second(random);
+          const text = `${a.text}${separator}${b.text}`;
+          const bodies = [a.body, b.body];
+          const json = JSON.stringify({ v: text });
+          const compare = (path: string, before: string, after: string) => {
+            const hidden = visible(before, bodies);
+            for (const window of visible(after, bodies)) {
+              if (!hidden.has(window)) return leaks.push(`${path}: ${JSON.stringify(text)}`);
+            }
+          };
+          checked += 1;
+          compare("text", released.redactText(text).value, redactText(text).value);
+          compare(
+            "export",
+            decodedDocument(released.redactJsonText(json).value),
+            decodedDocument(redactJsonText(json).value),
+          );
+          compare(
+            "write",
+            decodedDocument(JSON.stringify(released.redactValue({ v: text }).value)),
+            decodedDocument(JSON.stringify(redactValue({ v: text }).value)),
+          );
+          compare(
+            "write+export",
+            decodedDocument(released.redactJsonText(JSON.stringify(released.redactValue({ v: text }).value)).value),
+            decodedDocument(redactJsonText(JSON.stringify(redactValue({ v: text }).value)).value),
+          );
+        }
+      }
+    }
+    expect(checked).toBe(families.length ** 2 * TOKEN_SEPARATORS.length);
+    expect(leaks).toEqual([]);
+  });
+
+  it("leaks nothing 1.7.28 masked in a document with names, on every path, with the column's shape", () => {
+    const leaks: string[] = [];
+    let checked = 0;
+    for (const seed of SEEDS) {
+      const random = xorshift(seed);
+      for (const [family, make] of Object.entries(SECRET_FAMILIES)) {
+        for (const [name, document] of Object.entries(STORED_DOCUMENTS)) {
+          const shape = storedShape(document.table, document.column);
+          for (let copy = 0; copy < 3; copy += 1) {
+            const secret = make(random);
+            // Whole in one text position, or cut into pieces dealt to the next ones.
+            const parts = copy === 0 ? [secret.text] : secret.text.split(/(?<=\n)|(?<=^.{12})/s).slice(0, 4);
+            const filler = () =>
+              ["notes", "ran tests", "說明", "token=", "user@example.com"][Math.floor(random() * 5)]!;
+            const value = document.make(random, textSlots(random, parts, filler));
+            const json = JSON.stringify(value);
+            const label = `seed ${seed} ${family}/${name}: ${json}`;
+            const hides = (text: string) => !leaksBody(decodedDocument(text), secret.body);
+            const compare = (path: string, before: string, after: string) => {
+              if (hides(before) && !hides(after)) leaks.push(`${path} ${label}`);
+            };
+            checked += 1;
+            const oldWritten = JSON.stringify(released.redactValue(value).value);
+            const newWritten = JSON.stringify(redactValue(value, shape).value);
+            const oldExported = released.redactJsonText(json).value;
+            compare("write", oldWritten, newWritten);
+            compare("export", oldExported, redactJsonText(json, shape).value);
+            compare(
+              "import",
+              oldExported,
+              String(
+                redactRow(document.table, { id: "x", [document.column]: json }, redactArchitectureDiagramSource).row[
+                  document.column
+                ],
+              ),
+            );
+            compare("write+export", released.redactJsonText(oldWritten).value, redactJsonText(newWritten, shape).value);
+            compare("upgrade", released.redactJsonText(oldWritten).value, redactJsonText(oldWritten, shape).value);
+          }
+        }
+      }
+    }
+    expect(checked).toBe(SEEDS.length * 3 * Object.keys(SECRET_FAMILIES).length * Object.keys(STORED_DOCUMENTS).length);
     expect(leaks).toEqual([]);
   });
 

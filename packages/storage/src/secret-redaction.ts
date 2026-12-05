@@ -414,16 +414,14 @@ const DETECTORS: readonly Detector[] = [
   },
   {
     kind: "slack_token",
-    // A token is a whole run of token characters at both ends: its end already runs to the run's end, and a prefix
-    // after `-` takes the run from its start. A match from the middle of a run would leave the shorter run before its
-    // marker to match on the next pass, one pass per 255 characters of `-xoxb-` repeated. The body is atomic, so
-    // the scan stays linear.
-    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?xox[abprs]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
+    // `-` may precede the prefix and is part of the body, so `xoxb-xoxb-…` starts a candidate at every prefix; the
+    // atomic body scans each one at most 255 characters once instead of also backtracking through it.
+    pattern: /(?<![A-Za-z0-9_])xox[abprs]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
     literal: /xox/,
   },
   {
     kind: "slack_token",
-    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?xapp-[0-9]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
+    pattern: /(?<![A-Za-z0-9_])xapp-[0-9]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
     literal: /xapp-/,
   },
   {
@@ -434,14 +432,14 @@ const DETECTORS: readonly Detector[] = [
   },
   {
     kind: "google_api_key",
-    // A whole run of token characters, as above.
-    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?AIza(?=([A-Za-z0-9_-]{30,100}))\1(?![A-Za-z0-9_-])/g,
+    // `-AIza-AIza…` starts a candidate at every prefix, so the body is taken atomically.
+    pattern: /(?<![A-Za-z0-9_])AIza(?=([A-Za-z0-9_-]{30,100}))\1(?![A-Za-z0-9_-])/g,
     literal: /AIza/,
   },
   {
     kind: "google_api_key",
     pattern:
-      /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?(?:ya29\.(?=([A-Za-z0-9_-]{20,500}))\1|GOCSPX-(?=([A-Za-z0-9_-]{20,100}))\2)(?![A-Za-z0-9_-])/g,
+      /(?<![A-Za-z0-9_])(?:ya29\.(?=([A-Za-z0-9_-]{20,500}))\1|GOCSPX-(?=([A-Za-z0-9_-]{20,100}))\2)(?![A-Za-z0-9_-])/g,
     literal: /ya29\.|GOCSPX-/,
   },
   {
@@ -486,7 +484,7 @@ const DETECTORS: readonly Detector[] = [
   {
     kind: "environment_secret",
     pattern:
-      /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?(?:(?:sk|rk)_(?:live|test)_(?=([A-Za-z0-9]{16,255}))\1|glpat-(?=([A-Za-z0-9_-]{20,255}))\2|npm_[A-Za-z0-9]{36}|SG\.(?=([A-Za-z0-9_-]{16,255}))\3\.(?=([A-Za-z0-9_-]{16,255}))\4|hf_(?=([A-Za-z0-9]{30,255}))\5|SK[0-9a-f]{32})(?![A-Za-z0-9_-])/g,
+      /(?<![A-Za-z0-9_])(?:(?:sk|rk)_(?:live|test)_(?=([A-Za-z0-9]{16,255}))\1|glpat-(?=([A-Za-z0-9_-]{20,255}))\2|npm_[A-Za-z0-9]{36}|SG\.(?=([A-Za-z0-9_-]{16,255}))\3\.(?=([A-Za-z0-9_-]{16,255}))\4|hf_(?=([A-Za-z0-9]{30,255}))\5|SK[0-9a-f]{32})(?![A-Za-z0-9_-])/g,
     literal: /sk_live_|sk_test_|rk_live_|rk_test_|glpat-|npm_|SG\.|hf_|SK[0-9a-f]{32}/,
   },
   {
@@ -699,7 +697,11 @@ interface StreamInput {
   texts: readonly string[];
   /** The key a value sits under; none for a key, a list item or a lone string. */
   keyOf: ReadonlyArray<string | undefined>;
-  isKey: readonly boolean[];
+  /**
+   * A key, or a value its schema calls a name (an id, an enum value, a time, a section heading): something code
+   * matches on rather than text a person wrote. A range that only passes over a name leaves it as it is.
+   */
+  named: readonly boolean[];
   /** Longest a text field may be, for the few that have a limit. */
   limitOf?: ReadonlyArray<number | undefined>;
   /** How the JSON text wrote each string, so an unchanged string is matched as written. */
@@ -729,10 +731,12 @@ function mergePieces(pieces: Piece[]): Piece[] {
 }
 
 const ONE_MARKER = /^\[REDACTED:[a-z_]+\]$/;
-/** From this round on, a value that still changes is masked whole. */
-const WHOLE_VALUE_ROUND = 4;
+/** From this round on, in a value that still changes, every run of non-space characters holding a marker is masked. */
+const WIDEN_ROUND = 4;
 /** In this round every value is masked whole, after which nothing is left to change. */
 const LAST_ROUND = 8;
+/** No detector matches across white space, so a run of non-space characters is the most one match can grow over. */
+const NON_SPACE_RUN = /\S+/g;
 
 function lastMarkerKind(value: string): SensitiveDataKind {
   let kind: SensitiveDataKind = "environment_secret";
@@ -760,7 +764,7 @@ function escapeStarts(body: string): number[] {
  * read from the output at the end. Returns undefined when nothing changed.
  */
 function maskStream(input: StreamInput): { texts: string[]; redactions: RedactionSummary } | undefined {
-  const { glue, isKey, keyOf, limitOf, raw } = input;
+  const { glue, named, keyOf, limitOf, raw } = input;
   const count = input.texts.length;
   if (count === 0) return undefined;
   const cur = input.texts.slice();
@@ -860,8 +864,8 @@ function maskStream(input: StreamInput): { texts: string[]; redactions: Redactio
         let start = Math.max(range.start, segStart);
         let end = Math.min(range.end, segEnd);
         if (end <= start) continue;
-        // A key the range only passes over keeps its name.
-        if (isKey[seg] && range.start < segStart && range.end > segEnd) continue;
+        // A name the range only passes over is left as it is.
+        if (named[seg] && range.start < segStart && range.end > segEnd) continue;
         if (docView) ({ start, end } = wholeEscapes(seg, start, end));
         while (span > 0 && all[span - 1]!.end > start) span -= 1;
         while (span < all.length && all[span]!.end <= start) span += 1;
@@ -964,11 +968,11 @@ function maskStream(input: StreamInput): { texts: string[]; redactions: Redactio
   const keyed: number[] = [];
   for (let seg = 0; seg < count; seg += 1) {
     const key = keyOf[seg];
-    if (!isKey[seg] && key !== undefined && mayBeKeyed(key)) keyed.push(seg);
+    if (key !== undefined && mayBeKeyed(key)) keyed.push(seg);
   }
   for (let round = 1; ; round += 1) {
     const appliedBefore = applied;
-    const before = round >= WHOLE_VALUE_ROUND ? cur.slice() : undefined;
+    const before = round >= WIDEN_ROUND ? cur.slice() : undefined;
     // The key's rule judges the value as the round found it, and is applied after the content rules, so a value that
     // is one known secret keeps that secret's kind.
     const whole = new Set<number>();
@@ -989,18 +993,37 @@ function maskStream(input: StreamInput): { texts: string[]; redactions: Redactio
       const all = { start: starts[seg]!, end: starts[seg]! + lens[seg]! };
       const limit = limitOf?.[seg];
       if (value === "" || ONE_MARKER.test(value)) continue;
-      if (round >= LAST_ROUND && (!isKey[seg] || value !== before![seg])) {
+      if (round >= LAST_ROUND && (!named[seg] || value !== before![seg])) {
         pieces.push({ ...all, kind: lastMarkerKind(value) });
       } else if (whole.has(seg)) {
         pieces.push({ ...all, kind: "environment_secret" });
-      } else if (before && !isKey[seg] && value !== before[seg]) {
-        // Past the cap a value that still changes is masked whole, so it cannot change again.
-        pieces.push({ ...all, kind: lastMarkerKind(value) });
+      } else if (before && !named[seg] && value !== before[seg]) {
+        // Past the cap, in a value that still changes, every run of non-space characters holding a marker becomes one
+        // marker: a marker can then no longer grow by a match inside its run, and the words around the run stay.
+        const found = markerSpans(value);
+        let at = 0;
+        for (const run of value.matchAll(NON_SPACE_RUN)) {
+          const end = run.index + run[0].length;
+          while (at < found.length && found[at]!.end <= run.index) at += 1;
+          if (at === found.length) break;
+          if (found[at]!.start >= end || ONE_MARKER.test(run[0])) continue;
+          let kind: SensitiveDataKind = "environment_secret";
+          for (let next = at; next < found.length && found[next]!.start < end; next += 1) {
+            kind = value.slice(
+              found[next]!.start + REDACTED_MARKER_PREFIX.length,
+              found[next]!.end - 1,
+            ) as SensitiveDataKind;
+          }
+          pieces.push({ start: all.start + run.index, end: all.start + end, kind });
+        }
       } else if (limit !== undefined && value.length > limit) {
         // The tail becomes one marker, so the value fits; the next round sees what is left.
         const kind = lastMarkerKind(value);
         let from = Math.max(0, limit - `[REDACTED:${kind}]`.length);
         for (const span of markerSpans(value)) if (span.start < from && span.end > from) from = span.start;
+        // A surrogate pair is one character: the cut never leaves half of one before the marker.
+        const code = value.charCodeAt(from - 1);
+        if (code >= 0xd800 && code <= 0xdbff) from -= 1;
         pieces.push({ start: all.start + from, end: all.end, kind });
       }
     }
@@ -1035,12 +1058,22 @@ export function redactText(input: string, limit?: number): RedactedText {
   const result = maskStream({
     texts: [input],
     keyOf: [undefined],
-    isKey: [false],
+    named: [false],
     ...(limit === undefined ? {} : { limitOf: [limit] }),
   });
   return result
     ? { value: result.texts[0]!, redactions: result.redactions }
     : { value: input, redactions: emptyRedactions() };
+}
+
+/**
+ * Which strings of a stored JSON document are names, by position: `props` for an object's keys, `item` for a list's
+ * items. A value is a name when `names` accepts it; anything the shape does not reach is text.
+ */
+export interface StoredShape {
+  readonly props?: ReadonlyMap<string, StoredShape>;
+  readonly item?: StoredShape;
+  readonly names?: (value: string) => boolean;
 }
 
 /** Own data property: a JSON key such as "__proto__" must not change the prototype. */
@@ -1050,13 +1083,14 @@ function assignChild(target: unknown, key: string | number, value: unknown): voi
 
 /**
  * `input` is one document, one stored field, laid out as `JSON.stringify` would write it; a string is a JSON string
- * document. Walks with an explicit stack, so a deeply nested value cannot overflow the call stack.
+ * document. Walks with an explicit stack, so a deeply nested value cannot overflow the call stack. `shape` is the stored
+ * field's: the strings it names are left as they are when a range only passes over them.
  */
-export function redactValue<T>(input: T): RedactedValue<T> {
+export function redactValue<T>(input: T, shape?: StoredShape): RedactedValue<T> {
   const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
   if (typeof input === "string") {
     if (!mayHoldSecret(input)) return { value: input, redactions: emptyRedactions() };
-    const result = maskStream({ glue: ['"', '"'], texts: [input], keyOf: [undefined], isKey: [false] });
+    const result = maskStream({ glue: ['"', '"'], texts: [input], keyOf: [undefined], named: [false] });
     return result
       ? { value: result.texts[0] as T, redactions: result.redactions }
       : { value: input, redactions: emptyRedactions() };
@@ -1071,30 +1105,39 @@ export function redactValue<T>(input: T): RedactedValue<T> {
   // The JSON text holds every literal either layout could: no literal holds a character JSON escapes. A value whose
   // JSON text another `toJSON` writes is laid out in full.
   const literal = serialized === undefined || mayContainSecret(serialized) || PRIVATE_TAG_TEST.test(serialized);
-  return walkValue(input, literal) ?? walkValue(input, true)!;
+  return walkValue(input, literal, shape) ?? walkValue(input, true, shape)!;
 }
 
 /**
  * Copies a value and, when `lay` is set, lays its strings out as one document and masks it. Without `lay`, returns
  * undefined on meeting a `toJSON` method, whose JSON text is not what the copy holds.
  */
-function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undefined {
+function walkValue<T>(input: T & object, lay: boolean, shape: StoredShape | undefined): RedactedValue<T> | undefined {
   const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
   const glue: string[] = [];
   const texts: string[] = [];
   const keyOf: Array<string | undefined> = [];
   const isKey: boolean[] = [];
+  const named: boolean[] = [];
   /** Where each string was copied to, so a masked one can be put in its place. */
   const slotOf: object[] = [];
   const slotKey: Array<string | number> = [];
   let buffer = "";
-  const segment = (value: string, target: object, key: string | number, under: string | undefined, asKey: boolean) => {
+  const segment = (
+    value: string,
+    target: object,
+    key: string | number,
+    under: string | undefined,
+    asKey: boolean,
+    at?: StoredShape,
+  ) => {
     if (!lay) return;
     glue.push(buffer + '"');
     buffer = '"';
     texts.push(value);
     keyOf.push(under);
     isKey.push(asKey);
+    named.push(asKey || at?.names?.(value) === true);
     slotOf.push(target);
     slotKey.push(key);
   };
@@ -1105,11 +1148,12 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
     index: number;
     array: boolean;
     wrote: boolean;
+    shape: StoredShape | undefined;
   }
   const write = (text: string) => {
     if (lay) buffer += text;
   };
-  const open = (source: object): Frame => {
+  const open = (source: object, at: StoredShape | undefined): Frame => {
     const array = Array.isArray(source);
     write(array ? "[" : "{");
     return {
@@ -1119,13 +1163,14 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
       index: 0,
       array,
       wrote: false,
+      shape: at,
     };
   };
   const omitted = (value: unknown): boolean =>
     value === undefined || typeof value === "function" || typeof value === "symbol";
   const hasToJson = (value: object) => typeof (value as { toJSON?: unknown }).toJSON === "function";
   if (!lay && hasToJson(input)) return undefined;
-  const root = open(input);
+  const root = open(input, shape);
   const frames: Frame[] = [root];
   const ancestors = new Set<object>([input]);
   while (frames.length > 0) {
@@ -1139,6 +1184,7 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
     const key = frame.keys[frame.index]!;
     const child = (frame.source as Record<string | number, unknown>)[key];
     frame.index += 1;
+    const at = frame.array ? frame.shape?.item : frame.shape?.props?.get(key as string);
     if (frame.wrote && (frame.array || !omitted(child))) write(",");
     if (frame.array || !omitted(child)) frame.wrote = true;
     if (!frame.array) {
@@ -1152,12 +1198,12 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
     }
     if (typeof child === "string") {
       assignChild(frame.target, key, child);
-      segment(child, frame.target, key, frame.array ? undefined : (key as string), false);
+      segment(child, frame.target, key, frame.array ? undefined : (key as string), false, at);
     } else if (isContainer(child)) {
       if (ancestors.has(child)) throw new TypeError("Cannot redact a circular value.");
       if (!lay && hasToJson(child)) return undefined;
       ancestors.add(child);
-      const created = open(child);
+      const created = open(child, at);
       assignChild(frame.target, key, created.target);
       frames.push(created);
     } else {
@@ -1167,7 +1213,7 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
   }
   glue.push(buffer);
   const value = root.target as T;
-  const result = lay ? maskStream({ glue, texts, keyOf, isKey }) : undefined;
+  const result = lay ? maskStream({ glue, texts, keyOf, named }) : undefined;
   if (!result) return { value, redactions: emptyRedactions() };
 
   const renamed = new Map<object, Map<string, string>>();
@@ -1195,13 +1241,18 @@ function walkValue<T>(input: T & object, lay: boolean): RedactedValue<T> | undef
 
 /**
  * Each property is one stored field and so one document: a string is a text field, anything else a JSON document.
- * Fields stored apart are masked apart, as export masks them.
+ * Fields stored apart are masked apart, as export masks them; `shapes` holds the stored shape of the JSON fields that
+ * have one.
  */
-export function redactFields<T extends object>(input: T): RedactedValue<T> {
+export function redactFields<T extends object>(
+  input: T,
+  shapes?: Partial<Record<keyof T, StoredShape | undefined>>,
+): RedactedValue<T> {
   const redactions = emptyRedactions();
   const value: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(input)) {
-    const result = typeof field === "string" ? redactText(field) : redactValue(field);
+    const result =
+      typeof field === "string" ? redactText(field) : redactValue(field, shapes?.[key as keyof T] ?? undefined);
     combineRedactions(redactions, result.redactions);
     assignChild(value, key, result.value);
   }
@@ -1212,9 +1263,9 @@ export function redactFields<T extends object>(input: T): RedactedValue<T> {
  * Stored JSON text is one document, masked with the same stream a value is masked with when it is written. Only a
  * string that changes is rewritten; every other character (numbers beyond double precision, a repeated key, spacing)
  * is copied as written. A document none of the detectors' literals appear in is returned as is; an escape could hide
- * a literal.
+ * a literal. `shape` is the stored field's, as for `redactValue`.
  */
-export function redactJsonText(input: string): RedactedText {
+export function redactJsonText(input: string, shape?: StoredShape): RedactedText {
   if (!input.includes("\\") && !PRIVATE_TAG_TEST.test(input) && !mayContainSecret(input)) {
     return { value: input, redactions: emptyRedactions() };
   }
@@ -1226,7 +1277,7 @@ export function redactJsonText(input: string): RedactedText {
   const glue: string[] = [];
   const texts: string[] = [];
   const keyOf: Array<string | undefined> = [];
-  const isKey: boolean[] = [];
+  const named: boolean[] = [];
   const bounds: number[] = [];
   const raw: string[] = [];
   const ARRAY = 1;
@@ -1234,6 +1285,10 @@ export function redactJsonText(input: string): RedactedText {
   const EXPECTS_VALUE = 3;
   const frames: number[] = [ARRAY];
   const keys: Array<string | undefined> = [undefined];
+  /** The shape of the container each frame is, the document itself held by the outermost. */
+  const shapes: Array<StoredShape | undefined> = [{ item: shape }];
+  const child = (top: number): StoredShape | undefined =>
+    frames[top] === ARRAY ? shapes[top]?.item : shapes[top]?.props?.get(keys[top]!);
   let cursor = 0;
   for (let index = 0; index < input.length; index += 1) {
     const code = input.charCodeAt(index);
@@ -1257,24 +1312,26 @@ export function redactJsonText(input: string): RedactedText {
         keys[top] = value;
         frames[top] = EXPECTS_VALUE;
         keyOf.push(undefined);
-        isKey.push(true);
+        named.push(true);
       } else {
         keyOf.push(frames[top] === EXPECTS_VALUE ? keys[top] : undefined);
-        isKey.push(false);
+        named.push(child(top)?.names?.(value) === true);
       }
       index = end;
     } else if (code === 123 || code === 91) {
+      shapes.push(child(frames.length - 1));
       frames.push(code === 123 ? EXPECTS_KEY : ARRAY);
       keys.push(undefined);
     } else if (code === 125 || code === 93) {
       frames.pop();
       keys.pop();
+      shapes.pop();
     } else if (code === 44 && frames[frames.length - 1] === EXPECTS_VALUE) {
       frames[frames.length - 1] = EXPECTS_KEY;
     }
   }
   glue.push(input.slice(cursor));
-  const result = maskStream({ glue, texts, keyOf, isKey, raw });
+  const result = maskStream({ glue, texts, keyOf, named, raw });
   if (!result) return { value: input, redactions: emptyRedactions() };
   let output = "";
   cursor = 0;

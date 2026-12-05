@@ -129,4 +129,20 @@ describe("redactArchitectureDiagramSource", () => {
     expect(twice.value).toBe(once.value);
     expect(twice.redactions.total).toBe(0);
   });
+
+  it("never cuts a surrogate pair in half when it turns a tail into a marker", () => {
+    // The cut for a 200-character label falls between the two halves of the 86th emoji.
+    const label = `${"😀".repeat(89)}x password=Hunter2abcd`;
+    const once = redactArchitectureDiagramSource(
+      diagram({
+        nodes: [
+          { id: "hive", label },
+          { id: "honey", label: "Honey" },
+        ],
+      }),
+    );
+    const masked = parseArchitectureDiagram(once.value)!.nodes[0]!.label;
+    expect(masked).toBe(`${"😀".repeat(85)}[REDACTED:environment_secret]`);
+    expect(masked).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
 });

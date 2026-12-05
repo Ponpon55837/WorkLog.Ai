@@ -310,6 +310,7 @@ import {
   redactText,
   redactValue,
 } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -1883,7 +1884,9 @@ export class WorkIntelligenceStore {
     const sanitizedTitle = redactText(input.title);
     const sanitizedSummary = redactText(input.summary);
     const sanitizedWorkSummary = redactValue(normalizedWorkSummary ?? {});
-    const sanitizedVerification = input.verification ? redactValue(input.verification) : undefined;
+    const sanitizedVerification = input.verification
+      ? redactStored("sessions", "verification_json", input.verification)
+      : undefined;
     // Each event's summary and details are stored apart, so each is masked apart.
     const eventResults = (input.events ?? []).map((event) => redactFields(event));
     const sanitizedEvents = {
