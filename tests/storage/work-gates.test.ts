@@ -301,25 +301,29 @@ describe("work mode", () => {
 // The benches' project root has one length whatever TMPDIR is (red team gates round 3, L4; round 4, L5): a longer
 // temporary directory moved the measured bytes of every row that carries a project path.
 describe("fixture root", () => {
-  function under(directory: string | undefined, run: () => void) {
-    const saved = process.env.TMPDIR;
-    if (directory === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = directory;
+  // os.tmpdir() reads TMPDIR, and TEMP and TMP on Windows.
+  function under(directory: string, run: () => void) {
+    const names = ["TMPDIR", "TEMP", "TMP"] as const;
+    const saved = names.map((name) => process.env[name]);
+    for (const name of names) process.env[name] = directory;
     try {
       run();
     } finally {
-      if (saved === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = saved;
+      names.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
     }
   }
 
   it("is 128 ASCII characters under a short and a long TMPDIR, unchanged by the store's normalization", () => {
     const outer = mkdtempSync(join(tmpdir(), "wi-root-"));
-    const long = join(outer, "a-much-longer-temporary-directory", "like", "macos", "var", "folders", "xy");
+    // Longer than the short one but short enough for macOS's /var/folders/…/T/ to leave room under 128 characters.
+    const long = join(outer, "a-longer-temporary", "dir");
     mkdirSync(long, { recursive: true });
     try {
       const roots: string[] = [];
-      for (const directory of [outer, long, `${long}/`])
+      for (const directory of [outer, long, join(long, "/")])
         under(directory, () => {
           const { directory: created, root } = fixtureRoot("wi-test-");
           roots.push(root);
@@ -346,10 +350,12 @@ describe("fixture root", () => {
       under(tooLong, () => expect(() => fixtureRoot("wi-test-")).toThrow(/set TMPDIR/));
       under(accented, () => expect(() => fixtureRoot("wi-test-")).toThrow(/ASCII/));
       // A quote or a backslash is escaped in JSON, so its serialized length would differ.
-      for (const name of ['te"mp', "te\\mp"]) {
-        mkdirSync(join(outer, name));
-        under(join(outer, name), () => expect(() => fixtureRoot("wi-test-")).toThrow(/no quote, backslash/));
-      }
+      // Windows cannot name a directory with a quote, and a backslash is its separator, so these run elsewhere.
+      if (process.platform !== "win32")
+        for (const name of ['te"mp', "te\\mp"]) {
+          mkdirSync(join(outer, name));
+          under(join(outer, name), () => expect(() => fixtureRoot("wi-test-")).toThrow(/no quote, backslash/));
+        }
     } finally {
       rmSync(outer, { recursive: true, force: true });
     }
