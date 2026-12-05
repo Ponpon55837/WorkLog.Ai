@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
 import {
   instantRecognizerSql,
   readInstant,
@@ -106,54 +106,7 @@ export function storedTimeTriggersSql(
 }
 
 /**
- * One statement per table: each listed value that is not already stored is replaced by `stored_instant(key, value)`,
- * and a JSON column holding a field value that is not stored by `stored_json_times(key, json)`, the rewrites
- * `registerStoredInstant` gave this connection. Rows whose values are all stored are not written.
- */
-export function storedTimeRewriteSql(
-  columns: readonly TimeColumn[],
-  jsonFields: readonly TimeJsonField[] = [],
-): string {
-  const byTable = columnsByTable(columns);
-  const tables = new Set([...byTable.keys(), ...jsonFields.map((field) => field.table)]);
-  return [...tables]
-    .map((table) => {
-      const listed = byTable.get(table) ?? [];
-      const fields = jsonFields.filter((field) => field.table === table);
-      const assignments = [
-        ...listed.map((entry) => {
-          const column = quoteIdentifier(entry.column);
-          const key = `${entry.table}.${entry.column}`.replaceAll("'", "''");
-          return `${column} = CASE WHEN ${storedTimeSql(column, entry)} THEN ${column} ELSE stored_instant('${key}', ${column}) END`;
-        }),
-        ...fields.map((field) => {
-          const column = quoteIdentifier(field.column);
-          const key = jsonFieldKey(field).replaceAll("'", "''");
-          return `${column} = CASE WHEN ${storedJsonTimesSql(column, field)} THEN ${column} ELSE stored_json_times('${key}', ${column}) END`;
-        }),
-      ];
-      const stored = [
-        ...listed.map((entry) => storedTimeSql(quoteIdentifier(entry.column), entry)),
-        ...fields.map((field) => storedJsonTimesSql(quoteIdentifier(field.column), field)),
-      ].join(" AND ");
-      return `UPDATE ${quoteIdentifier(table)} SET ${assignments.join(", ")} WHERE NOT (${stored});`;
-    })
-    .join("\n");
-}
-
-function copyRowsSql(copy: TimeColumnCopy, alias: string, key: string): string {
-  const docType = copy.docType
-    ? ` AND ${alias}.${quoteIdentifier(copy.docType.column)} = '${copy.docType.value.replaceAll("'", "''")}'`
-    : "";
-  return `${alias}.${quoteIdentifier(copy.key)} = ${key}${docType}`;
-}
-
-function triggerTag(name: string): string {
-  return name.replace(/\W/g, "_");
-}
-
-/**
- * The upgrade's copy step (S-1, B32): while `storedTimeRewriteSql` runs, one temporary trigger per source time in
+ * The upgrade's copy step (S-1, B32): while `respellStoredTimes` runs, one temporary trigger per source time in
  * `columns` that an index copies sets each copy of a respelled document to the source's new text, one indexed update per
  * copying table and document. Only the documents the rewrite changes are touched; no index table is scanned, no FTS
  * row and no dirty mark is written. `drop` removes the triggers; a rolled-back transaction removes them with it.
@@ -205,51 +158,66 @@ export function timeColumnCopyFollowSql(copy: TimeColumnCopy): string {
 
 /**
  * F-1 (B32): respelling a time in `TIME_ORDERED_INDEX_SOURCES` can change the order in which the indexer joins a
- * Session's rows, and so the document a full rebuild writes. `before` records, for each Session holding two or more
- * rows of which one is about to be respelled, every row's position in the old order (text, then rowid, as the indexer
- * reads it); `after`, run after the rewrite, lists the Sessions in which some row's position changed in
- * `temp.stored_time_reordered` and drops the record. The caller rebuilds those Sessions' documents with the indexer in
- * the same transaction (`reindexReorderedSessions`) and drops the list, so no read is left a rebuild to catch up on
- * (B32 round 3). A Session whose order is unchanged is not listed: its document already equals a rebuild.
+ * Session's rows (text, then rowid), and so the document a full rebuild writes. Run before the respelling, this lists
+ * the Sessions whose order it will change; the caller rebuilds their documents with the indexer in the same transaction
+ * (`reindexReorderedSessions`), so no read is left a rebuild to catch up on. A Session whose order is unchanged is not
+ * listed: its document already equals a rebuild.
+ *
+ * A Session's rows sorted by (old text, rowid) keep their order exactly when each row's (new text, rowid) is greater
+ * than the row's before it, so one read in the old order decides it, with the new text from the same reading the
+ * respelling uses (B32 round 5, MF-C): nothing is stored per row, so no temporary table is written. The read follows the
+ * source's index on (session, time) where there is one.
  */
-export function storedTimeOrderMarks(
+export function reorderedSessions(
+  db: DatabaseSync,
   columns: readonly TimeColumn[],
+  readings: ReadonlyMap<string, string> | undefined,
   sources: readonly TimeOrderedIndexSource[] = TIME_ORDERED_INDEX_SOURCES,
-): { before: string; after: string } {
-  const listed = sources.flatMap((source) => {
+): string[] {
+  const reordered = new Set<string>();
+  for (const source of sources) {
     const entry = columns.find((column) => column.table === source.table && column.column === source.column);
-    return entry ? [{ source, entry }] : [];
-  });
-  if (listed.length === 0) return { before: "", after: "" };
-  const position = (source: TimeOrderedIndexSource) =>
-    `row_number() OVER (PARTITION BY ${quoteIdentifier(source.sessionKey)} ORDER BY ${quoteIdentifier(source.column)}, rowid)`;
-  const before = listed.map(({ source, entry }, index) => {
+    if (!entry) continue;
     const table = quoteIdentifier(source.table);
+    const column = quoteIdentifier(source.column);
     const session = quoteIdentifier(source.sessionKey);
-    return `INSERT INTO temp.stored_time_order (source, session_id, row_id, position)
-      SELECT ${index}, ${session}, rowid, ${position(source)} FROM ${table}
-      WHERE ${session} IN (SELECT ${session} FROM ${table} GROUP BY ${session}
-        HAVING count(*) >= 2 AND max(NOT ${storedTimeSql(quoteIdentifier(entry.column), entry)}) = 1);`;
-  });
-  const after = listed.map(({ source }, index) => {
-    const table = quoteIdentifier(source.table);
-    const session = quoteIdentifier(source.sessionKey);
-    return `INSERT OR IGNORE INTO temp.stored_time_reordered (session_id)
-      SELECT DISTINCT o.session_id FROM temp.stored_time_order o
-      JOIN (SELECT rowid AS row_id, ${position(source)} AS position FROM ${table}
-            WHERE ${session} IN (SELECT session_id FROM temp.stored_time_order WHERE source = ${index})) n
-        ON n.row_id = o.row_id
-      WHERE o.source = ${index} AND n.position <> o.position;`;
-  });
-  return {
-    before: [
-      `CREATE TEMP TABLE stored_time_order (source INTEGER NOT NULL, session_id TEXT NOT NULL, row_id INTEGER NOT NULL,
-        position INTEGER NOT NULL, PRIMARY KEY (source, row_id)) WITHOUT ROWID;
-      CREATE TEMP TABLE stored_time_reordered (session_id TEXT PRIMARY KEY) WITHOUT ROWID;`,
-      ...before,
-    ].join("\n"),
-    after: [...after, "DROP TABLE temp.stored_time_order;"].join("\n"),
-  };
+    const stored = storedTimeSql(column, entry);
+    if (!db.prepare(`SELECT 1 FROM ${table} WHERE NOT ${stored} LIMIT 1`).get()) continue;
+    const rows = db.prepare(
+      `SELECT ${session} AS order_session, rowid AS row_, ${column} AS value, ${stored} AS stored
+       FROM ${table} ORDER BY ${session}, ${column}, rowid`,
+    );
+    rows.setReadBigInts(true);
+    let previous: { session: unknown; value: unknown; row: bigint } | undefined;
+    for (const row of rows.iterate() as Iterable<{
+      order_session: unknown;
+      row_: bigint;
+      value: unknown;
+      stored: bigint;
+    }>) {
+      const value = row.stored ? row.value : storedValueOf(entry, row.value, readings);
+      if (
+        previous !== undefined &&
+        previous.session === row.order_session &&
+        !reordered.has(String(row.order_session)) &&
+        !keyBefore(previous.value, previous.row, value, row.row_)
+      )
+        reordered.add(String(row.order_session));
+      previous = { session: row.order_session, value, row: row.row_ };
+    }
+  }
+  return [...reordered];
+}
+
+/**
+ * Whether (left text, left rowid) sorts before (right text, rowid) as SQLite orders them: NULL first, then text by
+ * bytes. Stored values are NULL or ASCII text, where UTF-16 code units and UTF-8 bytes order alike.
+ */
+function keyBefore(left: unknown, leftRow: bigint, right: unknown, rightRow: bigint): boolean {
+  if (left === right) return leftRow < rightRow;
+  if (left === null) return true;
+  if (right === null) return false;
+  return String(left) < String(right);
 }
 
 function jsonFieldKey(field: TimeJsonField): string {
@@ -356,10 +324,125 @@ export class StoredTimesNeedReadingError extends Error {
   }
 }
 
+/** Rows read per batch by `respellStoredTimes`; the writes stay one row each. */
+const RESPELL_BATCH_ROWS = 1024;
+
+/** The stored form of one listed value the recognizer rejected; throws on a value it cannot store, never writes NULL. */
+function storedValueOf(entry: TimeColumn, value: unknown, readings: ReadonlyMap<string, string> | undefined): unknown {
+  const read = readStoredTime(entry, value, readings);
+  if (read.kind !== "stored") throw new StoredTimesNeedReadingError([storedTimeFinding(entry, value, 1, readings)!]);
+  return read.value;
+}
+
+/** A JSON column's text with its field's values stored, and how many it changed; throws like `storedValueOf`. */
+function storedJsonOf(
+  field: TimeJsonField,
+  json: unknown,
+  readings: ReadonlyMap<string, string> | undefined,
+): { value: unknown; rewritten: number } {
+  if (typeof json !== "string") return { value: json, rewritten: 0 };
+  const read = readStoredJsonTimes(field, json, readings);
+  if (read.refused.length > 0)
+    throw new StoredTimesNeedReadingError(
+      read.refused.map((value) => storedTimeFinding(timeJsonFieldColumn(field), value, 1, readings)!),
+    );
+  return { value: read.value, rewritten: read.rewritten };
+}
+
+/**
+ * Each listed value that is not already stored replaced by its stored form (`readStoredTime`), and each JSON column
+ * holding a field value that is not stored by its text with those values stored; returns the values rewritten per
+ * column (`table.column`, a JSON field as `table.column[].key`). Rows whose values are all stored are not written.
+ *
+ * Row by row (B32 round 5, MF-C): rows are read by rowid in batches, then each is written by its own `UPDATE … WHERE
+ * rowid = ?` setting only what changed. Inside a transaction SQLite opens a statement journal for a statement that may
+ * write more than one row and may abort (any function call, a `RAISE(ABORT)` trigger, a constraint), and it records
+ * every page the statement first changes. One `UPDATE` per table made that journal about the size of the table, written
+ * to the temporary folder, outside `max_page_count` and outside the upgrade's space plan. A one-row statement's journal
+ * holds that row's pages only: in memory up to 64 KiB, and never more than the largest row's pages.
+ */
+export function respellStoredTimes(
+  db: DatabaseSync,
+  columns: readonly TimeColumn[],
+  jsonFields: readonly TimeJsonField[],
+  readings: ReadonlyMap<string, string> | undefined,
+): Map<string, number> {
+  const rewritten = new Map<string, number>();
+  const count = (key: string, added: number) => {
+    if (added > 0) rewritten.set(key, (rewritten.get(key) ?? 0) + added);
+  };
+  const byTable = columnsByTable(columns);
+  const tables = new Set([...byTable.keys(), ...jsonFields.map((field) => field.table)]);
+  for (const table of tables) {
+    const values = [
+      ...(byTable.get(table) ?? []).map((entry) => ({
+        column: entry.column,
+        stored: storedTimeSql(quoteIdentifier(entry.column), entry),
+        respell: (value: unknown) => {
+          count(`${entry.table}.${entry.column}`, 1);
+          return storedValueOf(entry, value, readings);
+        },
+      })),
+      ...jsonFields
+        .filter((field) => field.table === table)
+        .map((field) => ({
+          column: field.column,
+          stored: storedJsonTimesSql(quoteIdentifier(field.column), field),
+          respell: (value: unknown) => {
+            const read = storedJsonOf(field, value, readings);
+            count(jsonFieldKey(field), read.rewritten);
+            return read.value;
+          },
+        })),
+    ];
+    const read = `SELECT rowid AS row_, ${values
+      .map((value, index) => `${quoteIdentifier(value.column)} AS v${index}, ${value.stored} AS s${index}`)
+      .join(", ")} FROM ${quoteIdentifier(table)}`;
+    const notStored = `NOT (${values.map((value) => value.stored).join(" AND ")})`;
+    const first = db.prepare(`${read} WHERE ${notStored} ORDER BY rowid LIMIT ?`);
+    const next = db.prepare(`${read} WHERE rowid > ? AND ${notStored} ORDER BY rowid LIMIT ?`);
+    first.setReadBigInts(true);
+    next.setReadBigInts(true);
+    const updates = new Map<string, StatementSync>();
+    const update = (changed: number[]) => {
+      const key = changed.join(",");
+      let statement = updates.get(key);
+      if (!statement) {
+        const assignments = changed.map((index) => `${quoteIdentifier(values[index]!.column)} = ?`).join(", ");
+        statement = db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${assignments} WHERE rowid = ?`);
+        updates.set(key, statement);
+      }
+      return statement;
+    };
+    let rows = first.all(RESPELL_BATCH_ROWS) as Array<Record<string, unknown>>;
+    while (rows.length > 0) {
+      for (const row of rows) {
+        const changed = values.flatMap((_value, index) => (row[`s${index}`] ? [] : [index]));
+        const respelled = changed.map((index) => values[index]!.respell(row[`v${index}`]) as SQLInputValue);
+        update(changed).run(...respelled, row.row_ as bigint);
+      }
+      rows = next.all(rows.at(-1)!.row_ as bigint, RESPELL_BATCH_ROWS) as Array<Record<string, unknown>>;
+    }
+  }
+  return rewritten;
+}
+
+function copyRowsSql(copy: TimeColumnCopy, alias: string, key: string): string {
+  const docType = copy.docType
+    ? ` AND ${alias}.${quoteIdentifier(copy.docType.column)} = '${copy.docType.value.replaceAll("'", "''")}'`
+    : "";
+  return `${alias}.${quoteIdentifier(copy.key)} = ${key}${docType}`;
+}
+
+function triggerTag(name: string): string {
+  return name.replace(/\W/g, "_");
+}
+
 /**
  * What the preflight read on the file as found: per stored time this database has (listed column or JSON field), each
- * distinct value the recognizer rejects, with its count. One scan per column, read once per entry point; the stop
- * decision, the repair's listing and its check of the readings are functions of it.
+ * distinct value the recognizer rejects and `readStoredTime` gives no stored form without a reading, with its count.
+ * One scan per column, read once per entry point; the stop decision, the repair's listing and its check of the readings
+ * are functions of it.
  */
 export class StoredTimePreflight {
   private constructor(private readonly rejected: ReadonlyArray<{ entry: TimeColumn; value: unknown; count: number }>) {}
@@ -370,17 +453,27 @@ export class StoredTimePreflight {
     jsonFields: readonly TimeJsonField[],
   ): StoredTimePreflight {
     assertUtf8(db);
+    // Only a value that has no stored form without a reading can be a finding, so the others are left out before the
+    // grouping (B32 round 5, MF-C): a file whose times all need respelling (every 1.7 time with an offset) would
+    // otherwise sort every value, past the cache into the temporary folder, and hold each one here.
+    const entries: TimeColumn[] = [];
+    db.function("stored_time_unread", { deterministic: true }, (entry, value) =>
+      readStoredTime(entries[Number(entry)]!, value).kind === "stored" ? 0 : 1,
+    );
     const rejected: Array<{ entry: TimeColumn; value: unknown; count: number }> = [];
-    const collect = (entry: TimeColumn, sql: string) => {
-      for (const row of db.prepare(sql).all() as Array<{ value: unknown; count: number }>)
+    const collect = (entry: TimeColumn, sql: (unread: (value: string) => string) => string) => {
+      const index = entries.push(entry) - 1;
+      const unread = (value: string) => `stored_time_unread(${index}, ${value})`;
+      for (const row of db.prepare(sql(unread)).all() as Array<{ value: unknown; count: number }>)
         rejected.push({ entry, value: row.value, count: Number(row.count) });
     };
     for (const entry of presentTimeColumns(db, columns)) {
       const column = quoteIdentifier(entry.column);
       collect(
         entry,
-        `SELECT ${column} AS value, count(*) AS count FROM ${quoteIdentifier(entry.table)}
-         WHERE NOT ${storedTimeSql(column, entry)} GROUP BY ${column} ORDER BY ${column}`,
+        (unread) =>
+          `SELECT ${column} AS value, count(*) AS count FROM ${quoteIdentifier(entry.table)}
+           WHERE NOT ${storedTimeSql(column, entry)} AND ${unread(column)} GROUP BY ${column} ORDER BY ${column}`,
       );
     }
     for (const field of presentTimeJsonFields(db, jsonFields)) {
@@ -388,8 +481,8 @@ export class StoredTimePreflight {
       const values = jsonFieldValuesSql(`row_.${column}`, field, quoteIdentifier(field.table));
       collect(
         timeJsonFieldColumn(field),
-        `SELECT value, count(*) AS count FROM (${values}) WHERE NOT ${storedTimeSql("value", {})}
-         GROUP BY value ORDER BY value`,
+        (unread) => `SELECT value, count(*) AS count FROM (${values}) WHERE NOT ${storedTimeSql("value", {})}
+         AND ${unread("value")} GROUP BY value ORDER BY value`,
       );
     }
     return new StoredTimePreflight(rejected);
@@ -399,45 +492,6 @@ export class StoredTimePreflight {
   public findings(readings?: ReadonlyMap<string, string>): StoredTimeFinding[] {
     return this.rejected.flatMap(({ entry, value, count }) => storedTimeFinding(entry, value, count, readings) ?? []);
   }
-}
-
-/**
- * `stored_instant(key, value)` and `stored_json_times(key, json)` on this connection: the stored value of a value the
- * recognizer rejected (or the JSON text with its field's values stored), counted per column in `rewritten`. Each throws
- * on a value it cannot store, so it never writes NULL in its place; the preflight has stopped such an upgrade before.
- */
-export function registerStoredInstant(
-  db: DatabaseSync,
-  columns: readonly TimeColumn[],
-  jsonFields: readonly TimeJsonField[],
-  readings: ReadonlyMap<string, string> | undefined,
-  rewritten: Map<string, number>,
-): void {
-  const count = (key: string, added: number) => {
-    if (added > 0) rewritten.set(key, (rewritten.get(key) ?? 0) + added);
-  };
-  const entries = new Map(columns.map((entry) => [`${entry.table}.${entry.column}`, entry]));
-  db.function("stored_instant", { deterministic: false }, (key, value) => {
-    const entry = entries.get(String(key));
-    if (!entry) throw new Error(`stored_instant: ${String(key)} is not a listed time column`);
-    const read = readStoredTime(entry, value, readings);
-    if (read.kind !== "stored") throw new StoredTimesNeedReadingError([storedTimeFinding(entry, value, 1, readings)!]);
-    count(String(key), 1);
-    return read.value;
-  });
-  const fields = new Map(jsonFields.map((field) => [jsonFieldKey(field), field]));
-  db.function("stored_json_times", { deterministic: false }, (key, json) => {
-    const field = fields.get(String(key));
-    if (!field) throw new Error(`stored_json_times: ${String(key)} is not a listed JSON time field`);
-    if (typeof json !== "string") return json;
-    const read = readStoredJsonTimes(field, json, readings);
-    if (read.refused.length > 0)
-      throw new StoredTimesNeedReadingError(
-        read.refused.map((value) => storedTimeFinding(timeJsonFieldColumn(field), value, 1, readings)!),
-      );
-    count(String(key), read.rewritten);
-    return read.value;
-  });
 }
 
 /**

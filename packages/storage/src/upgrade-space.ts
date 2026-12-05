@@ -1,4 +1,5 @@
-import { existsSync, statfsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statfsSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -11,6 +12,15 @@ import type { DatabaseSync } from "node:sqlite";
  * past the room there is fails with SQLITE_FULL, and rolls back whole, before the disk is full. Before the transaction,
  * the pre-migration backup (the committed pages) and the WAL of rewriting every page the file has must fit, on the
  * backup folder's volume and the database's volume, added up when they are one volume.
+ *
+ * SQLite also writes outside the database's folder, to its temporary folder, where `max_page_count` does not reach
+ * (B32 round 5, MF-C). The upgrade writes no table-sized statement journal there (every bulk UPDATE runs where it cannot
+ * abort halfway, and migration 57 writes one row at a time), but SQLite keeps one for every CREATE INDEX and DROP INDEX
+ * (build.c: "we call sqlite3MayAbort() for all CREATE INDEX statements"), holding the old content of the free pages the
+ * new index reuses, and a CREATE INDEX on a table larger than the cache sorts its keys through temporary files. The
+ * journal file lasts to the end of the transaction at the size of the largest one statement wrote; a sort's files go
+ * when its statement ends. Both are at most the size of the index, so no more than the largest b-tree the file has:
+ * twice that is counted on the temporary folder's volume, added to the others when it is one of them.
  */
 
 /** Free space each volume keeps after the upgrade's writes: a policy for the system and other programs, not an estimate. */
@@ -28,6 +38,8 @@ export interface UpgradeDisk {
   free(directory: string): number | undefined;
   /** An id of a folder's volume, so two folders on one volume are counted together; undefined when unknown. */
   volume(directory: string): string | undefined;
+  /** The folder SQLite writes its temporary files to. */
+  temporaryDirectory(): string;
 }
 
 interface UpgradeSpaceShortfall {
@@ -35,8 +47,11 @@ interface UpgradeSpaceShortfall {
   readonly freeBytes: number;
   /** The backup copy's share of `neededBytes`, when the backup folder is on this volume. */
   readonly backupBytes: number;
-  /** Whether this is the database's volume (else the backup folder's, on another volume). */
-  readonly databaseVolume: boolean;
+  /** SQLite's temporary files' share of `neededBytes`, when its temporary folder is on this volume. */
+  readonly temporaryBytes: number;
+  /** The folder whose volume is short: the database's, else the backup folder's, else the temporary folder's. */
+  readonly volume: "database" | "backup" | "temporary";
+  readonly directory: string;
 }
 
 export type UpgradeSpacePlan =
@@ -51,6 +66,28 @@ function nearestExisting(directory: string): string {
     current = parent;
   }
   return current;
+}
+
+/**
+ * The folder SQLite's own lookup picks for temporary files (os_unix.c `unixTempFileDir`: `SQLITE_TMPDIR`, `TMPDIR`,
+ * /var/tmp, /usr/tmp, /tmp, the first that is a folder it can write to; os_win.c: Windows' temporary path, from `TMP`,
+ * `TEMP`, `USERPROFILE`).
+ */
+function sqliteTemporaryDirectory(): string {
+  if (process.platform === "win32") {
+    return process.env.TMP || process.env.TEMP || process.env.USERPROFILE || tmpdir();
+  }
+  for (const directory of [process.env.SQLITE_TMPDIR, process.env.TMPDIR, "/var/tmp", "/usr/tmp", "/tmp"]) {
+    if (!directory) continue;
+    try {
+      if (!statSync(directory).isDirectory()) continue;
+      accessSync(directory, constants.W_OK | constants.X_OK);
+      return directory;
+    } catch {
+      // Not there, or not writable: SQLite tries the next.
+    }
+  }
+  return ".";
 }
 
 /** @internal test-only (exported) */
@@ -70,6 +107,7 @@ export const SYSTEM_DISK: UpgradeDisk = {
       return undefined;
     }
   },
+  temporaryDirectory: sqliteTemporaryDirectory,
 };
 
 function pragmaNumber(db: DatabaseSync, pragma: string): number {
@@ -79,6 +117,9 @@ function pragmaNumber(db: DatabaseSync, pragma: string): number {
 /**
  * The most the upgrade's transaction can add next to the database if the database has `pages` pages when it commits:
  * its WAL (every page once, plus the commit frame), the WAL index, and the main file's growth past `currentPages`.
+ * The index blocks are counted from frame 0. When a reader keeps frames of an earlier transaction in the WAL, the new
+ * frames follow them and the index can take one 32 KiB block more than this; the 64 MiB headroom covers it (B32 round
+ * 5, N-1).
  * @internal test-only (exported)
  */
 export function journalBytesFor(pages: number, currentPages: number, pageSize: number): number {
@@ -86,6 +127,23 @@ export function journalBytesFor(pages: number, currentPages: number, pageSize: n
   const walBytes = WAL_HEADER_BYTES + frames * (pageSize + WAL_FRAME_HEADER_BYTES);
   const indexBlocks = 1 + Math.ceil(Math.max(0, frames - WAL_INDEX_FIRST_BLOCK_FRAMES) / WAL_INDEX_BLOCK_FRAMES);
   return walBytes + indexBlocks * WAL_INDEX_BLOCK_BYTES + Math.max(0, pages - currentPages) * pageSize;
+}
+
+/**
+ * The most SQLite's temporary files hold at once during the upgrade: the statement journal of the CREATE INDEX that
+ * reused the most free pages, and one index's sort, each at most the largest b-tree (table or index) the file has.
+ * Read from `dbstat`, every page once; without it, the whole file stands in for that b-tree.
+ * @internal test-only (exported)
+ */
+export function temporaryBytesFor(db: DatabaseSync): number {
+  try {
+    const { largest } = db
+      .prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1")
+      .get() as { largest: number };
+    return 2 * Number(largest);
+  } catch {
+    return 2 * pragmaNumber(db, "page_count") * pragmaNumber(db, "page_size");
+  }
 }
 
 /** The largest page count whose journal fits in `room` bytes (`journalBytesFor` grows with the pages). */
@@ -103,7 +161,8 @@ function largestPageCount(room: number, currentPages: number, pageSize: number):
 /**
  * Whether the upgrade of the file `db` holds fits, and the page count its transaction may reach. Read on the connection,
  * so a WAL left by an interrupted transaction (frames never committed, which the upgrade reuses) counts for nothing; its
- * bytes on disk are already outside the free space.
+ * bytes on disk are already outside the free space. Three folders are checked, each volume once with what lands on it:
+ * the backup folder's, SQLite's temporary folder's, then the database's, whose room left caps the page count.
  */
 export function planUpgradeSpace(
   db: DatabaseSync,
@@ -115,31 +174,48 @@ export function planUpgradeSpace(
   const pages = pragmaNumber(db, "page_count");
   const backupBytes = Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
   const databaseDirectory = dirname(resolve(databasePath));
+  const temporaryDirectory = resolve(disk.temporaryDirectory());
   const databaseVolume = disk.volume(databaseDirectory);
-  const sameVolume = databaseVolume !== undefined && databaseVolume === disk.volume(backupDirectory);
-  const backupFree = sameVolume ? undefined : disk.free(backupDirectory);
-  if (backupFree !== undefined && backupFree < backupBytes + UPGRADE_HEADROOM_BYTES) {
-    return {
-      fits: false,
-      shortfall: {
-        neededBytes: backupBytes + UPGRADE_HEADROOM_BYTES,
-        freeBytes: backupFree,
-        backupBytes,
-        databaseVolume: false,
-      },
-    };
-  }
+  const backupVolume = disk.volume(backupDirectory);
+  const temporaryVolume = disk.volume(temporaryDirectory);
+  const backupOnDatabase = databaseVolume !== undefined && backupVolume === databaseVolume;
+  const temporaryOnDatabase = databaseVolume !== undefined && temporaryVolume === databaseVolume;
+  const temporaryOnBackup = !temporaryOnDatabase && backupVolume !== undefined && temporaryVolume === backupVolume;
+  const temporaryBytes = temporaryBytesFor(db);
+  const short = (
+    volume: UpgradeSpaceShortfall["volume"],
+    directory: string,
+    shares: { backup: number; temporary: number; journal: number },
+  ): UpgradeSpaceShortfall | undefined => {
+    const freeBytes = disk.free(directory);
+    const neededBytes = shares.backup + shares.temporary + shares.journal + UPGRADE_HEADROOM_BYTES;
+    return freeBytes !== undefined && freeBytes < neededBytes
+      ? { neededBytes, freeBytes, backupBytes: shares.backup, temporaryBytes: shares.temporary, volume, directory }
+      : undefined;
+  };
+  const elsewhere = [
+    backupOnDatabase
+      ? undefined
+      : short("backup", backupDirectory, {
+          backup: backupBytes,
+          temporary: temporaryOnBackup ? temporaryBytes : 0,
+          journal: 0,
+        }),
+    temporaryOnDatabase || temporaryOnBackup
+      ? undefined
+      : short("temporary", temporaryDirectory, { backup: 0, temporary: temporaryBytes, journal: 0 }),
+  ].find((shortfall) => shortfall !== undefined);
+  if (elsewhere) return { fits: false, shortfall: elsewhere };
   const databaseFree = disk.free(databaseDirectory);
   if (databaseFree === undefined) return { fits: true, backupBytes, maxPageCount: undefined };
-  const backupShare = sameVolume ? backupBytes : 0;
-  const neededBytes = backupShare + journalBytesFor(pages, pages, pageSize) + UPGRADE_HEADROOM_BYTES;
-  if (databaseFree < neededBytes) {
-    return {
-      fits: false,
-      shortfall: { neededBytes, freeBytes: databaseFree, backupBytes: backupShare, databaseVolume: true },
-    };
-  }
-  const room = databaseFree - backupShare - UPGRADE_HEADROOM_BYTES;
+  const shares = {
+    backup: backupOnDatabase ? backupBytes : 0,
+    temporary: temporaryOnDatabase ? temporaryBytes : 0,
+    journal: journalBytesFor(pages, pages, pageSize),
+  };
+  const shortfall = short("database", databaseDirectory, shares);
+  if (shortfall) return { fits: false, shortfall };
+  const room = databaseFree - shares.backup - shares.temporary - UPGRADE_HEADROOM_BYTES;
   return { fits: true, backupBytes, maxPageCount: largestPageCount(room, pages, pageSize) };
 }
 

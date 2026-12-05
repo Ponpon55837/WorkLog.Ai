@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { AttentionKind } from "@work-intelligence/core";
 import { AgentReviewService } from "./agent-review-service.js";
 import { AttentionService } from "./attention-service.js";
@@ -19,6 +19,8 @@ import { quoteIdentifier } from "./stored-times.js";
 type Hashes = Map<string, { stored: string; current: string }>;
 
 interface HashHolder {
+  /** Whether any stored row could be carried: one indexed probe, so an empty holder costs no read of its sources. */
+  holds(db: DatabaseSync): boolean;
   /** Each stored row whose source is still there, by key: the hash it stored and the one its sources give now. */
   read(db: DatabaseSync): Hashes;
   write(db: DatabaseSync, key: string, value: string): void;
@@ -58,6 +60,12 @@ function readers(db: DatabaseSync) {
 }
 
 const ATTENTION_PREFERENCES: HashHolder = {
+  holds: (db) =>
+    db
+      .prepare(
+        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' LIMIT 1`,
+      )
+      .get() !== undefined,
   read(db) {
     const preferences = db
       .prepare(
@@ -97,6 +105,13 @@ const ATTENTION_PREFERENCES: HashHolder = {
 };
 
 const CLEANUP_SNAPSHOTS: HashHolder = {
+  holds: (db) =>
+    db
+      .prepare(
+        `SELECT 1 FROM outstanding_cleanup_request_items ci
+         JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review') LIMIT 1`,
+      )
+      .get() !== undefined,
   read: openSnapshotFingerprints,
   write(db, key, value) {
     db.prepare("UPDATE outstanding_cleanup_request_items SET source_fingerprint = ? WHERE id = ?").run(value, key);
@@ -104,12 +119,11 @@ const CLEANUP_SNAPSHOTS: HashHolder = {
 };
 
 const AGENT_REVIEW_ITEMS: HashHolder = {
-  read(db) {
-    const open = db
+  holds: (db) =>
+    db
       .prepare("SELECT 1 FROM agent_review_requests WHERE status IN ('pending', 'processing', 'failed') LIMIT 1")
-      .get();
-    return open ? readers(db).reviews.openItemFingerprints() : new Map();
-  },
+      .get() !== undefined,
+  read: (db) => readers(db).reviews.openItemFingerprints(),
   write(db, key, value) {
     db.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE id = ?").run(value, key);
   },
@@ -119,8 +133,18 @@ const HOLDERS = [ATTENTION_PREFERENCES, CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] a
 
 type CurrentTimeHashes = ReadonlyArray<ReadonlySet<string>>;
 
-/** A holder whose tables this file lacks (a partial or very old schema) has nothing to carry. */
+/** A holder whose tables this file lacks (a partial or very old schema) holds nothing. */
+function holds(db: DatabaseSync, holder: HashHolder): boolean {
+  try {
+    return holder.holds(db);
+  } catch {
+    return false;
+  }
+}
+
+/** The keys whose stored hash is current; a holder that holds nothing is not read. */
 function currentKeys(db: DatabaseSync, holder: HashHolder): Set<string> {
+  if (!holds(db, holder)) return new Set();
   try {
     return new Set([...holder.read(db)].filter(([, hash]) => hash.stored === hash.current).map(([key]) => key));
   } catch {
@@ -155,9 +179,13 @@ export interface SpelledValue {
  * carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the values are spelled back
  * as the bundle had them and the current hashes are read; the savepoint is rolled back, and the hashes that were current
  * are set to what the stored spelling gives (B32 round 4, MF-B). Nothing else changes.
+ *
+ * When no holder holds a row, nothing is spelled back or read (B32 round 5, S-e); otherwise each column's write is
+ * prepared once. Every respelled value is still spelled back: the hashes read sources across many tables (an
+ * Attention item's revision follows whatever its kind reads), and a value left out would turn a current hash stale.
  */
 export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: readonly SpelledValue[]): void {
-  if (spelledBefore.length === 0) return;
+  if (spelledBefore.length === 0 || !HOLDERS.some((holder) => holds(db, holder))) return;
   let current: unknown;
   db.exec("SAVEPOINT carry_time_hashes");
   try {
@@ -166,8 +194,15 @@ export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: r
       .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))")
       .all(JSON.stringify(tables)) as Array<{ name: string }>;
     for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+    const writes = new Map<string, StatementSync>();
     for (const { table, id, column, value } of spelledBefore) {
-      db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${quoteIdentifier(column)} = ? WHERE id = ?`).run(value, id);
+      const key = JSON.stringify([table, column]);
+      let write = writes.get(key);
+      if (!write) {
+        write = db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${quoteIdentifier(column)} = ? WHERE id = ?`);
+        writes.set(key, write);
+      }
+      write.run(value, id);
     }
     current = STORED_TIME_HASHES.current(db);
   } finally {
