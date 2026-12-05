@@ -385,7 +385,17 @@ async function runChild() {
       relatedEqual: dirtyRelated > 0 || afterUpgrade.related === afterRebuild.related,
     };
   }
+  let hashes;
   if (mode === "plain") {
+    // S-g (B32 round 6): every hash the holders stored before the upgrade was current, so each is still current after it.
+    const { STORED_TIME_HASHES } = await storageModule("stored-time-hashes.js");
+    const reader = new DatabaseSync(databasePath);
+    const readStarted = performance.now();
+    reader.exec("BEGIN");
+    const current = STORED_TIME_HASHES.current(reader).map((keys) => keys.size);
+    reader.exec("COMMIT");
+    hashes = { currentAfterUpgrade: current, readMs: performance.now() - readStarted };
+    reader.close();
     const searchStarted = performance.now();
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
@@ -409,6 +419,7 @@ async function runChild() {
       dirtyBeforeUpgrade: dirtyBefore,
       dirtyAfterUpgrade: dirty,
       firstSearchMs,
+      hashes,
       digest,
       staged,
     }),
@@ -464,6 +475,25 @@ function respell(path, columns, every, copySql) {
     return counts;
   } finally {
     db.close();
+  }
+}
+
+/** The hash holders (`addHashHolders`) written by the base build into a variant, after its respelling. */
+async function writeHashHolders(baseRoot, file, workspace) {
+  const { addHashHolders } = await import("./lib/synthetic-scale.mjs");
+  const { WorkIntelligenceStore } = await import(
+    pathToFileURL(join(baseRoot, "packages", "storage", "dist", "index.js")).href
+  );
+  const store = new WorkIntelligenceStore(file, { backup: { directory: join(workspace, "holder-backups") } });
+  const database = new DatabaseSync(file, { readOnly: true });
+  try {
+    return addHashHolders(store, database);
+  } finally {
+    database.close();
+    store.close();
+    const checkpoint = new DatabaseSync(file);
+    checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    checkpoint.close();
   }
 }
 
@@ -794,6 +824,7 @@ async function runParent() {
       const file = join(workspace, `variant-${variant}.sqlite`);
       copyFileSync(generated.databasePath, file);
       const counts = respell(file, columns, every, copySql);
+      const hashHolders = await writeHashHolders(baseRoot, file, workspace);
       const { indexCopies, ...stored } = counts;
       const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
       const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
@@ -803,7 +834,8 @@ async function runParent() {
         2 * sizes.prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1").get().largest;
       sizes.close();
       console.error(
-        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow`,
+        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow, ` +
+          `hash holders ${hashHolders.join("/")}`,
       );
       const plainRuns = [];
       const stagedRuns = [];
@@ -814,6 +846,12 @@ async function runParent() {
           (mode === "plain" ? plainRuns : stagedRuns).push(result);
         }
       }
+      const carried = plainRuns.map((result) => result.hashes.currentAfterUpgrade);
+      console.error(
+        `variant ${variant}: hashes current after the upgrade ${carried.map((run) => run.join("/")).join(", ")}`,
+      );
+      if (carried.some((run) => run.some((count, index) => count !== hashHolders[index])))
+        throw new Error(`variant ${variant}: a hash current before the upgrade is not current after it.`);
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
         `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}, ` +
@@ -840,6 +878,11 @@ async function runParent() {
         // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
         // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
         reindexedSessions: plain.report?.reindexedSessions,
+        // S-g: the rows holding a hash over stored times (Attention preferences, cleanup snapshot rows, review items),
+        // each current before the upgrade, how many are current after it, and one read of them on the upgraded file.
+        hashHolders,
+        hashesCurrentAfterUpgrade: carried,
+        hashReadMs: plainRuns.map((result) => round(result.hashes.readMs)),
         eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
         digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),

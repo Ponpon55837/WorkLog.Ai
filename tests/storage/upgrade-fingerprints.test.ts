@@ -1,8 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
@@ -123,6 +126,64 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     ).toEqual({ source_revision: "outdated-revision" });
   });
 
+  // B32 round 6: the readers stubbed `getProjectById` as unavailable, and a catch-all stepped past the error, so no
+  // hidden Knowledge item's revision was ever carried: one whose time was respelled came back after the upgrade.
+  it("keeps a hidden Knowledge item hidden when its time was respelled", () => {
+    const here = fixture();
+    const root = (
+      handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
+        root_path: string;
+      }
+    ).root_path;
+    const recorded = here.store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "doubted",
+      kind: "gotcha",
+      title: "Fictional doubted rule",
+      body: "Fictional rule body.",
+      appliesTo: ["src/fictional.ts"],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const contradicting = here.store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "doubting",
+      title: "Fictional contradiction",
+      summary: "Fictional work that contradicts the rule.",
+      contradictedKnowledgeIds: [recorded.knowledge.id],
+      // A later change to a file the rule applies to: its staleness is read, which names its project.
+      changedFiles: ["src/fictional.ts"],
+    });
+    if (contradicting.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    respellAsSeventeen(here.store, here.sessionId);
+    handle(here.store)
+      .prepare("UPDATE knowledge SET updated_at = ? WHERE id = ?")
+      .run(OFFSET_SPELLING, recorded.knowledge.id);
+    const knowledgeItems = (store: WorkIntelligenceStore) => {
+      const attention = store.getAttention({ kind: "knowledge" });
+      if (attention.outcome !== "attention") throw new Error("Expected Attention.");
+      return attention;
+    };
+    const item = knowledgeItems(here.store).items.find((candidate) => candidate.sourceId === recorded.knowledge.id);
+    if (!item) throw new Error("Expected the doubted Knowledge in Attention.");
+    const hidden = here.store.updateAttentionPreference({
+      projectId: here.projectId,
+      kind: "knowledge",
+      sourceId: item.sourceId,
+      sourceRevision: item.sourceRevision,
+      expectedRevision: 0,
+      action: "hide",
+    });
+    expect(hidden.outcome).toBe("attention_preference");
+
+    const upgraded = upgradeFrom56(here, here.store);
+    expect(
+      handle(upgraded).prepare("SELECT updated_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
+    ).toEqual({ updated_at: "2026-01-01T00:00:00.000Z" });
+    const after = knowledgeItems(upgraded);
+    expect(after.items.map((candidate) => candidate.sourceId)).not.toContain(recorded.knowledge.id);
+    expect(after.suppressedCount).toBe(1);
+  });
+
   it("keeps an open cleanup snapshot current when its source Session's time was respelled", () => {
     const here = fixture();
     respellAsSeventeen(here.store, here.sessionId);
@@ -183,5 +244,58 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       handle(upgraded).prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
     ).toEqual({ last_confirmed_at: "2026-01-01T00:00:00.000Z" });
     expect(states(upgraded)).toEqual(["open"]);
+  });
+  // S-g (B32 round 6): the hash reads run inside the upgrade's transaction and stepped past every error. SQLite rolls a
+  // whole transaction back on SQLITE_FULL, IOERR or NOMEM in a read (a sort spilling to a full temporary folder), so the
+  // rest of the upgrade ran in autocommit and the file was left half schema 56, half 57. Only a table or column this
+  // schema lacks may be stepped past now. A read that fails once with anything else (here an SQL function that throws)
+  // has to end the upgrade with nothing written.
+  it("rolls the whole upgrade back when reading a hash fails with anything but a missing table or column", () => {
+    const here = fixture();
+    respellAsSeventeen(here.store, here.sessionId);
+    const attention = here.store.getAttention();
+    if (attention.outcome !== "attention") throw new Error("Expected Attention.");
+    const item = attention.items.find((candidate) => candidate.kind === "outstanding");
+    if (!item) throw new Error("Expected an outstanding item.");
+    const hidden = here.store.updateAttentionPreference({
+      projectId: here.projectId,
+      kind: "outstanding",
+      sourceId: item.sourceId,
+      sourceRevision: item.sourceRevision,
+      expectedRevision: 0,
+      action: "hide",
+    });
+    expect(hidden.outcome).toBe("attention_preference");
+    undoMigrationsAfter(handle(here.store), 56);
+    close(here.store);
+
+    const db = new DatabaseSync(here.path);
+    try {
+      // The outstanding kind's revision is a json_array; the first call fails as a read on a full disk would.
+      let failed = false;
+      db.function("json_array", { varargs: true }, (...values) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("injected read failure");
+        }
+        return JSON.stringify(values);
+      });
+      expect(() =>
+        runImmediateTransaction(db, () => applySchemaMigrations(db, { timeHashes: STORED_TIME_HASHES })),
+      ).toThrow("injected read failure");
+      expect(failed).toBe(true);
+      expect(db.isTransaction).toBe(false);
+      expect(db.prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });
+      expect(db.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessionId)).toEqual({
+        completed_at: OFFSET_SPELLING,
+      });
+      expect(
+        db
+          .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%'")
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      db.close();
+    }
   });
 });

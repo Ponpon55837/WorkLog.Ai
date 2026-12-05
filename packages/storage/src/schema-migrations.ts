@@ -361,12 +361,13 @@ let generatedStoredTimeTriggers: Map<string, string> | undefined;
  * (`TIME_COLUMN_COPIES`) of a respelled source to the new text. The SQL that follows makes the generated instant
  * triggers.
  *
- * The respelling comes before the instant triggers (B32 round 5, MF-C): each value is written by a one-row `UPDATE`
- * keyed by rowid, and on a table with no trigger SQLite opens no statement journal for it at all. A statement that may
- * change many rows and may abort (a function call, a `RAISE(ABORT)` trigger) inside a transaction gets one, holding
- * every page it first changes, in the temporary folder: one `UPDATE` per table made that the size of the table, outside
- * `max_page_count` and the upgrade's space plan. Only the copy triggers' tables (Sessions, Knowledge records) keep a
- * journal per row, of that row's pages and its index copies.
+ * The respelling comes before the instant triggers (B32 round 5, MF-C), each value written by a one-row `UPDATE OR
+ * ROLLBACK` keyed by rowid. A statement that may change many rows and may abort (a function call, a `RAISE(ABORT)`
+ * trigger, a constraint checked with ABORT) inside a transaction gets a statement journal, holding every page it first
+ * changes, in the temporary folder: one `UPDATE` per table made that the size of the table, outside `max_page_count`
+ * and the upgrade's space plan. On the copy triggers' tables (Sessions, Knowledge records) a one-row `UPDATE` writes its
+ * index copies too; OR ROLLBACK, which governs the triggers' statements as well, leaves nothing that could abort, so no
+ * row writes a journal of its pages and copies (B32 round 6, S-h).
  */
 function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): void {
   const hashes = context.timeHashes

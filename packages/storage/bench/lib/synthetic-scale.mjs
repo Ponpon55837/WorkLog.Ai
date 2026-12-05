@@ -115,6 +115,42 @@ export function templateRow(database, sql, ...parameters) {
   return withoutStamps(row);
 }
 
+/**
+ * The rows that hold a hash over stored time text (B32 round 6, S-g), written through `store` on a file the base build
+ * opens: per tracked project, every Attention item of its first page hidden (Session metadata snoozed), an open cleanup
+ * request with its snapshot and an open Agent review request. Written after a variant's respelling, each hash is over the
+ * spelling the file holds, as 1.7 took it, so migration 57 has every one of them to carry. Returns the rows per holder,
+ * in the order of the storage's `STORED_TIME_HASHES`: Attention preferences, cleanup snapshot rows, review items.
+ */
+export function addHashHolders(store, database) {
+  const projects = database.prepare("SELECT id, root_path FROM projects WHERE status = 'tracked' ORDER BY id").all();
+  for (const project of projects) {
+    const attention = store.getAttention({ projectId: project.id, pageSize: 50 });
+    if (attention.outcome !== "attention") throw new Error(`No Attention for ${project.id}`);
+    for (const item of attention.items) {
+      const result = store.updateAttentionPreference({
+        projectId: project.id,
+        kind: item.kind,
+        sourceId: item.sourceId,
+        sourceRevision: item.sourceRevision,
+        expectedRevision: 0,
+        action: item.kind === "metadata" ? "snooze" : "hide",
+      });
+      if (result.outcome !== "attention_preference") throw new Error(`Could not hide ${item.kind} ${item.sourceId}`);
+    }
+    store.createOutstandingCleanupRequest({ projectId: project.id, idempotencyKey: `holder-cleanup-${project.id}` });
+    store.requestAgentReview({ projectRoot: project.root_path, idempotencyKey: `holder-review-${project.id}` });
+  }
+  const count = (sql) => database.prepare(sql).get().n;
+  return [
+    count("SELECT count(*) AS n FROM attention_preferences"),
+    count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci JOIN outstanding_cleanup_requests r
+      ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`),
+    count(`SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
+      ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`),
+  ];
+}
+
 export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
   const spec = TIERS[tier];
   if (!spec) throw new Error(`Unknown tier ${tier}`);

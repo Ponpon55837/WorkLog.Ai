@@ -1,11 +1,13 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { AttentionKind } from "@work-intelligence/core";
-import { AgentReviewService } from "./agent-review-service.js";
+import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
 import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
+import { ProjectRepository } from "./project-repository.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
+import { isMissingSchemaError } from "./sqlite-errors.js";
 import { quoteIdentifier } from "./stored-times.js";
 
 /*
@@ -26,14 +28,20 @@ interface HashHolder {
   write(db: DatabaseSync, key: string, value: string): void;
 }
 
-/** The current-hash readers, built read-only over `db` and fresh each time, so no cached result outlives the rewrite. */
+/**
+ * The current-hash readers, built read-only over `db` and fresh each time, so no cached result outlives the rewrite.
+ * What a hash read uses is given for real (a Knowledge record's staleness reads its project's name and root); what only a
+ * write or a search needs throws, and that error ends the upgrade (B32 round 6: a catch-all had hidden that the Knowledge
+ * kind's revisions read `getProjectById`, so they were never carried).
+ */
 function readers(db: DatabaseSync) {
   const unavailable = (): never => {
     throw new Error("Not available while the stored times are respelled.");
   };
+  const projects = new ProjectRepository(db);
   const knowledge = new KnowledgeService(db, {
     checkProjectRoot: unavailable,
-    getProjectById: unavailable,
+    getProjectById: (projectId) => projects.getById(projectId),
     searchKnowledge: unavailable,
   });
   const pages = new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable });
@@ -57,6 +65,21 @@ function readers(db: DatabaseSync) {
     withdrawConfirmation: unavailable,
   });
   return { attention, reviews };
+}
+
+/**
+ * `read()`, or `fallback` where SQLite reports a table or column this schema lacks. Every other error is thrown: these
+ * reads run inside the upgrade's or the import's write transaction, and an error such as SQLITE_FULL from a sort that
+ * spilled to a full temporary folder has already rolled that transaction back. Stepping past it would run the rest of
+ * the upgrade in autocommit, leaving the file half old, half new (B32 round 6, S-g).
+ */
+function unlessSchemaLacks<T>(read: () => T, fallback: T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (isMissingSchemaError(error)) return fallback;
+    throw error;
+  }
 }
 
 const ATTENTION_PREFERENCES: HashHolder = {
@@ -86,13 +109,11 @@ const ATTENTION_PREFERENCES: HashHolder = {
     for (const preference of preferences) {
       const group = JSON.stringify([preference.kind, preference.project_id]);
       if (!revisions.has(group)) {
-        let current = new Map<string, string>();
-        try {
-          current = attention.currentRevisions(preference.kind, preference.project_id);
-        } catch {
-          // A kind that cannot be read keeps its preferences as they are, as a failed source shows in the list.
-        }
-        revisions.set(group, current);
+        // A kind whose sources this schema lacks keeps its preferences as they are.
+        revisions.set(
+          group,
+          unlessSchemaLacks(() => attention.currentRevisions(preference.kind, preference.project_id), new Map()),
+        );
       }
       const current = revisions.get(group)!.get(preference.source_id);
       if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
@@ -121,8 +142,8 @@ const CLEANUP_SNAPSHOTS: HashHolder = {
 const AGENT_REVIEW_ITEMS: HashHolder = {
   holds: (db) =>
     db
-      .prepare("SELECT 1 FROM agent_review_requests WHERE status IN ('pending', 'processing', 'failed') LIMIT 1")
-      .get() !== undefined,
+      .prepare("SELECT 1 FROM agent_review_requests WHERE status IN (SELECT value FROM json_each(?)) LIMIT 1")
+      .get(JSON.stringify(OPEN_STATUS_LIST)) !== undefined,
   read: (db) => readers(db).reviews.openItemFingerprints(),
   write(db, key, value) {
     db.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE id = ?").run(value, key);
@@ -135,21 +156,16 @@ type CurrentTimeHashes = ReadonlyArray<ReadonlySet<string>>;
 
 /** A holder whose tables this file lacks (a partial or very old schema) holds nothing. */
 function holds(db: DatabaseSync, holder: HashHolder): boolean {
-  try {
-    return holder.holds(db);
-  } catch {
-    return false;
-  }
+  return unlessSchemaLacks(() => holder.holds(db), false);
 }
 
 /** The keys whose stored hash is current; a holder that holds nothing is not read. */
 function currentKeys(db: DatabaseSync, holder: HashHolder): Set<string> {
   if (!holds(db, holder)) return new Set();
-  try {
-    return new Set([...holder.read(db)].filter(([, hash]) => hash.stored === hash.current).map(([key]) => key));
-  } catch {
-    return new Set();
-  }
+  return unlessSchemaLacks(
+    () => new Set([...holder.read(db)].filter(([, hash]) => hash.stored === hash.current).map(([key]) => key)),
+    new Set(),
+  );
 }
 
 /** The carrier the upgrading entries pass to the migrations (`SchemaMigrationContext.timeHashes`). */

@@ -14,8 +14,8 @@ import type { DatabaseSync } from "node:sqlite";
  * backup folder's volume and the database's volume, added up when they are one volume.
  *
  * SQLite also writes outside the database's folder, to its temporary folder, where `max_page_count` does not reach
- * (B32 round 5, MF-C). The upgrade writes no table-sized statement journal there (every bulk UPDATE runs where it cannot
- * abort halfway, and migration 57 writes one row at a time), but SQLite keeps one for every CREATE INDEX and DROP INDEX
+ * (B32 round 5, MF-C). The upgrade's UPDATEs write no statement journal there (each runs where it cannot abort halfway:
+ * migration 57 writes one row at a time as OR ROLLBACK, B32 round 6, S-h), but SQLite keeps one for every CREATE INDEX and DROP INDEX
  * (build.c: "we call sqlite3MayAbort() for all CREATE INDEX statements"), holding the old content of the free pages the
  * new index reuses, and a CREATE INDEX on a table larger than the cache sorts its keys through temporary files. The
  * journal file lasts to the end of the transaction at the size of the largest one statement wrote; a sort's files go
@@ -217,6 +217,35 @@ export function planUpgradeSpace(
   if (shortfall) return { fits: false, shortfall };
   const room = databaseFree - shares.backup - shares.temporary - UPGRADE_HEADROOM_BYTES;
   return { fits: true, backupBytes, maxPageCount: largestPageCount(room, pages, pageSize) };
+}
+
+/** A volume the upgrade writes to: the folders it writes on it and the volume's free bytes now. */
+export interface UpgradeVolume {
+  readonly folders: ReadonlyArray<{ readonly name: "database" | "backup" | "temporary"; readonly directory: string }>;
+  readonly freeBytes: number | undefined;
+}
+
+/**
+ * The volumes the upgrade writes to, told apart as `planUpgradeSpace` does: the database's folder, the backup folder
+ * and SQLite's temporary folder, one entry per volume (a folder whose volume is unknown is its own). A disk that filled
+ * during the upgrade is one of these; SQLite's SQLITE_FULL does not say which (B32 round 6, S-i).
+ */
+export function upgradeVolumes(
+  databasePath: string,
+  backupDirectory: string,
+  disk: UpgradeDisk = SYSTEM_DISK,
+): UpgradeVolume[] {
+  const folders = [
+    { name: "database", directory: dirname(resolve(databasePath)) },
+    { name: "backup", directory: resolve(backupDirectory) },
+    { name: "temporary", directory: resolve(disk.temporaryDirectory()) },
+  ] as const;
+  const volumes = new Map<string, Array<UpgradeVolume["folders"][number]>>();
+  for (const folder of folders) {
+    const id = disk.volume(folder.directory) ?? `unknown:${folder.directory}`;
+    volumes.set(id, [...(volumes.get(id) ?? []), folder]);
+  }
+  return [...volumes.values()].map((on) => ({ folders: on, freeBytes: disk.free(on[0]!.directory) }));
 }
 
 /** The size of the transaction's journal next to the database, when one is there. */

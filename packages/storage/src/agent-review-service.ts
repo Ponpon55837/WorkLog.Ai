@@ -197,7 +197,8 @@ const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
+export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;

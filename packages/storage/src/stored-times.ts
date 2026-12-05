@@ -354,12 +354,16 @@ function storedJsonOf(
  * holding a field value that is not stored by its text with those values stored; returns the values rewritten per
  * column (`table.column`, a JSON field as `table.column[].key`). Rows whose values are all stored are not written.
  *
- * Row by row (B32 round 5, MF-C): rows are read by rowid in batches, then each is written by its own `UPDATE … WHERE
- * rowid = ?` setting only what changed. Inside a transaction SQLite opens a statement journal for a statement that may
- * write more than one row and may abort (any function call, a `RAISE(ABORT)` trigger, a constraint), and it records
- * every page the statement first changes. One `UPDATE` per table made that journal about the size of the table, written
- * to the temporary folder, outside `max_page_count` and outside the upgrade's space plan. A one-row statement's journal
- * holds that row's pages only: in memory up to 64 KiB, and never more than the largest row's pages.
+ * Row by row (B32 round 5, MF-C): rows are read by rowid in batches, then each is written by its own `UPDATE OR
+ * ROLLBACK … WHERE rowid = ?` setting only what changed. Inside a transaction SQLite opens a statement journal for a
+ * statement that may write more than one row and may abort (any function call, a `RAISE(ABORT)` trigger, a constraint
+ * checked with ABORT), and it records every page the statement first changes, in the temporary folder, outside
+ * `max_page_count` and outside the upgrade's space plan. One `UPDATE` per table made that journal about the size of the
+ * table. A one-row `UPDATE` still writes more than one row where a trigger fires (the upgrade's copy triggers on
+ * Sessions and Knowledge records), and the triggers' NOT NULL checks may abort, so each such row wrote its own journal
+ * of its pages and its index copies (B32 round 6, S-h: 3.1 GiB for a 369 MiB file). OR ROLLBACK, which also governs the
+ * triggers' statements, leaves no statement that could abort: a failed constraint ends the whole transaction, as the
+ * upgrade wants anyway (any failure rolls it back), so SQLite opens no statement journal for any of these writes.
  */
 export function respellStoredTimes(
   db: DatabaseSync,
@@ -409,7 +413,7 @@ export function respellStoredTimes(
       let statement = updates.get(key);
       if (!statement) {
         const assignments = changed.map((index) => `${quoteIdentifier(values[index]!.column)} = ?`).join(", ");
-        statement = db.prepare(`UPDATE ${quoteIdentifier(table)} SET ${assignments} WHERE rowid = ?`);
+        statement = db.prepare(`UPDATE OR ROLLBACK ${quoteIdentifier(table)} SET ${assignments} WHERE rowid = ?`);
         updates.set(key, statement);
       }
       return statement;

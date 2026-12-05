@@ -29,7 +29,13 @@ import {
   type DatabaseInitializationErrorCode,
 } from "./database-connection.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
-import { journalBytesOnDisk, planUpgradeSpace, UPGRADE_HEADROOM_BYTES, type UpgradeDisk } from "./upgrade-space.js";
+import {
+  journalBytesOnDisk,
+  planUpgradeSpace,
+  UPGRADE_HEADROOM_BYTES,
+  type UpgradeDisk,
+  upgradeVolumes,
+} from "./upgrade-space.js";
 
 const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
@@ -515,6 +521,8 @@ function upgradeDiskFull(
   db: DatabaseSync,
   databasePath: string,
   backup: PendingMigrationBackup | undefined,
+  backupDirectory: string,
+  disk: UpgradeDisk | undefined,
   error: unknown,
 ): DatabaseInitializationError {
   const written = databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
@@ -528,13 +536,46 @@ function upgradeDiskFull(
     written > 0 && !emptied
       ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
       : "";
+  const { short, free } = filledVolume(databasePath, backupDirectory, disk);
   return new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，資料庫更新沒有完成：更新需要的空間比資料庫所在磁碟目前可用的多。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
+    `磁碟空間不足，資料庫更新沒有完成：${short}。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
-    }${kept}請釋放資料庫所在磁碟的空間後再試。`,
+    }${kept}${free}`,
     { cause: error },
   );
+}
+
+/**
+ * Which disk an upgrade filled, as far as it can be told (B32 round 6, S-i). SQLITE_FULL is the same for the page cap,
+ * the database's disk, the backup and SQLite's temporary files. With every folder on the database's disk that is the
+ * one; otherwise each disk the upgrade writes to is named with its folder and what it has free now.
+ */
+function filledVolume(
+  databasePath: string,
+  backupDirectory: string,
+  disk: UpgradeDisk | undefined,
+): { short: string; free: string } {
+  const volumes = databasePath === ":memory:" ? [] : upgradeVolumes(databasePath, backupDirectory, disk);
+  if (volumes.length <= 1) {
+    const temporary = volumes[0]?.folders.find((folder) => folder.name === "temporary");
+    return {
+      short: `更新需要的空間比資料庫所在磁碟目前可用的多${
+        temporary ? `（SQLite 的暫存資料夾 ${temporary.directory} 也在這個磁碟上）` : ""
+      }`,
+      free: "請釋放資料庫所在磁碟的空間後再試。",
+    };
+  }
+  const names = { database: "資料庫", backup: "備份資料夾", temporary: "SQLite 的暫存資料夾" };
+  const listed = volumes.map((volume) => {
+    const folders = volume.folders.map((folder) => `${names[folder.name]}（${folder.directory}）`).join("、");
+    const free = volume.freeBytes === undefined ? "" : `，現在可用 ${gibibytes(volume.freeBytes)} GiB`;
+    return `${folders}所在的磁碟${free}`;
+  });
+  return {
+    short: `更新寫入的磁碟中有一個空間不夠，SQLite 不會指出是哪一個：${listed.join("；")}`,
+    free: "請釋放其中空間不足的磁碟後再試。",
+  };
 }
 
 /**
@@ -656,7 +697,14 @@ export function initializeWorkIntelligenceDatabase(
       throw failedAfterCommit(error);
     }
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
-      throw upgradeDiskFull(db, databasePath, backup, error);
+      throw upgradeDiskFull(
+        db,
+        databasePath,
+        backup,
+        backupOptions.directory ?? defaultBackupDirectory(databasePath),
+        disk,
+        error,
+      );
     }
     keepBackup(backup);
     throw (
