@@ -76,6 +76,8 @@ const TEXT_ONLY = null;
 /**
  * Every masked JSON column and its shape. Writing, export, both imports and `db:redact` all read a column's shape from
  * here, so a document masks the same way on every path.
+ *
+ * @internal test-only
  */
 export const STORED_JSON_SHAPES: {
   readonly [T in ProjectDataTable]?: Readonly<Record<string, StoredJsonShape | null>>;
