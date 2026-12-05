@@ -660,6 +660,7 @@
     "pageLimitOverSave": "超過上限時儲存會被拒絕，請先刪掉不再適用的內容，或把這些段落移出。",
     "deleteKnowledgePage": "刪除知識頁",
     "deleteThisKnowledgePage": "刪除這個知識頁？",
+    "knowledgePageChangedBeforeDeletion": "這一頁在你確認之後有了新的版本，沒有刪除任何內容。請依目前的版本數再確認一次。",
     "knowledgePageWillBeDeleted": "「{title}」和它的 {versionCount} 個歷史版本會一併刪除，此操作無法復原。之後匯入較早的 JSON 匯出檔也不會把它加回。",
     "knowledgePageDeleted": "已刪除知識頁「{title}」。",
     "couldNotDeleteTheKnowledgePage": "無法刪除這個知識頁。",

@@ -219,13 +219,16 @@ describe("Knowledge pages store", () => {
         message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 7 }),
       }),
     );
-    expect(harness.calls.find((call) => call.method === "DELETE")).toMatchObject({ body: { confirm: true } });
+    // The deletion carries the number the confirmation named; the server checks it in the deletion's transaction.
+    expect(harness.calls.find((call) => call.method === "DELETE")).toMatchObject({
+      body: { confirm: true, expectedVersionCount: 7 },
+    });
     expect(store.openPageId).toBeNull();
     expect(mocks.showToast).toHaveBeenCalledWith(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
   });
 
-  it("asks nothing and deletes nothing when the version count cannot be read", async () => {
+  it("asks nothing and deletes nothing when the page is gone, says so in the interface language and closes it", async () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
@@ -235,12 +238,65 @@ describe("Knowledge pages store", () => {
         ? { outcome: "not_found", pageId: "page-1", reason: "Knowledge page does not exist." }
         : responder(request),
     );
+    const listCalls = harness.count("/api/knowledge-pages");
 
     await store.deleteOpenPage();
 
     expect(mocks.confirmAction).not.toHaveBeenCalled();
     expect(harness.count("/api/knowledge-pages/page-1", "DELETE")).toBe(0);
-    expect(mocks.showToast).toHaveBeenCalledWith("Knowledge page does not exist.", "danger");
+    expect(mocks.showToast).toHaveBeenCalledWith(t("format.knowledgePageNotFoundRefresh"), "danger");
+    expect(store.openPageId).toBeNull();
+    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+  });
+
+  it("names a skipped project in the interface language, not the server's reason", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    harness.setResponder((request) =>
+      request.url.pathname.endsWith("/version-count")
+        ? { outcome: "skipped", projectStatus: "paused", reason: "Project recording is paused." }
+        : responder(request),
+    );
+
+    await store.deleteOpenPage();
+
+    expect(mocks.confirmAction).not.toHaveBeenCalled();
+    expect(mocks.showToast).toHaveBeenCalledWith(t("common.trackingIsNotEnabledFor"), "danger");
+  });
+
+  it("asks again with the new count when the page changed between the confirmation and the deletion", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    // An Agent saves an eighth version after the first confirmation: the first deletion is refused, the count is read
+    // again, and the second confirmation names 8.
+    let counts = 0;
+    let deletions = 0;
+    harness.setResponder((request) => {
+      if (request.url.pathname.endsWith("/version-count"))
+        return { outcome: "knowledge_page_version_count", pageId: "page-1", versionCount: counts++ === 0 ? 7 : 8 };
+      if (request.method === "DELETE" && deletions++ === 0)
+        return jsonResponse({ code: "knowledge_page_changed", error: "The Knowledge page changed." }, 409);
+      return responder(request);
+    });
+
+    await store.deleteOpenPage();
+
+    expect(mocks.confirmAction).toHaveBeenCalledTimes(2);
+    expect(mocks.confirmAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: `${t("knowledge.knowledgePageChangedBeforeDeletion")} ${t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 8 })}`,
+      }),
+    );
+    expect(
+      harness.calls
+        .filter((call) => call.method === "DELETE")
+        .map((call) => (call.body as { expectedVersionCount: number }).expectedVersionCount),
+    ).toEqual([7, 8]);
+    expect(store.openPageId).toBeNull();
   });
 
   it("keeps the page open and explains a refused deletion", async () => {

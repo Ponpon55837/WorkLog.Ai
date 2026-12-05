@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { KEYSET_CURSOR_SHAPES, type Completeness, type KnowledgePageVersionSummary } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
 import { decodeCursor } from "./query/cursor-codec.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
 const VERSION_PAGE_DEFAULT = 50;
 const VERSION_PAGE_MAX = 100;
@@ -22,7 +24,7 @@ interface SummaryRow {
  * (page_id, version) index by statistics, and statistics of different ages on this table (an index analyzed after the
  * pages grew, or none for the newer index) made it read the rows: about 100 times the bytes for 10% more VM steps.
  */
-const VERSIONS_BY_LIST_INDEX = "knowledge_page_versions v INDEXED BY idx_knowledge_page_versions_list";
+const VERSIONS_BY_LIST_INDEX = throughIndex("idx_knowledge_page_versions_list", "v");
 
 /** One page's versions, newest first. */
 const PAGE_VERSIONS_BY_VERSION: KeysetSpec<Pick<SummaryRow, "version" | "walk_seq">> = {
@@ -52,23 +54,36 @@ export function readPreviousVersionId(db: DatabaseSync, pageId: string, version:
   return row?.id;
 }
 
-/** One page of a page's version summaries, from the list index alone. */
+/**
+ * One page of a page's version summaries, from the list index alone. A later page first checks that the row its cursor
+ * stood on still has its number; the check and the page are read in one transaction, so a renumbering that commits
+ * between them (another process's import) cannot slip past it.
+ */
 export function readVersionSummaries(
   db: DatabaseSync,
   pageId: string,
   request: { cursor?: string; limit?: number },
 ): VersionSummaryPage {
-  if (request.cursor !== undefined) {
-    const decoded = decodeCursor(request.cursor, KEYSET_CURSOR_SHAPES.pageVersions);
-    if (typeof decoded !== "string") {
-      const [version, walkSeq] = decoded.values;
-      const row = db
-        .prepare("SELECT version FROM knowledge_page_versions WHERE walk_seq = ? AND page_id = ?")
-        .get(walkSeq!, pageId) as { version: number } | undefined;
-      // The version the cursor stood on was renumbered or removed: a resumed walk could skip or repeat versions.
-      if (row?.version !== version) return { outcome: "invalid_cursor", reason: "version_renumbered" };
-    }
-  }
+  if (request.cursor === undefined) return readSummaryPage(db, pageId, request);
+  const decoded = decodeCursor(request.cursor, KEYSET_CURSOR_SHAPES.pageVersions);
+  // A cursor that does not decode is refused by the keyset reader without reading a row.
+  if (typeof decoded === "string") return readSummaryPage(db, pageId, request);
+  const [version, walkSeq] = decoded.values;
+  return runReadTransaction(db, () => {
+    const row = db
+      .prepare("SELECT version FROM knowledge_page_versions WHERE walk_seq = ? AND page_id = ?")
+      .get(walkSeq!, pageId) as { version: number } | undefined;
+    // The version the cursor stood on was renumbered or removed: a resumed walk could skip or repeat versions.
+    if (row?.version !== version) return { outcome: "invalid_cursor", reason: "version_renumbered" };
+    return readSummaryPage(db, pageId, request);
+  });
+}
+
+function readSummaryPage(
+  db: DatabaseSync,
+  pageId: string,
+  request: { cursor?: string; limit?: number },
+): VersionSummaryPage {
   const page = runKeyset<SummaryRow>(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
     sql: `SELECT v.id, v.version, v.walk_seq, v.title, v.author, v.created_at
             FROM ${VERSIONS_BY_LIST_INDEX} WHERE v.page_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,

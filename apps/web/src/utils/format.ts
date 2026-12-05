@@ -137,6 +137,7 @@ const apiErrorMessages: Record<string, string> = translatedRecord({
   session_delete_failed: "format.sessionDeletionDidNotFinish",
   knowledge_page_not_found: "format.knowledgePageNotFoundRefresh",
   knowledge_page_default: "format.defaultKnowledgePagesCannotBeDeleted",
+  knowledge_page_changed: "knowledge.knowledgePageChangedBeforeDeletion",
   convention_limit_reached: "knowledge.conventionLimitReached",
   import_plan_changed: "projects.importPlanChanged",
   network_error: "common.cannotReachTheLocalApi",

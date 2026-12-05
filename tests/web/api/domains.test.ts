@@ -180,7 +180,7 @@ describe("domain API factories", () => {
     await api.listKnowledgePageVersions("page/1", { cursor: "next" });
     await api.getKnowledgePageVersion("page/1", "version/2");
     await api.countKnowledgePageVersions("page/1");
-    await api.deleteKnowledgePage("page/1");
+    await api.deleteKnowledgePage("page/1", 3);
 
     await api.listMetadataBackfillRequests();
     await api.createMetadataBackfillRequest("project/1");
@@ -206,7 +206,7 @@ describe("domain API factories", () => {
     ).toMatchObject({ body: { confirm: true } });
     expect(
       calls.find((call) => call.url.pathname === "/api/knowledge-pages/page%2F1" && call.method === "DELETE"),
-    ).toMatchObject({ body: { confirm: true } });
+    ).toMatchObject({ body: { confirm: true, expectedVersionCount: 3 } });
     expect(calls.find((call) => call.url.pathname === "/api/sessions/session%2F1/title")).toMatchObject({
       method: "PATCH",
       body: { title: "Renamed" },

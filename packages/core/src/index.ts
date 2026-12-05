@@ -56,6 +56,7 @@ export const API_ERROR_CODES = [
   "session_delete_failed",
   "knowledge_page_not_found",
   "knowledge_page_default",
+  "knowledge_page_changed",
   "convention_limit_reached",
   "usage_timeout",
   "usage_cancelled",

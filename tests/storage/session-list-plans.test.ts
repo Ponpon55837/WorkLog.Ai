@@ -1,9 +1,18 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  NAMED_READ_INDEXES,
+  indexDefinition,
+  type NamedReadIndex,
+} from "../../packages/storage/src/database-schema.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 
 type Captured = { sql: string; parameters: unknown[] };
 
@@ -135,19 +144,78 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe("Sessions list query plans", () => {
-  it("hints only indexes that a fresh database has, so a fresh or squashed database always has them", () => {
-    const hinted = sourceFiles(storageSource).flatMap((path) =>
-      [...readFileSync(path, "utf8").matchAll(/INDEXED BY (\w+)/g)].map((match) => match[1] as string),
+  it("names indexes only through the list that opening a database puts back in their current form", () => {
+    const sources = sourceFiles(storageSource).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+    // Every hint is built by `throughIndex`, whose names are the list's keys (a type error otherwise).
+    for (const { path, text } of sources) {
+      if (!path.endsWith("database-schema.ts")) expect(text, path).not.toMatch(/INDEXED BY/);
+    }
+    const named = new Set(
+      sources.flatMap(({ text }) => [...text.matchAll(/throughIndex\(\s*"(\w+)"/g)].map((match) => match[1] as string)),
     );
-    expect(hinted.length).toBeGreaterThan(0);
-    // A fresh database runs the base schema and every migration: what a squashed migration set must still create.
-    const { db } = fixture();
-    const indexes = new Set(
-      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map(
-        (row) => row.name,
-      ),
-    );
-    for (const name of new Set(hinted)) expect(indexes.has(name), name).toBe(true);
+    expect([...named].sort(), "every listed index is used").toEqual(Object.keys(NAMED_READ_INDEXES).sort());
+  });
+
+  it("has every named index in its current form after an upgrade, and puts each back after it is dropped", () => {
+    const root = mkdtempSync(join(tmpdir(), "wi-named-indexes-"));
+    try {
+      const options = { backup: { directory: join(root, "backups") } };
+      const path = join(root, "work.sqlite");
+      const projectRoot = join(root, "project");
+      let store = new WorkIntelligenceStore(path, options);
+      const project = store.addProject("Named indexes", projectRoot);
+      store.updateProject(project.id, { status: "tracked" });
+      store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
+      store.saveKnowledgePage({
+        projectRoot,
+        slug: "architecture",
+        idempotencyKey: "named-indexes-page",
+        sections: [{ heading: "Layout", content: "資料不足", sourceSessionIds: [] }],
+      });
+      const pageId = (store.databaseHandle.prepare("SELECT id FROM knowledge_pages").get() as { id: string }).id;
+      store.close();
+      // The read that names each index; it fails with "no such index" when the index is missing.
+      const reads: Record<NamedReadIndex, (opened: WorkIntelligenceStore) => unknown> = {
+        idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
+        idx_agent_review_items_effective: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
+        idx_agent_review_items_project_kind_decided: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
+        idx_knowledge_page_versions_list: (opened) => opened.listKnowledgePageVersions(pageId, { limit: 5 }),
+      };
+      const current = Object.fromEntries(
+        Object.entries(NAMED_READ_INDEXES).map(([name, index]) => [name, indexDefinition(index.sql)]),
+      );
+      const definitions = (db: DatabaseSync) =>
+        Object.fromEntries(
+          Object.keys(NAMED_READ_INDEXES).map((name) => {
+            const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as
+              { sql: string } | undefined;
+            return [name, row ? indexDefinition(row.sql) : undefined];
+          }),
+        );
+      const raw = new DatabaseSync(path);
+      expect(definitions(raw), "fresh").toEqual(current);
+      undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
+      raw.close();
+      store = new WorkIntelligenceStore(path, options);
+      expect(definitions(store.databaseHandle), "upgraded").toEqual(current);
+      store.close();
+      // One at a time, dropped by hand: opening puts it back in its current form (a base-schema index as well, which
+      // the base schema alone brings back in its first form) and the read that names it answers.
+      for (const name of Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[]) {
+        const dropped = new DatabaseSync(path);
+        dropped.exec(`DROP INDEX ${name}`);
+        dropped.close();
+        store = new WorkIntelligenceStore(path, options);
+        try {
+          expect(definitions(store.databaseHandle), `${name} reopened`).toEqual(current);
+          expect(() => reads[name](store), name).not.toThrow();
+        } finally {
+          store.close();
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("reads one commit over every project through the commit index, not the completion-index hint", () => {

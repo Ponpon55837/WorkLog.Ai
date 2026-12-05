@@ -12,7 +12,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 // The version list and the previous-version seek have one correct plan: the covering list index, which never reads a
 // version's row and its sections. Each statistics state a user's file can be in must keep it: none (a new file), a fresh
-// ANALYZE (Database maintenance), statistics taken while the table was small and kept as it grew, statistics older than
+// ANALYZE (Database maintenance), statistics taken while the table was small (or held one row) and kept as it grew, statistics older than
 // the list index (an analyzed 1.7 file upgraded to 1.8), and statistics of different ages on the one table (versions
 // red team round 2, N1: the newer index analyzed after the pages grew, the older one not).
 
@@ -181,6 +181,19 @@ const STATES: StatisticsState[] = [
       expect(statOf(db, UNIQUE_INDEX)?.[0]).toBe(statOf(db, LIST_INDEX)?.[0]);
     },
     unpinnedReadsRows: [],
+  },
+  {
+    name: "statistics taken when the table held one row, kept as it grew",
+    build: (file) =>
+      withRaw(file, (raw) => {
+        raw.exec("ANALYZE");
+        file.grow(raw, FULL);
+      }),
+    check: (db) => {
+      expect(statOf(db, LIST_INDEX)?.[0]).toBe(1);
+      expect(statOf(db, UNIQUE_INDEX)?.[0]).toBe(1);
+    },
+    unpinnedReadsRows: ["first page", "later page", "previous-version seek"],
   },
   {
     name: "statistics older than the list index (an analyzed 1.7 file, upgraded)",

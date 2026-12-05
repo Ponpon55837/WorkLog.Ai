@@ -28,13 +28,27 @@ async function deleteKnowledgePage({ store, request, response, params }: RouteCo
     return;
   }
   try {
-    sendJson(response, 200, store.deleteKnowledgePage(params.pageId!));
+    sendJson(
+      response,
+      200,
+      store.deleteKnowledgePage(params.pageId!, { versionCount: parsed.data.expectedVersionCount }),
+    );
   } catch (error) {
     if (!(error instanceof KnowledgePageDeletionError)) {
       throw error;
     }
     if (error.code === "knowledge_page_not_found") {
       sendError(response, 404, "Knowledge page not found.", undefined, error.code);
+      return;
+    }
+    if (error.code === "knowledge_page_changed") {
+      sendError(
+        response,
+        409,
+        "The Knowledge page has another number of versions than the confirmation named; nothing was deleted.",
+        undefined,
+        error.code,
+      );
       return;
     }
     sendError(response, 409, "A default Knowledge page cannot be deleted.", undefined, error.code);

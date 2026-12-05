@@ -63,6 +63,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `session_delete_failed` | 500 | Session 刪除交易失敗，既有備份仍保留。 |
 | `knowledge_page_not_found` | 404 | 知識頁刪除找不到該頁。 |
 | `knowledge_page_default` | 409 | 預設知識頁（`architecture`、`in-progress`、`pitfalls`）不能刪除。 |
+| `knowledge_page_changed` | 409 | 知識頁刪除時，這一頁的版本數已不是確認時的 `expectedVersionCount`（確認之後又存了新版本）；沒有刪除任何內容。重新讀 `version-count` 並再次確認。 |
 | `convention_limit_reached` | 409 | 這個專案已有 5 筆專案慣例；先取消一筆再設定。 |
 | `usage_timeout` | 504 | Agent 用量掃描超過 60 秒；縮小時間範圍或專案後再試。 |
 | `usage_cancelled` | 499 | Agent 用量掃描已取消（客戶端中斷，或被較新的掃描取代）。 |
@@ -160,7 +161,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/knowledge-pages/:id/versions`              | 版本摘要清單 `versions`（每筆 `id`、`version`、`title`、`author`、`createdAt`，新到舊，不含段落與問題）與 `completeness`；可帶 `limit`（預設 50；超出 1–100 時夾到最接近的一端，0 當成 1、1000 當成 100，不是數字時用預設值，都不回 400）與上一頁的 `cursor`，還有更早的版本時 `completeness` 為 `partial` 並帶 `nextCursor`。清單不帶版本總數（1.8.0 起；總數要數完整頁歷史，改由下一列的 `version-count` 讀取）。匯入撞號重新編號、改到游標所在那一版時，帶舊游標的呼叫回 `invalid_cursor`（`version_renumbered`），從第一頁重讀。不含頁面紀錄與新 Session 數，這些由 `GET /api/knowledge-pages` 提供；1.7 的 `view=summary` 已不需要，帶了也回同一份清單 |
 | GET      | `/api/knowledge-pages/:id/version-count`         | 這一頁全部的版本數 `versionCount`（`outcome: "knowledge_page_version_count"`），Web 只在刪除確認時讀取。它數的是版本列：匯入的歷史可以跳號，所以不一定等於最新版號。找不到頁面回 `not_found`，專案未追蹤時回 `skipped` |
 | GET      | `/api/knowledge-pages/:id/versions/:versionId`   | 單一版本的完整內容與它引用的 Session，以及上一版（版號比它小的最新一版）的 `previousVersionId`，第一版沒有這個欄位；版本不屬於該頁時 `not_found` |
-| DELETE   | `/api/knowledge-pages/:id`                       | 刪除自訂知識頁（body `{ "confirm": true }`）：在單一交易刪除頁面、全部歷史版本、待處理的更新請求與注意事項偏好，回傳 `deletedCounts`（`knowledgePageVersions`、`attentionPreferences`），只留不含內容的刪除紀錄。預設頁回 409 `knowledge_page_default`，找不到回 404 `knowledge_page_not_found`，專案未追蹤時回 200 `skipped`。MCP 沒有對應工具 |
+| DELETE   | `/api/knowledge-pages/:id`                       | 刪除自訂知識頁（body `{ "confirm": true, "expectedVersionCount": <確認視窗列出的版本數> }`，1.8.0 起兩者都必填）：在同一個交易先數版本，數目不同時回 409 `knowledge_page_changed`、不刪除；相同時在這個交易刪除頁面、全部歷史版本、待處理的更新請求與注意事項偏好，回傳 `deletedCounts`（`knowledgePageVersions`、`attentionPreferences`），只留不含內容的刪除紀錄。預設頁回 409 `knowledge_page_default`，找不到回 404 `knowledge_page_not_found`，專案未追蹤時回 200 `skipped`。MCP 沒有對應工具 |
 | GET      | `/api/graph`                                     | 讀取 tracked-only deterministic work graph                                             |
 | GET      | `/api/graph/path?from=&to=`                      | 兩個節點間的最短關聯（從資料庫逐步探索的雙向 BFS，最多讀 1,000 筆候選關係），逐段附理由，回應帶 `completeness`（工作量用完、答案沒被證明時為 `partial`：`found: false` 不能當成沒有關係，`found: true` 的路徑是真的但可能不是最短；`complete` 時路徑就是最短；`unresumable.window` 指出截斷的額度：`graph.pathSearch`（候選關係）、`graph.pathSearch.scan`（找檔案的 Session 掃描）或 `includeDerived` 的 `graph.pathDerived`）；可帶 `projectId`、`includeDerived=true` |
 | PATCH    | `/api/diagrams/:id/void`                         | 作廢（`voided: true` 需 `reason`）或還原 Session 圖表；圖表不能刪除                     |

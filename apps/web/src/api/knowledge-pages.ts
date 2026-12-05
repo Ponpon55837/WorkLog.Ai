@@ -25,7 +25,12 @@ export interface KnowledgePagesApi {
   ): Promise<KnowledgePageVersionListResult>;
   getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal): Promise<KnowledgePageVersionResult>;
   countKnowledgePageVersions(pageId: string, signal?: AbortSignal): Promise<KnowledgePageVersionCountResult>;
-  deleteKnowledgePage(pageId: string, signal?: AbortSignal): Promise<DeleteKnowledgePageResult>;
+  /** `expectedVersionCount` is the number of versions the confirmation named; another number by then is a 409. */
+  deleteKnowledgePage(
+    pageId: string,
+    expectedVersionCount: number,
+    signal?: AbortSignal,
+  ): Promise<DeleteKnowledgePageResult>;
 }
 
 export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi {
@@ -77,11 +82,11 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
       );
     },
 
-    deleteKnowledgePage(pageId: string, signal?: AbortSignal) {
+    deleteKnowledgePage(pageId: string, expectedVersionCount: number, signal?: AbortSignal) {
       return client.write<DeleteKnowledgePageResult>(
         `/api/knowledge-pages/${encodeURIComponent(pageId)}`,
         "DELETE",
-        { confirm: true },
+        { confirm: true, expectedVersionCount },
         signal,
       );
     },

@@ -9,7 +9,11 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
-export type KnowledgePageDeletionErrorCode = "knowledge_page_not_found" | "knowledge_page_default";
+export type KnowledgePageDeletionErrorCode =
+  | "knowledge_page_not_found"
+  | "knowledge_page_default"
+  /** The page has another number of versions than the confirmation named. */
+  | "knowledge_page_changed";
 
 export class KnowledgePageDeletionError extends Error {
   public constructor(public readonly code: KnowledgePageDeletionErrorCode) {
@@ -27,7 +31,11 @@ export class KnowledgePageDeletionService {
     private readonly checkProjectById: (projectId: string) => PolicyDecision,
   ) {}
 
-  public deletePage(pageId: string): DeleteKnowledgePageResult {
+  /**
+   * `expected.versionCount` is the number of versions the person confirmed: counted again in the deletion's own
+   * transaction, a different number (an Agent saved a version since) deletes nothing.
+   */
+  public deletePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
     const decision = this.checkProjectById(this.assertDeletable(pageId).project_id);
     if (!decision.allowed) {
       return {
@@ -48,6 +56,9 @@ export class KnowledgePageDeletionService {
           [page.project_id, page.id],
         ),
       };
+      if (expected.versionCount !== undefined && expected.versionCount !== deletedCounts.knowledgePageVersions) {
+        throw new KnowledgePageDeletionError("knowledge_page_changed");
+      }
       this.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_pages WHERE id = ?").run(page.id);
       const deletedAt = nowIso();

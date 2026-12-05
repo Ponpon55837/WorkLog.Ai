@@ -198,8 +198,13 @@ export const deleteSessionInputSchema = z.object({
   confirm: z.literal(true),
 });
 
+/**
+ * `expectedVersionCount` is the number of versions the confirmation named: the deletion checks it in its own
+ * transaction and refuses (409 `knowledge_page_changed`) when the page has another number of versions by then.
+ */
 export const deleteKnowledgePageInputSchema = z.object({
   confirm: z.literal(true),
+  expectedVersionCount: z.number().int().nonnegative(),
 });
 
 export const databaseBackupFileNameSchema = z

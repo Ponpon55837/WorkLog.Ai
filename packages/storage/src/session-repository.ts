@@ -20,6 +20,7 @@ import {
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
 } from "./list-search-scan.js";
+import { throughIndex } from "./database-schema.js";
 import { instantClauses, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
@@ -128,7 +129,7 @@ export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.veri
  * otherwise skip-scan the project-first index and sort, which reads every Session before the LIMIT applies.
  */
 function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha">): string {
-  return options.projectId || options.commitSha ? "sessions s" : "sessions s INDEXED BY idx_sessions_completed";
+  return options.projectId || options.commitSha ? "sessions s" : throughIndex("idx_sessions_completed", "s");
 }
 
 type SessionMapper = (row: SessionRow) => WorkSessionRecord;

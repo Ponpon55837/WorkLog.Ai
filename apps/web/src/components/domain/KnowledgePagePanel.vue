@@ -167,7 +167,6 @@ async function deletePage(): Promise<void> {
             variant="danger"
             :icon="Trash2"
             :loading="deleting"
-            :disabled="versionsLoading"
             @click="deletePage"
             >{{ t("knowledge.deleteKnowledgePage") }}</UiButton
           >

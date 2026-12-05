@@ -1331,8 +1331,14 @@ test.describe("Work Intelligence browser regression", () => {
     const listed = await request.get("/api/knowledge-pages", { params: { projectRoot } });
     const pages = ((await listed.json()) as { items: Array<{ id: string; slug: string }> }).items;
     const created = pages.find((item) => item.slug === slug);
+    const counted = await request.get(`/api/knowledge-pages/${created?.id}/version-count`);
+    const { versionCount } = (await counted.json()) as { versionCount: number };
     expect(
-      (await request.delete(`/api/knowledge-pages/${created?.id}`, { data: { confirm: true } })).ok(),
+      (
+        await request.delete(`/api/knowledge-pages/${created?.id}`, {
+          data: { confirm: true, expectedVersionCount: versionCount },
+        })
+      ).ok(),
     ).toBeTruthy();
   });
 

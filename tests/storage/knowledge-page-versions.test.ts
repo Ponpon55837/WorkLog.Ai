@@ -254,6 +254,47 @@ describe("page version list and by-ID read", () => {
   });
 });
 
+describe("page version list snapshot", () => {
+  /** Whether a transaction was open at each execution of a statement matching `pattern` while `run` ran. */
+  function inTransaction(db: DatabaseSync, pattern: RegExp, run: () => unknown): boolean[] {
+    const seen: boolean[] = [];
+    const original = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      const statement = original(sql);
+      if (!pattern.test(sql)) return statement;
+      for (const method of ["all", "get"] as const) {
+        const read = statement[method].bind(statement) as (...values: never[]) => unknown;
+        (statement as unknown as Record<string, unknown>)[method] = (...values: never[]) => {
+          seen.push(db.isTransaction);
+          return read(...values);
+        };
+      }
+      return statement;
+    }) as DatabaseSync["prepare"];
+    try {
+      run();
+    } finally {
+      delete (db as { prepare?: unknown }).prepare;
+    }
+    return seen;
+  }
+
+  const CURSOR_CHECK = /SELECT version FROM knowledge_page_versions WHERE walk_seq = \?/;
+
+  it("reads a later page's cursor check and its rows in one transaction, and a first page in none", () => {
+    const { f, pageId } = pageWithVersions(30);
+    const first = listed(f.store.listKnowledgePageVersions(pageId, { limit: 10 }));
+    const cursor = cursorOf(first.completeness);
+    if (cursor === undefined) throw new Error("expected partial");
+    const both = new RegExp(`${CURSOR_CHECK.source}|${LIST_STATEMENT.source}`);
+    expect(inTransaction(f.db, both, () => f.store.listKnowledgePageVersions(pageId, { limit: 10, cursor }))).toEqual([
+      true,
+      true,
+    ]);
+    expect(inTransaction(f.db, both, () => f.store.listKnowledgePageVersions(pageId, { limit: 10 }))).toEqual([false]);
+  });
+});
+
 describe.skipIf(!VM_STEPS)(
   `page version list VM steps${VM_STEPS ? "" : " (VM steps unavailable: StatementSync.stat needs Node 26.8 or later)"}`,
   () => {

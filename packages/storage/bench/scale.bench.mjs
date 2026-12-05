@@ -88,6 +88,7 @@ const NON_EMPTY = {
   "dashboard.summary": (result) => result.finalizedSessions > 0,
   "knowledgePages.list": (result) => result.items.length > 0,
   "knowledgePage.versions": (result) => result.versions.length > 0,
+  "knowledgePage.versionCount": (result) => result.versionCount > 0,
   "knowledgePage.context": (result) => result.sessions.length > 0,
   "getContext (task)": (result) => result.relevant.knowledge.length > 0 && result.pendingOutstandingItemsTotal > 0,
   recall: (result) => result.hits.length > 0,
@@ -236,6 +237,13 @@ function buildCases(context) {
       items: 50,
       budget: "knowledgePage.versions",
       run: () => store.listKnowledgePageVersions(refs.page0),
+    },
+    {
+      // The delete confirmation's count: one row back, but it walks the page's whole history (10, 50 and 200 versions
+      // at S, M and L), so its cost is the growth this case shows. It runs only when a person presses Delete.
+      name: "knowledgePage.versionCount",
+      items: 1,
+      run: () => store.countKnowledgePageVersions(refs.page0),
     },
     {
       name: "knowledgePage.context",

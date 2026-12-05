@@ -182,3 +182,51 @@ CREATE INDEX IF NOT EXISTS idx_metadata_backfill_requests_scope ON metadata_back
 CREATE INDEX IF NOT EXISTS idx_session_summary_updates_session ON session_summary_updates(session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_work_summary_updates(session_id, created_at DESC);
 `;
+
+/**
+ * The indexes a read names with `INDEXED BY`, each with its table and its form after the last migration. A statement
+ * that names a missing index fails instead of reading another way, so the open-time check of the base schema's objects
+ * (`schemaObjectsCurrent`) checks these too, by name and definition, from the one `sqlite_master` read it already makes,
+ * and the migration path puts back one that is missing or in another form (a base-schema index comes back from the base
+ * schema in its first form, before the migration that rebuilt it). A migration that changes one of these changes its
+ * entry here. Reads name them only through `throughIndex`, so a name outside this list does not compile;
+ * `session-list-plans.test.ts` checks that a fresh and an upgraded database have exactly these forms and that each is
+ * put back after it is dropped.
+ */
+export const NAMED_READ_INDEXES = {
+  idx_sessions_completed: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC)",
+  },
+  idx_agent_review_items_effective: {
+    table: "agent_review_request_items",
+    sql: `CREATE INDEX idx_agent_review_items_effective
+      ON agent_review_request_items(project_id, item_kind, item_id, decided_at DESC, decision_sequence DESC, id DESC)
+      WHERE outcome = 'applied' AND overturned_at IS NULL`,
+  },
+  idx_agent_review_items_project_kind_decided: {
+    table: "agent_review_request_items",
+    sql: `CREATE INDEX idx_agent_review_items_project_kind_decided
+      ON agent_review_request_items(project_id, item_kind, decided_at DESC, walk_seq DESC)`,
+  },
+  idx_knowledge_page_versions_list: {
+    table: "knowledge_page_versions",
+    sql: `CREATE INDEX idx_knowledge_page_versions_list
+      ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at)`,
+  },
+} as const satisfies Record<string, { table: string; sql: string }>;
+
+export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
+
+/**
+ * A FROM-clause table read through one named index: `<table> <alias> INDEXED BY <index>`. Join it after a driving
+ * list with `CROSS JOIN` to fix both the order and the index (`${list} CROSS JOIN ${throughIndex(...)} ON ...`).
+ */
+export function throughIndex(index: NamedReadIndex, alias: string): string {
+  return `${NAMED_READ_INDEXES[index].table} ${alias} INDEXED BY ${index}`;
+}
+
+/** An index definition as `sqlite_schema` stores it, with its whitespace made one space, for comparison. */
+export function indexDefinition(sql: string): string {
+  return sql.replace(/\s+/g, " ").trim();
+}

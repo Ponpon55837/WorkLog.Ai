@@ -1696,6 +1696,22 @@ describe("Work Intelligence REST API", () => {
     });
     const uncounted = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/version-count");
     expect(uncounted.body).toMatchObject({ outcome: "not_found" });
+    // The count's storage failure reaches the browser as the generic internal error, without the storage detail.
+    vi.spyOn(store, "countKnowledgePageVersions").mockImplementationOnce(() => {
+      throw new Error("private version count storage detail");
+    });
+    const hidden = await requestJson<{ error: string; code: string }>(
+      baseUrl,
+      `/api/knowledge-pages/${pageId}/version-count`,
+    );
+    expect(hidden.status).toBe(500);
+    expect(hidden.body).toMatchObject({ error: "Internal server error.", code: "internal_error" });
+    expect(JSON.stringify(hidden.body)).not.toContain("private version count storage detail");
+    // A page of a project that is no longer tracked is skipped, not counted.
+    store.updateProject(project.id, { status: "paused" });
+    const skipped = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/version-count`);
+    expect(skipped).toMatchObject({ status: 200, body: { outcome: "skipped", projectStatus: "paused" } });
+    expect(skipped.body).not.toHaveProperty("versionCount");
   });
 
   it("does not expose the internal section baseline in Knowledge page responses after a section update", async () => {

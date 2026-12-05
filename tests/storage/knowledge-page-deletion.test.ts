@@ -132,6 +132,26 @@ describe("deleting a custom Knowledge page", () => {
     expect(JSON.stringify(context)).not.toContain(pageId);
   });
 
+  it("deletes nothing when the page has another number of versions than the confirmation named", () => {
+    const fixture = setup();
+    const { store, projectRoot } = fixture;
+    const pageId = writtenCustomPage(fixture);
+    const before = store.getChangeToken();
+
+    // The person confirmed one version; an Agent saved a second before the deletion ran.
+    expect(() => store.deleteKnowledgePage(pageId, { versionCount: 1 })).toThrow(
+      expect.objectContaining({ name: "KnowledgePageDeletionError", code: "knowledge_page_changed" }),
+    );
+    expect(slugs(store, projectRoot)).toContain(CUSTOM_PAGE.slug);
+    expect(store.countKnowledgePageVersions(pageId)).toMatchObject({ versionCount: 2 });
+    expect(store.getChangeToken()).toEqual(before);
+
+    expect(store.deleteKnowledgePage(pageId, { versionCount: 2 })).toMatchObject({
+      outcome: "knowledge_page_deleted",
+      deletedCounts: { knowledgePageVersions: 2 },
+    });
+  });
+
   it("keeps a content-free audit row with ids, time and counts only", () => {
     const fixture = setup();
     const pageId = writtenCustomPage(fixture);

@@ -9,6 +9,7 @@ const openPage = ref<KnowledgePageRecord | null>(null);
 const shownVersionId = ref<string | null>(null);
 const shownVersion = ref<KnowledgePageVersionRecord | undefined>();
 const shownVersionUnavailable = ref(false);
+const versionsLoading = ref(false);
 
 // The side panel shell traps focus through `document`; a plain wrapper renders its slots on the server.
 vi.mock("../../../apps/web/src/components/ui/UiSidePanel.vue", async () => {
@@ -27,7 +28,7 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
     reactive({
       openPage,
       versions: ref([]),
-      versionsLoading: ref(false),
+      versionsLoading,
       versionsError: ref(""),
       sources: ref([]),
       shownVersionId,
@@ -80,6 +81,21 @@ beforeAll(async () => {
 describe("KnowledgePagePanel deletion", () => {
   it("offers deletion on a custom page", async () => {
     expect(await renderPanel("harbour-moorings")).toContain(t("knowledge.deleteKnowledgePage"));
+  });
+
+  it("keeps deletion available while the version list loads: the confirmation counts the versions itself", async () => {
+    versionsLoading.value = true;
+    try {
+      const html = await renderPanel("harbour-moorings");
+      const button = /<button[^>]*>(?:(?!<\/button>)[\s\S])*?<\/button>/g;
+      const deletion = [...html.matchAll(button)]
+        .map((match) => match[0])
+        .find((text) => text.includes(t("knowledge.deleteKnowledgePage")));
+      expect(deletion).toBeDefined();
+      expect(deletion).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    } finally {
+      versionsLoading.value = false;
+    }
   });
 
   it.each(["architecture", "in-progress", "pitfalls"])("never offers deletion on the default %s page", async (slug) => {

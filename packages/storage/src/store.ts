@@ -1644,8 +1644,8 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.getVersion(input);
   }
 
-  public deleteKnowledgePage(pageId: string): DeleteKnowledgePageResult {
-    return this.knowledgePageDeletion.deletePage(pageId);
+  public deleteKnowledgePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
+    return this.knowledgePageDeletion.deletePage(pageId, expected);
   }
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {

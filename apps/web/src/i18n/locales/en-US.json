@@ -660,6 +660,7 @@
     "pageLimitOverSave": "Saving is refused while the page is over its limit; remove what no longer applies or move these sections out first.",
     "deleteKnowledgePage": "Delete page",
     "deleteThisKnowledgePage": "Delete this Knowledge page?",
+    "knowledgePageChangedBeforeDeletion": "The page gained or lost versions after you confirmed, so nothing was deleted. Confirm again with the current number of versions.",
     "knowledgePageWillBeDeleted": "“{title}” and its history versions ({versionCount}) will be deleted. This cannot be undone. Importing an older JSON export later will not add it back.",
     "knowledgePageDeleted": "Knowledge page “{title}” deleted.",
     "couldNotDeleteTheKnowledgePage": "Could not delete this Knowledge page.",

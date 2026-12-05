@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   READ_BUDGETS,
@@ -6,13 +10,18 @@ import {
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
+  READ_BUDGET_PAGE_SIZE,
   READ_BUDGET_PATHS,
+  READ_BUDGET_SIBLING_PROJECTS,
   createReadBudgetFixture,
   type ReadBudgetFixture,
   type ReadBudgetPath,
 } from "../helpers/read-budget-fixture.js";
+import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
@@ -93,4 +102,138 @@ describe("read budgets", () => {
       expect(large.get(path.name)?.rows, path.name).toBeGreaterThan((small.get(path.name)?.rows ?? 0) + 2);
     }
   });
+
+  // The product makes no statistics (the upgrade does not analyze), so each read keeps its plan whatever a file holds:
+  // an analyzed 1.7 file upgrades with statistics for its old indexes and none for the ones 1.8 creates; a file
+  // analyzed while it was nearly empty, or small, keeps statistics from then as it grows; statistics of different ages
+  // sit side by side on one table. In the first state the Agent-reviewed list's per-item seek once took the older item
+  // index and sorted every item's decisions.
+  type Stat = { tbl: string; idx: string | null; stat: string };
+  let smallStatistics: Stat[] | undefined;
+  /** The statistics an ANALYZE writes for the fixture at its small size, taken once. */
+  function statisticsOfSmallFile(): Stat[] {
+    if (!smallStatistics) {
+      const small = createReadBudgetFixture(SMALL_HISTORY);
+      try {
+        small.store.databaseHandle.exec("ANALYZE");
+        smallStatistics = small.store.databaseHandle.prepare("SELECT tbl, idx, stat FROM sqlite_stat1").all() as Stat[];
+      } finally {
+        small.close();
+      }
+    }
+    return smallStatistics;
+  }
+  /** Replaces the statistics of the indexes `chosen` picks with the small file's. */
+  function useSmallStatistics(raw: DatabaseSync, chosen: (index: string | null, position: number) => boolean): void {
+    const small = new Map(statisticsOfSmallFile().map((row) => [`${row.tbl}/${row.idx}`, row.stat]));
+    const rows = raw.prepare("SELECT rowid, tbl, idx FROM sqlite_stat1 ORDER BY tbl, idx").all() as Array<
+      Stat & { rowid: number }
+    >;
+    const update = raw.prepare("UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?");
+    const positions = new Map<string, number>();
+    for (const row of rows) {
+      const position = positions.get(row.tbl) ?? 0;
+      positions.set(row.tbl, position + 1);
+      const stat = small.get(`${row.tbl}/${row.idx}`);
+      if (stat !== undefined && chosen(row.idx, position)) update.run(stat, row.rowid);
+    }
+  }
+  const STATISTICS_STATES: ReadonlyArray<{ name: string; prepare: (raw: DatabaseSync) => void }> = [
+    {
+      name: "an analyzed 1.7 file, upgraded",
+      prepare: (raw) => {
+        undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
+        raw.exec("ANALYZE");
+      },
+    },
+    {
+      name: "statistics taken when every table held one row",
+      prepare: (raw) => {
+        raw.exec("ANALYZE");
+        const rows = raw.prepare("SELECT rowid, stat FROM sqlite_stat1").all() as Array<{
+          rowid: number;
+          stat: string;
+        }>;
+        const update = raw.prepare("UPDATE sqlite_stat1 SET stat = ? WHERE rowid = ?");
+        for (const row of rows)
+          update.run(
+            row.stat
+              .split(" ")
+              .map(() => "1")
+              .join(" "),
+            row.rowid,
+          );
+      },
+    },
+    {
+      name: "statistics taken while the file was small, kept as it grew",
+      prepare: (raw) => {
+        raw.exec("ANALYZE");
+        useSmallStatistics(raw, () => true);
+      },
+    },
+    {
+      name: "statistics of different ages on one table (every other index from the small file)",
+      prepare: (raw) => {
+        raw.exec("ANALYZE");
+        useSmallStatistics(raw, (_, position) => position % 2 === 1);
+      },
+    },
+  ];
+
+  for (const state of STATISTICS_STATES) {
+    it(`keeps the Agent-reviewed Knowledge first pages page-linear: ${state.name}`, () => {
+      const measured = [400, 1200].map((history) => {
+        const fixture = createReadBudgetFixture(history);
+        fixtures.push(fixture);
+        const directory = mkdtempSync(join(tmpdir(), "wi-rb-statistics-"));
+        try {
+          const path = join(directory, "work.sqlite");
+          fixture.store.databaseHandle.exec(`VACUUM INTO '${path}'`);
+          const raw = new DatabaseSync(path);
+          state.prepare(raw);
+          raw.close();
+          const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
+          try {
+            const read = (run: () => unknown) => withReadProbe(store.databaseHandle, run).totals;
+            return {
+              one: read(() =>
+                store.listAgentReviewedKnowledge({ projectRoot: fixture.root, limit: READ_BUDGET_PAGE_SIZE }),
+              ),
+              all: read(() => store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE })),
+            };
+          } finally {
+            store.close();
+          }
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      });
+      const [small, large] = measured as [(typeof measured)[0], (typeof measured)[0]];
+      expect(large.one.rows, "one project").toBe(small.one.rows);
+      expect(large.all.rows, "all projects").toBe(small.all.rows);
+      // The budgets are of a later page; a first page also counts the standing verdicts, one count row per project.
+      const projects = 1 + READ_BUDGET_SIBLING_PROJECTS;
+      const withoutCount = (totals: { rows: number; bytes: number }, counts: number) => ({
+        ...totals,
+        rows: totals.rows - counts,
+      });
+      for (const { one, all } of measured) {
+        expect(one.sortedRows + all.sortedRows, "sorted rows").toBe(0);
+        expect(
+          budgetViolation("agentReview.reviewedKnowledge", READ_BUDGET_PAGE_SIZE, withoutCount(one, 1)),
+          "one project",
+        ).toBeUndefined();
+        expect(
+          budgetViolation(
+            "agentReview.reviewedKnowledge (all projects)",
+            READ_BUDGET_PAGE_SIZE,
+            withoutCount(all, projects),
+            projects,
+          ),
+          "all projects",
+        ).toBeUndefined();
+      }
+    }, 300_000);
+  }
 });

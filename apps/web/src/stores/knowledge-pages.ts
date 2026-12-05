@@ -10,6 +10,7 @@ import type {
   RequestKnowledgePageUpdateInput,
   UpdateKnowledgePageInput,
 } from "@work-intelligence/core";
+import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useCursorPages, type CursorPage } from "../composables/useCursorPages";
 import { confirmAction } from "../composables/useConfirm";
@@ -136,7 +137,8 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     onSuccess: invalidatePages,
   });
   const deleteMutation = useMutation({
-    mutation: (pageId: string) => useApi().client.deleteKnowledgePage(pageId),
+    mutation: (input: { pageId: string; expectedVersionCount: number }) =>
+      useApi().client.deleteKnowledgePage(input.pageId, input.expectedVersionCount),
     onSuccess: invalidatePages,
   });
 
@@ -179,40 +181,71 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     return updateMutation.mutateAsync(input);
   }
 
-  /** The confirmation names how many versions go: counted when asked, as the count grows with the page's history. */
+  /**
+   * The confirmation names how many versions go: counted when asked, as the count grows with the page's history. The
+   * deletion carries that number and the server checks it in the deletion's transaction; when the page gained or lost
+   * versions in between, nothing is deleted and the person confirms again with the new number.
+   */
   async function deleteOpenPage(): Promise<void> {
     const page = openPage.value;
     if (!page) return;
     const { showToast } = useToast();
-    const counted = await useApi()
-      .client.countKnowledgePageVersions(page.id)
-      .catch((error: unknown) => {
-        showToast(errorMessage(error, t("knowledge.couldNotDeleteTheKnowledgePage")), "danger");
-        return undefined;
-      });
-    if (!counted) return;
-    if (counted.outcome !== "knowledge_page_version_count") {
-      showToast(counted.reason, "danger");
-      return;
-    }
-    const confirmed = await confirmAction({
-      title: t("knowledge.deleteThisKnowledgePage"),
-      message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: counted.versionCount }),
-      confirmLabel: t("knowledge.deleteKnowledgePage"),
-      danger: true,
-    });
-    if (!confirmed) return;
-    try {
-      const result = await deleteMutation.mutateAsync(page.id);
-      if (result.outcome !== "knowledge_page_deleted") {
-        showToast(result.reason, "danger");
+    for (let changed = false; ; changed = true) {
+      const counted = await useApi()
+        .client.countKnowledgePageVersions(page.id)
+        .catch((error: unknown) => {
+          showToast(errorMessage(error, t("knowledge.couldNotDeleteTheKnowledgePage")), "danger");
+          return undefined;
+        });
+      if (!counted) return;
+      if (counted.outcome === "not_found") {
+        await pageGone();
         return;
       }
-      closePage();
-      showToast(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
-    } catch (error) {
-      showToast(errorMessage(error, t("knowledge.couldNotDeleteTheKnowledgePage")), "danger");
+      if (counted.outcome !== "knowledge_page_version_count") {
+        showToast(t("common.trackingIsNotEnabledFor"), "danger");
+        return;
+      }
+      const confirmed = await confirmAction({
+        title: t("knowledge.deleteThisKnowledgePage"),
+        message: [
+          ...(changed ? [t("knowledge.knowledgePageChangedBeforeDeletion")] : []),
+          t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: counted.versionCount }),
+        ].join(" "),
+        confirmLabel: t("knowledge.deleteKnowledgePage"),
+        danger: true,
+      });
+      if (!confirmed) return;
+      try {
+        const result = await deleteMutation.mutateAsync({
+          pageId: page.id,
+          expectedVersionCount: counted.versionCount,
+        });
+        if (result.outcome !== "knowledge_page_deleted") {
+          showToast(t("common.trackingIsNotEnabledFor"), "danger");
+          return;
+        }
+        closePage();
+        showToast(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
+        return;
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : undefined;
+        if (code === "knowledge_page_changed") continue;
+        if (code === "knowledge_page_not_found") {
+          await pageGone();
+          return;
+        }
+        showToast(errorMessage(error, t("knowledge.couldNotDeleteTheKnowledgePage")), "danger");
+        return;
+      }
     }
+  }
+
+  /** The open page no longer exists (deleted elsewhere): say so, close it and read the list again. */
+  async function pageGone(): Promise<void> {
+    useToast().showToast(t("format.knowledgePageNotFoundRefresh"), "danger");
+    closePage();
+    await invalidatePages();
   }
 
   // A current version read that is no longer current means the page list is behind: read it again.

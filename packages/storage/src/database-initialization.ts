@@ -3,7 +3,7 @@ import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMigration, defaultBackupDirectory, type PendingMigrationBackup } from "./backup.js";
-import { DATABASE_SCHEMA } from "./database-schema.js";
+import { DATABASE_SCHEMA, NAMED_READ_INDEXES, indexDefinition, type NamedReadIndex } from "./database-schema.js";
 import {
   applySchemaMigrations,
   getAppliedSchemaVersions,
@@ -188,15 +188,40 @@ function canonicalizeProjectRoots(db: DatabaseSync): void {
   }
 }
 
+/** The definition text is read only for the named read indexes; every other object is checked by name. */
+const SCHEMA_OBJECTS_SQL = `SELECT name, CASE WHEN name IN (${Object.keys(NAMED_READ_INDEXES)
+  .map((name) => `'${name}'`)
+  .join(", ")}) THEN sql END AS sql FROM sqlite_master WHERE type IN ('table', 'index')`;
+
+function schemaObjects(db: DatabaseSync): Map<string, string | null> {
+  return new Map(
+    (db.prepare(SCHEMA_OBJECTS_SQL).all() as Array<{ name: string; sql: string | null }>).map((row) => [
+      row.name,
+      row.sql,
+    ]),
+  );
+}
+
 function schemaObjectsCurrent(db: DatabaseSync): boolean {
-  const names = new Set(
-    (
-      db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')").all() as Array<{ name: string }>
-    ).map((row) => row.name),
-  );
+  const objects = schemaObjects(db);
   return (
-    SCHEMA_CREATED_OBJECTS.every((name) => names.has(name)) && !SCHEMA_DROPPED_OBJECTS.some((name) => names.has(name))
+    SCHEMA_CREATED_OBJECTS.every((name) => objects.has(name)) &&
+    !SCHEMA_DROPPED_OBJECTS.some((name) => objects.has(name)) &&
+    namedReadIndexesToRestore(objects).length === 0
   );
+}
+
+function namedReadIndexesToRestore(objects: ReadonlyMap<string, string | null>): NamedReadIndex[] {
+  return (Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[]).filter(
+    (name) => indexDefinition(objects.get(name) ?? "") !== indexDefinition(NAMED_READ_INDEXES[name].sql),
+  );
+}
+
+/** Puts back, after the migrations, each index a read names that is missing or in another form (`NAMED_READ_INDEXES`). */
+function restoreNamedReadIndexes(db: DatabaseSync): void {
+  for (const name of namedReadIndexesToRestore(schemaObjects(db))) {
+    db.exec(`DROP INDEX IF EXISTS ${name}; ${NAMED_READ_INDEXES[name].sql}`);
+  }
 }
 
 function usesWriteAheadLog(db: DatabaseSync): boolean {
@@ -410,6 +435,7 @@ function migrateInsideLock(
   migrateLegacySchema(db);
   applySchemaMigrations(db, context);
   restoreStoredTimeTriggers(db, context);
+  restoreNamedReadIndexes(db);
   canonicalizeProjectRoots(db);
 }
 
