@@ -12,7 +12,7 @@ import {
   setTomlValues,
   tomlValueAt,
 } from "./toml.js";
-import type { AgentSetupPlanOptions, CodexOwnedValues } from "./types.js";
+import type { AgentSetupPlanOptions, CodexMcpRecord, CodexOwnedValues } from "./types.js";
 
 export type CodexMcpInstallStep =
   | { kind: "conflict"; message: string }
@@ -36,7 +36,8 @@ const UNSAFE_REMOVE = `Codex config.toml 的 ${SERVER_LABEL} 寫法無法安全�
 const URL_TRANSPORT = `Codex config.toml 的 ${SERVER_LABEL} 用 url 連線，不是 App 設定的 command 與 args；保留且拒絕覆寫。`;
 const KEEP_LAUNCHER = "保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。";
 const UPGRADED_DIRECT = "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。";
-const DROPPED_APP_DATABASE = `移除 Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV}：值就是 App 的資料庫（舊版 App 接手時寫入），之後跟隨 App 的資料庫。`;
+const DROPPED_RECORDED_DATABASE = `移除 Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV}：安裝紀錄顯示這個值是 App 先前寫入的，之後跟隨 App 目前的資料庫。`;
+const DROPPED_APP_DATABASE = `移除 Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV}：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。`;
 const UNSAFE_DATABASE_REMOVE = `Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV} 是 App 的資料庫，但寫法無法安全移除；保留且拒絕修改。`;
 const KEEP_DIRECT =
   "保留既有 Codex MCP 註冊：直接執行 server，無法安全改寫；建置更新後需重新連線，可手動把 args 改成 apps/mcp/dist/launcher.js。";
@@ -149,12 +150,13 @@ function ownedKeysStep(
  * Without a record, only a missing server or one holding nothing but Codex's `tools` approvals may be filled: any
  * other key is something the user wrote, and a table without `command` is reported as missing it, never claimed.
  * When setup follows the App's database, a server it would keep or write as the App's must not select another
- * database through env. A `WORK_INTELLIGENCE_DB` that is the App's own database file is the App's value, as older
- * adoptions wrote it, so it is taken out (only that key) rather than reported; any other selector is a conflict.
+ * database through env. A `WORK_INTELLIGENCE_DB` is the App's value, and only that key is taken out rather than
+ * reported, when it is what the record says the App wrote (old adoptions, whatever the App's database is now) or is
+ * the App's current database file; any other selector is a conflict.
  */
 export function planCodexMcpInstall(
   text: string,
-  recorded: CodexOwnedValues | undefined,
+  recorded: CodexMcpRecord | undefined,
   desired: CodexOwnedValues,
   registrationOf: (server: unknown) => "launcher" | "direct" | "other",
   repositoryRoot: string,
@@ -167,11 +169,10 @@ export function planCodexMcpInstall(
   const step = ownedKeysStep(text, config, server, recorded, desired, registrationOf, repositoryRoot);
   if (step.kind === "conflict" || !followsApp) return step;
   const appDatabase = followsApp.appDatabase;
+  const database = JSON_OBJECT(server.env) ? server.env[DATABASE_ENV] : undefined;
+  const written = database !== undefined && database === recorded?.env?.[DATABASE_ENV];
   const appsOwn = (name: string): boolean =>
-    name === DATABASE_ENV &&
-    appDatabase !== undefined &&
-    JSON_OBJECT(server.env) &&
-    isAppDatabaseFile(server.env[name], appDatabase);
+    name === DATABASE_ENV && (written || (appDatabase !== undefined && isAppDatabaseFile(database, appDatabase)));
   const selectors = databaseSelectorsIn(server);
   const others = selectors.filter((name) => !appsOwn(name));
   if (others.length) return { kind: "conflict", message: otherDatabaseConflict(others) };
@@ -185,7 +186,10 @@ export function planCodexMcpInstall(
     kind: "write",
     next,
     owned: step.owned,
-    actions: [...(step.kind === "write" ? step.actions : []), DROPPED_APP_DATABASE],
+    actions: [
+      ...(step.kind === "write" ? step.actions : []),
+      written ? DROPPED_RECORDED_DATABASE : DROPPED_APP_DATABASE,
+    ],
   };
 }
 

@@ -280,16 +280,18 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     const recordedEntry = components[entryIndex(components, "codexMcp")];
     const recorded = recordedEntry?.kind === "toml-keys" ? recordedEntry.expected : undefined;
     const desired = codexDesiredValues(options);
+    // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
+    const followsApp =
+      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
+        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
+        : undefined;
     const step = planCodexMcpInstall(
       tomlText,
       recorded,
       desired,
       (server) => registrationKind(server, options),
       repositoryRoot,
-      // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
-      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
-        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
-        : undefined,
+      followsApp,
     );
     if (step.kind === "conflict") addConflict(plan, step.message);
     if (step.kind === "write") {
@@ -305,8 +307,16 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     }
     if (step.kind !== "conflict") {
       plan.actions.push(...step.actions);
-      if (step.owned && !equalValue(recorded, desired)) {
-        setEntry(components, { id: "codexMcp", kind: "toml-keys", expected: desired });
+      // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
+      // in both, so the record still proves the App wrote it.
+      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      if (step.owned && !equalValue(recorded, expected)) {
+        setEntry(components, {
+          id: "codexMcp",
+          kind: "toml-keys",
+          expected,
+          ...(recordedEntry?.adopted ? { adopted: true } : {}),
+        });
       }
     }
   }

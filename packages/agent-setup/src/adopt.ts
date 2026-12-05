@@ -156,9 +156,18 @@ const HOOK_ACTIONS: Record<CheckoutAgent, string> = {
   codex: CODEX_HOOK_ACTION,
 };
 
+/** A trailing separator on a file path makes realpath fail with ENOTDIR; the root keeps its own. */
+function withoutTrailingSeparators(path: string): string {
+  return path.replace(process.platform === "win32" ? /(?<=[^\\/])[\\/]+$/ : /(?<=[^/])\/+$/, "");
+}
+
 /** Exact file identity, never a string compare; a relative path names no file until something resolves it. */
 export function isAppDatabaseFile(path: unknown, appDatabase: string): boolean {
-  return typeof path === "string" && isAbsolute(path) && pathsReferToSameFile(path, appDatabase);
+  return (
+    typeof path === "string" &&
+    isAbsolute(path) &&
+    pathsReferToSameFile(withoutTrailingSeparators(path), withoutTrailingSeparators(appDatabase))
+  );
 }
 
 /**
@@ -659,7 +668,8 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
     }
   }
   const record = context.components[entryIndex(context.components as ManagedEntry[], "codexMcp")];
-  const owned = record?.kind === "toml-keys" && equalValue(codexOwnedValuesOf(server), record.expected);
+  const owned =
+    record?.kind === "toml-keys" && equalValue(codexOwnedValuesOf(server), codexOwnedValuesOf(record.expected));
   return {
     analysis,
     layout,

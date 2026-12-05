@@ -896,7 +896,9 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
   }
 
   const dropped =
-    "移除 Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB：值就是 App 的資料庫（舊版 App 接手時寫入），之後跟隨 App 的資料庫。";
+    "移除 Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。";
+  const droppedRecorded =
+    "移除 Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB：安裝紀錄顯示這個值是 App 先前寫入的，之後跟隨 App 目前的資料庫。";
 
   it.each([
     ["as the old App left it", (text: string) => text],
@@ -917,7 +919,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
     const plan = createAgentSetupPlan(options);
 
     expect(plan.conflicts).toEqual([]);
-    expect(plan.actions).toContain(dropped);
+    expect(plan.actions).toContain(droppedRecorded);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
     const withoutVariable = text
       .replace(`env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(database)} }\n`, "")
@@ -936,6 +938,82 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
       undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
     ).toBe("undone");
     expect(config(fixture)).toBe(text);
+  });
+
+  /**
+   * Round-4 red team M1: the old adoption wrote the App's database of that day. After the App moved to another file
+   * (local copy, "use this database"), or the old file is gone, or the desktop has no database setting, the record
+   * still proves the App wrote that value, so it is taken out instead of blocking every component.
+   */
+  it.each([
+    ["the App switched to another database", "switch"],
+    ["the old database file was deleted", "delete"],
+    ["the App has no database setting", "none"],
+  ] as const)("removes an old adoption's variable when %s", (_name, change) => {
+    const { fixture, database, options } = appFixture();
+    const shim = options.target?.kind === "launcher" ? options.target.shimPath : SHIM;
+    expect(
+      applyAgentSetupTransaction(createAgentSetupPlan(options), { journalPath: fixture.paths.journal }).outcome,
+    ).toBe("committed");
+    const text = `${seedOldAdoption(fixture, shim, database).replace(`${END}\n`, "")}${MARKET}`;
+    writeFileSync(fixture.paths.codexConfig, text);
+    writeFileSync(fixture.paths.skillSource, "# Work Intelligence\n\nFixture skill v2.\n");
+    const moved = join(fixture.options.repositoryRoot, "local", "work-intelligence.sqlite");
+    mkdirSync(join(fixture.options.repositoryRoot, "local"), { recursive: true });
+    writeFileSync(moved, "");
+    if (change === "delete") rmSync(database);
+    const later: AgentSetupPlanOptions =
+      change === "none"
+        ? { ...options, appDatabasePath: undefined }
+        : { ...options, appDatabasePath: change === "switch" ? moved : database };
+
+    const plan = createAgentSetupPlan(later);
+
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.actions).toContain(droppedRecorded);
+    expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
+    expect(config(fixture)).toBe(
+      text.replace(`env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(database)} }\n`, "").replace(`${START}\n`, ""),
+    );
+    expect(readFileSync(fixture.paths.codexSkill, "utf8")).toContain("Fixture skill v2.");
+    expect(codexRecord(fixture)).toEqual({
+      id: "codexMcp",
+      kind: "toml-keys",
+      expected: { command: shim, args: ["mcp"] },
+      adopted: true,
+    });
+    expect(createAgentSetupPlan(later).mutations).toEqual([]);
+    expect(
+      undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
+    ).toBe("undone");
+    expect(config(fixture)).toBe(text);
+  });
+
+  it("still refuses a variable that differs from what the record says the App wrote", () => {
+    const { database } = appFixture();
+    const elsewhere = `${database}.other`;
+    writeFileSync(elsewhere, "");
+    const text = `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(elsewhere)} }\n`;
+    const recorded = { ...D, env: { WORK_INTELLIGENCE_DB: `${database}.old` } };
+
+    const step = planCodexMcpInstall(text, recorded, D, other, "/synthetic/checkout", {});
+
+    expect(step.kind === "conflict" && step.message).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
+  });
+
+  it("matches the App's database written with a trailing separator (round-4 red team L4)", () => {
+    const { database } = appFixture();
+    const head = `[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nargs = ["mcp"]\n`;
+    const step = planCodexMcpInstall(
+      `${head}env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(`${database}/`)} }\n`,
+      D,
+      D,
+      other,
+      "/synthetic/checkout",
+      { appDatabase: `${database}/` },
+    );
+
+    expect(step).toEqual({ kind: "write", next: head, owned: true, actions: [dropped] });
   });
 
   it.each([
@@ -1022,6 +1100,30 @@ describe("Codex MCP record migration (acceptance 8)", () => {
     );
     expect(parsed.conflict).toBeUndefined();
     expect(parsed.manifest.components).toEqual([{ id: "codexMcp", kind: "toml-keys", expected: D, adopted: true }]);
+  });
+
+  it("keeps the WORK_INTELLIGENCE_DB an old adoption wrote in its block as the App's value (round-4 red team M1)", () => {
+    const old = `${START}\n[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nargs = ["mcp"]\nenv = { FOO = "bar", WORK_INTELLIGENCE_DB = "/synthetic/data/app.sqlite" }\n${END}\n`;
+    const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-block", expected: old, adopted: true }]));
+    const entry = {
+      id: "codexMcp",
+      kind: "toml-keys",
+      expected: { ...D, env: { WORK_INTELLIGENCE_DB: "/synthetic/data/app.sqlite" } },
+      adopted: true,
+    };
+
+    expect(parsed.conflict).toBeUndefined();
+    expect(parsed.manifest.components).toEqual([entry]);
+    expect(parseManifest(manifest([entry])).manifest.components).toEqual([entry]);
+  });
+
+  it.each([
+    ["another variable", { WORK_INTELLIGENCE_DB: "/synthetic/a.sqlite", FOO: "bar" }],
+    ["a non-string path", { WORK_INTELLIGENCE_DB: 1 }],
+    ["no database", {}],
+  ])("refuses a new record whose env holds %s", (_name, env) => {
+    const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-keys", expected: { ...D, env } }]));
+    expect(parsed.conflict).toContain("未知項目");
   });
 
   it("refuses an old block that no longer parses instead of dropping the ownership it held", () => {

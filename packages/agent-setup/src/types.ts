@@ -92,11 +92,19 @@ export interface CodexOwnedValues {
   args: string[];
 }
 
+/**
+ * The Codex MCP record. `env` holds a `WORK_INTELLIGENCE_DB` that an App 1.6.54–1.6.60 adoption wrote into the
+ * server: the record is the proof the App wrote it, so setup may take it out even after the App's database moved.
+ */
+export interface CodexMcpRecord extends CodexOwnedValues {
+  env?: { WORK_INTELLIGENCE_DB: string };
+}
+
 export type HookComponentId = Extract<AgentSetupComponentId, `${string}Hook`>;
 
 export type ManagedEntry = (
   | { id: "codexSkill" | "codexLegacySkill" | "claudeSkill"; kind: "file"; expected: string }
-  | { id: "codexMcp"; kind: "toml-keys"; expected: CodexOwnedValues }
+  | { id: "codexMcp"; kind: "toml-keys"; expected: CodexMcpRecord }
   | { id: "claudeMcp"; kind: "json-property"; expected: unknown }
   | {
       id: HookComponentId;
