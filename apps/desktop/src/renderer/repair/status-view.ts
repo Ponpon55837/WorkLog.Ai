@@ -19,7 +19,7 @@ import {
 } from "@work-intelligence/desktop-core/shell/startup-fallback-i18n";
 import { maintenanceSummary } from "./maintenance-view.js";
 import { legacyDisableControls, legacyDisableOutcome, type LegacyDisableHost } from "./legacy-disable-view.js";
-import { isBlockingDatabase, recoveryBannerText, retryIsPrimary } from "./view-model.js";
+import { isBlockingDatabase, migrationOffer, recoveryBannerText, retryIsPrimary } from "./view-model.js";
 
 function legacyCards(ctx: ViewContext): Node[] {
   const { state, act } = ctx;
@@ -130,12 +130,14 @@ function errorsCard(ctx: ViewContext): HTMLElement {
   const errors = element("ul", { className: "list" });
   if (state.recentErrors.length === 0) errors.append(hint(messages.repairNoErrors, "li"));
   const startAnywayAvailable = state.actions.some((action) => action.id === "start-anyway");
+  // An update offer names the update button the database card shows, or none (issue 677, L7).
+  const updateButton = migrationOffer(state);
   for (const entry of [...state.recentErrors].reverse()) {
     const message = errorMessageFor(messages, entry);
     errors.append(
       element("li", { className: "error-item" }, [
         element("strong", { text: message.title }),
-        hint(errorHintFor(messages, entry, startAnywayAvailable), "div"),
+        hint(errorHintFor(messages, entry, startAnywayAvailable, updateButton), "div"),
         element("div", { className: "error-code", text: entry.code }),
       ]),
     );

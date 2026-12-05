@@ -78,6 +78,11 @@ const SQLITE_READONLY = 8;
 const SQLITE_CORRUPT = 11;
 const SQLITE_CANTOPEN = 14;
 const SQLITE_NOTADB = 26;
+/**
+ * Extended code: a read-only connection found a hot rollback journal (left by a writer that stopped mid-transaction in
+ * a rollback-journal file, such as a restored backup) and may not roll it back. Not a permission problem.
+ */
+const SQLITE_READONLY_ROLLBACK = 776;
 
 function sidecarState(path: string): SidecarFileState {
   try {
@@ -132,6 +137,10 @@ function sqliteErrorStatus(error: unknown, path: string): "denied" | "unreadable
   if (/permission|access is denied/i.test(text)) return "denied";
   if (primary === SQLITE_CANTOPEN) return readAccessDenied(path) ? "denied" : "unreadable";
   return "unreadable";
+}
+
+function isHotJournal(error: unknown): boolean {
+  return (error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK;
 }
 
 function describeError(error: unknown): string {
@@ -198,12 +207,16 @@ function quickCheckPasses(database: ReadOnlySqliteDatabase): boolean {
   return rows.length === 1 && rows[0]?.quick_check === "ok";
 }
 
+/** The read met a hot journal (`SQLITE_READONLY_ROLLBACK`); `preflightDatabase` rolls it back and reads again. */
+const HOT_JOURNAL = Symbol("hot-journal");
+
 function preflightSync(
   path: string,
   supportedSchemaVersion: number,
   quickCheck: boolean,
-  busyTimeoutMs?: number,
-): DatabasePreflightResult {
+  busyTimeoutMs: number | undefined,
+  reportHotJournal: boolean,
+): DatabasePreflightResult | typeof HOT_JOURNAL {
   const located = readFileIdentity(path);
   if (!located.ok) {
     return { status: located.kind, detail: `${located.code}: ${located.message}` };
@@ -256,6 +269,7 @@ function preflightSync(
         : {}),
     });
   } catch (error) {
+    if (reportHotJournal && isHotJournal(error)) return HOT_JOURNAL;
     return finish({
       status: sqliteErrorStatus(error, realPath),
       identity: { realPath, fileId, lineageId: null },
@@ -277,6 +291,18 @@ function isBusy(error: unknown): boolean {
   return typeof errcode === "number" && ((errcode & 0xff) === SQLITE_BUSY || (errcode & 0xff) === SQLITE_LOCKED);
 }
 
+/** A writable connection that waits `busyTimeoutMs` for another connection's lock. */
+function openWriter(path: string, busyTimeoutMs: number): DatabaseSync {
+  const writer = new DatabaseSync(path);
+  try {
+    writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
+  } catch (error) {
+    writer.close();
+    throw error;
+  }
+  return writer;
+}
+
 /**
  * Takes the database's write lock and holds it until `release`, writing nothing. A busy file means another writer is
  * still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or checkpointing the
@@ -284,8 +310,9 @@ function isBusy(error: unknown): boolean {
  * read-only anchor as much as taking the lock, waits without a limit. Each attempt waits `attemptMs` and then lets the
  * event loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed
  * last, so the writable connection is never the last to close and never checkpoints the file on its way out.
- * `undefined` when the file cannot be opened for writing (read-only, denied): then no writer of this user can be in a
- * transaction on it either, and the plain read stands.
+ * `undefined` when the file cannot be opened for writing (read-only, denied) or the anchor cannot read it (a hot
+ * journal, which `preflightDatabase` rolls back): then no writer of this user can be in a transaction on it either, and
+ * the plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
@@ -314,8 +341,7 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
     }
   }
   try {
-    writer = new DatabaseSync(path);
-    writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(attemptMs))}`);
+    writer = openWriter(path, attemptMs);
   } catch {
     close();
     return undefined;
@@ -344,27 +370,63 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
   };
 }
 
-// Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
+/**
+ * Rolls back a hot journal, which only a writable connection may do (#677 M1). The write lock is taken as
+ * `waitForWriteLock` takes it (`BEGIN IMMEDIATE`, then `ROLLBACK`, writing nothing of its own); taking it makes SQLite
+ * restore the pages the interrupted transaction changed and delete the journal. Waits `busyTimeoutMs` for a connection
+ * doing the same. A failure (a file that cannot be written) leaves the file as it was, and the read after it says so.
+ */
+function rollBackHotJournal(path: string, busyTimeoutMs: number): void {
+  let writer: DatabaseSync | undefined;
+  try {
+    writer = openWriter(path, busyTimeoutMs);
+    writer.exec("BEGIN IMMEDIATE");
+    writer.exec("ROLLBACK");
+  } catch {
+    // The read that follows reports the file as it is.
+  } finally {
+    try {
+      writer?.close();
+    } catch {
+      // Nothing of this connection's own was written.
+    }
+  }
+}
+
+/**
+ * Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
+ * A read that meets a hot journal (an upgrade or other write cut off in a rollback-journal file, e.g. one restored from
+ * a backup) rolls it back once on the write path and reads again; a second hot journal is reported as the read's error
+ * (`denied`: the file could not be written to roll it back).
+ */
 export async function preflightDatabase(
   path: string,
   options: PreflightOptions = {},
 ): Promise<DatabasePreflightResult> {
-  const read = () =>
+  const read = (reportHotJournal: boolean) =>
     preflightSync(
       path,
       options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION,
       options.quickCheck === true,
       options.busyTimeoutMs,
+      reportHotJournal,
     );
-  if (!options.settled) return read();
   const located = readFileIdentity(path);
-  if (!located.ok) return read();
-  const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
-  try {
-    return read();
-  } finally {
-    lock?.release();
-  }
+  if (!located.ok) return read(false) as DatabasePreflightResult;
+  const { realPath } = located.identity;
+  const readOnce = async (reportHotJournal: boolean) => {
+    if (!options.settled) return read(reportHotJournal);
+    const lock = await waitForWriteLock(realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
+    try {
+      return read(reportHotJournal);
+    } finally {
+      lock?.release();
+    }
+  };
+  const first = await readOnce(true);
+  if (first !== HOT_JOURNAL) return first;
+  rollBackHotJournal(realPath, options.busyTimeoutMs ?? READ_BUSY_TIMEOUT_MS);
+  return (await readOnce(false)) as DatabasePreflightResult;
 }
 
 function sameKnownFile(expected: DatabaseIdentity, actual: FileIdentity): boolean {

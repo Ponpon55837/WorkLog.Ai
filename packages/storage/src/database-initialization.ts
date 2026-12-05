@@ -668,12 +668,23 @@ function filledVolume(
  * writes. The file holds the new version and the backup from before it is kept, so the message says so; the next open
  * finds the schema current and only switches.
  */
-function failedAfterCommit(error: unknown, backup: PendingMigrationBackup | undefined): DatabaseInitializationError {
+/**
+ * What fails once the upgrade's transaction has committed (the switch to WAL) leaves the file at the new version. The
+ * file may already have been at it (#677 L3: a current rollback-journal file, such as a restored backup, only needs the
+ * switch), so the text says it holds the new version and says it was updated only when this attempt migrated it.
+ */
+function failedAfterCommit(
+  error: unknown,
+  backup: PendingMigrationBackup | undefined,
+  migrated: boolean,
+): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
   const upgrade: UpgradeStop = { database: "upgraded", backup: backup ? "kept" : "none" };
   return new DatabaseInitializationError(
     diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
-    `資料庫已更新到新版本${upgrade.backup === "kept" ? "，更新前的備份已保留" : ""}。更新完成後切換到 WAL 寫入模式時${
+    `${migrated ? "資料庫已更新到新版本" : "資料庫已是新版本，不需要更新"}${upgrade.backup === "kept" ? "，更新前的備份已保留" : ""}。${
+      migrated ? "更新完成後" : ""
+    }切換到 WAL 寫入模式時${
       diskFull
         ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
         : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
@@ -871,7 +882,7 @@ export function initializeWorkIntelligenceDatabase(
     }
     if (committed) {
       keepBackup(backup);
-      throw failedAfterCommit(error, backup);
+      throw failedAfterCommit(error, backup, state.migrationPending);
     }
     const settled = settleBackup(db, backup, before, reachedCommit);
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {

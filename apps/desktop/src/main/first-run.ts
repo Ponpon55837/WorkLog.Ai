@@ -393,12 +393,27 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           if (started.ok) return { ok: true };
           if (started.reason === "busy") return { ok: false, busy: true };
           if (started.reason === "legacy-service") return { ok: false, code: "LEGACY_SERVICE_ACTIVE" };
-          return { ok: false, code: started.errorCode ?? "REPAIR_REQUIRED" };
+          return {
+            ok: false,
+            code: started.errorCode ?? "REPAIR_REQUIRED",
+            ...(started.upgrade ? { upgrade: started.upgrade } : {}),
+          };
         });
         if (copied.ok) return started ?? { ok: true, state: snapshot() };
         if (copied.reason !== "failed") return { ok: false, reason: copied.reason, state: snapshot() };
-        // The start's code (already the page's error) is kept as it is; any other failure carries the copy's message.
-        if (copied.backendCode !== undefined) return started ?? { ok: false, reason: "failed" };
+        // The start's code is the page's error, with what it says of the original file (the copy is removed); any other
+        // failure carries the copy's message.
+        if (copied.backend !== undefined) {
+          errorCode = copied.backend.code;
+          errorUpgrade = copied.backend.upgrade;
+          return {
+            ok: false,
+            reason: "failed",
+            errorCode: copied.backend.code,
+            ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
+            state: snapshot(),
+          };
+        }
         return {
           ok: false,
           reason: "failed",

@@ -162,7 +162,7 @@ function copyHarness(options: { running: boolean; switchOutcome: { ok: false; co
             reason: "failed",
             failure: "start-failed",
             errorCode: "COPY_START_FAILED",
-            backendCode: outcome.code,
+            backend: { code: outcome.code },
           };
     },
     stopForCopy: async () => true,

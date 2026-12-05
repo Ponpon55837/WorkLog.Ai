@@ -440,6 +440,43 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     expect(sqliteFiles(backupDirectory)).toHaveLength(1);
   });
 
+  it("a current rollback-journal file whose switch to WAL fails is not called updated (#677 L3)", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
+    rmSync(backupDirectory, { recursive: true, force: true });
+    const rollbackJournal = new DatabaseSync(databasePath);
+    rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+    rollbackJournal.close();
+    const failure = Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 10 });
+    const db = new DatabaseSync(databasePath);
+    const failsAtSwitch = new Proxy(db, {
+      get(target, key) {
+        if (key === "exec" || key === "prepare")
+          return (sql: string) => {
+            if (/journal_mode = WAL/.test(sql)) throw failure;
+            return target[key](sql);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    let thrown: unknown;
+    try {
+      initializeWorkIntelligenceDatabase(failsAtSwitch, databasePath, { directory: backupDirectory });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      db.close();
+    }
+    expect(thrown).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "upgraded", backup: "none" },
+    });
+    expect((thrown as Error).message).toContain("資料庫已是新版本，不需要更新");
+    expect((thrown as Error).message).not.toContain("已更新");
+    expect(sqliteFiles(backupDirectory)).toHaveLength(0);
+  });
+
   it("a step after the commit that fails for another reason says the database is on the new version (#677)", () => {
     const { databasePath, backupDirectory } = oldFile();
     const rollbackJournal = new DatabaseSync(databasePath);

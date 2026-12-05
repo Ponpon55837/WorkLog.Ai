@@ -1,5 +1,7 @@
 import { parseDesktopChildMessage, type UpgradeStop } from "@work-intelligence/schema";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DesktopChild, type DesktopChildHost } from "../../apps/server/src/desktop-child.js";
 import { StartApiError } from "../../apps/server/src/start-api.js";
@@ -78,7 +80,7 @@ const ROWS: readonly Row[] = [
     row: "C3 committed, WAL switch failed",
     storage: { code: "DATABASE_MIGRATION_FAILED", upgrade: UPGRADED },
     desktop: { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: UPGRADED },
-    zhTitle: "資料庫已更新，還沒完成最後一步",
+    zhTitle: "資料庫已是新版本，還沒完成最後一步",
     offer: "retry",
     status: "update-unfinished",
   },
@@ -102,7 +104,7 @@ const ROWS: readonly Row[] = [
     row: "F revoked by start-up recovery",
     storage: { code: "DATABASE_UPGRADE_REVOKED", upgrade: UNCHANGED },
     desktop: { code: "SCHEMA_UPGRADE_REVOKED", upgrade: UNCHANGED },
-    zhTitle: "這次更新沒有開始",
+    zhTitle: "這次資料庫更新已撤回",
     offer: "update",
     status: "needs-migration",
   },
@@ -110,7 +112,7 @@ const ROWS: readonly Row[] = [
     row: "G journal unreadable",
     storage: { code: "DATABASE_UPGRADE_UNCONFIRMED", upgrade: UNCHANGED },
     desktop: { code: "SCHEMA_UPGRADE_UNCONFIRMED", upgrade: UNCHANGED },
-    zhTitle: "這次更新沒有開始",
+    zhTitle: "無法確認這次資料庫更新是否仍要進行",
     offer: "update",
     status: "needs-migration",
   },
@@ -142,7 +144,7 @@ const ROWS: readonly Row[] = [
     row: "H4 no space at the WAL switch",
     storage: { code: "DATABASE_DISK_FULL", upgrade: UPGRADED },
     desktop: { code: "DB_DISK_FULL", upgrade: UPGRADED },
-    zhTitle: "磁碟空間不夠，資料庫已更新但還沒完成最後一步",
+    zhTitle: "磁碟空間不夠，資料庫已是新版本但還沒完成最後一步",
     offer: "retry",
     status: "update-unfinished",
   },
@@ -150,10 +152,9 @@ const ROWS: readonly Row[] = [
     row: "I write lock not granted",
     storage: { code: "DATABASE_BUSY", upgrade: UNCHANGED },
     desktop: { code: "DB_BUSY", upgrade: UNCHANGED },
-    zhTitle: "另一個程式正在使用資料庫",
-    offer: "none",
-    status: "busy",
-    factsShown: false,
+    zhTitle: "另一個程式鎖住了資料庫，更新沒有開始",
+    offer: "update",
+    status: "needs-migration",
   },
   {
     row: "J newer schema",
@@ -166,7 +167,29 @@ const ROWS: readonly Row[] = [
   },
 ];
 
-const NOT_CHANGED = [/沒有被改動/, /not changed/i];
+/** Every way the App's text can say the database was left as it was; only the facts' `unchanged` sentence may. */
+const NOT_CHANGED = [
+  /沒有被改動/,
+  /改動任何資料之前/,
+  /沒有開始/,
+  /not changed/i,
+  /before changing anything/i,
+  /did not start/i,
+  /has not started/i,
+];
+
+/** Every desktop code the upgrade-stop table speaks for (`UPGRADE_STOPS` in i18n.ts). */
+const UPGRADE_STOP_CODES = [
+  "SCHEMA_UPDATE_NOT_APPROVED",
+  "SCHEMA_MIGRATION_BACKUP_FAILED",
+  "SCHEMA_MIGRATION_BLOCKED",
+  "SCHEMA_UPGRADE_REVOKED",
+  "SCHEMA_UPGRADE_UNCONFIRMED",
+  "SCHEMA_TIMES_UNREADABLE",
+  "SCHEMA_TEXT_ENCODING_UNSUPPORTED",
+  "DB_DISK_FULL",
+  "DB_BUSY",
+] as const;
 
 async function childFailure(storage: NonNullable<Row["storage"]>): Promise<ShellFailure> {
   const sent: unknown[] = [];
@@ -235,10 +258,9 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
     expect(offersUpdate(failure)).toBe(row.offer === "update");
 
     const unchanged = failure.upgrade?.database === "unchanged";
-    for (const pattern of NOT_CHANGED) {
-      if (!unchanged) expect(`${zh.hint} ${en.hint}`).not.toMatch(pattern);
-      else if (row.factsShown !== false) expect(`${zh.hint} ${en.hint}`).toMatch(pattern);
-    }
+    const text = `${zh.title} ${zh.hint} ${en.title} ${en.hint}`;
+    if (!unchanged) for (const pattern of NOT_CHANGED) expect(text).not.toMatch(pattern);
+    else if (row.factsShown !== false) expect(`${zh.hint} ${en.hint}`).toMatch(/沒有被改動.*not changed/s);
     const button = [shellMessages("zh-TW").actionApproveMigration, shellMessages("en").actionApproveMigration];
     if (row.offer !== "update") {
       expect(zh.hint).not.toContain(`按「${button[0]}」`);
@@ -266,5 +288,72 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
       expect(message.hint).not.toMatch(/沒有被改動/);
       expect(offersUpdate({ code })).toBe(false);
     }
+  });
+
+  // #677 L2: the fixed text of a code never claims what state the database is in; only the facts' sentence does.
+  it("claims the database was left as it was only when the facts say unchanged, for every code and locale", () => {
+    const states: (UpgradeStop | undefined)[] = [
+      undefined,
+      UNCONFIRMED,
+      UPGRADED,
+      { database: "upgraded", backup: "none" },
+    ];
+    for (const locale of ["zh-TW", "en"] as const) {
+      for (const code of UPGRADE_STOP_CODES) {
+        for (const upgrade of states) {
+          const message = errorMessageFor(shellMessages(locale), upgrade ? { code, upgrade } : { code });
+          for (const pattern of NOT_CHANGED) expect(`${message.title} ${message.hint}`).not.toMatch(pattern);
+        }
+      }
+    }
+  });
+
+  // #677 M2: a lock the upgrade waited for in vain is no read the App retries on its own.
+  it("says an upgrade that could not get the lock did not start, and offers the update again; a plain busy read keeps its text", () => {
+    for (const locale of ["zh-TW", "en"] as const) {
+      const messages = shellMessages(locale);
+      const upgrade = errorMessageFor(messages, { code: "DB_BUSY", upgrade: UNCHANGED });
+      expect(upgrade.hint).not.toMatch(/自動再試|retries on its own/);
+      expect(upgrade.hint).toContain(messages.upgradeStop.offers.update);
+      expect(upgrade.hint).toContain(messages.upgradeStop.reasons.DB_BUSY);
+      const read = errorMessageFor(messages, { code: "DB_BUSY" });
+      expect(read).toEqual({ ...messages.errors.DB_BUSY, offer: "none" });
+    }
+    expect(databaseStatusFor(false, { code: "DB_BUSY" })).toBe("busy");
+    expect(offersUpdate({ code: "DB_BUSY" })).toBe(false);
+  });
+
+  // #677 L7: where the storage forbids an update in place, the hint names the copy button the card shows instead.
+  it("names the update button the App shows: the copy one where the file cannot be updated in place, or none", () => {
+    for (const locale of ["zh-TW", "en"] as const) {
+      const messages = shellMessages(locale);
+      const failure = { code: "SCHEMA_UPDATE_NOT_APPROVED", upgrade: UNCHANGED };
+      expect(errorMessageFor(messages, failure).hint).toContain(messages.upgradeStop.offers.update);
+      const copy = errorMessageFor(messages, failure, "copy").hint;
+      expect(copy).toContain(messages.upgradeStop.offers.copy);
+      expect(copy).toContain(messages.actionCopyAndMigrate);
+      expect(copy).not.toContain(messages.actionApproveMigration);
+      const none = errorMessageFor(messages, failure, null).hint;
+      expect(none).not.toContain(messages.actionApproveMigration);
+      expect(none).not.toContain(messages.actionCopyAndMigrate);
+      // A retry offer does not depend on the update button.
+      const retry = { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: UNCONFIRMED };
+      expect(errorMessageFor(messages, retry, null).hint).toContain(messages.upgradeStop.offers.retry);
+    }
+  });
+
+  // #677 L5, L6.
+  it("points to a troubleshooting heading that exists, and names SQLite's temporary folder when the disk is full", () => {
+    const guide = readFileSync(resolve(import.meta.dirname, "../../docs/troubleshooting.md"), "utf8");
+    const headings = guide.split("\n").filter((line) => line.startsWith("### "));
+    for (const locale of ["zh-TW", "en"] as const) {
+      const hint = errorMessageFor(shellMessages(locale), { code: "SCHEMA_TIMES_UNREADABLE", upgrade: UNCHANGED }).hint;
+      const named = /「(升級停在[^」]*「[^」]*」)」|“(升級停在[^”]*)”/.exec(hint);
+      const title = (named?.[1] ?? named?.[2] ?? "").replace(" …", "");
+      expect(title.length).toBeGreaterThan(0);
+      expect(headings.some((heading) => heading.includes(title.replace(/」$/, "")))).toBe(true);
+    }
+    expect(shellMessages("zh-TW").errors.DB_DISK_FULL.hint).toContain("SQLite 暫存資料夾");
+    expect(shellMessages("en").errors.DB_DISK_FULL.hint).toContain("SQLite's temporary folder");
   });
 });

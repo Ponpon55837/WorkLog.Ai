@@ -86,7 +86,7 @@ describe("the text of a stopped update", () => {
       upgrade: { database: "upgraded", backup: "kept" },
     });
     expect(upgraded).toMatchObject({
-      title: "The database was updated, but the last step did not finish",
+      title: "The database has the new version, but the last step did not finish",
       offer: "retry",
     });
     expect(upgraded.hint).toContain("stays in the backups folder");
@@ -98,6 +98,26 @@ describe("the text of a stopped update", () => {
     const message = errorMessageFor(zh, "DB_DISK_FULL");
     expect(message).toMatchObject({ title: "磁碟空間不夠，無法確認資料庫更新是否已還原", offer: "retry" });
     expect(message.hint).not.toContain("沒有被改動");
+  });
+
+  it("offers the update after a lock the upgrade waited for in vain, but not after a plain busy read (#677 M2)", () => {
+    const stopped = errorMessageFor(zh, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } });
+    expect(stopped).toMatchObject({ title: "另一個程式鎖住了資料庫，更新沒有開始", offer: "update" });
+    expect(stopped.hint).toContain(zh.upgradeStop.reasons.DB_BUSY);
+    expect(stopped.hint).not.toContain("自動再試");
+    expect(databaseStatusFor(false, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } })).toBe(
+      "needs-migration",
+    );
+    expect(errorMessageFor(zh, "DB_BUSY")).toEqual({ ...zh.errors.DB_BUSY, offer: "none" });
+    expect(databaseStatusFor(false, { code: "DB_BUSY" })).toBe("busy");
+  });
+
+  it("names the update button the card shows: the copy one, or none (#677 L7)", () => {
+    const failure = { code: "SCHEMA_UPDATE_NOT_APPROVED", upgrade: { database: "unchanged", backup: "none" } } as const;
+    expect(errorMessageFor(zh, failure, "copy").hint).toContain(zh.actionCopyAndMigrate);
+    expect(errorMessageFor(zh, failure, "copy").hint).not.toContain(zh.actionApproveMigration);
+    expect(errorMessageFor(en, failure, null).hint).not.toContain(en.actionApproveMigration);
+    expect(errorMessageFor(en, failure).hint).toContain(en.actionApproveMigration);
   });
 
   it("offers nothing for times this version cannot read, and keeps the plain title", () => {

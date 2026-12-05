@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -607,6 +608,79 @@ describe("the settled preflight (M-1)", () => {
     expect(await preflightDatabase(path, { settled: true })).toMatchObject({ status: "missing" });
     expect(existsSync(path)).toBe(false);
   });
+});
+
+/*
+ * #677 M1: a writer stopped mid-transaction in a rollback-journal file leaves a hot journal. A read-only connection may
+ * not roll it back and fails with SQLITE_READONLY_ROLLBACK; the preflight once read that as "denied", so 重試啟動 (what
+ * the App offers when it cannot confirm an upgrade was rolled back) showed "no permission" and never started.
+ */
+describe("a hot rollback journal left by an upgrade that was cut off (#677 M1)", () => {
+  const FIXTURE_46 = resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
+
+  /** A pre-upgrade backup (VACUUM INTO writes a rollback-journal header) restored, then an upgrade on it killed mid-way. */
+  function restoredBackupWithHotJournal(directory: string): string {
+    const original = join(directory, "original.sqlite");
+    copyFileSync(FIXTURE_46, original);
+    const path = join(directory, "restored.sqlite");
+    const source = new DatabaseSync(original);
+    source.prepare("VACUUM INTO ?").run(path);
+    source.close();
+    const header = readFileSync(path).subarray(18, 20);
+    expect([...header]).toEqual([1, 1]);
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(path)});
+      db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE");
+      db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (47, 'm47', 'x'); CREATE TABLE half_done (v BLOB)");
+      db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO half_done SELECT randomblob(600) FROM c");
+      process.kill(process.pid, "SIGKILL");`;
+    const killed = spawnSync(process.execPath, ["-e", script]);
+    expect(killed.signal).toBe("SIGKILL");
+    expect(existsSync(`${path}-journal`)).toBe(true);
+    return path;
+  }
+
+  function tablesOf(path: string): string[] {
+    const database = new DatabaseSync(path, { readOnly: true });
+    try {
+      return (database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+        (row) => row.name,
+      );
+    } finally {
+      database.close();
+    }
+  }
+
+  it("the start's plain preflight rolls the journal back and reads the version from before the upgrade", async () => {
+    const directory = tempDir();
+    const path = restoredBackupWithHotJournal(directory);
+
+    const result = await preflightDatabase(path);
+
+    expect(result).toMatchObject({ status: "ok", schemaVersion: 46, compatibility: "older-needs-migration" });
+    expect(existsSync(`${path}-journal`)).toBe(false);
+    expect(tablesOf(path)).not.toContain("half_done");
+  }, 60_000);
+
+  it("the settled preflight (start-up recovery) does the same", async () => {
+    const path = restoredBackupWithHotJournal(tempDir());
+
+    const result = await preflightDatabase(path, { settled: true, lockAttemptMs: 20 });
+
+    expect(result).toMatchObject({ status: "ok", schemaVersion: 46 });
+    expect(existsSync(`${path}-journal`)).toBe(false);
+  }, 60_000);
+
+  it("after 重試啟動 the file passes the check before commit and the next update completes", async () => {
+    const directory = tempDir();
+    const path = restoredBackupWithHotJournal(directory);
+    const identity = requireIdentity(await preflightDatabase(path));
+
+    expect(revalidateBeforeCommit(path, identity)).toMatchObject({ ok: true });
+    new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }).close();
+    expect(await preflightDatabase(path)).toMatchObject({ status: "ok", schemaVersion: LATEST_SCHEMA_VERSION });
+  }, 60_000);
 });
 
 /*
