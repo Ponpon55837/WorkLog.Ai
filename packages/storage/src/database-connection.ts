@@ -39,14 +39,16 @@ export class DatabaseInitializationError extends Error {
 const DEFAULT_CACHE_SIZE_KIB = 16_000;
 
 /**
- * The Node.js minimum, enforced where every database open meets: each connection the store configures below (every
- * open mode, initialize, the backup-export store) and the stored-time repair. So the MCP server (also through the
- * plugin's launcher and `.mcpb`), the API server, `pnpm start`, the background service and the desktop backend refuse
- * a Node.js below `MINIMUM_NODE_VERSION`; the MCP server reports it on each tool call rather than exiting. The
- * comparison is the one `engines.node` is checked with by bootstrap, the standalone launcher and doctor. At the
- * minimum every `node:sqlite` capability the store uses is present (`?NNN` binding from 24.7.0, the WAL-reset-fixed
- * SQLite 3.54.1), so the version is checked, not each capability. Code that opens `node:sqlite` itself (redaction,
- * restore, preflight, inspection, copy, backup) does not pass through here.
+ * The Node.js minimum. A comparison of `process.versions.node` with nothing on disk to read, so it runs before any side
+ * effect, at the two places every database access starts: the `WorkIntelligenceStore` constructor (the MCP server, also
+ * through the plugin's launcher and `.mcpb`; the API server, `pnpm start`, the background service; the desktop backend)
+ * and the checkout's `db:*`, `track` and `usage:report` command dispatch, before any command runs. A refused open
+ * creates no folder, file or sidecar. Code that opens `node:sqlite` past neither is the backup worker, which the
+ * checked API server forks on its own Node.js; the desktop backend's restore, maintenance, preflight and copy, on the
+ * Node.js the App bundles; and read-only opens (inspection, finalize-reminder). The MCP server reports it on each tool
+ * call rather than exiting. The comparison is the one `engines.node` is checked with by bootstrap, the standalone
+ * launcher and doctor. At the minimum every `node:sqlite` capability the store uses is present (`?NNN` binding from
+ * 24.7.0, the WAL-reset-fixed SQLite 3.54.1), so the version is checked, not each capability.
  */
 export function assertNodeSqliteSupported(): void {
   const nodeVersion = process.versions.node;
@@ -62,7 +64,6 @@ export function configureWorkIntelligenceDatabaseConnection(
   db: DatabaseSync,
   cacheSizeKib = DEFAULT_CACHE_SIZE_KIB,
 ): void {
-  assertNodeSqliteSupported();
   db.prepare("PRAGMA foreign_keys = ON").run();
   db.prepare("PRAGMA busy_timeout = 5000").run();
   db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();

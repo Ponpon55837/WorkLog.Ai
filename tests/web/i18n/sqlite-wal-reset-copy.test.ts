@@ -18,6 +18,8 @@ describe("SQLite WAL-reset advice on the status page", () => {
       expect(body).toContain("{version}");
       expect(body).not.toMatch(/Node\.js[^。.]*3\.50\.7/);
       expect(body).toMatch(/系統|system/);
+      // Above the minimum only a Node.js linked to another SQLite shows this, so the version is not called bundled.
+      expect(body).not.toMatch(/內建 SQLite \{version\}|bundled SQLite \{version\}/);
     });
   }
 });

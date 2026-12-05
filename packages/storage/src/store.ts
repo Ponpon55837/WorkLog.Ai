@@ -271,6 +271,7 @@ import {
 import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
+  assertNodeSqliteSupported,
   configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
 } from "./database-connection.js";
@@ -561,6 +562,8 @@ export class WorkIntelligenceStore {
     public readonly databasePath: string,
     options: WorkIntelligenceStoreOptions = {},
   ) {
+    // First, before the path is checked or anything is created: a refused Node.js leaves the disk as it was.
+    assertNodeSqliteSupported();
     this.insightProvider = options.insightProvider ?? new NoopInsightProvider();
     this.backupOptions = options.backup ?? {};
     const readOnly = options.mode === "read-only";

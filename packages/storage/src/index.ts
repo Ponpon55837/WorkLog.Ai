@@ -69,6 +69,7 @@ export {
 export { hydrateRow } from "./project-data-spill.js";
 export {
   assertDatabaseSchemaVersion,
+  assertNodeSqliteSupported,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
 } from "./database-connection.js";

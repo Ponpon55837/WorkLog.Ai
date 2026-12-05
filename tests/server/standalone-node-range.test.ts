@@ -33,6 +33,28 @@ describe("Node.js minimum", () => {
     },
   );
 
+  it("orders a prerelease before its release, as semver does", () => {
+    const minimum = MINIMUM_NODE_VERSION;
+    const [major, minor] = minimum.split(".");
+    const versions = [
+      `${minimum}-rc.1`,
+      `v${minimum}-nightly20261201abcdef`,
+      `${major}.${minor}.2-nightly20261201abcdef`,
+      // What Node.js and Electron report for a release: no suffix.
+      minimum,
+      `${major}.${Number(minor) + 1}.0-rc.1`,
+      "26.0.0-pre",
+    ];
+    expect(versions.map((version) => satisfiesNodeRange(ENGINES_NODE, version))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+  });
+
   it("treats an unreadable Node.js version as too old", () => {
     expect(satisfiesNodeRange(ENGINES_NODE, "nightly")).toBe(false);
   });

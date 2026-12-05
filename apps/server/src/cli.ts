@@ -14,6 +14,7 @@ import type {
 } from "@work-intelligence/core";
 import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
 import {
+  assertNodeSqliteSupported,
   maintainDatabase,
   redactDatabase,
   repairStoredTimes,
@@ -428,6 +429,14 @@ export async function runDatabaseCli(
   if (isHelpFlag(command)) {
     print(usage);
     return 0;
+  }
+  // Every command below reads or writes the database or its backups, some with their own `node:sqlite` connection
+  // (redact, restore, maintain, repair-instants), so the Node.js minimum is checked once here, before any of them runs.
+  try {
+    assertNodeSqliteSupported();
+  } catch (error) {
+    printError(`錯誤：${error instanceof Error ? error.message : String(error)}`);
+    return 1;
   }
   if (command === "track") {
     return runTrackCommand(args, {
