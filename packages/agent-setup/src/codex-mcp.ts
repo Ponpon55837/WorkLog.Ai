@@ -3,14 +3,7 @@ import { upgradeDirectMcpRegistration } from "./commands.js";
 import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
 import { equalValue } from "./json-config.js";
-import {
-  CODEX_SERVER_PATH,
-  codexOwnedValuesOf,
-  parseTomlDocument,
-  removeTomlPaths,
-  setTomlValues,
-  tomlValueAt,
-} from "./toml.js";
+import { CODEX_SERVER_PATH, parseTomlDocument, removeTomlPaths, setTomlValues, tomlValueAt } from "./toml.js";
 import type { AgentSetupPlanOptions, CodexOwnedValues } from "./types.js";
 
 export type CodexMcpInstallStep =
@@ -31,6 +24,7 @@ const UNPARSEABLE = `Codex config.toml 無法解析，無法確認 ${SERVER_LABE
 const NOT_A_TABLE = `Codex config.toml 的 ${SERVER_LABEL} 不是表格；保留且拒絕修改。`;
 const UNSAFE_WRITE = `Codex config.toml 的 ${SERVER_LABEL} 寫法無法安全改寫；保留且拒絕修改。`;
 const UNSAFE_REMOVE = `Codex config.toml 的 ${SERVER_LABEL} 寫法無法安全移除；保留且不解除安裝。`;
+const URL_TRANSPORT = `Codex config.toml 的 ${SERVER_LABEL} 用 url 連線，不是 App 設定的 command 與 args；保留且拒絕覆寫。`;
 const KEEP_LAUNCHER = "保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。";
 const UPGRADED_DIRECT = "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。";
 const KEEP_DIRECT =
@@ -59,6 +53,17 @@ function verdictOf(
   return recorded && equalValue(current, recorded[key]) ? "recorded" : "changed";
 }
 
+/** Missing keys are named as missing, so a key is never said to differ when it is not there at all. */
+function handWrittenConflict(server: Record<string, unknown>, keys: readonly OwnedKey[]): string {
+  const missing = keys.filter((key) => server[key] === undefined);
+  const differs = keys.filter((key) => server[key] !== undefined);
+  const parts = [
+    ...(differs.length ? [`${differs.join("、")} 與 App 的設定不同`] : []),
+    ...(missing.length ? [`缺少 ${missing.join("、")}`] : []),
+  ];
+  return `Codex config.toml 已有手動寫的 ${SERVER_LABEL}，其中 ${parts.join("，")}；保留且拒絕覆寫。`;
+}
+
 function handWrittenStep(
   text: string,
   config: Record<string, unknown>,
@@ -78,10 +83,7 @@ function handWrittenStep(
       ? { kind: "keep", owned: false, action: KEEP_DIRECT }
       : { kind: "write", next, owned: false, action: UPGRADED_DIRECT };
   }
-  return {
-    kind: "conflict",
-    message: `Codex config.toml 已有手動寫的 ${SERVER_LABEL}，其中 ${differs.join("、")} 與 App 的設定不同；保留且拒絕覆寫。`,
-  };
+  return { kind: "conflict", message: handWrittenConflict(server, differs) };
 }
 
 export function codexDesiredValues(options: AgentSetupPlanOptions): CodexOwnedValues {
@@ -93,6 +95,8 @@ export function codexDesiredValues(options: AgentSetupPlanOptions): CodexOwnedVa
 /**
  * Setup owns only the values of `command` and `args`. Each one is added when absent, kept when it already matches,
  * updated when it still holds what setup last wrote, and otherwise a conflict; every other key stays as written.
+ * A table with no transport (`command` or `url`), such as one Codex left with only `enabled` or `tools`, holds no
+ * registration, so its owned keys count as absent with or without a record.
  */
 export function planCodexMcpInstall(
   text: string,
@@ -104,8 +108,8 @@ export function planCodexMcpInstall(
   const read = readServer(text);
   if (typeof read === "string") return { kind: "conflict", message: read };
   const { config, server } = read;
-  const registered = Object.keys(server).some((key) => key !== "tools");
-  if (!recorded && registered) {
+  if (server.url !== undefined) return { kind: "conflict", message: URL_TRANSPORT };
+  if (!recorded && server.command !== undefined) {
     return handWrittenStep(text, config, server, desired, registrationOf(server), repositoryRoot);
   }
   const verdicts = OWNED_KEYS.map((key) => [key, verdictOf(server[key], desired[key], recorded, key)] as const);
@@ -113,7 +117,9 @@ export function planCodexMcpInstall(
   if (changed.length) {
     return {
       kind: "conflict",
-      message: `Codex config.toml 的 ${keyNames(changed)} 已在設定後被修改；保留且拒絕覆寫。`,
+      message: recorded
+        ? `Codex config.toml 的 ${keyNames(changed)} 已在設定後被修改；保留且拒絕覆寫。`
+        : handWrittenConflict(server, changed),
     };
   }
   const pending = verdicts.filter(([, verdict]) => verdict !== "desired").map(([key]) => key);
@@ -127,7 +133,11 @@ export function planCodexMcpInstall(
   return next === undefined ? { kind: "conflict", message: UNSAFE_WRITE } : { kind: "write", next, owned: true };
 }
 
-/** Removes the whole server table, tool approvals included, only while both owned values are what setup wrote. */
+/**
+ * The one removal rule, for uninstall and undo alike: the whole server subtree goes, Codex's tool approvals and other
+ * keys included, only while both owned values are what setup wrote. Taking out only `command` and `args` would leave
+ * a server table with no transport, which Codex may refuse to load.
+ */
 export function planCodexMcpRemoval(text: string, recorded: CodexOwnedValues): CodexMcpRemovalStep {
   const read = readServer(text);
   if (typeof read === "string") return { kind: "keep", message: read.replace("拒絕修改", "不解除安裝") };
@@ -139,18 +149,4 @@ export function planCodexMcpRemoval(text: string, recorded: CodexOwnedValues): C
   }
   const next = removeTomlPaths(text, config, [CODEX_SERVER_PATH]);
   return next === undefined ? { kind: "keep", message: UNSAFE_REMOVE } : { kind: "remove", next };
-}
-
-/** The inverse of adding the owned keys: keys Codex added since then stay, and the table goes only when nothing else is in it. */
-export function undoCodexMcpValues(text: string, recorded: CodexOwnedValues): string | undefined {
-  const read = readServer(text);
-  if (typeof read === "string") return undefined;
-  const { config, server } = read;
-  if (!equalValue(codexOwnedValuesOf(server), recorded)) return undefined;
-  const onlyOwned = Object.keys(server).every((key) => (OWNED_KEYS as readonly string[]).includes(key));
-  return removeTomlPaths(
-    text,
-    config,
-    onlyOwned ? [CODEX_SERVER_PATH] : OWNED_KEYS.map((key) => [...CODEX_SERVER_PATH, key]),
-  );
 }

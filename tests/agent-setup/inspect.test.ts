@@ -145,6 +145,21 @@ describe("inspectAgentRegistrations", () => {
     }
   });
 
+  it("reads a config.toml with integers above 2^53 the same way setup does", () => {
+    const fixture = createFixture();
+    expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
+    writeFileSync(
+      fixture.paths.codexConfig,
+      `big = 9223372036854775807\n${readFileSync(fixture.paths.codexConfig, "utf8")}`,
+    );
+
+    const inspection = inspectAgentRegistrations(fixture.options);
+
+    expect(inspection.unreadable).toEqual([]);
+    expect(summary(inspection)).toContain("codex:mcp:manual");
+    expect(createAgentSetupPlan(fixture.options).conflicts).toEqual([]);
+  });
+
   it("reports files that exist but do not parse without claiming a registration", () => {
     const fixture = createFixture();
     writeFileSync(fixture.paths.codexConfig, "this = = not toml");

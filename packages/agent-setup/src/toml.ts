@@ -30,6 +30,11 @@ function skipBlanks(text: string, position: number): number {
   return index;
 }
 
+// A byte order mark is not part of the first line; leaving it out of every span keeps it in place.
+function textStart(text: string): number {
+  return text.startsWith("\uFEFF") ? 1 : 0;
+}
+
 function afterLine(text: string, position: number): number {
   const newline = text.indexOf("\n", position);
   return newline < 0 ? text.length : newline + 1;
@@ -141,7 +146,7 @@ export function applyTomlEdits(text: string, edits: readonly TomlEdit[]): string
 /** The retired setup markers go whenever the file is rewritten anyway; a marker inside another edit goes with it. */
 export function withMarkerRemoval(text: string, edits: readonly TomlEdit[]): TomlEdit[] {
   const all = [...edits];
-  let position = 0;
+  let position = textStart(text);
   while (position < text.length) {
     const end = afterLine(text, position);
     const line = text.slice(position, end).trim();
@@ -191,6 +196,8 @@ function removeValueAt(root: Record<string, unknown>, path: readonly string[]): 
 function provesEqual(next: string, expected: Record<string, unknown>, prune?: readonly (readonly string[])[]): boolean {
   const reparsed = parseTomlDocument(next);
   if (!reparsed) return false;
+  // A removed path must really be gone; pruning then drops only the parent tables it emptied.
+  if ((prune ?? []).some((path) => tomlValueAt(reparsed, path) !== undefined)) return false;
   for (const path of prune ?? []) removeValueAt(reparsed, path);
   try {
     return canonicalToml(reparsed) === canonicalToml(expected);
@@ -201,7 +208,11 @@ function provesEqual(next: string, expected: Record<string, unknown>, prune?: re
 
 export function parseTomlDocument(text: string): Record<string, unknown> | undefined {
   try {
-    return parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw" }) as Record<string, unknown>;
+    // i64 values above 2^53 are valid TOML that Codex accepts; they come back as bigint.
+    return parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw", integersAsBigInt: "asNeeded" }) as Record<
+      string,
+      unknown
+    >;
   } catch {
     return undefined;
   }
@@ -303,7 +314,7 @@ function parseTomlKeyPath(source: string): string[] | undefined {
 export function scanTomlStatements(text: string): TomlStatement[] | undefined {
   const statements: TomlStatement[] = [];
   let section: string[] = [];
-  let position = 0;
+  let position = textStart(text);
   while (position < text.length) {
     const lineStart = position;
     position = skipBlanks(text, position);

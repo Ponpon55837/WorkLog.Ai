@@ -210,6 +210,23 @@ describe("undoAgentSetupOperation", () => {
     expectSnapshot(before);
   });
 
+  it("takes out the whole Codex server, never leaving one with no command, after Codex added keys to it", () => {
+    const fixture = createFixture();
+    const before = snapshot(fixture);
+    commit(fixture);
+    writeFileSync(
+      fixture.paths.codexConfig,
+      readFileSync(fixture.paths.codexConfig, "utf8").replace(
+        "[mcp_servers.work-intelligence]",
+        "[mcp_servers.work-intelligence]\nstartup_timeout_sec = 5\nenabled = false",
+      ),
+    );
+
+    expect(undoAt(fixture).status).toBe("undone");
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).not.toContain("work-intelligence");
+    expectSnapshot(before);
+  });
+
   it("can be retried after the file is repaired and then finishes the undo", () => {
     const fixture = createFixture();
     const before = snapshot(fixture);

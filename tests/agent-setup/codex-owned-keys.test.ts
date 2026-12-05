@@ -335,6 +335,52 @@ describe("Codex MCP ownership by key path: install corpus", () => {
     ],
     ["29 empty file", "", undefined, "write"],
     ["30 no newline at the end", HEAD.trimEnd(), undefined, "write"],
+    [
+      "31 no record, a table Codex left with no transport counts as absent",
+      `${HEAD}[mcp_servers.work-intelligence]\nenabled = false\nstartup_timeout_sec = 20.0\n\n${APPROVAL}`,
+      undefined,
+      "write",
+      (step) => step.kind === "write" && step.owned && keeps("enabled = false")(step, ""),
+    ],
+    [
+      "32 no record, a url server",
+      `[mcp_servers.work-intelligence]\nurl = "http://127.0.0.1:9/mcp"\n`,
+      undefined,
+      "conflict",
+      conflictNames("mcp_servers.work-intelligence 用 url 連線"),
+    ],
+    [
+      "33 recorded, then switched to url: no command or args are added next to it",
+      `[mcp_servers.work-intelligence]\nurl = "http://127.0.0.1:9/mcp"\n`,
+      D,
+      "conflict",
+      conflictNames("mcp_servers.work-intelligence 用 url 連線"),
+    ],
+    [
+      "34 no record, args missing is named as missing, not as different",
+      `[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nenv = { A = "b" }\n`,
+      undefined,
+      "conflict",
+      (step) =>
+        step.kind === "conflict" &&
+        step.message ===
+          "Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 缺少 args；保留且拒絕覆寫。",
+    ],
+    [
+      "35 byte order mark before the first header",
+      `\uFEFF${block(OLD)}${MARKET}`,
+      R_OLD,
+      "write",
+      (step) => written(step).startsWith("\uFEFF[mcp_servers.work-intelligence]\n"),
+    ],
+    [
+      "36 integers above 2^53 elsewhere in the file",
+      `big = 9223372036854775807\nodd = 9007199254740993\n${block(OLD)}`,
+      R_OLD,
+      "write",
+      keeps("big = 9223372036854775807\nodd = 9007199254740993\n"),
+    ],
+    ["37 integers above 2^53, already right", `big = 9223372036854775807\n${block(SHIM)}`, D, "keep"],
   ];
 
   it.each(cases)("%s", (_name, text, recorded, expected, check, desired = D) => {
@@ -368,11 +414,26 @@ describe("Codex MCP ownership by key path: removal corpus", () => {
       "",
     ],
     ["U6 nothing of ours left", HEAD + APPROVAL, D, "gone", undefined],
+    [
+      "U7 a server inside a root inline table is reported, never passed off as removed",
+      `model = "m"\nmcp_servers = { work-intelligence = { command = ${JSON.stringify(SHIM)}, args = ["mcp"] } }\n`,
+      D,
+      "keep",
+      "無法安全移除",
+    ],
+    ["U8 byte order mark stays", `\uFEFF${HEAD}${block(SHIM)}`, D, "remove", `\uFEFF${HEAD}`],
+    [
+      "U9 keys Codex added, such as enabled = false, go with the server",
+      `${HEAD}${block(SHIM).replace('args = ["mcp"]\n', 'args = ["mcp"]\nenabled = false\n')}`,
+      D,
+      "remove",
+      HEAD,
+    ],
   ] as const)("%s", (_name, text, recorded, kind, result) => {
     const step = planCodexMcpRemoval(text, recorded);
     expect(step.kind).toBe(kind);
     if (step.kind === "remove") expect(step.next).toBe(result);
-    if (step.kind === "keep") expect(step.message).toContain("mcp_servers.work-intelligence.command");
+    if (step.kind === "keep") expect(step.message).toContain(result ?? "mcp_servers.work-intelligence.command");
   });
 });
 
@@ -534,8 +595,9 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
     );
   });
 
-  it("undoes a setup by taking out only the owned keys and keeps what Codex added since", () => {
+  it("undoes a setup with the uninstall rule: the whole server goes, with what Codex added since", () => {
     const fixture = createFixture();
+    const before = readFileSync(fixture.paths.codexConfig, "utf8");
     commit(fixture);
     const installed = config(fixture);
     writeFileSync(
@@ -549,15 +611,64 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
     const result = undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory });
 
     expect(result.status).toBe("undone");
-    expect(parseTomlDocument(config(fixture))).toEqual({
-      model: "fixture-model",
-      mcp_servers: {
-        "work-intelligence": {
-          startup_timeout_sec: 20,
-          tools: { work_write_overwrite: { approval_mode: "approve" } },
-        },
-      },
+    expect(config(fixture)).toBe(before);
+  });
+
+  it("never leaves a server with no command: Codex disables it, undo, then setting up again works", () => {
+    const fixture = createFixture();
+    commit(fixture);
+    writeFileSync(
+      fixture.paths.codexConfig,
+      config(fixture).replace(
+        "[mcp_servers.work-intelligence]\n",
+        "[mcp_servers.work-intelligence]\nenabled = false\n",
+      ),
+    );
+
+    expect(
+      undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
+    ).toBe("undone");
+    const server = (parseTomlDocument(config(fixture)) as { mcp_servers?: Record<string, unknown> }).mcp_servers?.[
+      "work-intelligence"
+    ];
+    expect(server).toBeUndefined();
+
+    commit(fixture);
+    expect(parseTomlDocument(config(fixture))).toMatchObject({
+      mcp_servers: { "work-intelligence": { command: "node", args: [launcherOf(fixture)] } },
     });
+    expect(createAgentSetupPlan(fixture.options).mutations).toEqual([]);
+  });
+
+  it("adds command and args to a table with no transport when there is no record, and owns them", () => {
+    const fixture = createFixture();
+    writeFileSync(fixture.paths.codexConfig, "[mcp_servers.work-intelligence]\nenabled = false\n");
+
+    commit(fixture);
+
+    expect(parseTomlDocument(config(fixture))).toEqual({
+      mcp_servers: { "work-intelligence": { enabled: false, command: "node", args: [launcherOf(fixture)] } },
+    });
+    expect(codexRecord(fixture)).toEqual({
+      id: "codexMcp",
+      kind: "toml-keys",
+      expected: { command: "node", args: [launcherOf(fixture)] },
+    });
+  });
+
+  it("refuses to uninstall a server inside a root inline table and keeps the record", () => {
+    const fixture = createFixture();
+    commit(fixture);
+    const text = `model = "m"\nmcp_servers = { work-intelligence = { command = "node", args = [${JSON.stringify(launcherOf(fixture))}] } }\n`;
+    writeFileSync(fixture.paths.codexConfig, text);
+
+    const plan = createAgentSetupPlan(fixture.options, "uninstall");
+
+    expect(plan.conflicts).toEqual([
+      "Codex config.toml 的 mcp_servers.work-intelligence 寫法無法安全移除；保留且不解除安裝。",
+    ]);
+    expect(config(fixture)).toBe(text);
+    expect(codexRecord(fixture)).toMatchObject({ id: "codexMcp", kind: "toml-keys" });
   });
 });
 
@@ -572,9 +683,9 @@ describe("Codex MCP record migration (acceptance 8)", () => {
     expect(parsed.manifest.components).toEqual([{ id: "codexMcp", kind: "toml-keys", expected: D, adopted: true }]);
   });
 
-  it("treats an old block that no longer parses as no record", () => {
+  it("refuses an old block that no longer parses instead of dropping the ownership it held", () => {
     const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-block", expected: "[mcp_servers\n" }]));
-    expect(parsed.conflict).toBeUndefined();
+    expect(parsed.conflict).toBe("Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。");
     expect(parsed.manifest.components).toEqual([]);
   });
 

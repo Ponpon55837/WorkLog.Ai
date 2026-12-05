@@ -75,14 +75,19 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
         };
       }
       if (id === "codexMcp") {
-        // An old block that no longer parses counts as no record, so the rules for a hand-written entry apply.
+        // Like any other entry that cannot be read: an old block with no readable values is refused, not dropped,
+        // because dropping it would quietly leave setup's registration behind on uninstall.
         const expected =
           item.kind === "toml-block"
             ? ownedValuesFromBlock(item.expected as string)
             : codexOwnedValuesOf(item.expected);
-        if (expected) {
-          components.push({ id, kind: "toml-keys", expected, ...(item.adopted === true ? { adopted: true } : {}) });
+        if (!expected) {
+          return {
+            manifest: { version: 2, components: [] },
+            conflict: "Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。",
+          };
         }
+        components.push({ id, kind: "toml-keys", expected, ...(item.adopted === true ? { adopted: true } : {}) });
         continue;
       }
       components.push({ ...item, id } as ManagedEntry);

@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from "node:path";
-import { undoCodexMcpValues } from "./codex-mcp.js";
+import { planCodexMcpRemoval } from "./codex-mcp.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
@@ -135,8 +135,10 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
 function undoToml(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "toml-keys" }>): EntryUndoOutcome {
   const bytes = readCurrent(item.path);
   if (bytes === null) return "unsafe";
-  const next = undoCodexMcpValues(bytes.toString("utf8"), entry.expected);
-  if (next === undefined) return "unsafe";
+  // The same rule as uninstall; anything but a proven removal is left for a manual fix.
+  const step = planCodexMcpRemoval(bytes.toString("utf8"), entry.expected);
+  if (step.kind !== "remove") return "unsafe";
+  const next = step.next;
   const createdByUs = item.beforeFingerprint === "absent" && next.trim() === "";
   const expected = fingerprintOf(bytes);
   if (createdByUs) removeAtomically(item.path, expected);
