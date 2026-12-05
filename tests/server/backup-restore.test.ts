@@ -106,7 +106,11 @@ describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
     expect(restoreFromBackup({ source, databasePath, backupDirectory })).toMatchObject({ status: "ok" });
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
     try {
-      expect(hashOutcomes(store)).toEqual({ visibleKinds: [], cleanupStale: [false], reviewStates: ["open"] });
+      expect(hashOutcomes(store)).toEqual({
+        visibleKinds: [],
+        cleanupStale: [false],
+        reviewStates: ["decision: open", "knowledge: open"],
+      });
     } finally {
       store.close();
     }

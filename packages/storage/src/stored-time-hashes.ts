@@ -7,7 +7,6 @@ import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { ProjectRepository } from "./project-repository.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
-import { isMissingSchemaError } from "./sqlite-errors.js";
 import { quoteIdentifier } from "./stored-times.js";
 
 /*
@@ -67,21 +66,6 @@ function readers(db: DatabaseSync) {
   return { attention, reviews };
 }
 
-/**
- * `read()`, or `fallback` where SQLite reports a table or column this schema lacks. Every other error is thrown: these
- * reads run inside the upgrade's or the import's write transaction, and an error such as SQLITE_FULL from a sort that
- * spilled to a full temporary folder has already rolled that transaction back. Stepping past it would run the rest of
- * the upgrade in autocommit, leaving the file half old, half new (B32 round 6, S-g).
- */
-function unlessSchemaLacks<T>(read: () => T, fallback: T): T {
-  try {
-    return read();
-  } catch (error) {
-    if (isMissingSchemaError(error)) return fallback;
-    throw error;
-  }
-}
-
 const ATTENTION_PREFERENCES: HashHolder = {
   holds: (db) =>
     db
@@ -108,13 +92,8 @@ const ATTENTION_PREFERENCES: HashHolder = {
     const revisions = new Map<string, Map<string, string>>();
     for (const preference of preferences) {
       const group = JSON.stringify([preference.kind, preference.project_id]);
-      if (!revisions.has(group)) {
-        // A kind whose sources this schema lacks keeps its preferences as they are.
-        revisions.set(
-          group,
-          unlessSchemaLacks(() => attention.currentRevisions(preference.kind, preference.project_id), new Map()),
-        );
-      }
+      if (!revisions.has(group))
+        revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
       const current = revisions.get(group)!.get(preference.source_id);
       if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
     }
@@ -154,18 +133,16 @@ const HOLDERS = [ATTENTION_PREFERENCES, CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] a
 
 type CurrentTimeHashes = ReadonlyArray<ReadonlySet<string>>;
 
-/** A holder whose tables this file lacks (a partial or very old schema) holds nothing. */
-function holds(db: DatabaseSync, holder: HashHolder): boolean {
-  return unlessSchemaLacks(() => holder.holds(db), false);
-}
-
-/** The keys whose stored hash is current; a holder that holds nothing is not read. */
+/**
+ * The keys whose stored hash is current; a holder that holds nothing is not read. No error is stepped past, a missing
+ * table or column included: these reads run in the upgrade's or the import's write transaction, where an error such as
+ * SQLITE_FULL has already rolled the transaction back (B32 round 6, S-g), and a column missing from the schema the read
+ * runs on means its SQL was written for another schema, which must stop the upgrade rather than leave hidden items to
+ * come back (B32 round 7, M-1).
+ */
 function currentKeys(db: DatabaseSync, holder: HashHolder): Set<string> {
-  if (!holds(db, holder)) return new Set();
-  return unlessSchemaLacks(
-    () => new Set([...holder.read(db)].filter(([, hash]) => hash.stored === hash.current).map(([key]) => key)),
-    new Set(),
-  );
+  if (!holder.holds(db)) return new Set();
+  return new Set([...holder.read(db)].filter(([, hash]) => hash.stored === hash.current).map(([key]) => key));
 }
 
 /** The carrier the upgrading entries pass to the migrations (`SchemaMigrationContext.timeHashes`). */
@@ -201,7 +178,7 @@ export interface SpelledValue {
  * Attention item's revision follows whatever its kind reads), and a value left out would turn a current hash stale.
  */
 export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: readonly SpelledValue[]): void {
-  if (spelledBefore.length === 0 || !HOLDERS.some((holder) => holds(db, holder))) return;
+  if (spelledBefore.length === 0 || !HOLDERS.some((holder) => holder.holds(db))) return;
   let current: unknown;
   db.exec("SAVEPOINT carry_time_hashes");
   try {

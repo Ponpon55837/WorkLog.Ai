@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AttentionKind } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
@@ -15,6 +16,28 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
  * snapshot's `source_fingerprint` and an Agent review item's `fingerprint` (the item is stale once it differs). A
  * respelled source must keep all three current (B32 round 3, item 8).
  */
+
+/** A column the Attention revisions also read while set, standing for a later migration's (B32 round 7, M-1). */
+const hashReads = vi.hoisted(() => ({ column: undefined as string | undefined, failed: 0 }));
+
+vi.mock("../../packages/storage/src/attention-service.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/storage/src/attention-service.js")>();
+  class AttentionService extends original.AttentionService {
+    public override currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+      if (hashReads.column) {
+        const db = (this as unknown as { db: DatabaseSync }).db;
+        try {
+          db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
+        } catch (error) {
+          hashReads.failed += 1;
+          throw error;
+        }
+      }
+      return super.currentRevisions(kind, projectId);
+    }
+  }
+  return { ...original, AttentionService };
+});
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -86,6 +109,28 @@ function upgradeFrom56(here: ReturnType<typeof fixture>, store: WorkIntelligence
     completed_at: "2026-01-01T00:00:00.000Z",
   });
   return upgraded;
+}
+
+/** A schema 56 file whose outstanding item is hidden over a Session time 1.7 spelled with an offset; closed. */
+function hiddenOutstanding() {
+  const here = fixture();
+  respellAsSeventeen(here.store, here.sessionId);
+  const attention = here.store.getAttention();
+  if (attention.outcome !== "attention") throw new Error("Expected Attention.");
+  const item = attention.items.find((candidate) => candidate.kind === "outstanding");
+  if (!item) throw new Error("Expected an outstanding item.");
+  const hidden = here.store.updateAttentionPreference({
+    projectId: here.projectId,
+    kind: "outstanding",
+    sourceId: item.sourceId,
+    sourceRevision: item.sourceRevision,
+    expectedRevision: 0,
+    action: "hide",
+  });
+  expect(hidden.outcome).toBe("attention_preference");
+  undoMigrationsAfter(handle(here.store), 56);
+  close(here.store);
+  return here;
 }
 
 describe("hashes over stored time text across migration 57 (B32 round 3, item 8)", () => {
@@ -203,7 +248,10 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     expect(read(upgraded)).toEqual([{ text: "Fictional open item", stale: false }]);
   });
 
-  it("keeps an open Agent review item open when its Knowledge's confirmation time was respelled", () => {
+  // B32 round 7, M-2: a Knowledge record that names files reads its project for its staleness. The readers once could not,
+  // and the error left every review item of the file uncarried: this Knowledge item turned stale, as would any other
+  // item whose sources were respelled.
+  it("keeps every open Agent review item open when its Knowledge's confirmation time was respelled", () => {
     const here = fixture();
     const root = (
       handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
@@ -216,6 +264,7 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       kind: "gotcha",
       title: "Fictional rule",
       body: "Fictional rule body.",
+      appliesTo: ["src/fictional.ts"],
     });
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const contradicting = here.store.finalizeSession({
@@ -224,6 +273,7 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       title: "Fictional contradiction",
       summary: "Fictional work that contradicts the rule.",
       contradictedKnowledgeIds: [recorded.knowledge.id],
+      changedFiles: ["src/fictional.ts"],
     });
     if (contradicting.outcome !== "finalized") throw new Error("Expected a finalized Session.");
     respellAsSeventeen(here.store, here.sessionId);
@@ -235,22 +285,50 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     const states = (store: WorkIntelligenceStore) => {
       const context = store.getAgentReviewContext({ requestId: requested.request.id });
       if (context.outcome !== "agent_review_context") throw new Error("Expected the context.");
-      return context.items.filter((item) => item.itemKind === "knowledge").map((item) => item.state);
+      return context.items.map((item) => `${item.itemKind}: ${item.state}`).sort();
     };
-    expect(states(here.store)).toEqual(["open"]);
+    expect(states(here.store)).toEqual(["decision: open", "knowledge: open"]);
 
     const upgraded = upgradeFrom56(here, here.store);
     expect(
       handle(upgraded).prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
     ).toEqual({ last_confirmed_at: "2026-01-01T00:00:00.000Z" });
-    expect(states(upgraded)).toEqual(["open"]);
+    expect(states(upgraded)).toEqual(["decision: open", "knowledge: open"]);
   });
+  // M-1 (B32 round 7): the hashes are computed by this build's services, whose SQL is written for the latest schema, but
+  // migration 57 reads them on schema 56. A missing column was stepped past, so a column that a later migration adds and
+  // a hash reads made every hidden item of that kind come back without a word. No error is stepped past now: such a read
+  // stops the upgrade, here and in development. `schema_migrations.report`, which migration 57 itself adds, stands for
+  // the later migration's column; a name no schema has stands for a hash SQL that names a column wrongly.
+  for (const column of ["report", "renamed_report"]) {
+    it(`stops the upgrade when a hash reads a column schema 56 lacks (${column})`, () => {
+      const here = hiddenOutstanding();
+      hashReads.column = column;
+      try {
+        expect(() => open(here.path, here.backups)).toThrow(
+          expect.objectContaining({ code: "DATABASE_MIGRATION_FAILED" }),
+        );
+        expect(hashReads.failed).toBeGreaterThan(0);
+      } finally {
+        hashReads.column = undefined;
+      }
+      const db = new DatabaseSync(here.path);
+      try {
+        expect(db.prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });
+        expect(db.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessionId)).toEqual({
+          completed_at: OFFSET_SPELLING,
+        });
+      } finally {
+        db.close();
+      }
+    });
+  }
+
   // S-g (B32 round 6): the hash reads run inside the upgrade's transaction and stepped past every error. SQLite rolls a
   // whole transaction back on SQLITE_FULL, IOERR or NOMEM in a read (a sort spilling to a full temporary folder), so the
-  // rest of the upgrade ran in autocommit and the file was left half schema 56, half 57. Only a table or column this
-  // schema lacks may be stepped past now. A read that fails once with anything else (here an SQL function that throws)
-  // has to end the upgrade with nothing written.
-  it("rolls the whole upgrade back when reading a hash fails with anything but a missing table or column", () => {
+  // rest of the upgrade ran in autocommit and the file was left half schema 56, half 57. A read that fails once (here an
+  // SQL function that throws) has to end the upgrade with nothing written.
+  it("rolls the whole upgrade back when reading a hash fails", () => {
     const here = fixture();
     respellAsSeventeen(here.store, here.sessionId);
     const attention = here.store.getAttention();
