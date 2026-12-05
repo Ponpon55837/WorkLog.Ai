@@ -129,12 +129,13 @@ describe("scale-compare", () => {
     const known = { recall: [{ gate: "growth", phase: 3 }] };
     const first = recordCeilings(report(), known);
     expect(first.refusals).toEqual([]);
+    // Only the measures the growth gate compares (red team gates round 4, L6).
     expect(first.knownViolations.recall?.[0]?.at).toEqual({
-      L: { "no-stats": { statements: 2, vmSteps: 4000, rows: 400, bytes: 4000 } },
+      L: { "no-stats": { statements: 2, vmSteps: 4000 } },
     });
     const inBand = recordCeilings(report({ lVmSteps: 4100 }), first.knownViolations);
     expect((inBand.knownViolations.recall?.[0]?.at as Record<string, unknown>).L).toEqual({
-      "no-stats": { statements: 2, vmSteps: 4000, rows: 400, bytes: 4000 },
+      "no-stats": { statements: 2, vmSteps: 4000 },
     });
     expect(recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations).refusals).toEqual([
       expect.stringContaining("vmSteps 4000 -> 9000 is a raise"),

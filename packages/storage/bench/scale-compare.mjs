@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEILING_FIELDS, STAT_STATES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
+import { CEILING_MEASURES, STAT_STATES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -150,9 +150,8 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
 }
 
 /**
- * Writes each known growth, rows or budget violation's ceiling (`at[tier][state]`: statements, VM steps, rows, bytes)
- * from a report,
- * for every tier above S the report has, in the directions the work baseline allows: a lower value is written, a raise
+ * Writes each known growth, rows or budget violation's ceiling (`at[tier][state]`: the measures its gate compares,
+ * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work baseline allows: a lower value is written, a raise
  * inside the band keeps the recorded value, and a raise beyond it needs `reason` and `issue` and adds a `raised` entry.
  * A case the report does not have keeps its ceilings. Returns the updated entries and the refusals.
  */
@@ -175,7 +174,7 @@ export function recordCeilings(report, knownViolations, { reason, issue } = {}) 
           if (!work) continue;
           const was = recorded[state] ?? {};
           const next = {};
-          for (const [field, measure] of CEILING_FIELDS) {
+          for (const [field, measure] of CEILING_MEASURES[known.gate] ?? []) {
             const value = work[field];
             if (value === undefined) {
               if (was[field] !== undefined) next[field] = was[field];

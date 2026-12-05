@@ -1,18 +1,27 @@
 #!/usr/bin/env node
-// Fails when packages/storage/bench/work-baseline.json or the known violations' ceilings in
-// packages/storage/bench/scale-known-violations.json move without a record. A raise needs a new `raised` entry
-// { measure, from, to, issue, reason } matching the two values, a baseline case that leaves needs a `retired` entry, a
-// measure cannot disappear (lib/work-gates.mjs, unexplainedRaises, unexplainedCeilingRaises), and every pending mark
-// of the checked-out baseline must hold now (pendingProblems). `read-paths.bench.mjs --work --update-baseline` and
-// `scale-compare.mjs --record-ceilings` write the records; a hand edit cannot pass without them.
+// Fails when a record file moves without a record: packages/storage/bench/work-baseline.json (test:work), the known
+// violations' ceilings in packages/storage/bench/scale-known-violations.json (the scale bench) and
+// packages/storage/bench/read-budget-known-growth.json (read-budgets.test.ts). The rule is lib/work-gates.mjs,
+// ledgerProblems:
 //
-// Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of every
-// commit after it that changes the file (merges that differ from any parent included), a commit without the file
-// counting as an empty one. A key's head value is compared with the lowest value it had in any of them, so neither a
-// second push, a merge, a removal and re-add nor a retire and revive can make a raise its own base; raised and retired
-// entries are append-only, so the head carries every record of its own history, and a record added later repairs a
-// raise pushed without one (history is never rewritten). The base must be in the clone: a shallow checkout fails.
-// docs/testing.md, "讀取工作量".
+// - The head must be well formed as its readers take it (recordFileProblems, the function readBaseline and
+//   readKnownViolations refuse a file with): every value and every record's from and to a non-negative integer, so a
+//   quoted number cannot widen a band through string concatenation; one entry per case and gate, with an issue and a
+//   note; a ceiling records only the measures its gate compares.
+// - Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of
+//   every commit after it that changes the file (merges that differ from any parent included), a commit without the
+//   file counting as an empty one. A key's head value is compared with the lowest value it had in any of them, and a
+//   value above that lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not
+//   have, carrying it there step by step; so neither a second push, a merge, a removal and re-add nor a retire and
+//   revive can make a raise its own base. A failure names the record that would carry it.
+// - Records added since the base, and every `retired` entry, are append-only, so the head carries every record of its
+//   own history and a record added later repairs a raise pushed without one (history is never rewritten); a record
+//   the base already had explains nothing and may go. A baseline case that leaves needs a `retired` entry, a measure
+//   cannot disappear, and every pending mark of the checked-out baseline must hold now (pendingProblems).
+//
+// `read-paths.bench.mjs --work --update-baseline` and `scale-compare.mjs --record-ceilings` write the records. The base
+// must be in the clone: a shallow checkout fails. What only review guards (the tolerances, the gates' measures, the
+// test:work arguments): docs/testing.md, "讀取工作量".
 // Usage: node scripts/check-work-baseline.mjs --merge-base-with <git ref> | --base <git ref>
 //          [--repo <directory>]
 //        node scripts/check-work-baseline.mjs --base-file <path> [--head-file <path>]   (two baseline files)
@@ -26,6 +35,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const repositoryRoot = resolve(fileURLToPath(import.meta.url), "../..");
 const BASELINE = "packages/storage/bench/work-baseline.json";
 const CEILINGS = "packages/storage/bench/scale-known-violations.json";
+const GROWTH = "packages/storage/bench/read-budget-known-growth.json";
 
 async function gates() {
   return import(pathToFileURL(resolve(repositoryRoot, "packages/storage/bench/lib/work-gates.mjs")).href);
@@ -81,6 +91,7 @@ async function checkHistory(repo, bottom) {
   const files = [
     { path: BASELINE, kind: "baseline", empty: { cases: {} } },
     { path: CEILINGS, kind: "ceilings", empty: {} },
+    { path: GROWTH, kind: "ceilings", empty: {} },
   ];
   const problems = [];
   let versions = 0;

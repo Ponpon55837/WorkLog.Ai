@@ -59,8 +59,15 @@ export function workGrowth(small, big) {
   return undefined;
 }
 
-/** The band a measurement of `baseline` may fall in. */
+/** A recorded or measured amount of work: a non-negative safe integer (red team gates round 4, H1). */
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * The band a measurement of `baseline` may fall in. `baseline` must be a count: a string made `+` concatenate
+ * ("5000" + 150 is "5000150"), so a quoted value widened every gate 10 to 1,000 times (red team gates round 4, H1).
+ */
 export function toleranceBand(measure, baseline) {
+  if (!isCount(baseline)) throw new TypeError(`${measure}: ${shown(baseline)} is not a count (a non-negative integer)`);
   const { factor, cap, slack } = BASELINE_TOLERANCE[measure];
   const width = Math.min(Math.ceil(baseline * factor), cap) + slack;
   return { low: baseline - width, high: baseline + width };
@@ -172,83 +179,193 @@ function explains(entry) {
 const recordKey = (entry) => JSON.stringify([entry.measure, entry.from, entry.to]);
 const retiredKey = (entry) => JSON.stringify([entry.name, entry.renamedTo ?? null]);
 
-/** A known scale violation's recorded work (`at[tier][state]`) as [report field, baseline measure]. */
-export const CEILING_FIELDS = [
-  ["statements", "executions"],
-  ["vmSteps", "vmSteps"],
-  ["rows", "rows"],
-  ["bytes", "bytes"],
-];
+/**
+ * The measures a known violation's ceiling bounds, per gate, as [report field, baseline measure]: what the scale bench
+ * and read-budgets.test.ts compare (`knownCeilingProblems`). A ceiling records these and nothing else, so the ledger
+ * tracks only values a gate reads (red team gates round 4, L6: 75 of 92 records were for measures no gate compared).
+ */
+export const CEILING_MEASURES = {
+  growth: [
+    ["statements", "executions"],
+    ["vmSteps", "vmSteps"],
+  ],
+  rows: [["rows", "rows"]],
+  budget: [
+    ["rows", "rows"],
+    ["bytes", "bytes"],
+  ],
+};
+const GATES = new Set([...Object.keys(CEILING_MEASURES), "write"]);
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const shown = (value) => (typeof value === "number" ? String(value) : JSON.stringify(value));
+
+/** A count's problem at `where`, if any. */
+function countProblems(where, value) {
+  return isCount(value) ? [] : [`${where}: ${shown(value)} is not a count (a non-negative integer)`];
+}
+
+/** The problems of a `raised` list whose records may name `measures`; `extra` checks each record's other fields. */
+function recordProblems(where, raised, measures, extra = () => []) {
+  if (raised === undefined) return [];
+  if (!Array.isArray(raised)) return [`${where}: raised must be a list`];
+  return raised.flatMap((record) => {
+    const at = `${where}: raised ${JSON.stringify(record)}`;
+    if (!isObject(record)) return [`${at}: not an object`];
+    return [
+      ...(measures.includes(record.measure) ? [] : [`${at}: measure must be one of ${measures.join(", ")}`]),
+      ...countProblems(`${at}: from`, record.from),
+      ...countProblems(`${at}: to`, record.to),
+      ...(explains(record) ? [] : [`${at}: needs an issue ("#n") and a reason`]),
+      ...extra(record, at),
+    ];
+  });
+}
+
+/** The problems of a work baseline (work-baseline.json): every value and every record's from and to a count. */
+function baselineProblems(file) {
+  if (!isObject(file) || !isObject(file.cases ?? {})) return ["the file needs { cases: { <case>: { ... } } }"];
+  return Object.entries(file.cases ?? {}).flatMap(([name, entry]) => {
+    if (!isObject(entry)) return [`${name}: not an object`];
+    return [
+      ...BASELINE_MEASURES.flatMap((measure) =>
+        entry[measure] === undefined ? [] : countProblems(`${name}: ${measure}`, entry[measure]),
+      ),
+      ...recordProblems(name, entry.raised, BASELINE_MEASURES),
+    ];
+  });
+}
 
 /**
- * The entries of a known-violations file (scale-known-violations.json) listed twice under one case and gate, as
- * problems. Every reader takes one of the two (the scale bench the first, a flattening the last), so a raised copy put
- * first moved the ceiling the bench used while the history check saw the old one (red team round 3, H1). The file is a
- * ledger keyed by case and gate: `readKnownViolations` refuses it, and the history check fails a head that has one.
+ * The problems of a known-violations file (scale-known-violations.json, read-budget-known-growth.json):
+ *
+ * - An entry listed twice under one case and gate. Every reader takes one of the two (the scale bench the first, a
+ *   flattening the last), so a raised copy put first moved the ceiling the bench used while the history check saw the
+ *   old one (red team round 3, H1).
+ * - An entry without an issue and a note: a new entry is a new exemption from its gate, so it says why like a raise
+ *   does (red team round 4, L2).
+ * - A ceiling (`at[tier][state]`) with a field its gate does not compare (CEILING_MEASURES), or a value that is not a
+ *   count; a record that is not a count, or names another measure, tier or state (red team round 4, H1, L6).
  */
-function duplicateEntries(knownViolations) {
+function ceilingProblems(file) {
+  if (!isObject(file)) return ["the file needs { <case>: [ { gate, phase, issue, note, at } ] }"];
   const problems = [];
-  for (const [name, entries] of Object.entries(knownViolations)) {
+  for (const [name, entries] of Object.entries(file)) {
+    if (!Array.isArray(entries)) {
+      problems.push(`${name}: must be a list of entries`);
+      continue;
+    }
     const seen = new Set();
     for (const entry of entries) {
-      if (seen.has(entry.gate)) problems.push(`${name} (${entry.gate}): listed twice; a case has one entry per gate`);
+      if (!isObject(entry) || !GATES.has(entry.gate)) {
+        problems.push(`${name}: ${JSON.stringify(entry?.gate)} is not a gate (${[...GATES].join(", ")})`);
+        continue;
+      }
+      const where = `${name} (${entry.gate})`;
+      if (seen.has(entry.gate)) problems.push(`${where}: listed twice; a case has one entry per gate`);
       seen.add(entry.gate);
+      if (!(
+        typeof entry.issue === "string" &&
+        ISSUE.test(entry.issue) &&
+        typeof entry.note === "string" &&
+        entry.note.trim() !== ""
+      ))
+        problems.push(`${where}: needs an issue ("#n") and a note saying why the gate is excused`);
+      const fields = (CEILING_MEASURES[entry.gate] ?? []).map(([field]) => field);
+      const measures = (CEILING_MEASURES[entry.gate] ?? []).map(([, measure]) => measure);
+      if (entry.at !== undefined && !isObject(entry.at))
+        problems.push(`${where}: at must be { <tier>: { <state>: ... } }`);
+      for (const [tier, states] of Object.entries(isObject(entry.at) ? entry.at : {}))
+        for (const [state, work] of Object.entries(isObject(states) ? states : { "": states })) {
+          const at = `${where} at ${tier} (${state})`;
+          if (!STAT_STATES.includes(state) || !isObject(work)) {
+            problems.push(`${at}: a ceiling is { <tier>: { ${STAT_STATES.join(" | ")}: { ${fields.join(", ")} } } }`);
+            continue;
+          }
+          for (const [field, value] of Object.entries(work))
+            problems.push(
+              ...(fields.includes(field)
+                ? countProblems(`${at}: ${field}`, value)
+                : [
+                    `${at}: ${field} is not compared by the ${entry.gate} gate (it bounds ${fields.join(", ") || "nothing"}); remove it`,
+                  ]),
+            );
+        }
+      problems.push(
+        ...recordProblems(where, entry.raised, measures, (record, at) =>
+          typeof record.tier === "string" && STAT_STATES.includes(record.state)
+            ? []
+            : [`${at}: needs a tier and a state (${STAT_STATES.join(", ")})`],
+        ),
+      );
     }
   }
   return problems;
 }
 
-/** Parses a known-violations file, refusing an entry listed twice (`duplicateEntries`). */
-export function readKnownViolations(text) {
+/**
+ * The problems of a record file as its readers take it: the test:work baseline (`kind` "baseline", read with
+ * readBaseline) or a known-violations file ("ceilings", read with readKnownViolations). The history check judges the
+ * head with the same function, so every reader refuses the same files.
+ */
+export function recordFileProblems(kind, file) {
+  return kind === "baseline" ? baselineProblems(file) : ceilingProblems(file);
+}
+
+/** Parses a known-violations file, refusing one with problems (`recordFileProblems`). */
+export function readKnownViolations(text, label = "scale-known-violations.json") {
   const knownViolations = JSON.parse(text);
-  const problems = duplicateEntries(knownViolations);
-  if (problems.length > 0) throw new Error(`scale-known-violations.json: ${problems.join("; ")}`);
+  const problems = ceilingProblems(knownViolations);
+  if (problems.length > 0) throw new Error(`${label}: ${problems.join("; ")}`);
   return knownViolations;
 }
 
 /**
- * The two record files as ledgers of keys. A key is a baseline case, or a known violation's entry, tier and state
- * (`<case> (<gate>) at <tier> (<state>)`, statements as `executions`, the entry's `raised` of that tier and state). Its
- * `group` is what leaves the file as a whole: a baseline case (only through `retired`), a known violation's entry (freely:
- * the gate it excused applies again, which is stricter).
+ * The two kinds of record file as ledgers of keys. A key is a baseline case, or a known violation's entry, tier and
+ * state (`<case> (<gate>) at <tier> (<state>)`, statements as `executions`, the entry's `raised` of that tier and state),
+ * with the measures its gate compares (CEILING_MEASURES). Its `group` is what leaves the file as a whole: a baseline
+ * case (only through `retired`), a known violation's entry (freely: the gate it excused applies again, which is
+ * stricter). `scope` is what a record of the key carries besides its measure, from and to.
  */
 const LEDGERS = {
   baseline: {
     rows: (file) =>
-      Object.entries(file.cases ?? {}).map(([name, entry]) => ({
+      Object.entries(isObject(file?.cases) ? file.cases : {}).map(([name, entry]) => ({
         name,
         group: name,
-        values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry[m] === undefined ? [] : [[m, entry[m]]]))),
-        raised: entry.raised ?? [],
+        scope: {},
+        values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry?.[m] === undefined ? [] : [[m, entry[m]]]))),
+        raised: Array.isArray(entry?.raised) ? entry.raised : [],
       })),
-    groups: (file) => Object.keys(file.cases ?? {}),
-    retired: (file) => file.retired ?? [],
-    duplicates: () => [],
+    groups: (file) => Object.keys(isObject(file?.cases) ? file.cases : {}),
+    retired: (file) => (Array.isArray(file?.retired) ? file.retired : []),
   },
   ceilings: {
     rows: (file) =>
-      Object.entries(file).flatMap(([name, entries]) =>
-        entries.flatMap((entry) =>
-          Object.entries(entry.at ?? {}).flatMap(([tier, states]) =>
-            Object.entries(states).map(([state, work]) => ({
+      Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
+        (Array.isArray(entries) ? entries.filter(isObject) : []).flatMap((entry) => {
+          const compared = CEILING_MEASURES[entry.gate] ?? [];
+          const measures = compared.map(([, measure]) => measure);
+          return Object.entries(isObject(entry.at) ? entry.at : {}).flatMap(([tier, states]) =>
+            Object.entries(isObject(states) ? states : {}).map(([state, work]) => ({
               name: `${name} (${entry.gate}) at ${tier} (${state})`,
               group: `${name} (${entry.gate})`,
+              scope: { tier, state },
               values: Object.fromEntries(
-                CEILING_FIELDS.flatMap(([field, measure]) =>
-                  work[field] === undefined ? [] : [[measure, work[field]]],
-                ),
+                compared.flatMap(([field, measure]) => (work?.[field] === undefined ? [] : [[measure, work[field]]])),
               ),
-              raised: (entry.raised ?? [])
-                .filter((record) => record.tier === tier && record.state === state)
+              raised: (Array.isArray(entry.raised) ? entry.raised : [])
+                .filter(
+                  (record) => record?.tier === tier && record.state === state && measures.includes(record.measure),
+                )
                 .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
             })),
-          ),
-        ),
+          );
+        }),
       ),
     groups: (file) =>
       Object.entries(file).flatMap(([name, entries]) => entries.map((entry) => `${name} (${entry.gate})`)),
     retired: () => [],
-    duplicates: duplicateEntries,
   },
 };
 
@@ -271,18 +388,48 @@ function covers(measure, records, floor, now) {
 }
 
 /**
+ * A value of an older version as a count. Only the head must be well formed (`recordFileProblems`); a malformed value
+ * pushed earlier is read as the count it spelled ("5000" as 5000), rounded down, so the version still sets a floor and
+ * a record that spelled a number in a string is the same record once written as a number. Not a number: no value.
+ */
+function pastCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(Math.max(Math.floor(number), 0), Number.MAX_SAFE_INTEGER) : undefined;
+}
+
+/** A row of an older version, its values and records read as counts (`pastCount`). */
+function pastRow(row) {
+  return {
+    ...row,
+    values: Object.fromEntries(
+      Object.entries(row.values).flatMap(([measure, value]) =>
+        pastCount(value) === undefined ? [] : [[measure, pastCount(value)]],
+      ),
+    ),
+    raised: (Array.isArray(row.raised) ? row.raised : []).flatMap((record) =>
+      isObject(record) ? [{ ...record, from: pastCount(record.from), to: pastCount(record.to) }] : [],
+    ),
+  };
+}
+
+/**
  * The problems of a record file's `head` against its `history`: every version since the merge base, the merge base's
  * own first (`[{ label, file }]`; scripts/check-work-baseline.mjs). `kind` is "baseline" (work-baseline.json) or
- * "ceilings" (scale-known-violations.json). The file is a ledger, so the head is judged against every value a key had
- * anywhere in the history, not against one parent: a value removed and added back, or a case retired and revived, is
- * judged against what it was before (red team round 3, M1).
+ * "ceilings" (scale-known-violations.json, read-budget-known-growth.json). The file is a ledger, so the head is judged
+ * against every value a key had anywhere in the history, not against one parent: a value removed and added back, or a
+ * case retired and revived, is judged against what it was before (red team round 3, M1).
  *
- * - No key twice (the known violations: one entry per case and gate).
+ * - The head is well formed as its readers take it (`recordFileProblems`: counts, no key twice, an issue and a note
+ *   for each known violation); nothing else is judged until it is. Older versions are read leniently (`pastCount`).
  * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
- *   issue) that the merge base did not have and that carry the value from that lowest value up to the head's, each
- *   step from inside the band of the last. A pending mark does not exempt a case.
- * - `raised` and `retired` entries are append-only: one that any version had must still be at the head (round 3, L1),
- *   so a retired baseline case cannot come back under its name (`retired` and `cases` cannot both name it).
+ *   issue) that the merge base did not have under the key or any name it was renamed from, and that carry the value
+ *   from that lowest value up to the head's, each step from inside the band of the last. A pending mark does not
+ *   exempt a case. The problem names the one record that would carry it (the tools write a record only from the value
+ *   the file holds, so a floor the file no longer holds, as after a merge that took the higher side, is written by
+ *   hand; round 4, L3).
+ * - `retired` entries, and `raised` entries the merge base did not have, are append-only: one that any version had
+ *   must still be at the head (round 3, L1), so a retired baseline case cannot come back under its name. A record the
+ *   merge base already had explains no raise, so it may go (round 4, L7).
  * - A key any version had must stay at the head, unless its group left: a baseline case only through a `retired` entry
  *   (`renamedTo` names the case that takes its history: the new name is judged against both), a known violation's
  *   entry freely. A measure any version of a staying key had must stay.
@@ -290,7 +437,9 @@ function covers(measure, records, floor, now) {
  */
 export function ledgerProblems(kind, history, head) {
   const ledger = LEDGERS[kind];
-  const problems = [...ledger.duplicates(head)];
+  const malformed = recordFileProblems(kind, head);
+  if (malformed.length > 0) return malformed;
+  const problems = [];
   const headRows = new Map(ledger.rows(head).map((row) => [row.name, row]));
   const headGroups = new Set(ledger.groups(head));
   const retired = new Map();
@@ -307,7 +456,13 @@ export function ledgerProblems(kind, history, head) {
     retired.set(entry.name, entry);
     retiredKeys.add(retiredKey(entry));
   }
-  // Every value and record each key had, with where it had it.
+  const pastRows = (file) => ledger.rows(file).map(pastRow);
+  const baseRecords = new Set(
+    (history.length > 0 ? pastRows(history[0].file) : []).flatMap((row) =>
+      row.raised.map((record) => `${row.name}|${recordKey(record)}`),
+    ),
+  );
+  // Every value and record each key had, with where it had it; a record the merge base had is not kept.
   const seen = new Map();
   for (const { label, file } of history) {
     for (const entry of ledger.retired(file))
@@ -317,11 +472,13 @@ export function ledgerProblems(kind, history, head) {
           `retired ${entry.name}: recorded at ${label} but gone from the head; retired entries are append-only`,
         );
       }
-    for (const row of ledger.rows(file)) {
+    for (const row of pastRows(file)) {
       const known = seen.get(row.name) ?? { group: row.group, values: [], raised: new Map() };
       known.values.push({ label, values: row.values });
-      for (const record of row.raised)
-        if (!known.raised.has(recordKey(record))) known.raised.set(recordKey(record), label);
+      for (const record of row.raised) {
+        const key = recordKey(record);
+        if (!known.raised.has(key) && !baseRecords.has(`${row.name}|${key}`)) known.raised.set(key, label);
+      }
       seen.set(row.name, known);
     }
   }
@@ -341,11 +498,6 @@ export function ledgerProblems(kind, history, head) {
     const from = [...retired.values()].filter((entry) => entry.renamedTo === name).map((entry) => entry.name);
     return [name, ...from.flatMap((old) => lineage(old, visited))];
   };
-  const baseRecords = new Set(
-    (history.length > 0 ? ledger.rows(history[0].file) : []).flatMap((row) =>
-      row.raised.map((record) => `${row.name}|${recordKey(record)}`),
-    ),
-  );
   for (const [name, now] of headRows) {
     const headRecords = new Set(now.raised.map(recordKey));
     for (const [key, label] of seen.get(name)?.raised ?? [])
@@ -356,7 +508,8 @@ export function ledgerProblems(kind, history, head) {
     const names = lineage(name);
     const label = names.length > 1 ? `${name} (renamed from ${names.slice(1).join(", ")})` : name;
     const past = names.flatMap((old) => seen.get(old)?.values ?? []);
-    const added = now.raised.filter((record) => !baseRecords.has(`${name}|${recordKey(record)}`));
+    // A record carried over from the merge base under an old name explains nothing either (round 4, L1).
+    const added = now.raised.filter((record) => !names.some((old) => baseRecords.has(`${old}|${recordKey(record)}`)));
     for (const measure of BASELINE_MEASURES) {
       const had = past.filter((version) => version.values[measure] !== undefined);
       if (had.length === 0) continue;
@@ -376,26 +529,14 @@ export function ledgerProblems(kind, history, head) {
         )
       )
         continue;
+      const record = { ...now.scope, measure, from: floor, to: value, issue: "#n", reason: "<why>" };
       problems.push(
-        `${label}: ${measure} raised ${floor} -> ${value} (${floor} at ${lowest.label}, its lowest value since the merge base) without raised entries { measure, from, to, issue, reason } carrying ${floor} to ${value} (use --update-baseline --reason --issue)`,
+        `${label}: ${measure} raised ${floor} -> ${value} (${floor} at ${lowest.label}, its lowest value since the merge base) without raised entries carrying ${floor} to ${value}; add ${JSON.stringify(record)} to its raised list (read-paths --work --update-baseline and scale-compare --record-ceilings write it when the file holds ${floor}; otherwise by hand, docs/testing.md)`,
       );
     }
   }
   return problems;
 }
-
-/** The measures a known scale violation's ceiling bounds, per gate, as [report field, baseline measure]. */
-const CEILING_MEASURES = {
-  growth: [
-    ["statements", "executions"],
-    ["vmSteps", "vmSteps"],
-  ],
-  rows: [["rows", "rows"]],
-  budget: [
-    ["rows", "rows"],
-    ["bytes", "bytes"],
-  ],
-};
 
 /**
  * A known scale violation still has an upper bound: `at[tier][state]` records the work its case did at that tier

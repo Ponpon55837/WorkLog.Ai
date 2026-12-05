@@ -3,12 +3,19 @@
 // merge base without the file, (M2) an unbounded pending mark and (M4) a hand-raised ceiling. Each passed; each fails
 // here.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { readBaseline } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import {
+  compareToBaseline,
+  knownCeilingProblems,
+  ledgerProblems,
+  readKnownViolations,
+  toleranceBand,
+} from "../../packages/storage/bench/lib/work-gates.mjs";
 import { checkWorkBaseline } from "../../scripts/check-work-baseline.mjs";
 
 const script = fileURLToPath(new URL("../../scripts/check-work-baseline.mjs", import.meta.url));
@@ -32,6 +39,7 @@ function check(from: unknown, to: unknown) {
 
 const BASELINE = "packages/storage/bench/work-baseline.json";
 const CEILINGS = "packages/storage/bench/scale-known-violations.json";
+const GROWTH = "packages/storage/bench/read-budget-known-growth.json";
 
 function write(repo: { root: string }, path: string, content: unknown) {
   mkdirSync(dirname(join(repo.root, path)), { recursive: true });
@@ -180,9 +188,9 @@ describe("check-work-baseline", () => {
   });
 
   it("checks the known violations' ceilings the same way (red team round 2, M4)", () => {
-    const ceiling = { statements: 4, vmSteps: 36159, rows: 20, bytes: 3000 };
+    const ceiling = { statements: 4, vmSteps: 36159 };
     const known = (at: unknown, raised?: unknown[]) => ({
-      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", at, ...(raised ? { raised } : {}) }],
+      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "count", at, ...(raised ? { raised } : {}) }],
     });
     const repo = repository("integration");
     write(repo, CEILINGS, known({ M: { "no-stats": ceiling } }));
@@ -243,11 +251,12 @@ describe("the record files' history, every shape", () => {
     issue: "#659",
     reason,
   });
-  const ceiling = { statements: 4, vmSteps: 36159, rows: 20, bytes: 3000 };
+  const ceiling = { statements: 4, vmSteps: 36159 };
   const entry = (at: unknown, raised?: unknown[]) => ({
     gate: "growth",
     phase: 3,
     issue: "#659",
+    note: "the page total counts every Session",
     at,
     ...(raised ? { raised } : {}),
   });
@@ -455,5 +464,257 @@ describe("the record files' history, every shape", () => {
     write(again, BASELINE, head({ vmSteps: 15000 }, [record(5000, 15000)]));
     again.commit("back up on the old record");
     expect(verdict(again).status).toBe(1);
+  });
+});
+
+// Round 5 (red team gates round 4): each passed at a38dbec8.
+describe("the record files, round 5", () => {
+  const ceiling = { statements: 4, vmSteps: 36159 };
+  const growth = (at: unknown, extra: Record<string, unknown> = {}) => ({
+    "sessions.list": [
+      { gate: "growth", phase: 3, issue: "#659", note: "the page total counts every Session", at, ...extra },
+    ],
+  });
+  const raise = (from: unknown, to: unknown, measure = "vmSteps") => ({
+    measure,
+    from,
+    to,
+    issue: "#659",
+    reason: "reads every kind now",
+  });
+
+  function stream(path: string, content: unknown) {
+    const repo = repository("integration");
+    write(repo, path, content);
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    return repo;
+  }
+
+  function verdict(repo: ReturnType<typeof repository>) {
+    const run = repo.check("--merge-base-with", "integration");
+    return { status: run.status, output: run.stdout + run.stderr };
+  }
+
+  // A quoted number made toleranceBand's `+` concatenate ("5000" + 150 = "5000150"), widening the band 1,000 times in
+  // the history check, test:work and the scale bench at once (H1).
+  const malformed: Array<[string, unknown]> = [
+    ["a quoted number", "5000"],
+    ["a fraction", 5000.5],
+    ["a negative number", -1],
+    ["NaN", Number.NaN],
+    ["a one-element list", [5000]],
+  ];
+
+  it.each(malformed)("H1: the history check refuses %s as a baseline value", async (_label, value) => {
+    expect(await check(base, head({ vmSteps: value }))).toEqual([expect.stringContaining("is not a count")]);
+  });
+
+  it.each(malformed)("H1: the history check refuses %s as a ceiling", (_label, value) => {
+    const problems = ledgerProblems("ceilings", [], growth({ M: { "no-stats": { ...ceiling, vmSteps: value } } }));
+    expect(problems).toEqual([expect.stringContaining("vmSteps: ")]);
+    expect(problems[0]).toContain("is not a count");
+  });
+
+  it("H1: a raised record whose to is a string is refused, in either file", async () => {
+    // {from: 5000, to: "5100"} read as +100 and allowed vmSteps up to 5,100,152 (P3).
+    expect(await check(base, head({ vmSteps: 5100 }, [raise(5000, "5100")]))).toEqual([
+      expect.stringContaining('to: "5100" is not a count'),
+    ]);
+    const known = growth(
+      { M: { "no-stats": ceiling } },
+      {
+        raised: [{ tier: "M", state: "no-stats", ...raise(36159, "36200") }],
+      },
+    );
+    expect(ledgerProblems("ceilings", [], known)).toEqual([expect.stringContaining('to: "36200" is not a count')]);
+  });
+
+  it("H1: test:work's and the scale bench's readers refuse the same files, and toleranceBand refuses a non-count", () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "work-baseline.json");
+    for (const [, value] of malformed.filter(([label]) => label !== "NaN")) {
+      writeFileSync(path, JSON.stringify(head({ vmSteps: value })));
+      expect(() => readBaseline(path), JSON.stringify(value)).toThrow(/is not a count/);
+      const known = JSON.stringify(growth({ M: { "no-stats": { ...ceiling, vmSteps: value } } }));
+      expect(() => readKnownViolations(known), JSON.stringify(value)).toThrow(/is not a count/);
+    }
+    for (const [, value] of malformed)
+      expect(() => toleranceBand("vmSteps", value as number), String(value)).toThrow(/is not a count/);
+    // The last line of defence, the comparisons themselves (test:work, the bench's ceilings).
+    expect(() =>
+      compareToBaseline(
+        { search: { vmSteps: "5000" as unknown as number } },
+        { search: { vmSteps: 4_000_000 } },
+        clock,
+      ),
+    ).toThrow(/is not a count/);
+    const quoted = growth({ M: { "no-stats": { ...ceiling, vmSteps: "36159" } } })["sessions.list"][0];
+    expect(() =>
+      knownCeilingProblems("sessions.list", quoted as never, "M", () => ({ statements: 4, vmSteps: 30_000_000 })),
+    ).toThrow(/is not a count/);
+  });
+
+  it("H1: a malformed value pushed earlier is read as the number it spelled, so fixing it at the head passes", () => {
+    const repo = stream(BASELINE, base);
+    write(repo, BASELINE, head({ vmSteps: "3000" }, [raise(5000, "5100")]));
+    repo.commit("quoted, by mistake");
+    expect(verdict(repo).status).toBe(1);
+    write(repo, BASELINE, head({ vmSteps: 3000 }, [raise(5000, 5100)]));
+    repo.commit("numbers again");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
+    // The quoted 3000 still set the floor.
+    write(repo, BASELINE, head({ vmSteps: 5000 }, [raise(5000, 5100)]));
+    repo.commit("back up");
+    expect(verdict(repo).output).toContain("vmSteps raised 3000 -> 5000");
+  });
+
+  it("L6: a ceiling holds only the measures its gate compares, and the others leave with their records", () => {
+    expect(ledgerProblems("ceilings", [], growth({ M: { "no-stats": { ...ceiling, bytes: 3000 } } }))).toEqual([
+      expect.stringContaining("bytes is not compared by the growth gate"),
+    ]);
+    const repo = repository("integration");
+    write(repo, CEILINGS, {
+      "sessions.list": [
+        { ...growth({ M: { "no-stats": { ...ceiling, rows: 20, bytes: 3000 } } })["sessions.list"][0] },
+      ],
+    });
+    repo.commit("base, before round 5");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, CEILINGS, {
+      "sessions.list": [
+        {
+          ...growth({ M: { "no-stats": { ...ceiling, rows: 20, bytes: 3100 } } })["sessions.list"][0],
+          raised: [{ tier: "M", state: "no-stats", ...raise(3000, 3100, "bytes") }],
+        },
+      ],
+    });
+    repo.commit("a bytes raise no gate reads, recorded");
+    write(repo, CEILINGS, growth({ M: { "no-stats": ceiling } }));
+    repo.commit("drop what the growth gate does not compare");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
+  });
+
+  it("M1: read-budget-known-growth.json is a ledger like the scale bench's", () => {
+    const repo = stream(GROWTH, growth({ 400: { "no-stats": ceiling, analyzed: ceiling } }));
+    write(repo, GROWTH, growth({ 400: { "no-stats": { ...ceiling, vmSteps: 3_615_900 }, analyzed: ceiling } }));
+    repo.commit("a 100x ceiling at 400 Sessions");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("read-budget-known-growth.json at HEAD: sessions.list (growth) at 400 (no-stats)");
+    expect(run.output).toContain("vmSteps raised 36159 -> 3615900");
+  });
+
+  it("L7: a record the merge base already had may go; one added since may not", () => {
+    const old = raise(3000, 5000);
+    const repo = stream(BASELINE, head({}, [old]));
+    write(repo, BASELINE, head({}));
+    repo.commit("drop a record from before the merge base");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
+    write(repo, BASELINE, head({ vmSteps: 9000 }, [raise(5000, 9000)]));
+    repo.commit("a raise with its record");
+    write(repo, BASELINE, head({ vmSteps: 9000 }));
+    repo.commit("drop it");
+    expect(verdict(repo).output).toContain("raised entries are append-only");
+  });
+
+  it("L1: a rename cannot carry the merge base's old record over to explain a raise", () => {
+    const repo = stream(BASELINE, head({}, [raise(3000, 5000)]));
+    write(repo, BASELINE, head({ vmSteps: 3000 }, [raise(3000, 5000)]));
+    repo.commit("less work");
+    write(repo, BASELINE, {
+      cases: { "search (text)": { ...values, raised: [raise(3000, 5000)] } },
+      retired: [{ name: "search", renamedTo: "search (text)", issue: "#659", reason: "split by query kind" }],
+    });
+    repo.commit("rename, back up on the old record");
+    expect(verdict(repo).output).toContain("search (text) (renamed from search): vmSteps raised 3000 -> 5000");
+  });
+
+  it("L2: a known violation without an issue or a note is refused", () => {
+    const { note: _note, ...bare } = growth({ M: { "no-stats": ceiling } })["sessions.list"][0];
+    for (const entry of [bare, { ...bare, note: " " }, { ...bare, note: "why", issue: undefined }])
+      expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [entry] }))).toThrow(/needs an issue/);
+    const repo = stream(CEILINGS, {});
+    write(repo, CEILINGS, { "sessions.list": [bare] });
+    repo.commit("a new exemption without a word");
+    expect(verdict(repo).output).toContain("needs an issue");
+  });
+
+  it("L3: a merge that took the higher side names the record that carries it, and that record passes", () => {
+    // The branch lowered 5000 to 3000; main raised it to 6000 with a record; the merge took main's file; the bench
+    // measures 3600. The tools compare with the file's 6000 and write nothing, so the record is written by hand.
+    const repo = stream(BASELINE, base);
+    write(repo, BASELINE, head({ vmSteps: 3000 }));
+    repo.commit("branch: less work");
+    repo.git("checkout", "-q", "integration");
+    write(repo, BASELINE, head({ vmSteps: 6000 }, [raise(5000, 6000)]));
+    repo.commit("hotfix: more work, recorded");
+    repo.git("checkout", "-q", "stream");
+    repo.git("merge", "-q", "--no-edit", "-X", "theirs", "integration");
+    write(repo, BASELINE, head({ vmSteps: 3600 }, [raise(5000, 6000)]));
+    repo.commit("measured after the merge");
+    const run = verdict(repo);
+    expect(run.output).toContain(
+      'add {"measure":"vmSteps","from":3000,"to":3600,"issue":"#n","reason":"<why>"} to its raised list',
+    );
+    write(repo, BASELINE, head({ vmSteps: 3600 }, [raise(5000, 6000), raise(3000, 3600)]));
+    repo.commit("the record the message named");
+    expect(verdict(repo).status).toBe(0);
+  });
+});
+
+// ci.yml's step for a push to main, run as CI runs it, with a stand-in for the check that prints its arguments.
+describe("the main push's base (red team gates round 4, L4)", () => {
+  const ci = readFileSync(fileURLToPath(new URL("../../.github/workflows/ci.yml", import.meta.url)), "utf8");
+  const step = ci.slice(ci.indexOf("- name: Work baseline and ceiling changes carry a record"));
+  const run = step
+    .slice(step.indexOf("run: |") + "run: |".length)
+    .split("\n")
+    .slice(1)
+    .filter((line, index, lines) =>
+      lines.slice(0, index + 1).every((earlier) => earlier.trim() === "" || earlier.startsWith("          ")),
+    )
+    .map((line) => line.slice(10))
+    .join("\n");
+
+  function pushToMain(before: (repo: ReturnType<typeof repository>) => string) {
+    const repo = repository("main");
+    write(repo, "scripts/check-work-baseline.mjs", "console.log(process.argv.slice(2).join(' '));");
+    repo.commit("one");
+    const value = before(repo);
+    const result = spawnSync("bash", ["-e", "-c", run], {
+      cwd: repo.root,
+      encoding: "utf8",
+      env: { ...process.env, EVENT: "push", REF_NAME: "main", BASE_REF: "", BEFORE: value },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return { args: result.stdout.trim(), rev: (ref: string) => repo.git("rev-parse", ref).trim() };
+  }
+
+  it("checks every commit of a push from the commit before it", () => {
+    const pushed = pushToMain((repo) => {
+      const before = repo.git("rev-parse", "HEAD").trim();
+      repo.commit("two");
+      repo.commit("three");
+      return before;
+    });
+    expect(pushed.args).toBe(`--base ${pushed.rev("HEAD~2")}`);
+  });
+
+  it("falls back to the first parent for a new branch, and checks a force push from where the heads meet", () => {
+    const created = pushToMain((repo) => {
+      repo.commit("two");
+      return "0000000000000000000000000000000000000000";
+    });
+    expect(created.args).toBe("--base HEAD^1");
+    const forced = pushToMain((repo) => {
+      repo.commit("two");
+      const old = repo.git("rev-parse", "HEAD").trim();
+      repo.git("reset", "-q", "--hard", "HEAD^");
+      repo.commit("two, rewritten");
+      repo.commit("three");
+      return old;
+    });
+    expect(forced.args).toBe(`--base ${forced.rev("HEAD~2")}`);
   });
 });

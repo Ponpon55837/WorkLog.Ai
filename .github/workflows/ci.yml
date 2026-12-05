@@ -258,18 +258,22 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-      # work-baseline.json and the ceilings of scale-known-violations.json (scripts/check-work-baseline.mjs) are ledgers:
-      # the head is judged against every version since the merge base with the target branch (a version without the
-      # file counting as empty), each value against the lowest its key had, so neither a merge base from before the files
-      # nor a removal and re-add is a bypass. A raise needs `raised` entries carrying it, records are append-only, a key
-      # cannot be listed twice, a case that leaves needs a `retired` entry, and a pending mark ends by the next minor
-      # release, so a hand edit cannot widen either file. Targets: a PR's base branch, the integration branch for a stream branch,
-      # main for the integration branch; a push to main (its PR was checked) checks the commits after its first parent.
+      # work-baseline.json and the ceilings of scale-known-violations.json and read-budget-known-growth.json
+      # (scripts/check-work-baseline.mjs) are ledgers: the head must hold only counts (a quoted number would widen a band
+      # in every reader), and it is judged against every version since the merge base with the target branch (a version
+      # without the file counting as empty), each value against the lowest its key had, so neither a merge base from
+      # before the files nor a removal and re-add is a bypass. A raise needs `raised` entries carrying it, records added
+      # since the base are append-only, a key cannot be listed twice, a case that leaves needs a `retired` entry, and a
+      # pending mark ends by the next minor release. What a file edit cannot change, the tolerances, the gates' measures
+      # and the test:work arguments, only review guards (docs/testing.md). Targets: a PR's base branch, the integration
+      # branch for a stream branch, main for the integration branch; a push to main checks every commit it brought
+      # (github.event.before; the first parent when there is none, as for a new branch).
       - name: Work baseline and ceiling changes carry a record
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           case "$EVENT:$REF_NAME" in
             pull_request:*) target="$BASE_REF" ;;
@@ -278,7 +282,15 @@ jobs:
             *) target=main ;;
           esac
           if [ -z "$target" ]; then
-            node scripts/check-work-baseline.mjs --base HEAD^1
+            # A push of several commits (a rebase merge, a fast-forward) is checked from the commit before the push, not
+            # only its last commit (red team gates round 4, L4); a force push from where the old and new heads meet. A
+            # new branch (before is all zeros) or an old head the clone cannot get falls back to the first parent.
+            base=HEAD^1
+            if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then
+              git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags origin "$BEFORE" 2>/dev/null || true
+              base=$(git merge-base "$BEFORE" HEAD 2>/dev/null || echo HEAD^1)
+            fi
+            node scripts/check-work-baseline.mjs --base "$base"
           else
             git fetch --no-tags origin "$target"
             node scripts/check-work-baseline.mjs --merge-base-with FETCH_HEAD

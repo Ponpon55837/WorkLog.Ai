@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   READ_BUDGETS,
@@ -6,17 +7,29 @@ import {
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { vmStepsAvailable, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
-import { phaseEnded, toleranceBand } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { knownCeilingProblems, phaseEnded, readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
-  KNOWN_WORK_GROWTH,
   READ_BUDGET_PATHS,
   createReadBudgetFixture,
   type ReadBudgetFixture,
   type ReadBudgetPath,
 } from "../helpers/read-budget-fixture.js";
 
+/**
+ * Budget paths whose rows stay page-linear but whose SQL work (VM steps, Node 26.8+) still grows with history, each with
+ * the statement that grows (measured at 40 and 400 Sessions of history, its `note`) and the phase that removes it. The
+ * test below fails when one of them stops growing, so the list shrinks in the commit that fixes it; when its phase has
+ * ended (phase below CURRENT_PHASE, bench/lib/work-gates.mjs); and when it does more work at 400 Sessions than its
+ * ceiling (`at["400"]`, within the work baseline's tolerance; seeded ids make the fixture's values the same on every
+ * run), so a listed path cannot grow further unseen. The file is a ledger like the scale bench's known violations
+ * (scripts/check-work-baseline.mjs): a ceiling raised without a `raised` record fails CI (red team gates round 4, M1).
+ */
+const knownGrowth = readKnownViolations(
+  readFileSync(new URL("../../packages/storage/bench/read-budget-known-growth.json", import.meta.url), "utf8"),
+  "read-budget-known-growth.json",
+);
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
 const fixtures: ReadBudgetFixture[] = [];
@@ -97,7 +110,7 @@ describe("read budgets", () => {
   it("lists known violations only for a phase that has not ended", () => {
     const ended = [
       ...KNOWN_UNBOUNDED_PATHS.map((path) => [path.name, path.phase] as const),
-      ...Object.entries(KNOWN_WORK_GROWTH).map(([name, entry]) => [name, entry.phase] as const),
+      ...Object.entries(knownGrowth).flatMap(([name, entries]) => entries.map((entry) => [name, entry.phase] as const)),
     ].flatMap(([name, phase]) => {
       const problem = phaseEnded(phase);
       return problem ? [`${name}: ${problem}`] : [];
@@ -138,29 +151,25 @@ describe("read budgets", () => {
         const label = `${before.executions} -> ${after.executions} executions${vm ? `, ${before.vmSteps} -> ${after.vmSteps} VM steps` : ""}`;
         return [`${state}: ${label}\n${growing(before, after).join("\n")}`];
       });
-      const known = KNOWN_WORK_GROWTH[path.name];
+      const known = knownGrowth[path.name]?.find((entry) => entry.gate === "growth");
       if (!known) {
         expect(grew, path.name).toEqual([]);
         continue;
       }
       // A listed path that stops growing in both states leaves the list (on the leg that measures VM steps).
-      if (vm) expect(grew.length, `${path.name}: remove it from KNOWN_WORK_GROWTH`).toBeGreaterThan(0);
+      if (vm) expect(grew.length, `${path.name}: remove it from read-budget-known-growth.json`).toBeGreaterThan(0);
       // A listed path may not grow further than its recorded work at 400 Sessions (the work baseline's tolerance).
-      for (const { state, large } of states) {
-        const after = large.get(path.name)!;
-        const ceiling = known.at400[state];
-        expect(after.executions, `${path.name} (${state}) executions over its recorded ceiling`).toBeLessThanOrEqual(
-          toleranceBand("executions", ceiling.executions).high,
-        );
-        if (vm)
-          expect(after.vmSteps!, `${path.name} (${state}) VM steps over its recorded ceiling`).toBeLessThanOrEqual(
-            toleranceBand("vmSteps", ceiling.vmSteps).high,
-          );
-      }
+      const large = new Map(states.map((state) => [state.state, state.large.get(path.name)!]));
+      expect(
+        knownCeilingProblems(path.name, known, "400", (state) => {
+          const after = large.get(state)!;
+          return { statements: after.executions, ...(vm ? { vmSteps: after.vmSteps } : {}) };
+        }),
+      ).toEqual([]);
     }
-    expect(
-      Object.keys(KNOWN_WORK_GROWTH).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name)),
-    ).toEqual([]);
+    expect(Object.keys(knownGrowth).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name))).toEqual(
+      [],
+    );
     // Four fixtures (two sizes in two statistics states): about 45 s on a laptop.
   }, 180_000);
 });

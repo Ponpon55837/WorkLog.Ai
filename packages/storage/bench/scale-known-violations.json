@@ -9,70 +9,24 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 6483613,
-            "rows": 3294,
-            "bytes": 70606
+            "vmSteps": 6483613
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 6483653,
-            "rows": 3294,
-            "bytes": 70606
+            "vmSteps": 6483653
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 32401200,
-            "rows": 16387,
-            "bytes": 178579
+            "vmSteps": 32401200
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 32401240,
-            "rows": 16387,
-            "bytes": 178579
+            "vmSteps": 32401240
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 70600,
-          "to": 70606,
-          "issue": "#659",
-          "reason": "bytes 70,600 -> 70,606 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 70600,
-          "to": 70606,
-          "issue": "#659",
-          "reason": "bytes 70,600 -> 70,606 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 178565,
-          "to": 178579,
-          "issue": "#659",
-          "reason": "bytes 178,565 -> 178,579 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 178565,
-          "to": 178579,
-          "issue": "#659",
-          "reason": "bytes 178,565 -> 178,579 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -82,71 +36,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 6483613,
-            "rows": 3294,
-            "bytes": 70606
+            "rows": 3294
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 6483653,
-            "rows": 3294,
-            "bytes": 70606
+            "rows": 3294
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 32401200,
-            "rows": 16387,
-            "bytes": 178579
+            "rows": 16387
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 32401240,
-            "rows": 16387,
-            "bytes": 178579
+            "rows": 16387
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 70600,
-          "to": 70606,
-          "issue": "#659",
-          "reason": "bytes 70,600 -> 70,606 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 70600,
-          "to": 70606,
-          "issue": "#659",
-          "reason": "bytes 70,600 -> 70,606 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 178565,
-          "to": 178579,
-          "issue": "#659",
-          "reason": "bytes 178,565 -> 178,579 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 178565,
-          "to": 178579,
-          "issue": "#659",
-          "reason": "bytes 178,565 -> 178,579 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "knowledge.search.compact": [
@@ -159,29 +63,21 @@
         "M": {
           "no-stats": {
             "statements": 5,
-            "vmSteps": 46041,
-            "rows": 209,
-            "bytes": 8052
+            "vmSteps": 46041
           },
           "analyzed": {
             "statements": 5,
-            "vmSteps": 46690,
-            "rows": 209,
-            "bytes": 8052
+            "vmSteps": 46690
           }
         },
         "L": {
           "no-stats": {
             "statements": 5,
-            "vmSteps": 225739,
-            "rows": 905,
-            "bytes": 18910
+            "vmSteps": 225739
           },
           "analyzed": {
             "statements": 5,
-            "vmSteps": 228596,
-            "rows": 905,
-            "bytes": 18910
+            "vmSteps": 228596
           }
         }
       }
@@ -194,30 +90,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 5,
-            "vmSteps": 46041,
-            "rows": 209,
-            "bytes": 8052
+            "rows": 209
           },
           "analyzed": {
-            "statements": 5,
-            "vmSteps": 46690,
-            "rows": 209,
-            "bytes": 8052
+            "rows": 209
           }
         },
         "L": {
           "no-stats": {
-            "statements": 5,
-            "vmSteps": 225739,
-            "rows": 905,
-            "bytes": 18910
+            "rows": 905
           },
           "analyzed": {
-            "statements": 5,
-            "vmSteps": 228596,
-            "rows": 905,
-            "bytes": 18910
+            "rows": 905
           }
         }
       }
@@ -233,52 +117,24 @@
         "M": {
           "no-stats": {
             "statements": 10,
-            "vmSteps": 764790,
-            "rows": 7777,
-            "bytes": 494489
+            "vmSteps": 764790
           },
           "analyzed": {
             "statements": 10,
-            "vmSteps": 699694,
-            "rows": 7777,
-            "bytes": 494489
+            "vmSteps": 699694
           }
         },
         "L": {
           "no-stats": {
             "statements": 10,
-            "vmSteps": 3394611,
-            "rows": 38650,
-            "bytes": 2375343
+            "vmSteps": 3394611
           },
           "analyzed": {
             "statements": 10,
-            "vmSteps": 3067718,
-            "rows": 38650,
-            "bytes": 2375343
+            "vmSteps": 3067718
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 494478,
-          "to": 494489,
-          "issue": "#659",
-          "reason": "bytes 494,478 -> 494,489 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 494478,
-          "to": 494489,
-          "issue": "#659",
-          "reason": "bytes 494,478 -> 494,489 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -288,53 +144,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 764790,
-            "rows": 7777,
-            "bytes": 494489
+            "rows": 7777
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 699694,
-            "rows": 7777,
-            "bytes": 494489
+            "rows": 7777
           }
         },
         "L": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 3394611,
-            "rows": 38650,
-            "bytes": 2375343
+            "rows": 38650
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 3067718,
-            "rows": 38650,
-            "bytes": 2375343
+            "rows": 38650
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 494478,
-          "to": 494489,
-          "issue": "#659",
-          "reason": "bytes 494,478 -> 494,489 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 494478,
-          "to": 494489,
-          "issue": "#659",
-          "reason": "bytes 494,478 -> 494,489 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "graph (path search)": [
@@ -347,29 +171,21 @@
         "M": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 306301,
-            "rows": 15,
-            "bytes": 2237
+            "vmSteps": 306301
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 306293,
-            "rows": 15,
-            "bytes": 2237
+            "vmSteps": 306293
           }
         },
         "L": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 1530283,
-            "rows": 27,
-            "bytes": 2345
+            "vmSteps": 1530283
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 1530275,
-            "rows": 27,
-            "bytes": 2345
+            "vmSteps": 1530275
           }
         }
       }
@@ -383,30 +199,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 12,
-            "vmSteps": 306301,
-            "rows": 15,
-            "bytes": 2237
+            "rows": 15
           },
           "analyzed": {
-            "statements": 12,
-            "vmSteps": 306293,
-            "rows": 15,
-            "bytes": 2237
+            "rows": 15
           }
         },
         "L": {
           "no-stats": {
-            "statements": 12,
-            "vmSteps": 1530283,
-            "rows": 27,
-            "bytes": 2345
+            "rows": 27
           },
           "analyzed": {
-            "statements": 12,
-            "vmSteps": 1530275,
-            "rows": 27,
-            "bytes": 2345
+            "rows": 27
           }
         }
       }
@@ -422,29 +226,21 @@
         "M": {
           "no-stats": {
             "statements": 9,
-            "vmSteps": 237541,
-            "rows": 2728,
-            "bytes": 175322
+            "vmSteps": 237541
           },
           "analyzed": {
             "statements": 9,
-            "vmSteps": 237551,
-            "rows": 2728,
-            "bytes": 175322
+            "vmSteps": 237551
           }
         },
         "L": {
           "no-stats": {
             "statements": 10,
-            "vmSteps": 1100078,
-            "rows": 10769,
-            "bytes": 617627
+            "vmSteps": 1100078
           },
           "analyzed": {
             "statements": 10,
-            "vmSteps": 1100078,
-            "rows": 10769,
-            "bytes": 617627
+            "vmSteps": 1100078
           }
         }
       }
@@ -457,30 +253,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 9,
-            "vmSteps": 237541,
-            "rows": 2728,
-            "bytes": 175322
+            "rows": 2728
           },
           "analyzed": {
-            "statements": 9,
-            "vmSteps": 237551,
-            "rows": 2728,
-            "bytes": 175322
+            "rows": 2728
           }
         },
         "L": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 1100078,
-            "rows": 10769,
-            "bytes": 617627
+            "rows": 10769
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 1100078,
-            "rows": 10769,
-            "bytes": 617627
+            "rows": 10769
           }
         }
       }
@@ -496,52 +280,24 @@
         "M": {
           "no-stats": {
             "statements": 8,
-            "vmSteps": 33310,
-            "rows": 1005,
-            "bytes": 91559
+            "vmSteps": 33310
           },
           "analyzed": {
             "statements": 8,
-            "vmSteps": 33312,
-            "rows": 1005,
-            "bytes": 91559
+            "vmSteps": 33312
           }
         },
         "L": {
           "no-stats": {
             "statements": 8,
-            "vmSteps": 66323,
-            "rows": 2005,
-            "bytes": 186941
+            "vmSteps": 66323
           },
           "analyzed": {
             "statements": 8,
-            "vmSteps": 66323,
-            "rows": 2005,
-            "bytes": 186941
+            "vmSteps": 66323
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 91551,
-          "to": 91559,
-          "issue": "#659",
-          "reason": "bytes 91,551 -> 91,559 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 91551,
-          "to": 91559,
-          "issue": "#659",
-          "reason": "bytes 91,551 -> 91,559 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -551,53 +307,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 8,
-            "vmSteps": 33310,
-            "rows": 1005,
-            "bytes": 91559
+            "rows": 1005
           },
           "analyzed": {
-            "statements": 8,
-            "vmSteps": 33312,
-            "rows": 1005,
-            "bytes": 91559
+            "rows": 1005
           }
         },
         "L": {
           "no-stats": {
-            "statements": 8,
-            "vmSteps": 66323,
-            "rows": 2005,
-            "bytes": 186941
+            "rows": 2005
           },
           "analyzed": {
-            "statements": 8,
-            "vmSteps": 66323,
-            "rows": 2005,
-            "bytes": 186941
+            "rows": 2005
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 91551,
-          "to": 91559,
-          "issue": "#659",
-          "reason": "bytes 91,551 -> 91,559 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 91551,
-          "to": 91559,
-          "issue": "#659",
-          "reason": "bytes 91,551 -> 91,559 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "hotspots (all time)": [
@@ -610,29 +334,21 @@
         "M": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 31581809,
-            "rows": 119,
-            "bytes": 33314
+            "vmSteps": 31581809
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 33642462,
-            "rows": 119,
-            "bytes": 33314
+            "vmSteps": 33642462
           }
         },
         "L": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 143417268,
-            "rows": 120,
-            "bytes": 34104
+            "vmSteps": 143417268
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 153717339,
-            "rows": 120,
-            "bytes": 34104
+            "vmSteps": 153717339
           }
         }
       }
@@ -648,70 +364,24 @@
         "M": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 777722,
-            "rows": 120,
-            "bytes": 34005
+            "vmSteps": 777722
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 802728,
-            "rows": 120,
-            "bytes": 34005
+            "vmSteps": 802728
           }
         },
         "L": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 3721311,
-            "rows": 116,
-            "bytes": 31415
+            "vmSteps": 3721311
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 3846599,
-            "rows": 116,
-            "bytes": 31415
+            "vmSteps": 3846599
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "rows",
-          "from": 118,
-          "to": 120,
-          "issue": "#659",
-          "reason": "rows 118 -> 120 (1.017x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 32573,
-          "to": 34005,
-          "issue": "#659",
-          "reason": "bytes 32,573 -> 34,005 (1.044x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "rows",
-          "from": 118,
-          "to": 120,
-          "issue": "#659",
-          "reason": "rows 118 -> 120 (1.017x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 32573,
-          "to": 34005,
-          "issue": "#659",
-          "reason": "bytes 32,573 -> 34,005 (1.044x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -721,30 +391,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 3,
-            "vmSteps": 777722,
-            "rows": 120,
-            "bytes": 34005
+            "rows": 120
           },
           "analyzed": {
-            "statements": 3,
-            "vmSteps": 802728,
-            "rows": 120,
-            "bytes": 34005
+            "rows": 120
           }
         },
         "L": {
           "no-stats": {
-            "statements": 3,
-            "vmSteps": 3721311,
-            "rows": 116,
-            "bytes": 31415
+            "rows": 116
           },
           "analyzed": {
-            "statements": 3,
-            "vmSteps": 3846599,
-            "rows": 116,
-            "bytes": 31415
+            "rows": 116
           }
         }
       },
@@ -760,30 +418,12 @@
         },
         {
           "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 32573,
-          "to": 34005,
-          "issue": "#659",
-          "reason": "bytes 32,573 -> 34,005 (1.044x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
           "state": "analyzed",
           "measure": "rows",
           "from": 118,
           "to": 120,
           "issue": "#659",
           "reason": "rows 118 -> 120 (1.017x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 32573,
-          "to": 34005,
-          "issue": "#659",
-          "reason": "bytes 32,573 -> 34,005 (1.044x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
         }
       ]
     }
@@ -798,29 +438,21 @@
         "M": {
           "no-stats": {
             "statements": 499,
-            "vmSteps": 137804,
-            "rows": 557,
-            "bytes": 72412
+            "vmSteps": 137804
           },
           "analyzed": {
             "statements": 499,
-            "vmSteps": 176173,
-            "rows": 557,
-            "bytes": 72412
+            "vmSteps": 176173
           }
         },
         "L": {
           "no-stats": {
             "statements": 618,
-            "vmSteps": 478067,
-            "rows": 641,
-            "bytes": 85945
+            "vmSteps": 478067
           },
           "analyzed": {
             "statements": 618,
-            "vmSteps": 478067,
-            "rows": 641,
-            "bytes": 85945
+            "vmSteps": 478067
           }
         }
       }
@@ -833,30 +465,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 499,
-            "vmSteps": 137804,
-            "rows": 557,
-            "bytes": 72412
+            "rows": 557
           },
           "analyzed": {
-            "statements": 499,
-            "vmSteps": 176173,
-            "rows": 557,
-            "bytes": 72412
+            "rows": 557
           }
         },
         "L": {
           "no-stats": {
-            "statements": 618,
-            "vmSteps": 478067,
-            "rows": 641,
-            "bytes": 85945
+            "rows": 641
           },
           "analyzed": {
-            "statements": 618,
-            "vmSteps": 478067,
-            "rows": 641,
-            "bytes": 85945
+            "rows": 641
           }
         }
       }
@@ -872,29 +492,21 @@
         "M": {
           "no-stats": {
             "statements": 236,
-            "vmSteps": 8550724,
-            "rows": 12671,
-            "bytes": 561357
+            "vmSteps": 8550724
           },
           "analyzed": {
             "statements": 236,
-            "vmSteps": 8587743,
-            "rows": 12671,
-            "bytes": 561357
+            "vmSteps": 8587743
           }
         },
         "L": {
           "no-stats": {
             "statements": 258,
-            "vmSteps": 8336695,
-            "rows": 20905,
-            "bytes": 516457
+            "vmSteps": 8336695
           },
           "analyzed": {
             "statements": 258,
-            "vmSteps": 8588180,
-            "rows": 20905,
-            "bytes": 516457
+            "vmSteps": 8588180
           }
         }
       }
@@ -907,30 +519,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 236,
-            "vmSteps": 8550724,
-            "rows": 12671,
-            "bytes": 561357
+            "rows": 12671
           },
           "analyzed": {
-            "statements": 236,
-            "vmSteps": 8587743,
-            "rows": 12671,
-            "bytes": 561357
+            "rows": 12671
           }
         },
         "L": {
           "no-stats": {
-            "statements": 258,
-            "vmSteps": 8336695,
-            "rows": 20905,
-            "bytes": 516457
+            "rows": 20905
           },
           "analyzed": {
-            "statements": 258,
-            "vmSteps": 8588180,
-            "rows": 20905,
-            "bytes": 516457
+            "rows": 20905
           }
         }
       }
@@ -946,29 +546,21 @@
         "M": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 921591,
-            "rows": 9,
-            "bytes": 13906
+            "vmSteps": 921591
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 980555,
-            "rows": 9,
-            "bytes": 13906
+            "vmSteps": 980555
           }
         },
         "L": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 4611423,
-            "rows": 9,
-            "bytes": 13928
+            "vmSteps": 4611423
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 4905836,
-            "rows": 9,
-            "bytes": 13928
+            "vmSteps": 4905836
           }
         }
       }
@@ -984,29 +576,21 @@
         "M": {
           "no-stats": {
             "statements": 445,
-            "vmSteps": 14134926,
-            "rows": 20094,
-            "bytes": 1064019
+            "vmSteps": 14134926
           },
           "analyzed": {
             "statements": 445,
-            "vmSteps": 14135006,
-            "rows": 20094,
-            "bytes": 1064019
+            "vmSteps": 14135006
           }
         },
         "L": {
           "no-stats": {
             "statements": 2109,
-            "vmSteps": 333506994,
-            "rows": 100240,
-            "bytes": 5356270
+            "vmSteps": 333506994
           },
           "analyzed": {
             "statements": 2109,
-            "vmSteps": 333506994,
-            "rows": 100240,
-            "bytes": 5356270
+            "vmSteps": 333506994
           }
         }
       }
@@ -1019,30 +603,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 445,
-            "vmSteps": 14134926,
-            "rows": 20094,
-            "bytes": 1064019
+            "rows": 20094
           },
           "analyzed": {
-            "statements": 445,
-            "vmSteps": 14135006,
-            "rows": 20094,
-            "bytes": 1064019
+            "rows": 20094
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2109,
-            "vmSteps": 333506994,
-            "rows": 100240,
-            "bytes": 5356270
+            "rows": 100240
           },
           "analyzed": {
-            "statements": 2109,
-            "vmSteps": 333506994,
-            "rows": 100240,
-            "bytes": 5356270
+            "rows": 100240
           }
         }
       }
@@ -1058,29 +630,21 @@
         "M": {
           "no-stats": {
             "statements": 11,
-            "vmSteps": 162156,
-            "rows": 3978,
-            "bytes": 176154
+            "vmSteps": 162156
           },
           "analyzed": {
             "statements": 11,
-            "vmSteps": 162160,
-            "rows": 3978,
-            "bytes": 176154
+            "vmSteps": 162160
           }
         },
         "L": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 806774,
-            "rows": 19659,
-            "bytes": 687805
+            "vmSteps": 806774
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 806774,
-            "rows": 19659,
-            "bytes": 687805
+            "vmSteps": 806774
           }
         }
       }
@@ -1093,30 +657,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 11,
-            "vmSteps": 162156,
-            "rows": 3978,
-            "bytes": 176154
+            "rows": 3978
           },
           "analyzed": {
-            "statements": 11,
-            "vmSteps": 162160,
-            "rows": 3978,
-            "bytes": 176154
+            "rows": 3978
           }
         },
         "L": {
           "no-stats": {
-            "statements": 12,
-            "vmSteps": 806774,
-            "rows": 19659,
-            "bytes": 687805
+            "rows": 19659
           },
           "analyzed": {
-            "statements": 12,
-            "vmSteps": 806774,
-            "rows": 19659,
-            "bytes": 687805
+            "rows": 19659
           }
         }
       }
@@ -1132,29 +684,21 @@
         "M": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 224704,
-            "rows": 4048,
-            "bytes": 152990
+            "vmSteps": 224704
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 424978,
-            "rows": 11769,
-            "bytes": 152990
+            "vmSteps": 424978
           }
         },
         "L": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 1106304,
-            "rows": 19728,
-            "bytes": 664550
+            "vmSteps": 1106304
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 2121936,
-            "rows": 58809,
-            "bytes": 664550
+            "vmSteps": 2121936
           }
         }
       }
@@ -1167,30 +711,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 12,
-            "vmSteps": 224704,
-            "rows": 4048,
-            "bytes": 152990
+            "rows": 4048
           },
           "analyzed": {
-            "statements": 12,
-            "vmSteps": 424978,
-            "rows": 11769,
-            "bytes": 152990
+            "rows": 11769
           }
         },
         "L": {
           "no-stats": {
-            "statements": 12,
-            "vmSteps": 1106304,
-            "rows": 19728,
-            "bytes": 664550
+            "rows": 19728
           },
           "analyzed": {
-            "statements": 12,
-            "vmSteps": 2121936,
-            "rows": 58809,
-            "bytes": 664550
+            "rows": 58809
           }
         }
       }
@@ -1206,29 +738,21 @@
         "M": {
           "no-stats": {
             "statements": 202,
-            "vmSteps": 5294957,
-            "rows": 24257,
-            "bytes": 1299468
+            "vmSteps": 5294957
           },
           "analyzed": {
             "statements": 202,
-            "vmSteps": 7128821,
-            "rows": 24257,
-            "bytes": 1299495
+            "vmSteps": 7128821
           }
         },
         "L": {
           "no-stats": {
             "statements": 522,
-            "vmSteps": 121179564,
-            "rows": 117370,
-            "bytes": 3692930
+            "vmSteps": 121179564
           },
           "analyzed": {
             "statements": 522,
-            "vmSteps": 129964206,
-            "rows": 120370,
-            "bytes": 3692957
+            "vmSteps": 129964206
           }
         }
       },
@@ -1252,44 +776,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 202,
-            "vmSteps": 5294957,
-            "rows": 24257,
-            "bytes": 1299468
+            "rows": 24257
           },
           "analyzed": {
-            "statements": 202,
-            "vmSteps": 7128821,
-            "rows": 24257,
-            "bytes": 1299495
+            "rows": 24257
           }
         },
         "L": {
           "no-stats": {
-            "statements": 522,
-            "vmSteps": 121179564,
-            "rows": 117370,
-            "bytes": 3692930
+            "rows": 117370
           },
           "analyzed": {
-            "statements": 522,
-            "vmSteps": 129964206,
-            "rows": 120370,
-            "bytes": 3692957
+            "rows": 120370
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 129804621,
-          "to": 129964206,
-          "issue": "#659",
-          "reason": "vmSteps 129,804,621 -> 129,964,206 (1.001x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "recall": [
@@ -1302,52 +803,24 @@
         "M": {
           "no-stats": {
             "statements": 30,
-            "vmSteps": 394160,
-            "rows": 24081,
-            "bytes": 1030711
+            "vmSteps": 394160
           },
           "analyzed": {
             "statements": 30,
-            "vmSteps": 394160,
-            "rows": 24081,
-            "bytes": 1030711
+            "vmSteps": 394160
           }
         },
         "L": {
           "no-stats": {
             "statements": 30,
-            "vmSteps": 1915906,
-            "rows": 118913,
-            "bytes": 5116171
+            "vmSteps": 1915906
           },
           "analyzed": {
             "statements": 30,
-            "vmSteps": 1915906,
-            "rows": 118913,
-            "bytes": 5116171
+            "vmSteps": 1915906
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 5116169,
-          "to": 5116171,
-          "issue": "#659",
-          "reason": "bytes 5,116,169 -> 5,116,171 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 5116169,
-          "to": 5116171,
-          "issue": "#659",
-          "reason": "bytes 5,116,169 -> 5,116,171 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -1357,53 +830,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 30,
-            "vmSteps": 394160,
-            "rows": 24081,
-            "bytes": 1030711
+            "rows": 24081
           },
           "analyzed": {
-            "statements": 30,
-            "vmSteps": 394160,
-            "rows": 24081,
-            "bytes": 1030711
+            "rows": 24081
           }
         },
         "L": {
           "no-stats": {
-            "statements": 30,
-            "vmSteps": 1915906,
-            "rows": 118913,
-            "bytes": 5116171
+            "rows": 118913
           },
           "analyzed": {
-            "statements": 30,
-            "vmSteps": 1915906,
-            "rows": 118913,
-            "bytes": 5116171
+            "rows": 118913
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 5116169,
-          "to": 5116171,
-          "issue": "#659",
-          "reason": "bytes 5,116,169 -> 5,116,171 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 5116169,
-          "to": 5116171,
-          "issue": "#659",
-          "reason": "bytes 5,116,169 -> 5,116,171 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "relatedWork": [
@@ -1416,29 +857,21 @@
         "M": {
           "no-stats": {
             "statements": 6,
-            "vmSteps": 198004,
-            "rows": 2557,
-            "bytes": 883338
+            "vmSteps": 198004
           },
           "analyzed": {
             "statements": 6,
-            "vmSteps": 165094,
-            "rows": 2557,
-            "bytes": 883338
+            "vmSteps": 165094
           }
         },
         "L": {
           "no-stats": {
             "statements": 8,
-            "vmSteps": 1034916,
-            "rows": 4287,
-            "bytes": 1502935
+            "vmSteps": 1034916
           },
           "analyzed": {
             "statements": 8,
-            "vmSteps": 173866,
-            "rows": 4287,
-            "bytes": 1502935
+            "vmSteps": 173866
           }
         }
       },
@@ -1463,24 +896,6 @@
         },
         {
           "tier": "M",
-          "state": "no-stats",
-          "measure": "rows",
-          "from": 374,
-          "to": 2557,
-          "issue": "#659",
-          "reason": "rows 374 -> 2,557 (6.8x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 132440,
-          "to": 883338,
-          "issue": "#659",
-          "reason": "bytes 132,440 -> 883,338 (6.7x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
           "state": "analyzed",
           "measure": "executions",
           "from": 4,
@@ -1496,24 +911,6 @@
           "to": 165094,
           "issue": "#659",
           "reason": "vmSteps 15,480 -> 165,094 (10.7x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "rows",
-          "from": 374,
-          "to": 2557,
-          "issue": "#659",
-          "reason": "rows 374 -> 2,557 (6.8x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 132440,
-          "to": 883338,
-          "issue": "#659",
-          "reason": "bytes 132,440 -> 883,338 (6.7x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
         },
         {
           "tier": "L",
@@ -1535,24 +932,6 @@
         },
         {
           "tier": "L",
-          "state": "no-stats",
-          "measure": "rows",
-          "from": 1202,
-          "to": 4287,
-          "issue": "#659",
-          "reason": "rows 1,202 -> 4,287 (3.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 427493,
-          "to": 1502935,
-          "issue": "#659",
-          "reason": "bytes 427,493 -> 1,502,935 (3.5x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
           "state": "analyzed",
           "measure": "executions",
           "from": 5,
@@ -1568,24 +947,6 @@
           "to": 173866,
           "issue": "#659",
           "reason": "vmSteps 48,700 -> 173,866 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "rows",
-          "from": 1202,
-          "to": 4287,
-          "issue": "#659",
-          "reason": "rows 1,202 -> 4,287 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 427493,
-          "to": 1502935,
-          "issue": "#659",
-          "reason": "bytes 427,493 -> 1,502,935 (3.5x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
         }
       ]
     },
@@ -1597,52 +958,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 6,
-            "vmSteps": 198004,
-            "rows": 2557,
-            "bytes": 883338
+            "rows": 2557
           },
           "analyzed": {
-            "statements": 6,
-            "vmSteps": 165094,
-            "rows": 2557,
-            "bytes": 883338
+            "rows": 2557
           }
         },
         "L": {
           "no-stats": {
-            "statements": 8,
-            "vmSteps": 1034916,
-            "rows": 4287,
-            "bytes": 1502935
+            "rows": 4287
           },
           "analyzed": {
-            "statements": 8,
-            "vmSteps": 173866,
-            "rows": 4287,
-            "bytes": 1502935
+            "rows": 4287
           }
         }
       },
       "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "executions",
-          "from": 4,
-          "to": 6,
-          "issue": "#659",
-          "reason": "executions 4 -> 6 (1.5x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "vmSteps",
-          "from": 48920,
-          "to": 198004,
-          "issue": "#659",
-          "reason": "vmSteps 48,920 -> 198,004 (4.0x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
         {
           "tier": "M",
           "state": "no-stats",
@@ -1654,66 +985,12 @@
         },
         {
           "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 132440,
-          "to": 883338,
-          "issue": "#659",
-          "reason": "bytes 132,440 -> 883,338 (6.7x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "executions",
-          "from": 4,
-          "to": 6,
-          "issue": "#659",
-          "reason": "executions 4 -> 6 (1.5x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 15480,
-          "to": 165094,
-          "issue": "#659",
-          "reason": "vmSteps 15,480 -> 165,094 (10.7x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
           "state": "analyzed",
           "measure": "rows",
           "from": 374,
           "to": 2557,
           "issue": "#659",
           "reason": "rows 374 -> 2,557 (6.8x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 132440,
-          "to": 883338,
-          "issue": "#659",
-          "reason": "bytes 132,440 -> 883,338 (6.7x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "executions",
-          "from": 5,
-          "to": 8,
-          "issue": "#659",
-          "reason": "executions 5 -> 8 (1.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "vmSteps",
-          "from": 395550,
-          "to": 1034916,
-          "issue": "#659",
-          "reason": "vmSteps 395,550 -> 1,034,916 (2.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
         },
         {
           "tier": "L",
@@ -1726,48 +1003,12 @@
         },
         {
           "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 427493,
-          "to": 1502935,
-          "issue": "#659",
-          "reason": "bytes 427,493 -> 1,502,935 (3.5x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "executions",
-          "from": 5,
-          "to": 8,
-          "issue": "#659",
-          "reason": "executions 5 -> 8 (1.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 48700,
-          "to": 173866,
-          "issue": "#659",
-          "reason": "vmSteps 48,700 -> 173,866 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
           "state": "analyzed",
           "measure": "rows",
           "from": 1202,
           "to": 4287,
           "issue": "#659",
           "reason": "rows 1,202 -> 4,287 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 427493,
-          "to": 1502935,
-          "issue": "#659",
-          "reason": "bytes 427,493 -> 1,502,935 (3.5x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
         }
       ]
     }
@@ -1782,52 +1023,24 @@
         "M": {
           "no-stats": {
             "statements": 17,
-            "vmSteps": 10936795,
-            "rows": 7277,
-            "bytes": 841419
+            "vmSteps": 10936795
           },
           "analyzed": {
             "statements": 17,
-            "vmSteps": 10797585,
-            "rows": 7277,
-            "bytes": 841419
+            "vmSteps": 10797585
           }
         },
         "L": {
           "no-stats": {
             "statements": 17,
-            "vmSteps": 50309166,
-            "rows": 27048,
-            "bytes": 1423986
+            "vmSteps": 50309166
           },
           "analyzed": {
             "statements": 17,
-            "vmSteps": 49541889,
-            "rows": 27048,
-            "bytes": 1423986
+            "vmSteps": 49541889
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 841371,
-          "to": 841419,
-          "issue": "#659",
-          "reason": "bytes 841,371 -> 841,419 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 841371,
-          "to": 841419,
-          "issue": "#659",
-          "reason": "bytes 841,371 -> 841,419 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -1837,53 +1050,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 17,
-            "vmSteps": 10936795,
-            "rows": 7277,
-            "bytes": 841419
+            "rows": 7277
           },
           "analyzed": {
-            "statements": 17,
-            "vmSteps": 10797585,
-            "rows": 7277,
-            "bytes": 841419
+            "rows": 7277
           }
         },
         "L": {
           "no-stats": {
-            "statements": 17,
-            "vmSteps": 50309166,
-            "rows": 27048,
-            "bytes": 1423986
+            "rows": 27048
           },
           "analyzed": {
-            "statements": 17,
-            "vmSteps": 49541889,
-            "rows": 27048,
-            "bytes": 1423986
+            "rows": 27048
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 841371,
-          "to": 841419,
-          "issue": "#659",
-          "reason": "bytes 841,371 -> 841,419 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 841371,
-          "to": 841419,
-          "issue": "#659",
-          "reason": "bytes 841,371 -> 841,419 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "agentReview.pending": [
@@ -1896,52 +1077,24 @@
         "M": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 266626,
-            "rows": 2964,
-            "bytes": 760448
+            "vmSteps": 266626
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 270684,
-            "rows": 2964,
-            "bytes": 760448
+            "vmSteps": 270684
           }
         },
         "L": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 1569171,
-            "rows": 18052,
-            "bytes": 4723031
+            "vmSteps": 1569171
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 1569171,
-            "rows": 18052,
-            "bytes": 4723031
+            "vmSteps": 1569171
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 4722900,
-          "to": 4723031,
-          "issue": "#659",
-          "reason": "bytes 4,722,900 -> 4,723,031 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 4722900,
-          "to": 4723031,
-          "issue": "#659",
-          "reason": "bytes 4,722,900 -> 4,723,031 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -1951,53 +1104,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 3,
-            "vmSteps": 266626,
-            "rows": 2964,
-            "bytes": 760448
+            "rows": 2964
           },
           "analyzed": {
-            "statements": 3,
-            "vmSteps": 270684,
-            "rows": 2964,
-            "bytes": 760448
+            "rows": 2964
           }
         },
         "L": {
           "no-stats": {
-            "statements": 3,
-            "vmSteps": 1569171,
-            "rows": 18052,
-            "bytes": 4723031
+            "rows": 18052
           },
           "analyzed": {
-            "statements": 3,
-            "vmSteps": 1569171,
-            "rows": 18052,
-            "bytes": 4723031
+            "rows": 18052
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 4722900,
-          "to": 4723031,
-          "issue": "#659",
-          "reason": "bytes 4,722,900 -> 4,723,031 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 4722900,
-          "to": 4723031,
-          "issue": "#659",
-          "reason": "bytes 4,722,900 -> 4,723,031 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "outstanding.list": [
@@ -2010,29 +1131,21 @@
         "M": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 30646,
-            "rows": 23,
-            "bytes": 5336
+            "vmSteps": 30646
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 21236,
-            "rows": 23,
-            "bytes": 5336
+            "vmSteps": 21236
           }
         },
         "L": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 145846,
-            "rows": 23,
-            "bytes": 5377
+            "vmSteps": 145846
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 98246,
-            "rows": 23,
-            "bytes": 5377
+            "vmSteps": 98246
           }
         }
       }
@@ -2048,70 +1161,24 @@
         "M": {
           "no-stats": {
             "statements": 10,
-            "vmSteps": 764878,
-            "rows": 7777,
-            "bytes": 494481
+            "vmSteps": 764878
           },
           "analyzed": {
             "statements": 10,
-            "vmSteps": 699806,
-            "rows": 7777,
-            "bytes": 494481
+            "vmSteps": 699806
           }
         },
         "L": {
           "no-stats": {
             "statements": 10,
-            "vmSteps": 3394699,
-            "rows": 38650,
-            "bytes": 2375329
+            "vmSteps": 3394699
           },
           "analyzed": {
             "statements": 10,
-            "vmSteps": 3067830,
-            "rows": 38650,
-            "bytes": 2375329
+            "vmSteps": 3067830
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 494470,
-          "to": 494481,
-          "issue": "#659",
-          "reason": "bytes 494,470 -> 494,481 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 494470,
-          "to": 494481,
-          "issue": "#659",
-          "reason": "bytes 494,470 -> 494,481 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 2375324,
-          "to": 2375329,
-          "issue": "#659",
-          "reason": "bytes 2,375,324 -> 2,375,329 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 2375324,
-          "to": 2375329,
-          "issue": "#659",
-          "reason": "bytes 2,375,324 -> 2,375,329 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -2121,71 +1188,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 764878,
-            "rows": 7777,
-            "bytes": 494481
+            "rows": 7777
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 699806,
-            "rows": 7777,
-            "bytes": 494481
+            "rows": 7777
           }
         },
         "L": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 3394699,
-            "rows": 38650,
-            "bytes": 2375329
+            "rows": 38650
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 3067830,
-            "rows": 38650,
-            "bytes": 2375329
+            "rows": 38650
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 494470,
-          "to": 494481,
-          "issue": "#659",
-          "reason": "bytes 494,470 -> 494,481 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 494470,
-          "to": 494481,
-          "issue": "#659",
-          "reason": "bytes 494,470 -> 494,481 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 2375324,
-          "to": 2375329,
-          "issue": "#659",
-          "reason": "bytes 2,375,324 -> 2,375,329 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 2375324,
-          "to": 2375329,
-          "issue": "#659",
-          "reason": "bytes 2,375,324 -> 2,375,329 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -2198,29 +1215,21 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 80102,
-            "rows": 1,
-            "bytes": 32
+            "vmSteps": 80102
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 80102,
-            "rows": 1,
-            "bytes": 32
+            "vmSteps": 80102
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 400222,
-            "rows": 1,
-            "bytes": 32
+            "vmSteps": 400222
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 400222,
-            "rows": 1,
-            "bytes": 32
+            "vmSteps": 400222
           }
         }
       }
@@ -2236,29 +1245,21 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 36159,
-            "rows": 21,
-            "bytes": 46270
+            "vmSteps": 36159
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 12826,
-            "rows": 21,
-            "bytes": 46270
+            "vmSteps": 12826
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 177279,
-            "rows": 21,
-            "bytes": 46384
+            "vmSteps": 177279
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 60076,
-            "rows": 21,
-            "bytes": 46384
+            "vmSteps": 60076
           }
         }
       }
@@ -2274,52 +1275,24 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 44739,
-            "rows": 21,
-            "bytes": 46260
+            "vmSteps": 44739
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 22966,
-            "rows": 21,
-            "bytes": 46260
+            "vmSteps": 22966
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 185859,
-            "rows": 21,
-            "bytes": 46332
+            "vmSteps": 185859
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 70216,
-            "rows": 21,
-            "bytes": 46332
+            "vmSteps": 70216
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 46238,
-          "to": 46260,
-          "issue": "#659",
-          "reason": "bytes 46,238 -> 46,260 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 46238,
-          "to": 46260,
-          "issue": "#659",
-          "reason": "bytes 46,238 -> 46,260 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "sessions.list (all projects)": [
@@ -2332,70 +1305,24 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 59841,
-            "rows": 21,
-            "bytes": 46290
+            "vmSteps": 59841
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 59841,
-            "rows": 21,
-            "bytes": 46290
+            "vmSteps": 59841
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 295321,
-            "rows": 21,
-            "bytes": 46320
+            "vmSteps": 295321
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 295321,
-            "rows": 21,
-            "bytes": 46320
+            "vmSteps": 295321
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 46260,
-          "to": 46290,
-          "issue": "#659",
-          "reason": "bytes 46,260 -> 46,290 (1.001x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 46260,
-          "to": 46290,
-          "issue": "#659",
-          "reason": "bytes 46,260 -> 46,290 (1.001x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 46252,
-          "to": 46320,
-          "issue": "#659",
-          "reason": "bytes 46,252 -> 46,320 (1.001x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 46252,
-          "to": 46320,
-          "issue": "#659",
-          "reason": "bytes 46,252 -> 46,320 (1.001x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "agentReads.list": [
@@ -2408,29 +1335,21 @@
         "M": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 26691,
-            "rows": 22,
-            "bytes": 2609
+            "vmSteps": 26691
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 26691,
-            "rows": 22,
-            "bytes": 2609
+            "vmSteps": 26691
           }
         },
         "L": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 65691,
-            "rows": 22,
-            "bytes": 2609
+            "vmSteps": 65691
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 65691,
-            "rows": 22,
-            "bytes": 2609
+            "vmSteps": 65691
           }
         }
       }
@@ -2446,52 +1365,24 @@
         "M": {
           "no-stats": {
             "statements": 7,
-            "vmSteps": 4285,
-            "rows": 45,
-            "bytes": 9352
+            "vmSteps": 4285
           },
           "analyzed": {
             "statements": 7,
-            "vmSteps": 4472,
-            "rows": 45,
-            "bytes": 9352
+            "vmSteps": 4472
           }
         },
         "L": {
           "no-stats": {
             "statements": 7,
-            "vmSteps": 16598,
-            "rows": 74,
-            "bytes": 14865
+            "vmSteps": 16598
           },
           "analyzed": {
             "statements": 7,
-            "vmSteps": 16995,
-            "rows": 74,
-            "bytes": 14865
+            "vmSteps": 16995
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 9348,
-          "to": 9352,
-          "issue": "#659",
-          "reason": "bytes 9,348 -> 9,352 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 9348,
-          "to": 9352,
-          "issue": "#659",
-          "reason": "bytes 9,348 -> 9,352 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     },
     {
       "gate": "rows",
@@ -2502,53 +1393,21 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 7,
-            "vmSteps": 4285,
-            "rows": 45,
-            "bytes": 9352
+            "rows": 45
           },
           "analyzed": {
-            "statements": 7,
-            "vmSteps": 4472,
-            "rows": 45,
-            "bytes": 9352
+            "rows": 45
           }
         },
         "L": {
           "no-stats": {
-            "statements": 7,
-            "vmSteps": 16598,
-            "rows": 74,
-            "bytes": 14865
+            "rows": 74
           },
           "analyzed": {
-            "statements": 7,
-            "vmSteps": 16995,
-            "rows": 74,
-            "bytes": 14865
+            "rows": 74
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 9348,
-          "to": 9352,
-          "issue": "#659",
-          "reason": "bytes 9,348 -> 9,352 (1.000x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 9348,
-          "to": 9352,
-          "issue": "#659",
-          "reason": "bytes 9,348 -> 9,352 (1.000x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ],
   "timeline (year)": [
@@ -2561,29 +1420,21 @@
         "M": {
           "no-stats": {
             "statements": 491,
-            "vmSteps": 384565,
-            "rows": 898,
-            "bytes": 91174
+            "vmSteps": 384565
           },
           "analyzed": {
             "statements": 491,
-            "vmSteps": 6611678,
-            "rows": 898,
-            "bytes": 91174
+            "vmSteps": 6611678
           }
         },
         "L": {
           "no-stats": {
             "statements": 586,
-            "vmSteps": 1454711,
-            "rows": 960,
-            "bytes": 103003
+            "vmSteps": 1454711
           },
           "analyzed": {
             "statements": 586,
-            "vmSteps": 1454711,
-            "rows": 960,
-            "bytes": 103003
+            "vmSteps": 1454711
           }
         }
       }
@@ -2599,29 +1450,21 @@
         "M": {
           "no-stats": {
             "statements": 34,
-            "vmSteps": 13838,
-            "rows": 398,
-            "bytes": 18787
+            "vmSteps": 13838
           },
           "analyzed": {
             "statements": 34,
-            "vmSteps": 13838,
-            "rows": 398,
-            "bytes": 18787
+            "vmSteps": 13838
           }
         },
         "L": {
           "no-stats": {
             "statements": 34,
-            "vmSteps": 25838,
-            "rows": 398,
-            "bytes": 19137
+            "vmSteps": 25838
           },
           "analyzed": {
             "statements": 34,
-            "vmSteps": 25838,
-            "rows": 398,
-            "bytes": 19137
+            "vmSteps": 25838
           }
         }
       }
@@ -2636,28 +1479,20 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 14,
-            "vmSteps": 1492,
             "rows": 109,
             "bytes": 16866
           },
           "analyzed": {
-            "statements": 14,
-            "vmSteps": 1494,
             "rows": 109,
             "bytes": 16866
           }
         },
         "L": {
           "no-stats": {
-            "statements": 14,
-            "vmSteps": 10492,
             "rows": 1009,
             "bytes": 112048
           },
           "analyzed": {
-            "statements": 14,
-            "vmSteps": 10492,
             "rows": 1009,
             "bytes": 112048
           }
@@ -2693,52 +1528,24 @@
         "M": {
           "no-stats": {
             "statements": 14,
-            "vmSteps": 1492,
-            "rows": 109,
-            "bytes": 16866
+            "vmSteps": 1492
           },
           "analyzed": {
             "statements": 14,
-            "vmSteps": 1494,
-            "rows": 109,
-            "bytes": 16866
+            "vmSteps": 1494
           }
         },
         "L": {
           "no-stats": {
             "statements": 14,
-            "vmSteps": 10492,
-            "rows": 1009,
-            "bytes": 112048
+            "vmSteps": 10492
           },
           "analyzed": {
             "statements": 14,
-            "vmSteps": 10492,
-            "rows": 1009,
-            "bytes": 112048
+            "vmSteps": 10492
           }
         }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "state": "no-stats",
-          "measure": "bytes",
-          "from": 112046,
-          "to": 112048,
-          "issue": "#659",
-          "reason": "bytes 112,046 -> 112,048 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "L",
-          "state": "analyzed",
-          "measure": "bytes",
-          "from": 112046,
-          "to": 112048,
-          "issue": "#659",
-          "reason": "bytes 112,046 -> 112,048 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+      }
     }
   ]
 }

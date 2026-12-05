@@ -6,7 +6,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { BASELINE_MEASURES, STAT_STATES, compareToBaseline, pendingProblem, toleranceBand } from "./work-gates.mjs";
+import {
+  BASELINE_MEASURES,
+  STAT_STATES,
+  compareToBaseline,
+  pendingProblem,
+  recordFileProblems,
+  toleranceBand,
+} from "./work-gates.mjs";
 
 /**
  * Replaces node:crypto's randomUUID with a seeded generator for the whole process. Every module of the store imports
@@ -130,8 +137,15 @@ export async function measureCaseWork({ run, before, probe, setAppliesToBudgetPr
   }
 }
 
+/**
+ * Parses the work baseline, refusing one whose values or records are not counts (lib/work-gates.mjs,
+ * recordFileProblems; the history check judges the head with the same function).
+ */
 export function readBaseline(path) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  const baseline = JSON.parse(readFileSync(path, "utf8"));
+  const problems = recordFileProblems("baseline", baseline);
+  if (problems.length > 0) throw new Error(`${path}: ${problems.join("; ")}`);
+  return baseline;
 }
 
 function engine() {
