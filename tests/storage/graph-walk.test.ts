@@ -529,8 +529,9 @@ describe("the plans of a graph page in every statistics state", () => {
       /SEARCH s USING INDEX sqlite_autoindex_sessions_1 \(id=\?\)\n.*SEARCH p USING INDEX sqlite_autoindex_projects_1 \(id=\?\)/,
     );
     expect([...reference.keys()].join("\n")).not.toMatch(/json_each\(\?2\)/);
-    // The index hints alone already give that order in every statistics state below, a plain JOIN included (graph red
-    // team round 5, L2), so no plan can tell `CROSS JOIN` from `JOIN`: the statement text pins it.
+    // The planner already takes that order in every statistics state below, with or without the index hints and with a
+    // plain JOIN (the correlated Session seek drives it; graph red team rounds 5 and 6, L2), so no plan can tell
+    // `CROSS JOIN` from `JOIN`: the statement text pins it.
     expect([...reference.keys()].join("\n")).toMatch(/CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1/);
     const states: Array<[string, () => void]> = [
       ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),

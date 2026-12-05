@@ -26,10 +26,13 @@ function seed() {
   const store = new WorkIntelligenceStore(databasePath);
   const roots = [join(root, "alpha"), join(root, "beta"), join(root, "gamma")];
   for (const projectRoot of roots) mkdirSync(projectRoot);
+  // Fixed IDs: projects are walked in ID order, and the golden's order (beta, then alpha) predates that rule.
+  const fixedIds = ["p2-alpha", "p1-beta", "p3-gamma"];
   const projects = roots.map((projectRoot, index) => {
     const project = store.addProject(["alpha", "beta", "gamma"][index]!, projectRoot);
-    store.updateProject(project.id, { status: "tracked" });
-    return project;
+    store.databaseHandle.prepare("UPDATE projects SET id = ? WHERE id = ?").run(fixedIds[index]!, project.id);
+    store.updateProject(fixedIds[index]!, { status: "tracked" });
+    return { ...project, id: fixedIds[index]! };
   });
   const sessions: Array<{ id: string; title: string; projectId: string }> = [];
   for (let index = 0; index < 23; index += 1) {

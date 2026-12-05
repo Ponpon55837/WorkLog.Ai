@@ -5,7 +5,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js"
 import { buildWorld, mulberry32, randomShape } from "../helpers/graph-world.js";
 
 // The keyset graph walk against a reference model of the whole walk, on randomized synthetic worlds (#659 Gate A1/A2).
-// The model reads every row of the scope with plain queries and lays the walk out in one list: project nodes; each live
+// The model reads every row of the scope with plain queries and lays the walk out in one list: project nodes (ID order); each live
 // Session newest first with its changed files, active Knowledge (newest first), live Evidence (oldest first) and live
 // links; then Knowledge without a live Session in the scope under its project: the Knowledge that cites no Session,
 // newest first, then voided Session by voided Session the Knowledge still active under it. Paging may repeat a node
@@ -45,7 +45,10 @@ function parseFiles(json: string | null): string[] {
 function model(db: DatabaseSync, store: WorkIntelligenceStore, projectId: string | undefined): Model {
   const projects = projectId
     ? [store.getProjectById(projectId)!]
-    : store.listProjects().filter((project) => project.status === "tracked");
+    : store
+        .listProjects()
+        .filter((project) => project.status === "tracked")
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const inScope = new Set(projects.map((project) => project.id));
   const nodes: string[] = [];
   const edges: string[] = [];
