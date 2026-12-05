@@ -194,6 +194,7 @@ function compensate(
         const manifestEntry = entries.find((other) => isManifest(other));
         const outcome = undoOwnedEntries(
           item,
+          entry.loadBefore,
           manifestEntry ? { path: manifestEntry.item.path, loadBefore: manifestEntry.loadBefore } : undefined,
         );
         if (outcome === "restored") {

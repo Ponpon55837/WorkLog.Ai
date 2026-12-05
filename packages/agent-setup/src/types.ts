@@ -36,8 +36,6 @@ export type AgentSetupTarget =
 export interface AgentSetupAdoptOptions {
   // Compared case-insensitively on Windows, `\` and `/` alike.
   repositoryRoots: string[];
-  // Adopting an entry of a checkout on another database would split one Agent across two databases.
-  databasePath?: string;
 }
 
 export interface AgentSetupPlanOptions {
@@ -45,6 +43,11 @@ export interface AgentSetupPlanOptions {
   repositoryRoot: string;
   target?: AgentSetupTarget;
   adopt?: AgentSetupAdoptOptions;
+  /**
+   * The App's own database, compared by file identity. Adoption takes over only entries on it (another database would
+   * split one Agent across two), and a `WORK_INTELLIGENCE_DB` naming it is the App's value, not the user's.
+   */
+  appDatabasePath?: string;
   codexHomeDirectory?: string;
   claudeConfigDirectory?: string;
   agents?: readonly ("codex" | "claude-code")[];
@@ -83,11 +86,25 @@ export interface AgentSetupPlan {
   adopted?: AgentSetupAdoptedRegistration[];
 }
 
+/** What setup last wrote to `mcp_servers.work-intelligence` in Codex's config.toml; no other key there is setup's. */
+export interface CodexOwnedValues {
+  command: string;
+  args: string[];
+}
+
+/**
+ * The Codex MCP record. `env` holds a `WORK_INTELLIGENCE_DB` that an App 1.6.54–1.6.60 adoption wrote into the
+ * server: the record is the proof the App wrote it, so setup may take it out even after the App's database moved.
+ */
+export interface CodexMcpRecord extends CodexOwnedValues {
+  env?: { WORK_INTELLIGENCE_DB: string };
+}
+
 export type HookComponentId = Extract<AgentSetupComponentId, `${string}Hook`>;
 
 export type ManagedEntry = (
   | { id: "codexSkill" | "codexLegacySkill" | "claudeSkill"; kind: "file"; expected: string }
-  | { id: "codexMcp"; kind: "toml-block"; expected: string }
+  | { id: "codexMcp"; kind: "toml-keys"; expected: CodexMcpRecord }
   | { id: "claudeMcp"; kind: "json-property"; expected: unknown }
   | {
       id: HookComponentId;

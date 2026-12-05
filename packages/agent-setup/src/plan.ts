@@ -8,9 +8,8 @@ import {
   MCP_LAUNCHER_RELATIVE_PATH,
   MCP_SERVER_RELATIVE_PATH,
   SKILL_SOURCE_RELATIVE_PATH,
-  TOML_BLOCK_END,
-  TOML_BLOCK_START,
 } from "./constants.js";
+import { codexDesiredValues, planCodexMcpInstall, planCodexMcpRemoval } from "./codex-mcp.js";
 import {
   displayPath,
   backupPathFor,
@@ -21,20 +20,11 @@ import {
 } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { inspectAgentRegistrations } from "./inspect.js";
-import { parseJsonFile, removeJsonSpec, addJsonSpec, serializeJson } from "./json-config.js";
+import { parseJsonFile, removeJsonSpec, addJsonSpec, serializeJson, equalValue } from "./json-config.js";
 import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
-import {
-  codexHooksFeatureFromToml,
-  codexTomlBlock,
-  codexWorkIntelligenceServer,
-  insertCodexBlockBeforeToolApprovals,
-  moveCodexToolTablesOutOfBlock,
-  removeCodexBlockWithToolApprovals,
-  tomlHasUnsupportedMcpEntry,
-  upgradeDirectCodexRegistration,
-} from "./toml.js";
+import { codexHooksFeatureFromToml } from "./toml.js";
 import type {
   AgentSetupComponentId,
   AgentSetupFileMutation,
@@ -273,17 +263,6 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const tomlFile: ReadFileResult = skipCodex ? { bytes: null, mode: 0o600 } : readRegularFile(tomlPath);
   if (tomlFile.conflict) addConflict(plan, tomlFile.conflict);
   const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
-  const tomlNewline = tomlText.includes("\r\n") ? "\r\n" : "\n";
-  const desiredBlock = codexTomlBlock(options, tomlNewline);
-  const tomlEntryIndex = entryIndex(components, "codexMcp");
-  const tomlOwned = tomlEntryIndex >= 0 ? components[tomlEntryIndex] : undefined;
-  const tomlOwnedExpected = tomlOwned?.kind === "toml-block" ? tomlOwned.expected : undefined;
-  const codexRegistration = registrationKind(codexWorkIntelligenceServer(tomlText), options);
-  const stageToolApprovalBlock = (): void => {
-    const next = insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) ?? tomlText;
-    stageMutation(plan, options, tomlPath, "Codex MCP 註冊", tomlFile.bytes, Buffer.from(next, "utf8"), tomlFile.mode);
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  };
   const adoptedToml = !skipCodex && adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
   if (skipCodex) {
     // A plugin registers the MCP server, or Codex was not selected; leave config.toml alone.
@@ -297,88 +276,49 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       Buffer.from(adoptedToml, "utf8"),
       tomlFile.mode,
     );
-  } else if (tomlText.includes(desiredBlock)) {
-    if (tomlOwned?.kind === "toml-block" && tomlOwned.expected !== desiredBlock)
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  } else if (
-    tomlOwned?.adopted &&
-    tomlOwnedExpected &&
-    tomlText.includes(tomlOwnedExpected) &&
-    codexRegistration === "launcher"
-  ) {
-    // An adopted block already points at the launcher and keeps the hand-written keys inside it.
-  } else if (tomlOwnedExpected && tomlText.includes(tomlOwnedExpected)) {
-    const next = tomlText.replace(tomlOwnedExpected, desiredBlock);
-    stageMutation(plan, options, tomlPath, "Codex MCP 註冊", tomlFile.bytes, Buffer.from(next, "utf8"), tomlFile.mode);
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  } else if (!tomlOwned && codexRegistration === "launcher") {
-    plan.actions.push("保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。");
-  } else if (!tomlOwned && codexRegistration === "direct") {
-    const upgraded = upgradeDirectCodexRegistration(tomlText, repositoryRoot);
-    if (upgraded) {
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(upgraded, "utf8"),
-        tomlFile.mode,
-      );
-      plan.actions.push("更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。");
-    } else {
-      plan.actions.push(
-        "保留既有 Codex MCP 註冊：直接執行 server，無法安全改寫；建置更新後需重新連線，可手動把 args 改成 apps/mcp/dist/launcher.js。",
-      );
-    }
-  } else if (tomlOwned && !tomlText.includes(tomlOwnedExpected ?? "")) {
-    const moved = moveCodexToolTablesOutOfBlock(tomlText, tomlOwnedExpected ?? "", desiredBlock, tomlNewline);
-    if (moved) {
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(moved, "utf8"),
-        tomlFile.mode,
-      );
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-    } else if (tomlText.includes(TOML_BLOCK_START) || tomlText.includes(TOML_BLOCK_END)) {
-      addConflict(plan, "Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。");
-    } else if (insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) !== undefined) {
-      stageToolApprovalBlock();
-    } else if (!tomlHasUnsupportedMcpEntry(tomlText)) {
-      const prefix = tomlText && !tomlText.endsWith("\n") ? tomlText + tomlNewline : tomlText;
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(prefix + desiredBlock, "utf8"),
-        tomlFile.mode,
-      );
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-    } else {
-      addConflict(plan, "Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
-    }
-  } else if (insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) !== undefined) {
-    stageToolApprovalBlock();
-  } else if (tomlHasUnsupportedMcpEntry(tomlText)) {
-    addConflict(plan, "Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
   } else {
-    const prefix = tomlText && !tomlText.endsWith("\n") ? tomlText + tomlNewline : tomlText;
-    stageMutation(
-      plan,
-      options,
-      tomlPath,
-      "Codex MCP 註冊",
-      tomlFile.bytes,
-      Buffer.from(prefix + desiredBlock, "utf8"),
-      tomlFile.mode,
+    const recordedEntry = components[entryIndex(components, "codexMcp")];
+    const recorded = recordedEntry?.kind === "toml-keys" ? recordedEntry.expected : undefined;
+    const desired = codexDesiredValues(options);
+    // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
+    const followsApp =
+      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
+        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
+        : undefined;
+    const step = planCodexMcpInstall(
+      tomlText,
+      recorded,
+      desired,
+      (server) => registrationKind(server, options),
+      repositoryRoot,
+      followsApp,
     );
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
+    if (step.kind === "conflict") addConflict(plan, step.message);
+    if (step.kind === "write") {
+      stageMutation(
+        plan,
+        options,
+        tomlPath,
+        "Codex MCP 註冊",
+        tomlFile.bytes,
+        Buffer.from(step.next, "utf8"),
+        tomlFile.mode,
+      );
+    }
+    if (step.kind !== "conflict") {
+      plan.actions.push(...step.actions);
+      // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
+      // in both, so the record still proves the App wrote it.
+      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      if (step.owned && !equalValue(recorded, expected)) {
+        setEntry(components, {
+          id: "codexMcp",
+          kind: "toml-keys",
+          expected,
+          ...(recordedEntry?.adopted ? { adopted: true } : {}),
+        });
+      }
+    }
   }
 
   const codexFeature = skipCodex ? "enabled" : codexHooksFeatureFromToml(tomlText);
@@ -508,29 +448,31 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       }
       continue;
     }
-    if (entry.kind === "toml-block") {
+    if (entry.kind === "toml-keys") {
       const current = readRegularFile(target);
-      if (current.conflict) addConflict(plan, current.conflict);
-      const text = current.bytes?.toString("utf8") ?? "";
-      const openCount = text.split(TOML_BLOCK_START).length - 1;
-      const closeCount = text.split(TOML_BLOCK_END).length - 1;
-      const removed = removeCodexBlockWithToolApprovals(text, entry.expected, text.includes("\r\n") ? "\r\n" : "\n");
-      if (!current.bytes || (openCount === 0 && closeCount === 0)) {
-        removeEntry(remaining, entry.id);
-      } else if (openCount === 1 && closeCount === 1 && removed !== undefined) {
+      if (current.conflict) {
+        addConflict(plan, current.conflict);
+        continue;
+      }
+      const step = current.bytes
+        ? planCodexMcpRemoval(current.bytes.toString("utf8"), entry.expected)
+        : ({ kind: "gone" } as const);
+      if (step.kind === "keep") {
+        addConflict(plan, step.message);
+        continue;
+      }
+      if (step.kind === "remove") {
         stageMutation(
           plan,
           options,
           target,
           "Codex MCP 註冊",
           current.bytes,
-          Buffer.from(removed, "utf8"),
+          Buffer.from(step.next, "utf8"),
           current.mode,
         );
-        removeEntry(remaining, entry.id);
-      } else {
-        addConflict(plan, "Codex MCP 的安裝區塊已在安裝後修改；保留且不解除安裝。");
       }
+      removeEntry(remaining, entry.id);
       continue;
     }
     if (entry.kind === "json-property") {

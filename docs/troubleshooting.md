@@ -86,6 +86,15 @@ App 無法安全地改寫現有的設定。卡片會用白話說明衝突的原�
 - **有手動加入的 Work Intelligence 註冊**：按「改由桌面 App 管理…」。App 會先顯示差異，確認後把註冊改由 App 管理；復原後檔案會與接手前完全相同。
 - **註冊指向另一份資料庫**：App 不會悄悄換成另一份資料庫。卡片會列出那份資料庫，並提供「改用這份資料庫」，由你決定。
 - **設定檔已被其他工具改寫**：App 不會覆蓋不認得的內容。依卡片說明手動整理該段設定後，在 App 的 Agent 分頁按「預覽變更」，再按「套用變更」。
+- **「Codex config.toml 的 mcp_servers.work-intelligence.command（或 .args）已在設定後被修改」**：這個值不是 App 寫入的值，App 不會覆蓋。若改動不是你要的，把 `~/.codex/config.toml` 裡 `[mcp_servers.work-intelligence]` 的這個值刪掉，App 會在下次「套用變更」時補回；若是你刻意改的，保留即可。Codex 自己換引號、調整排版、加上工具核准或其他表格，都不會造成這個衝突。
+- **「……寫法無法安全改寫」或「……無法解析」**：App 找不到唯一的一處可以只替換這個值，或整個 `config.toml` 不是有效的 TOML（例如這個伺服器寫成同一行的 `{ … }` 而且需要更新）。把 `[mcp_servers.work-intelligence]` 改寫成一般的表格形式，或修正檔案的語法後，再預覽並套用。
+- **「Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中……」**：沒有安裝紀錄，而 `config.toml` 裡已經有你或其他工具寫的這個伺服器（有 `command`，或有 `enabled`、`env` 等設定卻沒有 `command`）。訊息會寫明哪個值與 App 的設定不同、哪個值缺少。若這個註冊是舊的手動設定，按「改由桌面 App 管理…」；若不需要它，把 `[mcp_servers.work-intelligence]` 整段刪掉，再預覽並套用。
+- **「……mcp_servers.work-intelligence 用 url 連線」**：這個伺服器設成透過網路位址連線，不是 App 設定的本機程序。App 不會覆蓋。若要改回由 App 管理，刪掉 `url` 這一行（或整段 `[mcp_servers.work-intelligence]`），再預覽並套用。
+- **「……env.WORK_INTELLIGENCE_DB（或 WORK_INTELLIGENCE_HOME、WORK_INTELLIGENCE_CONFIG_DIR）讓 MCP 不使用 App 的資料庫」**：這個伺服器的 `env` 指定了別的資料庫或設定位置，MCP 會讀寫那裡，hook 仍然寫進 App 的資料庫。若要由 App 管理，刪掉訊息指出的那一行，再預覽並套用；MCP 之後跟隨 App 的資料庫。App 管理的 MCP 與 hook 一律使用 App 的資料庫，不支援只讓 MCP 換到另一個資料庫。`WORK_INTELLIGENCE_DB` 若是 App 自己的值，App 會自己刪掉這一行，不會出現這則訊息：指向 App 目前的資料庫，或是 1.6.54 到 1.6.60 接手手動註冊時寫入、安裝紀錄留有原值的那一行（即使 App 之後換了資料庫或舊檔案已刪除）。
+- **「……mcp_servers.work-intelligence 不是表格」**：`mcp_servers.work-intelligence` 被寫成一般的值或 `[[mcp_servers.work-intelligence]]`，不是一張表。把它改成 `[mcp_servers.work-intelligence]` 表格，或整段刪掉，再預覽並套用。
+- **「……寫法無法安全移除」**：「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
+- **「Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取」**：家目錄的 `.work-intelligence-agent-setup.json` 被改壞，App 讀不出它當初寫進 `config.toml` 的值，所以不修改任何設定。從備份還原這個檔案；或刪掉這個檔案裡 `codexMcp` 那一項，App 之後會把 `config.toml` 裡的註冊當成手動寫的處理。
+- **「Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。」**：這是 1.7.29 以前的訊息。那些版本用註解標記判斷這段設定，Codex 改寫檔案時刪掉標記就會誤報。更新到 1.7.30 以上後重新預覽即可，`config.toml` 不需要手動修改。
 
 ### Agent 卡片顯示「已設定，待確認」
 

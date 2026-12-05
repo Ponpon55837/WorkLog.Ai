@@ -16,6 +16,8 @@ export function stableJson(value: unknown): string {
       .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
       .join(",")}}`;
   }
+  // A TOML integer above 2^53 parses as bigint, which JSON.stringify cannot write.
+  if (typeof value === "bigint") return `${value}n`;
   return JSON.stringify(value);
 }
 
