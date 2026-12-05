@@ -21,11 +21,16 @@ const NOT_AN_ASSERTION =
 const ANSI = /\u001b\[[0-9;]*m/g;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Files a test or its config imports from tests/helpers or tests/fixtures that the base ref does not have are copied along with it. */
+/**
+ * Files a test or its config imports, or a config names with `new URL(...)` (its setup files), from tests/helpers or
+ * tests/fixtures that the base ref does not have are copied along with it.
+ */
 function supportFiles(files, baseRoot) {
   return files.flatMap((file) => {
     const source = readFileSync(join(root, file), "utf8");
-    const found = [...source.matchAll(/from "(\.[^"]*\/(?:helpers|fixtures)\/[^"]+)"/g)].map((match) => match[1]);
+    const found = [...source.matchAll(/(?:from |new URL\()"(\.[^"]*\/(?:helpers|fixtures)\/[^"]+)"/g)].map(
+      (match) => match[1],
+    );
     return found
       .map((specifier) => join(dirname(file), specifier).replace(/\.js$/, ".ts"))
       .filter((path) => existsSync(join(root, path)) && !existsSync(join(baseRoot, path)));
