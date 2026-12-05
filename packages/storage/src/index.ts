@@ -71,8 +71,8 @@ export {
   assertDatabaseSchemaVersion,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
-  initializeWorkIntelligenceDatabase,
-} from "./database-initialization.js";
+} from "./database-connection.js";
+export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
   DatabaseSchemaChangedError,

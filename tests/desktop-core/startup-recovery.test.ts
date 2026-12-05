@@ -1,3 +1,4 @@
+/// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,8 +20,11 @@ import {
   type OperationKind,
   type OperationRecord,
   type ProbeReport,
+  type DesktopSettingsV1,
   type ServiceOwnerState,
 } from "../../packages/desktop-core/src/index.js";
+import { recoverAtStartup } from "../../apps/desktop/src/main/recovery-startup.js";
+import { ShellState } from "../../apps/desktop/src/main/state.js";
 import { DB_A, DB_B, makeClock, newInput, probe } from "./operations-helpers.js";
 
 const PATH: Record<string, ServiceOwnerState[]> = {
@@ -532,20 +536,32 @@ describe("start-up recovery after an upgrade the App was quit in (M2)", () => {
 });
 
 describe("the M2 ending is classified the same for every operation (B32 S-2, S-5)", () => {
-  // Restore and maintenance are left out: their starts never carry allowSchemaMigration (apps/desktop/src/main/backend.ts,
-  // `startOnce("restore" | "maintenance", undefined, ...)`), so no such record awaits an upgrade's ending (B32 round 3,
-  // N-8: the 36 cases round 2 listed for them could not happen).
-  const UPGRADING_KINDS = ["takeover", "restart", "change-db"] as const;
+  // Only the starts that carry allowSchemaMigration can leave a record awaiting an upgrade's ending: the first-run
+  // takeover and the database switch (apps/desktop/src/main/backend.ts). Restore, maintenance and restart call
+  // `startOnce(kind, undefined, ...)` or `start("restart")` without it, so the supervisor refuses the upgrade before
+  // `markMigrationStarted` (B32 round 3, N-8; round 4, S-b). Each case runs the App's own start-up recovery
+  // (`recoverAtStartup`) on a journal whose upgrade recorded its run, so the probe revokes the run and reads the file the
+  // run names, whatever the settings say (S-a).
+  const UPGRADING_KINDS = ["takeover", "change-db"] as const;
   const OWNERS = ["UNCONFIGURED", "MANAGED", "EXTERNAL"] as const;
   const SETTINGS = ["absent", "active", "no-active"] as const;
   const ENDINGS = [
     ["rolled-back", 46],
     ["committed", 57],
   ] as const;
+  // Where the switch's settings point: at the file the upgrade ran on (the switch committed its settings), or still at
+  // the previous database (it never switched). A takeover upgrades the settings' own database, or the first run's
+  // staged one while no settings file exists yet.
+  const TARGETS = ["in settings", "not in settings"] as const;
+  const RUN = { id: "synthetic-upgrade-run-0123456789-matrix", databasePath: DB_A.realPath };
   const cases = UPGRADING_KINDS.flatMap((kind) =>
     OWNERS.flatMap((previousOwner) =>
       SETTINGS.flatMap((settingsState) =>
-        ENDINGS.map(([ending, version]) => ({ kind, previousOwner, settingsState, ending, version })),
+        TARGETS.filter(
+          (target) => target === "in settings" || (kind === "change-db" && settingsState !== "absent"),
+        ).flatMap((target) =>
+          ENDINGS.map(([ending, version]) => ({ kind, previousOwner, settingsState, target, ending, version })),
+        ),
       ),
     ),
   );
@@ -554,8 +570,67 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
     const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
     await journal.begin(newInput({ kind, previousOwner, schemaVersionAtStart: null }));
     for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
-    await journal.markMigrationStarted("op-1", 46);
+    await journal.markMigrationStarted("op-1", 46, RUN);
     return journal;
+  }
+
+  function settingsFor(state: (typeof SETTINGS)[number], target: (typeof TARGETS)[number]): DesktopSettingsV1 | null {
+    if (state === "absent") return null;
+    const databasePath = target === "in settings" ? DB_A.realPath : DB_B.realPath;
+    return {
+      configVersion: 1,
+      installId: "synthetic-install",
+      desired: { databasePath, port: 43_100, launchAtLogin: false, backupDirectory: "/synthetic/backups" },
+      active:
+        state === "active"
+          ? { databaseIdentity: DB_B, port: 43_100, runtimeVersion: "9.9.9", serviceOwner: "desktop" }
+          : null,
+    } as unknown as DesktopSettingsV1;
+  }
+
+  async function recoverInApp(
+    journal: OperationJournal,
+    options: {
+      settings: DesktopSettingsV1 | null;
+      version: number;
+      oldService: "running" | "stopped" | "none";
+    },
+  ) {
+    const state = new ShellState();
+    state.settings = options.settings;
+    const previews: Array<{ path: string; revoked: boolean | undefined }> = [];
+    const supervisor = {
+      running: undefined,
+      preview: async (path: string) => {
+        previews.push({ path, revoked: (await journal.get("op-1"))?.upgradeRun?.revoked });
+        return {
+          outcome: "checked" as const,
+          preflight: {
+            type: "preflight-result" as const,
+            status: "ok" as const,
+            identity: DB_A,
+            schemaVersion: options.version,
+          },
+          willMigrate: false,
+        };
+      },
+    };
+    const detection =
+      options.oldService === "none"
+        ? { kind: "none" }
+        : { kind: "found", running: options.oldService, enabled: "enabled", recognised: true };
+    const result = await recoverAtStartup({
+      // The App imports the built package; the test's journal is the same class from the sources.
+      journal: journal as never,
+      state,
+      supervisor: supervisor as never,
+      detectLegacy: async () => detection as never,
+      prepareRuntime: async () => undefined,
+      platform: "linux",
+      settingsLoad: "ok" as never,
+      log: (() => undefined) as never,
+    });
+    return { result, previews };
   }
 
   // An upgrade that never committed is as if its start never ran: the App owns the service and offers the update again
@@ -563,19 +638,26 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
   const NOTICE = { "rolled-back": "upgrade-interrupted", committed: "upgrade-finished" } as const;
 
   it.each(cases)(
-    "$kind from $previousOwner with settings $settingsState, $ending, no other service running: no repair, one consistent notice",
-    async ({ kind, previousOwner, settingsState, ending, version }) => {
+    "$kind from $previousOwner with settings $settingsState, target $target, $ending, no other service running",
+    async ({ kind, previousOwner, settingsState, target, ending, version }) => {
       const journal = await upgradeQuitBy(kind, previousOwner);
-      const report = probe({
-        desktopChild: { running: false, identityVerified: false },
-        dbSchemaVersion: version,
-        oldServiceRunning: false,
-        oldServiceRegistered: previousOwner === "EXTERNAL",
-        settingsState,
-      })();
+      const { result, previews } = await recoverInApp(journal, {
+        settings: settingsFor(settingsState, target),
+        version,
+        oldService: previousOwner === "EXTERNAL" ? "stopped" : "none",
+      });
 
-      expect(await run(journal, report).result).toEqual({ closed: 1, holdStart: false });
+      // The run is revoked before the file it names is read, with or without settings (S-a).
+      expect(previews).toEqual([{ path: RUN.databasePath, revoked: true }]);
+      expect(result).toEqual({ closed: 1, holdStart: false });
       const closed = await journal.get("op-1");
+      expect(closed?.upgradeRun).toEqual({ ...RUN, revoked: true });
+      if (target === "not in settings") {
+        // The switch never committed its settings: the App keeps the previous database, whatever the target holds.
+        expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED" });
+        expect(closed?.recoveryNotice).toMatchObject({ kind: "db-kept", operation: kind });
+        return;
+      }
       expect(closed).toMatchObject({ status: "interrupted", phase: "MANAGED", recoveryPolicy: "repair-only" });
       expect(closed?.recoveryNotice).toMatchObject({ kind: NOTICE[ending], operation: kind });
     },
@@ -584,18 +666,17 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
   // S-5: while a service the App did not start still runs, the App does not own the service, so it neither says so nor
   // points to its update button. The file is closed as needing a look, the start is held, and the notice names why.
   it.each(cases)(
-    "$kind from $previousOwner with settings $settingsState, $ending, the other service still running: not taken over",
-    async ({ kind, previousOwner, settingsState, ending, version }) => {
+    "$kind from $previousOwner with settings $settingsState, target $target, $ending, the other service still running",
+    async ({ kind, previousOwner, settingsState, target, ending, version }) => {
       const journal = await upgradeQuitBy(kind, previousOwner);
-      const report = probe({
-        desktopChild: { running: false, identityVerified: false },
-        dbSchemaVersion: version,
-        oldServiceRunning: true,
-        oldServiceRegistered: true,
-        settingsState,
-      })();
+      const { result, previews } = await recoverInApp(journal, {
+        settings: settingsFor(settingsState, target),
+        version,
+        oldService: "running",
+      });
 
-      expect(await run(journal, report).result).toEqual({ closed: 1, holdStart: true });
+      expect(previews).toEqual([{ path: RUN.databasePath, revoked: true }]);
+      expect(result).toEqual({ closed: 1, holdStart: true });
       const closed = await journal.get("op-1");
       expect(closed).toMatchObject({ status: "failed", phase: "NEEDS_REPAIR" });
       expect(closed?.recoveryNotice).toMatchObject({

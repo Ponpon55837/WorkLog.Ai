@@ -56,6 +56,7 @@ function legacyDatabase(versions: Version[], openRequests: Array<{ id: string; s
 }
 
 describe("the 1.7 upgrade of report versions", () => {
+  // Gate B13 (1.7 conversion).
   it("turns one flagged older version into records, leaves every other group without records, and fails open requests", () => {
     const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
     const versions: Version[] = [
@@ -134,6 +135,7 @@ describe("the 1.7 upgrade of report versions", () => {
     }
   });
 
+  // Gate B13 (1.7 conversion, byte order).
   it("compares legacy versions as SQL does: created_at, then ID, on UTF-8 bytes", () => {
     expect(
       legacyReportReplacements([

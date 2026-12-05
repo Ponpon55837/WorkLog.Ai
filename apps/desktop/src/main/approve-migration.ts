@@ -31,6 +31,7 @@ interface ApproveMigrationOptions {
 const STATUS_CODES: Readonly<Partial<Record<DbProbeStatus, string>>> = {
   missing: "DB_MISSING",
   offline: "DB_OFFLINE",
+  busy: "DB_BUSY",
   denied: "DB_PERMISSION",
   "unsupported-schema": "SCHEMA_TOO_NEW",
 };

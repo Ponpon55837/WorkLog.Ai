@@ -29,19 +29,21 @@ const fenceJournalSchema = z.object({
 });
 
 /**
- * True only when the journal text records run `id` and has not revoked it. Anything else, a journal that is missing,
- * unreadable or set aside, or a run it does not name, means no: the child does not migrate.
+ * The child's answer under the write lock: "allowed" only when the journal text records run `id` and has not revoked it;
+ * "revoked" when the journal revoked it or no longer names it (a later run of the operation replaced it); "unconfirmed"
+ * when there is no journal text to read (missing, or unreadable at that moment) or it is not a journal (B32 round 4, S-c).
+ * Anything but "allowed" means the child does not migrate.
  */
-export function upgradeRunAllowed(journalText: string | undefined, id: string): boolean {
-  if (journalText === undefined) return false;
+export function upgradeRunVerdict(journalText: string | undefined, id: string): "allowed" | "revoked" | "unconfirmed" {
+  if (journalText === undefined) return "unconfirmed";
   let parsed: unknown;
   try {
     parsed = JSON.parse(journalText);
   } catch {
-    return false;
+    return "unconfirmed";
   }
   const journal = fenceJournalSchema.safeParse(parsed);
-  if (!journal.success) return false;
+  if (!journal.success) return "unconfirmed";
   const runs = journal.data.records.flatMap((record) => (record.upgradeRun?.id === id ? [record.upgradeRun] : []));
-  return runs.length > 0 && runs.every((run) => !run.revoked);
+  return runs.length > 0 && runs.every((run) => !run.revoked) ? "allowed" : "revoked";
 }

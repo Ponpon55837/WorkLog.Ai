@@ -293,5 +293,14 @@
       "issue": "#659",
       "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
     }
+  ],
+  "sessions.list (all projects)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "onlyAt": "L",
+      "note": "The page-number list returns an exact total: SELECT COUNT(*) over every tracked Session joined to its project, O(sessions). The page itself is constant work (21 rows, about 46 KB at S and L). At L the count costs 5-9 ms, so the 3x gate against the 2 ms floor flips between runs (5.26 ms passed on 1e9bea45, 7.17 and 8.61 ms failed on 31020dad); it was removed in 7436a3ab after one passing run. The cursor list has no total. Phase 3: per-project counters for the total."
+    }
   ]
 }

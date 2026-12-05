@@ -1,18 +1,35 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import {
-  DatabaseInitializationError,
-  initializeWorkIntelligenceDatabase,
-} from "../../packages/storage/src/database-initialization.js";
-import { backupSpaceShortfall } from "../../packages/storage/src/upgrade-space.js";
+  journalBytesFor,
+  planUpgradeSpace,
+  SYSTEM_DISK,
+  temporaryBytesFor,
+  UPGRADE_HEADROOM_BYTES,
+  type UpgradeDisk,
+} from "../../packages/storage/src/upgrade-space.js";
+import { backupDatabaseBeforeMigration } from "../../packages/storage/src/backup.js";
 import { createOldSchemaDatabase, DEFAULT_OLD_SCHEMA_VERSION } from "../helpers/migration-interruption.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const MiB = 1024 * 1024;
-const MARGIN = 64 * MiB;
 const roots: string[] = [];
 const mounts: string[] = [];
 
@@ -37,25 +54,78 @@ function version(path: string): number {
   }
 }
 
-function committedBytes(path: string): number {
+/**
+ * The file's pages as the upgrade reads them: the backup's bytes, the page count and size, and what SQLite's temporary
+ * files may hold (twice the largest b-tree).
+ */
+function pagesOf(path: string): { backup: number; pages: number; pageSize: number; temporary: number } {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const read = (pragma: string) => Number(Object.values(db.prepare(`PRAGMA ${pragma}`).get()!)[0]);
-    return (read("page_count") - read("freelist_count")) * read("page_size");
+    return {
+      backup: (read("page_count") - read("freelist_count")) * read("page_size"),
+      pages: read("page_count"),
+      pageSize: read("page_size"),
+      temporary: temporaryBytesFor(db),
+    };
   } finally {
     db.close();
   }
 }
 
-function initializeError(
-  databasePath: string,
-  backupDirectory: string,
-  prepare: (db: DatabaseSync) => void = () => {},
-) {
+/**
+ * A disk of up to three volumes: the backup folder on "backup" unless `oneVolume`, SQLite's temporary folder on
+ * "temporary" when `temporaryFree` is given, every other folder on "db".
+ */
+function disk(
+  databaseFree: number | undefined,
+  backupFree: number | undefined,
+  oneVolume = false,
+  temporaryFree?: number,
+): UpgradeDisk {
+  const volume = (directory: string) =>
+    directory.endsWith("backups") && !oneVolume
+      ? "backup"
+      : directory.endsWith("sqlite-temporary") && temporaryFree !== undefined
+        ? "temporary"
+        : "db";
+  return {
+    free: (directory) => ({ backup: backupFree, temporary: temporaryFree, db: databaseFree })[volume(directory)],
+    volume,
+    temporaryDirectory: () => "/sqlite-temporary",
+  };
+}
+
+function plan(path: string, backupDirectory: string, upgradeDisk: UpgradeDisk) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return planUpgradeSpace(db, path, backupDirectory, upgradeDisk);
+  } finally {
+    db.close();
+  }
+}
+
+function freeOn(directory: string): number {
+  return Number(execFileSync("df", ["--output=avail", "-B1", directory]).toString().trim().split("\n").pop());
+}
+
+function sqliteFiles(directory: string): string[] {
+  try {
+    return readdirSync(directory).filter((name) => name.endsWith(".sqlite"));
+  } catch {
+    return [];
+  }
+}
+
+function initializeError(databasePath: string, backupDirectory: string, upgradeDisk?: UpgradeDisk) {
   const db = new DatabaseSync(databasePath);
   try {
-    prepare(db);
-    initializeWorkIntelligenceDatabase(db, databasePath, { directory: backupDirectory });
+    initializeWorkIntelligenceDatabase(
+      db,
+      databasePath,
+      { directory: backupDirectory },
+      upgradeDisk ? { disk: upgradeDisk } : {},
+    );
     return undefined;
   } catch (error) {
     return error;
@@ -111,81 +181,150 @@ function unmount(directory: string): void {
 
 const canMountTmpfs = process.platform === "linux" && tryMount("1m") !== undefined;
 
-describe("the free space checked before an upgrade (B32 round 3)", () => {
-  it("asks only for the backup copy plus a fixed margin, on the backup folder's volume", () => {
+const H = UPGRADE_HEADROOM_BYTES;
+
+describe("the free space an upgrade needs, from the file's pages (B32 round 4, MF-A)", () => {
+  // MF-C (B32 round 5): SQLite's temporary folder is on the database's volume by default on macOS and Windows; what
+  // index builds write there is outside `max_page_count`, so it is counted before the upgrade and left out of the room.
+  it("one volume: the backup, SQLite's temporary files, the WAL of rewriting every page and the headroom, added up", () => {
     const { databasePath, backupDirectory } = oldFile();
-    const db = new DatabaseSync(databasePath, { readOnly: true });
-    try {
-      const backup = committedBytes(databasePath);
-      expect(backupSpaceShortfall(db, backupDirectory, () => backup + MARGIN - 1)).toEqual({
-        neededBytes: backup + MARGIN,
-        freeBytes: backup + MARGIN - 1,
-      });
-      expect(backupSpaceShortfall(db, backupDirectory, () => backup + MARGIN)).toBeUndefined();
-      expect(backupSpaceShortfall(db, backupDirectory, () => undefined)).toBeUndefined();
-    } finally {
-      db.close();
-    }
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    expect(temporary).toBeGreaterThan(0);
+    const needed = backup + temporary + journalBytesFor(pages, pages, pageSize) + H;
+    expect(plan(databasePath, backupDirectory, disk(needed - 1, undefined, true))).toEqual({
+      fits: false,
+      shortfall: {
+        neededBytes: needed,
+        freeBytes: needed - 1,
+        backupBytes: backup,
+        temporaryBytes: temporary,
+        volume: "database",
+        directory: dirname(databasePath),
+      },
+    });
+    const fits = plan(databasePath, backupDirectory, disk(needed, undefined, true));
+    expect(fits).toMatchObject({ fits: true, backupBytes: backup });
+    // With exactly that room the transaction may not grow the file at all.
+    expect(fits.fits && fits.maxPageCount).toBe(pages);
+  });
+
+  it("two volumes: the backup on the backup folder's, the WAL on the database's, each with its own headroom", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const journal = journalBytesFor(pages, pages, pageSize);
+    expect(plan(databasePath, backupDirectory, disk(temporary + journal + H, backup + H - 1))).toEqual({
+      fits: false,
+      shortfall: {
+        neededBytes: backup + H,
+        freeBytes: backup + H - 1,
+        backupBytes: backup,
+        temporaryBytes: 0,
+        volume: "backup",
+        directory: backupDirectory,
+      },
+    });
+    expect(plan(databasePath, backupDirectory, disk(temporary + journal + H, backup + H))).toMatchObject({
+      fits: true,
+    });
+  });
+
+  it("SQLite's temporary folder on a volume of its own is checked for what index builds write there", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const databaseRoom = journalBytesFor(pages, pages, pageSize) + H;
+    expect(plan(databasePath, backupDirectory, disk(databaseRoom, backup + H, false, temporary + H - 1))).toEqual({
+      fits: false,
+      shortfall: {
+        neededBytes: temporary + H,
+        freeBytes: temporary + H - 1,
+        backupBytes: 0,
+        temporaryBytes: temporary,
+        volume: "temporary",
+        // As the plan resolves it (a drive letter on Windows).
+        directory: resolve("/sqlite-temporary"),
+      },
+    });
+    // Off the database's volume, the temporary files take nothing from the room the page cap leaves.
+    expect(plan(databasePath, backupDirectory, disk(databaseRoom, backup + H, false, temporary + H))).toEqual({
+      fits: true,
+      backupBytes: backup,
+      maxPageCount: pages,
+    });
+    const thrown = initializeError(databasePath, backupDirectory, disk(databaseRoom, backup + H, false, H));
+    expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+    expect((thrown as Error).message).toContain(`SQLite 會在暫存資料夾（${resolve("/sqlite-temporary")}）寫入暫存檔`);
+    expect((thrown as Error).message).toContain("請在暫存資料夾所在磁碟再釋放約");
+  });
+
+  it("the temporary folder on the backup folder's volume adds to the backup's need there", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const onBackup: UpgradeDisk = {
+      ...disk(journalBytesFor(pages, pages, pageSize) + H, backup + temporary + H - 1),
+      temporaryDirectory: () => join(backupDirectory, "..", "backups"),
+    };
+    expect(plan(databasePath, backupDirectory, onBackup)).toMatchObject({
+      fits: false,
+      shortfall: { volume: "backup", neededBytes: backup + temporary + H, temporaryBytes: temporary },
+    });
+  });
+
+  // MF-A (4): round 3 checked only the backup folder's volume, so a database on a nearly full disk with its backups on
+  // another one ran the upgrade and filled the database's disk with the WAL.
+  it("checks the database's own volume when the backups go elsewhere", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { pages, pageSize, temporary } = pagesOf(databasePath);
+    const journal = journalBytesFor(pages, pages, pageSize);
+    expect(plan(databasePath, backupDirectory, disk(temporary + journal + H - 1, 1024 * MiB))).toMatchObject({
+      fits: false,
+      shortfall: { volume: "database", backupBytes: 0, neededBytes: temporary + journal + H },
+    });
+  });
+
+  it("caps the page count at the most whose WAL, index and growth fit in the room left", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const room = journalBytesFor(pages + 40, pages, pageSize) + 100;
+    const result = plan(databasePath, backupDirectory, disk(backup + temporary + room + H, undefined, true));
+    expect(result).toMatchObject({ fits: true, maxPageCount: pages + 40 });
+    expect(journalBytesFor(pages + 41, pages, pageSize)).toBeGreaterThan(room);
+  });
+
+  it("runs uncapped when a volume cannot say how much is free", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    expect(plan(databasePath, backupDirectory, disk(undefined, undefined))).toMatchObject({
+      fits: true,
+      maxPageCount: undefined,
+    });
   });
 
   it("does not count the WAL an interrupted upgrade left behind (MF-1)", async () => {
     const { databasePath, backupDirectory } = oldFile();
-    const read = () => {
-      const db = new DatabaseSync(databasePath, { readOnly: true });
-      try {
-        return backupSpaceShortfall(db, backupDirectory, () => 0)!.neededBytes;
-      } finally {
-        db.close();
-      }
+    const needed = () => {
+      const result = plan(databasePath, backupDirectory, disk(0, 0, true));
+      return result.fits ? 0 : result.shortfall.neededBytes;
     };
-    const clean = read();
+    const clean = needed();
     await leaveUncommittedWal(databasePath, 24);
     expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(20 * MiB);
-    // Round 2 counted the leftover WAL twice (the WAL peak and the backup): +48 MiB here, +56% at the red team's size.
-    expect(read()).toBe(clean);
+    expect(needed()).toBe(clean);
   });
 
-  it("refuses before the backup and before any change when the backup cannot fit", () => {
+  it("refuses before the backup and before any change, naming what the user has to free", () => {
     const { databasePath, backupDirectory } = oldFile();
     const before = readFileSync(databasePath);
-    const db = new DatabaseSync(databasePath);
-    let thrown: unknown;
-    try {
-      initializeWorkIntelligenceDatabase(db, databasePath, { directory: backupDirectory }, { freeBytes: () => MiB });
-    } catch (error) {
-      thrown = error;
-    } finally {
-      db.close();
-    }
+    const thrown = initializeError(databasePath, backupDirectory, disk(MiB, MiB, true));
     expect(thrown).toBeInstanceOf(DatabaseInitializationError);
     expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
     expect((thrown as Error).message).toContain("尚未修改資料庫");
+    expect((thrown as Error).message).toMatch(/再釋放約 [\d.]+ GiB/);
     expect(readFileSync(databasePath).equals(before)).toBe(true);
     expect(version(databasePath)).toBe(DEFAULT_OLD_SCHEMA_VERSION);
-    mkdirSync(backupDirectory, { recursive: true });
-    expect(readdirSync(backupDirectory)).toEqual([]);
-  });
-
-  it("runs the upgrade when only the backup fits, however little room the WAL would have", () => {
-    const { databasePath, backupDirectory } = oldFile();
-    const db = new DatabaseSync(databasePath);
-    try {
-      const backup = committedBytes(databasePath);
-      initializeWorkIntelligenceDatabase(
-        db,
-        databasePath,
-        { directory: backupDirectory },
-        { freeBytes: () => backup + MARGIN },
-      );
-    } finally {
-      db.close();
-    }
-    expect(version(databasePath)).toBeGreaterThan(DEFAULT_OLD_SCHEMA_VERSION);
-    expect(readdirSync(backupDirectory)).toHaveLength(1);
+    expect(sqliteFiles(backupDirectory)).toEqual([]);
   });
 });
 
-describe("a disk that fills during the upgrade's transaction (B32 round 3)", () => {
+describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", () => {
   function expectRolledBack(databasePath: string, before: Buffer, thrown: unknown): void {
     expect(thrown).toBeInstanceOf(DatabaseInitializationError);
     expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
@@ -195,39 +334,342 @@ describe("a disk that fills during the upgrade's transaction (B32 round 3)", () 
     expect(version(databasePath)).toBe(DEFAULT_OLD_SCHEMA_VERSION);
   }
 
-  it("SQLITE_FULL from the page limit rolls the whole upgrade back", () => {
+  /** Room for the backup and the WAL of the pages the file has, and for no page more. */
+  function roomForNoGrowth(databasePath: string): UpgradeDisk {
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    return disk(backup + temporary + journalBytesFor(pages, pages, pageSize) + H, undefined, true);
+  }
+
+  it("a migration that needs more pages than the room allows stops at the cap, before the disk is full", () => {
     const { databasePath, backupDirectory } = oldFile();
-    // No free pages left, so the migration has to grow the file past the limit.
+    // No free pages left, so the migration has to grow the file past the cap.
     const compact = new DatabaseSync(databasePath);
     compact.exec("VACUUM");
     compact.close();
+    // Two snapshots of earlier upgrades: the failed attempt must not prune either.
+    const writer = new DatabaseSync(databasePath, { readOnly: true });
+    const earlier = [46, 47].map((schema) =>
+      backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep(),
+    );
+    writer.close();
     const before = readFileSync(databasePath);
-    const thrown = initializeError(databasePath, backupDirectory, (db) => {
-      const { page_count: pages } = db.prepare("PRAGMA page_count").get() as { page_count: number };
-      db.exec(`PRAGMA max_page_count = ${pages}`);
-    });
+
+    const thrown = initializeError(databasePath, backupDirectory, roomForNoGrowth(databasePath));
+
     expectRolledBack(databasePath, before, thrown);
+    expect((thrown as Error).message).toMatch(/刪除了這次寫出的更新前備份/);
+    // The backup this attempt wrote is gone, the earlier ones are all there, and the WAL is empty.
+    expect(sqliteFiles(backupDirectory).sort()).toEqual(earlier.map((backup) => backup.created.fileName).sort());
+    expect(existsSync(`${databasePath}-wal`) ? statSync(`${databasePath}-wal`).size : 0).toBe(0);
     // The next attempt, with the room, upgrades the same file.
     expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
     expect(version(databasePath)).toBeGreaterThan(DEFAULT_OLD_SCHEMA_VERSION);
   });
 
-  it.skipIf(!canMountTmpfs)(
-    "a real full file system: the WAL write fails, the upgrade rolls back and says how far it got",
-    () => {
-      const disk = tryMount("4m")!;
-      mkdirSync(join(disk, "data"));
-      const { databasePath } = oldFile(join(disk, "data"));
-      const backupDirectory = join(mkdtempSync(join(tmpdir(), "wi-full-disk-backups-")), "backups");
-      roots.push(backupDirectory);
-      const before = readFileSync(databasePath);
-      // Leave the -shm room and a little more, far less than the upgrade's WAL.
-      const free = Number(execFileSync("df", ["--output=avail", "-B1", disk]).toString().trim().split("\n").pop());
-      writeFileSync(join(disk, "filler"), Buffer.alloc(Math.max(0, free - 96 * 1024)));
-      const thrown = initializeError(databasePath, backupDirectory);
+  // S-i (B32 round 6): SQLITE_FULL is one code for the page cap, the database's disk, the backup and SQLite's temporary
+  // files. With the temporary folder on its own volume, round 5 still told the user to free the database's disk, which
+  // may be the wrong one. Every disk the upgrade writes to is named now, with its folder and what it has free.
+  it("names each disk the upgrade writes to when the temporary folder is on another one", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const compact = new DatabaseSync(databasePath);
+    compact.exec("VACUUM");
+    compact.close();
+    const before = readFileSync(databasePath);
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const room = backup + journalBytesFor(pages, pages, pageSize) + H;
+    const thrown = initializeError(databasePath, backupDirectory, disk(room, undefined, true, temporary + H + 7 * MiB));
+    expectRolledBack(databasePath, before, thrown);
+    const message = (thrown as Error).message;
+    expect(message).toContain(`SQLite 的暫存資料夾（${resolve("/sqlite-temporary")}）所在的磁碟，現在可用`);
+    expect(message).toContain(
+      `資料庫（${dirname(resolve(databasePath))}）、備份資料夾（${resolve(backupDirectory)}）所在的磁碟`,
+    );
+    expect(message).not.toContain("請釋放資料庫所在磁碟");
+    // One volume for all three: that disk, and the temporary folder on it, are named.
+    const one = oldFile();
+    const compactOne = new DatabaseSync(one.databasePath);
+    compactOne.exec("VACUUM");
+    compactOne.close();
+    const single = initializeError(one.databasePath, one.backupDirectory, roomForNoGrowth(one.databasePath));
+    expect((single as Error).message).toContain(`SQLite 的暫存資料夾 ${resolve("/sqlite-temporary")} 也在這個磁碟上`);
+    expect((single as Error).message).toContain("請釋放資料庫所在磁碟的空間後再試");
+  });
+
+  // S-f (B32 round 5): a rollback-journal file (1.7.28 wrote its fixture so) switches to WAL after the upgrade commits,
+  // and that switch writes. Run out of space there (another program filled the disk meanwhile), round 4 took it for a
+  // failed upgrade: it deleted the only backup from before the committed upgrade and said nothing had changed.
+  it("a disk that fills after the commit keeps the backup and says the database is on the new version", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const rollbackJournal = new DatabaseSync(databasePath);
+    rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+    rollbackJournal.close();
+    const full = Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+    const db = new DatabaseSync(databasePath);
+    // The connection as the upgrade sees it, except that the switch to WAL meets a full disk.
+    const fillsAtSwitch = new Proxy(db, {
+      get(target, key) {
+        if (key === "exec")
+          return (sql: string) => {
+            if (/journal_mode = WAL/.test(sql)) throw full;
+            return target.exec(sql);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    let thrown: unknown;
+    try {
+      initializeWorkIntelligenceDatabase(fillsAtSwitch, databasePath, { directory: backupDirectory });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      db.close();
+    }
+    expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+    expect((thrown as Error).message).toContain("資料庫已更新到新版本，更新前的備份已保留");
+    expect((thrown as Error).message).not.toContain("更新前的版本");
+    expect(version(databasePath)).toBeGreaterThan(DEFAULT_OLD_SCHEMA_VERSION);
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+    // The next open finds the schema current and only switches.
+    expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
+    const reopened = new DatabaseSync(databasePath, { readOnly: true });
+    expect(reopened.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+    reopened.close();
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+  });
+
+  describe.skipIf(!canMountTmpfs)("on a real file system (Linux tmpfs)", () => {
+    /** The file on a fresh tmpfs with `free` bytes left, its backups beside it (one volume). */
+    function onFullDisk(leave: (paths: { databasePath: string }) => number, before?: (databasePath: string) => void) {
+      const mount = tryMount("256m")!;
+      mkdirSync(join(mount, "data"));
+      const { databasePath, backupDirectory } = oldFile(join(mount, "data"));
+      // No free pages left, so the migration has to grow the file.
+      const compact = new DatabaseSync(databasePath);
+      compact.exec("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+      compact.close();
+      before?.(databasePath);
+      const target = leave({ databasePath });
+      writeFileSync(join(mount, "filler"), Buffer.alloc(Math.max(0, freeOn(mount) - target)));
+      return { mount, databasePath, backupDirectory, before: readFileSync(databasePath) };
+    }
+
+    /** Room for the backup and the WAL of every page the file has, and a few pages more: less than the upgrade adds. */
+    const tight = ({ databasePath }: { databasePath: string }) => {
+      const { backup, pages, pageSize } = pagesOf(databasePath);
+      return backup + journalBytesFor(pages, pages, pageSize) + H + 4 * pageSize;
+    };
+
+    it.each([
+      ["no other connection", "none"],
+      ["a read-only connection open and idle (a 1.7 MCP, the App's preview)", "idle"],
+    ] as const)("the cap stops it, and the free space is back to what it was (%s)", (_label, reader) => {
+      const { mount, databasePath, backupDirectory, before } = onFullDisk(tight);
+      const other = reader === "idle" ? new DatabaseSync(databasePath, { readOnly: true }) : undefined;
+      try {
+        other?.prepare("SELECT count(*) FROM sessions").get();
+        const freeBefore = freeOn(mount);
+        const thrown = initializeError(databasePath, backupDirectory);
+        expectRolledBack(databasePath, before, thrown);
+        expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
+        expect(sqliteFiles(backupDirectory)).toEqual([]);
+      } finally {
+        other?.close();
+      }
+    });
+
+    // A volume that over-reports its free space lets the write reach the real end of the disk: SQLite's own
+    // SQLITE_FULL then rolls the upgrade back, and what it took is given back the same way.
+    it("a disk that fills for real: rolled back, the WAL and the backup given back", () => {
+      // Room for the backup and a little more, far less than the upgrade's WAL.
+      const { mount, databasePath, backupDirectory, before } = onFullDisk(
+        ({ databasePath: path }) => pagesOf(path).backup + 256 * 1024,
+      );
+      const freeBefore = freeOn(mount);
+      const lying: UpgradeDisk = { ...SYSTEM_DISK, free: () => 1024 ** 4 };
+      const thrown = initializeError(databasePath, backupDirectory, lying);
       expectRolledBack(databasePath, before, thrown);
-      expect((thrown as Error).message).toMatch(/暫存寫到約 [\d.]+ GiB 時磁碟已滿/);
-      expect(readdirSync(backupDirectory)).toHaveLength(1);
-    },
-  );
+      expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
+      expect(sqliteFiles(backupDirectory)).toEqual([]);
+    });
+
+    // A reader inside a read transaction on the WAL keeps SQLite from emptying it. The message says so; the next
+    // attempt after the reader has gone gives the space back before it checks it.
+    it("a reader still reading: the WAL stays, the message says why, and the next attempt gives it back", () => {
+      // A write another connection committed, still in the WAL (that connection stays open, so its close does not
+      // checkpoint), and a reader whose snapshot reads it: SQLite cannot reset the WAL under that reader. Both are
+      // there before the disk is filled, so the room left is measured with that WAL on disk.
+      let writer: DatabaseSync | undefined;
+      let reading: DatabaseSync | undefined;
+      const { mount, databasePath, backupDirectory } = onFullDisk(tight, (path) => {
+        writer = new DatabaseSync(path);
+        reading = new DatabaseSync(path, { readOnly: true });
+        writer.exec("UPDATE projects SET name = name || ' (renamed)'");
+        expect(statSync(`${path}-wal`).size).toBeGreaterThan(0);
+        reading.exec("BEGIN");
+        reading.prepare("SELECT count(*) FROM sessions").get();
+      });
+      const freeBefore = freeOn(mount);
+      let thrown: unknown;
+      try {
+        thrown = initializeError(databasePath, backupDirectory);
+      } finally {
+        // The writer goes first, while the reader still holds the WAL, and a read-only close cannot checkpoint: the
+        // WAL is still there when the reader has gone, for the next attempt to give back.
+        writer!.close();
+        reading!.exec("COMMIT");
+        reading!.close();
+      }
+      expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
+      expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+      expect((thrown as Error).message).toMatch(/還沒有歸還：還有其他程式/);
+      expect(sqliteFiles(backupDirectory)).toEqual([]);
+      expect(version(databasePath)).toBe(DEFAULT_OLD_SCHEMA_VERSION);
+      // The reader has gone: the next attempt empties the WAL before it measures, then is refused or capped again.
+      const again = initializeError(databasePath, backupDirectory);
+      expect((again as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+      expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
+      expect(existsSync(`${databasePath}-wal`) ? statSync(`${databasePath}-wal`).size : 0).toBe(0);
+    });
+  });
 });
+
+/** The files this process holds open whose name is gone (SQLite's temporary files), with their sizes (Linux). */
+function deletedOpenFiles(): Map<string, number> {
+  const files = new Map<string, number>();
+  for (const fd of readdirSync("/proc/self/fd")) {
+    try {
+      const target = readlinkSync(`/proc/self/fd/${fd}`);
+      if (target.endsWith("(deleted)")) files.set(`${fd} ${target}`, statSync(`/proc/self/fd/${fd}`).size);
+    } catch {
+      // The descriptor closed while it was listed.
+    }
+  }
+  return files;
+}
+
+// MF-C (B32 round 5): `max_page_count` bounds the database and its WAL only. SQLite writes a statement journal for a
+// statement that may change many rows and may abort, holding every page it first changes, to the temporary folder; one
+// UPDATE per table made that the size of the table (211.6 MiB of a 216 MiB file in the red team's strace), uncapped and
+// unplanned, on the database's disk where the temporary folder is on it. Every write of the respelling is one row now.
+describe.skipIf(process.platform !== "linux")(
+  "the upgrade writes nothing the size of a table to the temporary folder (B32 round 5, MF-C)",
+  () => {
+    it("leaves no temporary file with content open inside the upgrade's transaction", () => {
+      const { databasePath } = oldFile();
+      const db = new DatabaseSync(databasePath);
+      try {
+        // 4,000 events, about 120 pages, each stored with an offset as 1.7 could have written it.
+        db.exec(`INSERT INTO work_events (id, session_id, type, summary, occurred_at)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+        SELECT 'offset-' || i, (SELECT id FROM sessions ORDER BY rowid LIMIT 1), 'note',
+          'An event the upgrade respells, number ' || i || '.',
+          strftime('%Y-%m-%dT%H:%M:%S', '2026-01-01', '+' || i || ' minutes') || '+08:00'
+        FROM n`);
+        const before = deletedOpenFiles();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          applySchemaMigrations(db, { timeHashes: null });
+          // Inside the transaction, where SQLite still holds every temporary file it wrote.
+          const written = [...deletedOpenFiles()].filter(([name, size]) => !before.has(name) && size > 0);
+          expect(written).toEqual([]);
+          expect(db.prepare("SELECT count(*) AS n FROM work_events WHERE occurred_at LIKE '%+08:00'").get()).toEqual({
+            n: 0,
+          });
+        } finally {
+          db.exec("ROLLBACK");
+        }
+      } finally {
+        db.close();
+      }
+    });
+
+    // Two bulk UPDATEs of the upgrade could abort halfway, so SQLite journalled every page of their table: migration 55
+    // numbered `walk_seq` after the table's guard and business triggers were back (22 of the 86 MiB of the bench's tier S
+    // file, sessions alone), and migration 47 numbered the audit `sequence`, a NOT NULL column. Migration 55 runs before
+    // any update trigger is there now, and migration 47 as OR ROLLBACK. What stays is the journal and the sort of
+    // CREATE INDEX, at most an index's size, which `planUpgradeSpace` counts on the temporary folder's volume.
+    it("numbers walk_seq and the audit sequence without a journal the size of the table, within the counted bytes", () => {
+      const { databasePath } = oldFile();
+      const db = new DatabaseSync(databasePath);
+      try {
+        undoMigrationsAfter(db, 46);
+        // Sessions and audit rows of about 2 MiB each, their indexes a few pages: a journal of either table stands out
+        // from one of an index.
+        db.exec("UPDATE sessions SET summary = summary || ' ' || hex(zeroblob(350000))");
+        db.exec("PRAGMA foreign_keys = OFF");
+        db.exec(`INSERT INTO knowledge_audit (id, knowledge_id, project_id, action, after_json, occurred_at)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+        SELECT 'audit-' || i, 'knowledge-' || (i % 7), (SELECT id FROM projects LIMIT 1), 'updated',
+          json_object('pad', hex(zeroblob(1600))), '2026-01-01T00:00:00.000Z' FROM n`);
+        db.exec("PRAGMA foreign_keys = ON");
+        const bytesOf = (name: string) =>
+          (db.prepare("SELECT sum(pgsize) AS bytes FROM dbstat WHERE name = ?").get(name) as { bytes: number }).bytes;
+        const tableBytes = Math.min(bytesOf("sessions"), bytesOf("knowledge_audit"));
+        expect(tableBytes).toBeGreaterThan(2 * MiB);
+        const counted = temporaryBytesFor(db);
+        const before = deletedOpenFiles();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          applySchemaMigrations(db, { timeHashes: null });
+          const written = [...deletedOpenFiles()].filter(([name]) => !before.has(name)).map(([, size]) => size);
+          const largest = Math.max(0, ...written);
+          expect(largest).toBeLessThan(tableBytes / 4);
+          expect(db.prepare("SELECT count(*) AS n FROM knowledge_audit WHERE sequence = 0").get()).toEqual({ n: 0 });
+          expect(written.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(counted);
+          expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE walk_seq IS NULL").get()).toEqual({ n: 0 });
+        } finally {
+          db.exec("ROLLBACK");
+        }
+      } finally {
+        db.close();
+      }
+    });
+
+    // S-h (B32 round 6): a one-row UPDATE is still a multi-row write when a trigger fires, and the temporary copy
+    // triggers' UPDATEs check NOT NULL with ABORT, so SQLite opened a statement journal for every respelled Session and
+    // Knowledge record: that row's pages and its index copies, written to the temporary folder once per row (3.1 GiB for
+    // the red team's 369 MiB file). The file stays small, so only the bytes written show it: on Linux, the write calls
+    // this process makes while the transaction is open, where WAL mode writes nothing to the database itself.
+    it("respells Sessions with index copies without writing a statement journal per row", () => {
+      const { databasePath } = oldFile();
+      const db = new DatabaseSync(databasePath);
+      try {
+        undoMigrationsAfter(db, 46);
+        expect(db.prepare("PRAGMA journal_mode = WAL").get()).toEqual({ journal_mode: "wal" });
+        // Room for every changed page, so none spills to the WAL before the commit.
+        db.exec("PRAGMA cache_size = -262144");
+        // Each Session about 700 KB and stored with an offset, so the upgrade respells every one and its copies.
+        db.exec(`UPDATE sessions SET summary = summary || ' ' || hex(zeroblob(350000)),
+          completed_at = substr(completed_at, 1, 19) || '+00:00' WHERE completed_at IS NOT NULL`);
+        const respelled = (
+          db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get() as {
+            n: number;
+          }
+        ).n;
+        expect(respelled).toBeGreaterThanOrEqual(3);
+        const sessionBytes = (
+          db.prepare("SELECT sum(pgsize) AS bytes FROM dbstat WHERE name = 'sessions'").get() as {
+            bytes: number;
+          }
+        ).bytes;
+        const writtenBytes = () => Number(/^wchar: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"))![1]);
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const before = writtenBytes();
+          applySchemaMigrations(db, { timeHashes: null });
+          const written = writtenBytes() - before;
+          expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get()).toEqual({
+            n: 0,
+          });
+          // One journal per row writes at least every respelled Session's pages, the size of the table.
+          expect(written).toBeLessThan(sessionBytes / 4);
+        } finally {
+          db.exec("ROLLBACK");
+        }
+      } finally {
+        db.close();
+      }
+    });
+  },
+);

@@ -8,6 +8,8 @@ export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
 export const DESKTOP_BACKEND_ERROR_CODES = [
   "DB_MISSING",
   "DB_OFFLINE",
+  // Another program kept the database locked past the read's bounded wait: transient, retried, never a repair.
+  "DB_BUSY",
   "DB_PERMISSION",
   "DB_DISK_FULL",
   "DB_IDENTITY_CHANGED",
@@ -52,7 +54,7 @@ const sidecarStateSchema = z.strictObject({ wal: sidecarFileSchema, shm: sidecar
 
 export const desktopPreflightResultSchema = z.strictObject({
   type: z.literal("preflight-result"),
-  status: z.enum(["missing", "offline", "denied", "unreadable", "unsupported-schema", "ok"]),
+  status: z.enum(["missing", "offline", "denied", "unreadable", "busy", "unsupported-schema", "ok"]),
   identity: desktopDatabaseIdentitySchema.optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   compatibility: z.enum(["empty", "current", "older-needs-migration", "newer-unsupported"]).optional(),
@@ -117,7 +119,7 @@ const startRequestSchema = z.strictObject({
   desktop: desktopFactsSchema.optional(),
   /**
    * Sent with a start that upgrades the file: the child migrates only while the journal at `journalPath` records run
-   * `runId` unrevoked (`upgradeRunAllowed`), checked under the write lock before it changes anything.
+   * `runId` unrevoked (`upgradeRunVerdict`), checked under the write lock before it changes anything.
    */
   upgradeFence: z.strictObject({ journalPath: pathSchema, runId: upgradeRunIdSchema }).optional(),
 });

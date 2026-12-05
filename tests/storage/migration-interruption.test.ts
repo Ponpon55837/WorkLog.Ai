@@ -172,7 +172,7 @@ describe("an upgrade killed at a known point", () => {
     expect(fingerprintDatabase(location.databasePath, UPGRADE_COMPARISON)).toEqual(reference);
   });
 
-  it("killed in three retries in a row (the App quit each time): only the upgrade's own backups turn over (#667)", async () => {
+  it("killed in four retries in a row (the App quit each time): only the upgrade's own backups turn over (#667)", async () => {
     const location = copyOfSource("retried");
     const raw = new DatabaseSync(location.databasePath);
     const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
@@ -186,13 +186,15 @@ describe("an upgrade killed at a known point", () => {
     ].map((written) => written.created.fileName);
     raw.close();
 
-    for (let retry = 0; retry < 3; retry += 1) {
+    for (let retry = 0; retry < 4; retry += 1) {
       await killWhenHeld("hold-migration", location);
       expect(inspectDatabase(location.databasePath).highestMigration).toBe(OLD_VERSION);
       const names = publishedBackups(location).map((backup) => backup.fileName);
       expect(names).toEqual(expect.arrayContaining(users));
+      // An attempt prunes what earlier attempts left down to the kept count before it writes its own snapshot, and
+      // prunes again only when it ends (B32 round 4, MF-A): a killed attempt leaves at most one past the count.
       expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(
-        Math.min(retry + 1, MIGRATION_BACKUP_KEEP),
+        Math.min(retry + 1, MIGRATION_BACKUP_KEEP + 1),
       );
     }
     openAndClose(location);
@@ -202,7 +204,8 @@ describe("an upgrade killed at a known point", () => {
     expect(kept.map((backup) => backup.fileName)).toEqual(expect.arrayContaining(users));
     expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(MIGRATION_BACKUP_KEEP);
     expect(kept).toHaveLength(users.length + MIGRATION_BACKUP_KEEP);
-  });
+    // Four killed upgrades and a full one: this only catches a hang.
+  }, 30_000);
 
   it("killed while the pre-migration backup is being written: nothing published, then it is cleaned up and redone", async () => {
     const reference = uninterruptedUpgrade();

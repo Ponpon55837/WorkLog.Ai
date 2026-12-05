@@ -36,7 +36,7 @@ export interface StartApiOptions {
    */
   database?: VerifiedDatabaseConfig;
   /** The desktop child's upgrade fence, asked under the write lock before an upgrade changes anything (M-1). */
-  upgradeFence?: () => boolean;
+  upgradeFence?: () => "allowed" | "revoked" | "unconfirmed";
   port?: number;
   instanceRunId?: string;
   onBackupCompleted?: (at: string) => void;

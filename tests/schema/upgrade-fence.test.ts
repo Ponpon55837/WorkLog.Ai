@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { upgradeRunAllowed } from "../../packages/schema/src/upgrade-fence.js";
+import { upgradeRunVerdict } from "../../packages/schema/src/upgrade-fence.js";
 
 const RUN = "synthetic-upgrade-run-0123456789-schema";
 
@@ -9,17 +9,21 @@ function journal(...runs: Array<{ id: string; revoked: boolean } | null>): strin
   });
 }
 
-describe("upgradeRunAllowed (B32 round 3, M-1)", () => {
+describe("upgradeRunVerdict (B32 round 3, M-1; round 4, S-c)", () => {
   it("allows a run the journal records and has not revoked", () => {
-    expect(upgradeRunAllowed(journal(null, { id: RUN, revoked: false }), RUN)).toBe(true);
+    expect(upgradeRunVerdict(journal(null, { id: RUN, revoked: false }), RUN)).toBe("allowed");
   });
 
-  it("refuses a revoked run, a run the journal does not name, a missing or unreadable journal", () => {
-    expect(upgradeRunAllowed(journal({ id: RUN, revoked: true }), RUN)).toBe(false);
-    expect(upgradeRunAllowed(journal({ id: RUN, revoked: false }, { id: RUN, revoked: true }), RUN)).toBe(false);
-    expect(upgradeRunAllowed(journal({ id: `${RUN}-other`, revoked: false }), RUN)).toBe(false);
-    expect(upgradeRunAllowed(undefined, RUN)).toBe(false);
-    expect(upgradeRunAllowed("{ not json", RUN)).toBe(false);
-    expect(upgradeRunAllowed(JSON.stringify({ records: "nope" }), RUN)).toBe(false);
+  it("refuses as revoked a run the journal revoked or no longer names (a later run of the operation replaced it)", () => {
+    expect(upgradeRunVerdict(journal({ id: RUN, revoked: true }), RUN)).toBe("revoked");
+    expect(upgradeRunVerdict(journal({ id: RUN, revoked: false }, { id: RUN, revoked: true }), RUN)).toBe("revoked");
+    expect(upgradeRunVerdict(journal({ id: `${RUN}-other`, revoked: false }), RUN)).toBe("revoked");
+  });
+
+  // S-c: a journal that could not be read says nothing about the run, so it is not reported as a revocation.
+  it("refuses as unconfirmed when the journal is missing, unreadable or not a journal", () => {
+    expect(upgradeRunVerdict(undefined, RUN)).toBe("unconfirmed");
+    expect(upgradeRunVerdict("{ not json", RUN)).toBe("unconfirmed");
+    expect(upgradeRunVerdict(JSON.stringify({ records: "nope" }), RUN)).toBe("unconfirmed");
   });
 });
