@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -58,7 +58,7 @@ const conflictNames =
 const other = (): "other" => "other";
 
 function install(text: string, recorded: CodexOwnedValues | undefined, desired = D): CodexMcpInstallStep {
-  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout");
+  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout", true);
 }
 
 function withOwned(text: string, values: CodexOwnedValues): unknown {
@@ -336,11 +336,35 @@ describe("Codex MCP ownership by key path: install corpus", () => {
     ["29 empty file", "", undefined, "write"],
     ["30 no newline at the end", HEAD.trimEnd(), undefined, "write"],
     [
-      "31 no record, a table Codex left with no transport counts as absent",
+      "31 no record, a table with keys but no command is hand-written, never claimed",
       `${HEAD}[mcp_servers.work-intelligence]\nenabled = false\nstartup_timeout_sec = 20.0\n\n${APPROVAL}`,
       undefined,
+      "conflict",
+      (step) =>
+        step.kind === "conflict" &&
+        step.message ===
+          "Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 缺少 command、args；保留且拒絕覆寫。",
+    ],
+    [
+      "31b no record, only Codex's tool approvals left: filled and owned",
+      `${HEAD}${APPROVAL}`,
+      undefined,
       "write",
-      (step) => step.kind === "write" && step.owned && keeps("enabled = false")(step, ""),
+      (step) => step.kind === "write" && step.owned && keeps(APPROVAL)(step, ""),
+    ],
+    [
+      "31c no record, only an inline env table",
+      `[mcp_servers.work-intelligence]\nenv = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`,
+      undefined,
+      "conflict",
+      conflictNames("缺少 command、args"),
+    ],
+    [
+      "31d no record, args already the App's but no command",
+      `[mcp_servers.work-intelligence]\nargs = ["mcp"]\n`,
+      undefined,
+      "conflict",
+      conflictNames("缺少 command；"),
     ],
     [
       "32 no record, a url server",
@@ -381,7 +405,47 @@ describe("Codex MCP ownership by key path: install corpus", () => {
       keeps("big = 9223372036854775807\nodd = 9007199254740993\n"),
     ],
     ["37 integers above 2^53, already right", `big = 9223372036854775807\n${block(SHIM)}`, D, "keep"],
+    [
+      "38 recorded, the user points MCP at another database",
+      `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`,
+      D,
+      "conflict",
+      (step) =>
+        step.kind === "conflict" &&
+        step.message ===
+          "Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。",
+    ],
+    [
+      "39 recorded old path with an env table selecting the config directory and home",
+      `${block(OLD)}\n[mcp_servers.work-intelligence.env]\nWORK_INTELLIGENCE_HOME = "/synthetic/checkout"\nWORK_INTELLIGENCE_CONFIG_DIR = "/synthetic/config"\nFOO = "bar"\n`,
+      R_OLD,
+      "conflict",
+      conflictNames(
+        "mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_HOME、mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_CONFIG_DIR",
+      ),
+    ],
+    [
+      "40 a blank database variable selects nothing, like the launcher",
+      `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = "  ", FOO = "bar" }\n`,
+      D,
+      "keep",
+    ],
   ];
+
+  it("names a database variable on a hand-written launcher registration, and only under the App's database", () => {
+    const text = `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`;
+    const launcher = (): "launcher" => "launcher";
+    const step = planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", true);
+    expect(step.kind === "conflict" && step.message).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
+    expect(planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", false)).toMatchObject({
+      kind: "keep",
+      owned: false,
+    });
+    expect(planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", false)).toEqual({
+      kind: "keep",
+      owned: true,
+    });
+  });
 
   it.each(cases)("%s", (_name, text, recorded, expected, check, desired = D) => {
     const step = install(text, recorded, desired);
@@ -428,6 +492,20 @@ describe("Codex MCP ownership by key path: removal corpus", () => {
       D,
       "remove",
       HEAD,
+    ],
+    [
+      "U10 a deleted command is missing, not changed: the server still goes",
+      `${HEAD}[mcp_servers.work-intelligence]\nargs = ["mcp"]\nenabled = false\n`,
+      D,
+      "remove",
+      HEAD,
+    ],
+    [
+      "U11 a deleted command with changed args names only args",
+      `${HEAD}[mcp_servers.work-intelligence]\nargs = ["mcp", "--verbose"]\n`,
+      D,
+      "keep",
+      "Codex config.toml 的 mcp_servers.work-intelligence.args 已在設定後被修改；保留且不解除安裝。",
     ],
   ] as const)("%s", (_name, text, recorded, kind, result) => {
     const step = planCodexMcpRemoval(text, recorded);
@@ -640,20 +718,102 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
     expect(createAgentSetupPlan(fixture.options).mutations).toEqual([]);
   });
 
-  it("adds command and args to a table with no transport when there is no record, and owns them", () => {
+  it.each([
+    [
+      "enabled = false and an env table",
+      'model = "m"\n[mcp_servers.work-intelligence]\nenabled = false\n[mcp_servers.work-intelligence.env]\nWORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite"\n',
+      "缺少 command、args",
+    ],
+    [
+      "only an inline env",
+      'model = "m"\n[mcp_servers.work-intelligence]\nenv = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n',
+      "缺少 command、args",
+    ],
+    ["the App's args without command", "", "缺少 command；"],
+  ])(
+    "never claims a hand-written table with no command when there is no record: %s (round-2 red team M1)",
+    (_name, seeded, message) => {
+      const fixture = createFixture();
+      const text =
+        seeded || `model = "m"\n[mcp_servers.work-intelligence]\nargs = [${JSON.stringify(launcherOf(fixture))}]\n`;
+      writeFileSync(fixture.paths.codexConfig, text);
+
+      const plan = createAgentSetupPlan(fixture.options);
+
+      expect(plan.conflicts.join("\n")).toContain(`已有手動寫的 mcp_servers.work-intelligence，其中 ${message}`);
+      expect(config(fixture)).toBe(text);
+      expect(existsSync(fixture.paths.manifest)).toBe(false);
+    },
+  );
+
+  it("fills a server Codex left with only tool approvals, and undo brings the approvals back (round-2 red team L5)", () => {
     const fixture = createFixture();
-    writeFileSync(fixture.paths.codexConfig, "[mcp_servers.work-intelligence]\nenabled = false\n");
+    const leftover = `model = "m"\n\n${APPROVAL}`;
+    writeFileSync(fixture.paths.codexConfig, leftover);
 
     commit(fixture);
 
-    expect(parseTomlDocument(config(fixture))).toEqual({
-      mcp_servers: { "work-intelligence": { enabled: false, command: "node", args: [launcherOf(fixture)] } },
+    expect(parseTomlDocument(config(fixture))).toMatchObject({
+      mcp_servers: { "work-intelligence": { command: "node", args: [launcherOf(fixture)] } },
     });
-    expect(codexRecord(fixture)).toEqual({
-      id: "codexMcp",
-      kind: "toml-keys",
-      expected: { command: "node", args: [launcherOf(fixture)] },
-    });
+    expect(codexRecord(fixture)).toMatchObject({ id: "codexMcp", kind: "toml-keys" });
+    expect(
+      undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
+    ).toBe("undone");
+    expect(config(fixture)).toBe(leftover);
+  });
+
+  it("never deletes a server that existed before setup: after a later edit, undo needs a manual fix (round-2 red team M1, L5)", () => {
+    const fixture = createFixture();
+    const leftover = `model = "m"\n\n${APPROVAL}`;
+    writeFileSync(fixture.paths.codexConfig, leftover);
+    commit(fixture);
+    const edited = `${config(fixture)}${MARKET}`;
+    writeFileSync(fixture.paths.codexConfig, edited);
+
+    const result = undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory });
+
+    expect(result.status).toBe("needs-manual-repair");
+    expect(config(fixture)).toBe(edited);
+  });
+
+  it("refuses an App registration that selects another database, with or without a record (round-2 red team L1)", () => {
+    const fixture = createFixture();
+    const windows = process.platform === "win32";
+    const options = {
+      ...fixture.options,
+      platform: windows ? ("win32" as const) : ("linux" as const),
+      target: {
+        kind: "launcher" as const,
+        shimPath: windows ? WIN : SHIM,
+        skillSourcePath: fixture.paths.skillSource,
+      },
+    };
+    const installed = createAgentSetupPlan(options);
+    expect(installed.conflicts).toEqual([]);
+    expect(applyAgentSetupTransaction(installed, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
+    const message =
+      "Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。";
+    const pinned = `${config(fixture)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`;
+    writeFileSync(fixture.paths.codexConfig, pinned);
+
+    expect(createAgentSetupPlan(options).conflicts).toEqual([message]);
+    expect(config(fixture)).toBe(pinned);
+
+    rmSync(fixture.paths.manifest);
+    expect(createAgentSetupPlan(options).conflicts).toEqual([message]);
+  });
+
+  it("uninstalls a server whose command was deleted but whose args are still the App's (round-2 red team L3)", () => {
+    const fixture = createFixture();
+    commit(fixture);
+    const withoutCommand = config(fixture).replace('command = "node"\n', "");
+    expect(withoutCommand).not.toContain("command =");
+    writeFileSync(fixture.paths.codexConfig, withoutCommand);
+
+    commit(fixture, "uninstall");
+
+    expect(config(fixture)).not.toContain("work-intelligence");
   });
 
   it("refuses to uninstall a server inside a root inline table and keeps the record", () => {

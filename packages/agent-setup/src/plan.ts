@@ -286,6 +286,8 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       desired,
       (server) => registrationKind(server, options),
       repositoryRoot,
+      // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
+      launcherTarget !== undefined && (!options.adopt || options.adopt.databasePath !== undefined),
     );
     if (step.kind === "conflict") addConflict(plan, step.message);
     if (step.kind === "write") {

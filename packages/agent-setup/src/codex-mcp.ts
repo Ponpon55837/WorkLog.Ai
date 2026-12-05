@@ -3,7 +3,14 @@ import { upgradeDirectMcpRegistration } from "./commands.js";
 import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
 import { equalValue } from "./json-config.js";
-import { CODEX_SERVER_PATH, parseTomlDocument, removeTomlPaths, setTomlValues, tomlValueAt } from "./toml.js";
+import {
+  CODEX_SERVER_PATH,
+  codexServer,
+  parseTomlDocument,
+  removeTomlPaths,
+  setTomlValues,
+  tomlValueAt,
+} from "./toml.js";
 import type { AgentSetupPlanOptions, CodexOwnedValues } from "./types.js";
 
 export type CodexMcpInstallStep =
@@ -19,6 +26,9 @@ type OwnedKey = keyof CodexOwnedValues;
 type KeyVerdict = "absent" | "desired" | "recorded" | "changed";
 
 const OWNED_KEYS: readonly OwnedKey[] = ["command", "args"];
+// The App's launcher uses the App's database only while none of these is set (desktop-core launcher-main.ts), and the
+// hooks never see the MCP server's env: any of them under the App's server splits MCP from the hooks.
+const DATABASE_SELECTORS = ["WORK_INTELLIGENCE_DB", "WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_CONFIG_DIR"] as const;
 const SERVER_LABEL = CODEX_SERVER_PATH.join(".");
 const UNPARSEABLE = `Codex config.toml 無法解析，無法確認 ${SERVER_LABEL}；保留且拒絕修改。`;
 const NOT_A_TABLE = `Codex config.toml 的 ${SERVER_LABEL} 不是表格；保留且拒絕修改。`;
@@ -51,6 +61,20 @@ function verdictOf(
   if (current === undefined) return "absent";
   if (equalValue(current, desired)) return "desired";
   return recorded && equalValue(current, recorded[key]) ? "recorded" : "changed";
+}
+
+function databaseSelectorsIn(server: Record<string, unknown>): string[] {
+  const env = server.env;
+  if (!JSON_OBJECT(env)) return [];
+  return DATABASE_SELECTORS.filter((name) => {
+    const value = env[name];
+    return typeof value === "string" ? value.trim() !== "" : value !== undefined;
+  });
+}
+
+function otherDatabaseConflict(names: readonly string[]): string {
+  const keys = names.map((name) => `${SERVER_LABEL}.env.${name}`).join("、");
+  return `Codex config.toml 的 ${keys} 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。`;
 }
 
 /** Missing keys are named as missing, so a key is never said to differ when it is not there at all. */
@@ -92,24 +116,16 @@ export function codexDesiredValues(options: AgentSetupPlanOptions): CodexOwnedVa
     : { command: "node", args: [resolve(options.repositoryRoot, MCP_LAUNCHER_RELATIVE_PATH)] };
 }
 
-/**
- * Setup owns only the values of `command` and `args`. Each one is added when absent, kept when it already matches,
- * updated when it still holds what setup last wrote, and otherwise a conflict; every other key stays as written.
- * A table with no transport (`command` or `url`), such as one Codex left with only `enabled` or `tools`, holds no
- * registration, so its owned keys count as absent with or without a record.
- */
-export function planCodexMcpInstall(
+function ownedKeysStep(
   text: string,
+  config: Record<string, unknown>,
+  server: Record<string, unknown>,
   recorded: CodexOwnedValues | undefined,
   desired: CodexOwnedValues,
   registrationOf: (server: unknown) => "launcher" | "direct" | "other",
   repositoryRoot: string,
 ): CodexMcpInstallStep {
-  const read = readServer(text);
-  if (typeof read === "string") return { kind: "conflict", message: read };
-  const { config, server } = read;
-  if (server.url !== undefined) return { kind: "conflict", message: URL_TRANSPORT };
-  if (!recorded && server.command !== undefined) {
+  if (!recorded && codexServer(config) !== undefined) {
     return handWrittenStep(text, config, server, desired, registrationOf(server), repositoryRoot);
   }
   const verdicts = OWNED_KEYS.map((key) => [key, verdictOf(server[key], desired[key], recorded, key)] as const);
@@ -134,16 +150,44 @@ export function planCodexMcpInstall(
 }
 
 /**
+ * Setup owns only the values of `command` and `args`. Each one is added when absent, kept when it already matches,
+ * updated when it still holds what setup last wrote, and otherwise a conflict; every other key stays as written.
+ * Without a record, only a missing server or one holding nothing but Codex's `tools` approvals may be filled: any
+ * other key is something the user wrote, and a table without `command` is reported as missing it, never claimed.
+ * When setup follows the App's database, a server it would keep or write as the App's must not select another
+ * database through env, with or without a record.
+ */
+export function planCodexMcpInstall(
+  text: string,
+  recorded: CodexOwnedValues | undefined,
+  desired: CodexOwnedValues,
+  registrationOf: (server: unknown) => "launcher" | "direct" | "other",
+  repositoryRoot: string,
+  followsAppDatabase: boolean,
+): CodexMcpInstallStep {
+  const read = readServer(text);
+  if (typeof read === "string") return { kind: "conflict", message: read };
+  const { config, server } = read;
+  if (server.url !== undefined) return { kind: "conflict", message: URL_TRANSPORT };
+  const step = ownedKeysStep(text, config, server, recorded, desired, registrationOf, repositoryRoot);
+  const selectors = followsAppDatabase ? databaseSelectorsIn(server) : [];
+  return step.kind === "conflict" || !selectors.length
+    ? step
+    : { kind: "conflict", message: otherDatabaseConflict(selectors) };
+}
+
+/**
  * The one removal rule, for uninstall and undo alike: the whole server subtree goes, Codex's tool approvals and other
- * keys included, only while both owned values are what setup wrote. Taking out only `command` and `args` would leave
- * a server table with no transport, which Codex may refuse to load.
+ * keys included, only while every owned value still there is what setup wrote. A missing owned key is not a change
+ * (install would add it back), so it does not keep the server. Taking out only `command` and `args` would leave a
+ * server table with no transport, which Codex may refuse to load.
  */
 export function planCodexMcpRemoval(text: string, recorded: CodexOwnedValues): CodexMcpRemovalStep {
   const read = readServer(text);
   if (typeof read === "string") return { kind: "keep", message: read.replace("拒絕修改", "不解除安裝") };
   const { config, server } = read;
   if (OWNED_KEYS.every((key) => server[key] === undefined)) return { kind: "gone" };
-  const changed = OWNED_KEYS.filter((key) => !equalValue(server[key], recorded[key]));
+  const changed = OWNED_KEYS.filter((key) => server[key] !== undefined && !equalValue(server[key], recorded[key]));
   if (changed.length) {
     return { kind: "keep", message: `Codex config.toml 的 ${keyNames(changed)} 已在設定後被修改；保留且不解除安裝。` };
   }
