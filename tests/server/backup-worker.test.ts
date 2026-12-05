@@ -502,7 +502,8 @@ describe("backup worker watchdog", () => {
   });
 });
 
-// Heap sizes measured on Linux with Node 22: a 17.5 MiB request needs 48 MiB and fails at 32, an empty one passes at 20.
+// Heap sizes on Linux: a 17.5 MiB request fails at 32 MiB (asserted below). The 48 MiB it needed and the 20 MiB an empty
+// one passes at were measured on Node 22 and not re-measured.
 const OUT_OF_MEMORY_HEAP_MB = 32;
 const OUT_OF_MEMORY_SESSIONS = 4_000;
 

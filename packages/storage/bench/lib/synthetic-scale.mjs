@@ -4,6 +4,12 @@ import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 
+/*
+ * `files` and `events` are per Session and stay the same at every tier; `wideFiles` and `wideEvents` apply to one wide
+ * Session (the oldest of the largest project, `refs.wideSessionId`, which session.detail reads) and widen with the tier,
+ * so a read that grows with one Session's events or files shows as growth from S to M or L (red team F5). The oldest,
+ * so the graph's first pages (newest first) stay the same at every width.
+ */
 export const TIERS = {
   S: {
     projects: 10,
@@ -11,6 +17,8 @@ export const TIERS = {
     largestSessions: 1_000,
     files: 20,
     events: 10,
+    wideFiles: 20,
+    wideEvents: 10,
     knowledge: 1_000,
     largestKnowledge: 250,
     pages: 100,
@@ -25,6 +33,8 @@ export const TIERS = {
     largestSessions: 4_000,
     files: 20,
     events: 10,
+    wideFiles: 100,
+    wideEvents: 100,
     knowledge: 4_000,
     largestKnowledge: 1_000,
     pages: 400,
@@ -39,6 +49,8 @@ export const TIERS = {
     largestSessions: 20_000,
     files: 20,
     events: 10,
+    wideFiles: 500,
+    wideEvents: 1000,
     knowledge: 20_000,
     largestKnowledge: 5_000,
     pages: 2_000,
@@ -57,7 +69,7 @@ const MODULES = 20;
 const FILES_PER_MODULE = 50;
 const PATH_COUNT = AREAS * MODULES * FILES_PER_MODULE;
 const COLD_PATH = "src/cold/only-one.ts";
-const SEED = 20261202;
+export const SCALE_SEED = 20261202;
 
 export function mulberry32(seed) {
   let state = seed >>> 0;
@@ -86,10 +98,16 @@ export function skewedCounts(total, largest, projects) {
   return counts;
 }
 
+function drawIndexes(random, count, already = []) {
+  const chosen = new Set(already);
+  while (chosen.size < already.length + count) {
+    chosen.add(Math.min(PATH_COUNT - 1, Math.floor(PATH_COUNT * random() ** 2.5)));
+  }
+  return [...chosen].slice(already.length);
+}
+
 function drawPaths(random, count) {
-  const chosen = new Set();
-  while (chosen.size < count) chosen.add(Math.min(PATH_COUNT - 1, Math.floor(PATH_COUNT * random() ** 2.5)));
-  return [...chosen].map(pathAt);
+  return drawIndexes(random, count).map(pathAt);
 }
 
 export function copier(database, table, template, overrides = {}) {
@@ -115,6 +133,42 @@ export function templateRow(database, sql, ...parameters) {
   return withoutStamps(row);
 }
 
+/**
+ * The rows that hold a hash over stored time text (B32 round 6, S-g), written through `store` on a file the base build
+ * opens: per tracked project, every Attention item of its first page hidden (Session metadata snoozed), an open cleanup
+ * request with its snapshot and an open Agent review request. Written after a variant's respelling, each hash is over the
+ * spelling the file holds, as 1.7 took it, so migration 57 has every one of them to carry. Returns the rows per holder,
+ * in the order of the storage's `STORED_TIME_HASHES`: Attention preferences, cleanup snapshot rows, review items.
+ */
+export function addHashHolders(store, database) {
+  const projects = database.prepare("SELECT id, root_path FROM projects WHERE status = 'tracked' ORDER BY id").all();
+  for (const project of projects) {
+    const attention = store.getAttention({ projectId: project.id, pageSize: 50 });
+    if (attention.outcome !== "attention") throw new Error(`No Attention for ${project.id}`);
+    for (const item of attention.items) {
+      const result = store.updateAttentionPreference({
+        projectId: project.id,
+        kind: item.kind,
+        sourceId: item.sourceId,
+        sourceRevision: item.sourceRevision,
+        expectedRevision: 0,
+        action: item.kind === "metadata" ? "snooze" : "hide",
+      });
+      if (result.outcome !== "attention_preference") throw new Error(`Could not hide ${item.kind} ${item.sourceId}`);
+    }
+    store.createOutstandingCleanupRequest({ projectId: project.id, idempotencyKey: `holder-cleanup-${project.id}` });
+    store.requestAgentReview({ projectRoot: project.root_path, idempotencyKey: `holder-review-${project.id}` });
+  }
+  const count = (sql) => database.prepare(sql).get().n;
+  return [
+    count("SELECT count(*) AS n FROM attention_preferences"),
+    count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci JOIN outstanding_cleanup_requests r
+      ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`),
+    count(`SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
+      ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`),
+  ];
+}
+
 export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
   const spec = TIERS[tier];
   if (!spec) throw new Error(`Unknown tier ${tier}`);
@@ -124,11 +178,15 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
   mkdirSync(directory, { recursive: true });
   const databasePath = join(directory, `scale-${tier}.sqlite`);
   const started = performance.now();
-  const random = mulberry32(SEED);
+  const random = mulberry32(SCALE_SEED);
+  const wideRandom = mulberry32(SCALE_SEED + 1);
   const store = new WorkIntelligenceStore(databasePath);
   const projects = [];
+  // Every project root has the same length (project-9 and project-10 differ by a digit), padded with "-", which sorts
+  // below every digit, so the roots keep their order (red team gates round 4, L5).
+  const digits = String(spec.projects - 1).length;
   for (let index = 0; index < spec.projects; index += 1) {
-    const root = join(directory, `project-${index}`);
+    const root = join(directory, `project-${index}`.padEnd("project-".length + digits, "-"));
     mkdirSync(root, { recursive: true });
     const project = store.addProject(`Synthetic project ${index}`, root);
     store.updateProject(project.id, { status: "tracked" });
@@ -219,7 +277,15 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           : START_MS + Math.floor((SPAN_MS * (index + 1)) / (count + 1)) + projectIndex * 1000;
         previousCompleted = completedMs;
         const completedAt = new Date(completedMs).toISOString();
-        const files = drawPaths(random, spec.files);
+        const wide = projectIndex === 0 && index === 0;
+        const indexes = drawIndexes(random, spec.files);
+        // The wide Session draws the same paths as any Session and its extra ones from its own generator, so the shared
+        // generator advances as it would without it and every other row is the same at every width.
+        const files = (
+          wide && spec.wideFiles > spec.files
+            ? [...indexes, ...drawIndexes(wideRandom, spec.wideFiles - spec.files, indexes)]
+            : indexes
+        ).map(pathAt);
         if (projectIndex === 0 && index === 0) files[0] = COLD_PATH;
         const topic = TOPICS[(index + projectIndex) % TOPICS.length];
         addSession({
@@ -235,14 +301,15 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           changed_files_json: JSON.stringify(files),
           changed_files_provenance_json: JSON.stringify(files.map((path) => ({ path, sources: ["agent"] }))),
         });
-        events.slice(0, spec.events).forEach((event, eventIndex) => {
+        const eventCount = wide ? spec.wideEvents : spec.events;
+        for (let eventIndex = 0; eventIndex < eventCount; eventIndex += 1) {
           addEvent({
-            ...event,
+            ...events[eventIndex % spec.events],
             id: `e-${projectIndex}-${index}-${eventIndex}`,
             session_id: id,
             occurred_at: completedAt,
           });
-        });
+        }
         if (index % 10 === 0) {
           addDecision({
             id: `d-${projectIndex}-${index}`,
@@ -520,6 +587,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
     log(`items, links and reads copied (${((performance.now() - started) / 1000).toFixed(1)} s)`);
     refs.sessionIds = sessionIdsByProject.map((ids) => ids[Math.floor(ids.length / 2)]);
     refs.newestSessionIds = sessionIdsByProject.map((ids) => ids[ids.length - 1]);
+    refs.wideSessionId = sessionIdsByProject[0][0];
   } finally {
     database.close();
   }

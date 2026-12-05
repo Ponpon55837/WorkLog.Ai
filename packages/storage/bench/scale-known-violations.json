@@ -4,13 +4,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#659",
-      "note": "Text scan over stored Session text; moves to the search projector"
+      "note": "Text scan over stored Session text; moves to the search projector",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 6483613
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 6483653
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 32401200
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 32401240
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#659",
-      "note": "Text scan over stored Session text; moves to the search projector"
+      "note": "Text scan over stored Session text; moves to the search projector",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 3294
+          },
+          "analyzed": {
+            "rows": 3294
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 16387
+          },
+          "analyzed": {
+            "rows": 16387
+          }
+        }
+      }
     }
   ],
   "knowledge.search.compact": [
@@ -18,13 +58,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause"
+      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 46041
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 46690
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 5,
+            "vmSteps": 225739
+          },
+          "analyzed": {
+            "statements": 5,
+            "vmSteps": 228596
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project"
+      "note": "Staleness reads the newest focused Sessions of the project",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 209
+          },
+          "analyzed": {
+            "rows": 209
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 905
+          },
+          "analyzed": {
+            "rows": 905
+          }
+        }
+      }
     }
   ],
   "graph (first page)": [
@@ -32,13 +112,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764790
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699694
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394611
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067718
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 1,
       "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 7777
+          },
+          "analyzed": {
+            "rows": 7777
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 38650
+          },
+          "analyzed": {
+            "rows": 38650
+          }
+        }
+      }
     }
   ],
   "graph (path search)": [
@@ -46,14 +166,54 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range)."
+      "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range).",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 306301
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 306293
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1530283
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 1530275
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#649",
       "onlyAt": "L",
-      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature."
+      "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 15
+          },
+          "analyzed": {
+            "rows": 15
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 27
+          },
+          "analyzed": {
+            "rows": 27
+          }
+        }
+      }
     }
   ],
   "fileHistory (hot file)": [
@@ -61,13 +221,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 9,
+            "vmSteps": 237541
+          },
+          "analyzed": {
+            "statements": 9,
+            "vmSteps": 237551
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 1100078
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 1100078
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 2728
+          },
+          "analyzed": {
+            "rows": 2728
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 10769
+          },
+          "analyzed": {
+            "rows": 10769
+          }
+        }
+      }
     }
   ],
   "fileHistory (cold file)": [
@@ -75,13 +275,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2"
+      "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 33310
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 33312
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 66323
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 66323
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2"
+      "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 1005
+          },
+          "analyzed": {
+            "rows": 1005
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 2005
+          },
+          "analyzed": {
+            "rows": 2005
+          }
+        }
+      }
     }
   ],
   "hotspots (all time)": [
@@ -89,7 +329,29 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of every Session; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of every Session; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 31581809
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 33642462
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 143417268
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 153717339
+          }
+        }
+      }
     }
   ],
   "hotspots (date range)": [
@@ -97,13 +359,73 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 777722
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 802728
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 3721311
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 3846599
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2"
+      "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 120
+          },
+          "analyzed": {
+            "rows": 120
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 116
+          },
+          "analyzed": {
+            "rows": 116
+          }
+        }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "rows 118 -> 120 (1.017x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 118,
+          "to": 120,
+          "issue": "#659",
+          "reason": "rows 118 -> 120 (1.017x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        }
+      ]
     }
   ],
   "timeline (month)": [
@@ -111,13 +433,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window"
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 499,
+            "vmSteps": 137804
+          },
+          "analyzed": {
+            "statements": 499,
+            "vmSteps": 176173
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 618,
+            "vmSteps": 478067
+          },
+          "analyzed": {
+            "statements": 618,
+            "vmSteps": 478067
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window"
+      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 557
+          },
+          "analyzed": {
+            "rows": 557
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 641
+          },
+          "analyzed": {
+            "rows": 641
+          }
+        }
+      }
     }
   ],
   "attention": [
@@ -125,13 +487,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#654",
-      "note": "Recomputed on read over a 200-source window per kind"
+      "note": "Recomputed on read over a 200-source window per kind",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 236,
+            "vmSteps": 8550724
+          },
+          "analyzed": {
+            "statements": 236,
+            "vmSteps": 8587743
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 258,
+            "vmSteps": 8336695
+          },
+          "analyzed": {
+            "statements": 258,
+            "vmSteps": 8588180
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#654",
-      "note": "Recomputed on read over a 200-source window per kind"
+      "note": "Recomputed on read over a 200-source window per kind",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 12671
+          },
+          "analyzed": {
+            "rows": 12671
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 20905
+          },
+          "analyzed": {
+            "rows": 20905
+          }
+        }
+      }
     }
   ],
   "dashboard.summary": [
@@ -139,7 +541,29 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Counts recomputed on read"
+      "note": "Counts recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 921591
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 980555
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 4611423
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 4905836
+          }
+        }
+      }
     }
   ],
   "knowledgePages.list": [
@@ -147,13 +571,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#620",
-      "note": "Page freshness derived per page on read"
+      "note": "Page freshness derived per page on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 445,
+            "vmSteps": 14134926
+          },
+          "analyzed": {
+            "statements": 445,
+            "vmSteps": 14135006
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2109,
+            "vmSteps": 333506994
+          },
+          "analyzed": {
+            "statements": 2109,
+            "vmSteps": 333506994
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#620",
-      "note": "Page freshness derived per page on read"
+      "note": "Page freshness derived per page on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 20094
+          },
+          "analyzed": {
+            "rows": 20094
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 100240
+          },
+          "analyzed": {
+            "rows": 100240
+          }
+        }
+      }
     }
   ],
   "knowledgePage.context": [
@@ -161,13 +625,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#620",
-      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 224704
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 424978
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 12,
+            "vmSteps": 1106304
+          },
+          "analyzed": {
+            "statements": 12,
+            "vmSteps": 2121936
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#620",
-      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework"
+      "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 4048
+          },
+          "analyzed": {
+            "rows": 11769
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 19728
+          },
+          "analyzed": {
+            "rows": 58809
+          }
+        }
+      }
     }
   ],
   "getContext (task)": [
@@ -175,13 +679,64 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Several derived reads recomputed per call"
+      "note": "Several derived reads recomputed per call",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 202,
+            "vmSteps": 5294957
+          },
+          "analyzed": {
+            "statements": 202,
+            "vmSteps": 7128821
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 522,
+            "vmSteps": 121179564
+          },
+          "analyzed": {
+            "statements": 522,
+            "vmSteps": 129964206
+          }
+        }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 129804621,
+          "to": 129964206,
+          "issue": "#659",
+          "reason": "vmSteps 129,804,621 -> 129,964,206 (1.001x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        }
+      ]
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Several derived reads recomputed per call"
+      "note": "Several derived reads recomputed per call",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 24257
+          },
+          "analyzed": {
+            "rows": 24257
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 117370
+          },
+          "analyzed": {
+            "rows": 120370
+          }
+        }
+      }
     }
   ],
   "recall": [
@@ -189,13 +744,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#659",
-      "note": "Ranking reads chunks and path references of every candidate"
+      "note": "Ranking reads chunks and path references of every candidate",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 394160
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 394160
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 30,
+            "vmSteps": 1915906
+          },
+          "analyzed": {
+            "statements": 30,
+            "vmSteps": 1915906
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#659",
-      "note": "Ranking reads chunks and path references of every candidate"
+      "note": "Ranking reads chunks and path references of every candidate",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 24081
+          },
+          "analyzed": {
+            "rows": 24081
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 118913
+          },
+          "analyzed": {
+            "rows": 118913
+          }
+        }
+      }
     }
   ],
   "relatedWork": [
@@ -203,13 +798,165 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#658",
-      "note": "Path postings read per call; session_paths in Phase 2"
+      "note": "Path postings read per call; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 6,
+            "vmSteps": 198004
+          },
+          "analyzed": {
+            "statements": 6,
+            "vmSteps": 165094
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 8,
+            "vmSteps": 1034916
+          },
+          "analyzed": {
+            "statements": 8,
+            "vmSteps": 173866
+          }
+        }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "executions 4 -> 6 (1.5x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 48920,
+          "to": 198004,
+          "issue": "#659",
+          "reason": "vmSteps 48,920 -> 198,004 (4.0x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 4,
+          "to": 6,
+          "issue": "#659",
+          "reason": "executions 4 -> 6 (1.5x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 15480,
+          "to": 165094,
+          "issue": "#659",
+          "reason": "vmSteps 15,480 -> 165,094 (10.7x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "executions 5 -> 8 (1.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 395550,
+          "to": 1034916,
+          "issue": "#659",
+          "reason": "vmSteps 395,550 -> 1,034,916 (2.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 5,
+          "to": 8,
+          "issue": "#659",
+          "reason": "executions 5 -> 8 (1.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 48700,
+          "to": 173866,
+          "issue": "#659",
+          "reason": "vmSteps 48,700 -> 173,866 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        }
+      ]
     },
     {
       "gate": "rows",
       "phase": 2,
       "issue": "#658",
-      "note": "Path postings read per call; session_paths in Phase 2"
+      "note": "Path postings read per call; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 2557
+          },
+          "analyzed": {
+            "rows": 2557
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 4287
+          },
+          "analyzed": {
+            "rows": 4287
+          }
+        }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "rows 374 -> 2,557 (6.8x) at M (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 374,
+          "to": 2557,
+          "issue": "#659",
+          "reason": "rows 374 -> 2,557 (6.8x) at M (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "rows 1,202 -> 4,287 (3.6x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 1202,
+          "to": 4287,
+          "issue": "#659",
+          "reason": "rows 1,202 -> 4,287 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        }
+      ]
     }
   ],
   "report (year)": [
@@ -217,13 +964,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Aggregates every Session of the year up to the 200 window"
+      "note": "Aggregates every Session of the year up to the 200 window",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 10936795
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 10797585
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 17,
+            "vmSteps": 50309166
+          },
+          "analyzed": {
+            "statements": 17,
+            "vmSteps": 49541889
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Aggregates every Session of the year up to the 200 window"
+      "note": "Aggregates every Session of the year up to the 200 window",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 7277
+          },
+          "analyzed": {
+            "rows": 7277
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 27048
+          },
+          "analyzed": {
+            "rows": 27048
+          }
+        }
+      }
     }
   ],
   "agentReview.pending": [
@@ -231,22 +1018,53 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Knowledge in doubt recomputed on read"
+      "note": "Knowledge in doubt recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 266626
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 270684
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 1569171
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 1569171
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Knowledge in doubt recomputed on read"
-    }
-  ],
-  "knowledge.list": [
-    {
-      "gate": "rows",
-      "phase": 3,
-      "issue": "#612",
-      "onlyAt": "L",
-      "note": "Staleness reads the newest focused Sessions; shows only above M"
+      "note": "Knowledge in doubt recomputed on read",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 2964
+          },
+          "analyzed": {
+            "rows": 2964
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 18052
+          },
+          "analyzed": {
+            "rows": 18052
+          }
+        }
+      }
     }
   ],
   "outstanding.list": [
@@ -254,8 +1072,29 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "onlyAt": "L",
-      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only. The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Shows only above M."
+      "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only (VM steps 9,046 -> 30,646 from S to M; 7,235 -> 28,835 in the total). The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Under the ms gate it showed only above M.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 30646
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 21236
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 145846
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 98246
+          }
+        }
+      }
     }
   ],
   "graph (next page)": [
@@ -263,13 +1102,53 @@
       "gate": "growth",
       "phase": 2,
       "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2"
+      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 764878
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 699806
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 10,
+            "vmSteps": 3394699
+          },
+          "analyzed": {
+            "statements": 10,
+            "vmSteps": 3067830
+          }
+        }
+      }
     },
     {
       "gate": "rows",
       "phase": 1,
       "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)"
+      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 7777
+          },
+          "analyzed": {
+            "rows": 7777
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 38650
+          },
+          "analyzed": {
+            "rows": 38650
+          }
+        }
+      }
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -277,7 +1156,378 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
+      "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 80102
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 80102
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 400222
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 400222
+          }
+        }
+      }
+    }
+  ],
+  "sessions.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Shown by the work gate (VM steps 9,699 -> 36,159 from S to M): the exact page total, SELECT COUNT(*) over the project's live Sessions (8,843 -> 35,303 steps); the page itself is 856 at both tiers. Phase 3 per-project counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 36159
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 12826
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 177279
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 60076
+          }
+        }
+      }
+    }
+  ],
+  "sessions.list (page 40)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Same exact page total as sessions.list (COUNT(*) 8,843 -> 35,303 VM steps); the OFFSET walk of 800 rows is the same at every tier. Phase 3 per-project counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 44739
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 22966
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 185859
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 70216
+          }
+        }
+      }
+    }
+  ],
+  "sessions.list (all projects)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters. The integration branch removed this entry after one passing run of the old time gate and restored it in c65e23eb; the work gates count VM steps, which do not flap, so it needs no onlyAt and is checked at M and L.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 59841
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 59841
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 2,
+            "vmSteps": 295321
+          },
+          "analyzed": {
+            "statements": 2,
+            "vmSteps": 295321
+          }
+        }
+      }
+    }
+  ],
+  "agentReads.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (VM steps 7,191 -> 26,691 from S to M; 2,535 -> 10,035 in the total alone). Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 26691
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 26691
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 3,
+            "vmSteps": 65691
+          },
+          "analyzed": {
+            "statements": 3,
+            "vmSteps": 65691
+          }
+        }
+      }
+    }
+  ],
+  "knowledge.list": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#612",
+      "note": "The exact page total, SELECT COUNT(*) of the project's Knowledge of the status (774 -> 3,024 VM steps from S to M). Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 4285
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 4472
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 7,
+            "vmSteps": 16598
+          },
+          "analyzed": {
+            "statements": 7,
+            "vmSteps": 16995
+          }
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#612",
+      "onlyAt": "L",
+      "note": "Staleness reads the newest focused Sessions; shows only above M",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 45
+          },
+          "analyzed": {
+            "rows": 45
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 74
+          },
+          "analyzed": {
+            "rows": 74
+          }
+        }
+      }
+    }
+  ],
+  "timeline (year)": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Executions 458 -> 491 from S to M: one read per source and tracked project (the M tier has more projects), and the day totals aggregate every Session of the year (114,750 -> 333,696 VM steps). Pending: the timeline stream (claude/backend-redesign-1.8-timeline) changes these reads; re-measure at integration.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 491,
+            "vmSteps": 384565
+          },
+          "analyzed": {
+            "statements": 491,
+            "vmSteps": 6611678
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 586,
+            "vmSteps": 1454711
+          },
+          "analyzed": {
+            "statements": 586,
+            "vmSteps": 1454711
+          }
+        }
+      }
+    }
+  ],
+  "candidates.context": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "At M the context adds SELECT COUNT(*) of the project's Knowledge of one status (0 -> 3,017 VM steps; executions 33 -> 34), which reads every such Knowledge row. Phase 3 counters.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 34,
+            "vmSteps": 13838
+          },
+          "analyzed": {
+            "statements": 34,
+            "vmSteps": 13838
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 34,
+            "vmSteps": 25838
+          },
+          "analyzed": {
+            "statements": 34,
+            "vmSteps": 25838
+          }
+        }
+      }
+    }
+  ],
+  "session.detail": [
+    {
+      "gate": "budget",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "rows": 109,
+            "bytes": 16960
+          },
+          "analyzed": {
+            "rows": 109,
+            "bytes": 16960
+          }
+        },
+        "L": {
+          "no-stats": {
+            "rows": 1009,
+            "bytes": 112142
+          },
+          "analyzed": {
+            "rows": 1009,
+            "bytes": 112142
+          }
+        }
+      },
+      "raised": [
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "bytes 112,046 -> 112,048 (1.000x) at L (no-stats). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112046,
+          "to": 112048,
+          "issue": "#659",
+          "reason": "bytes 112,046 -> 112,048 (1.000x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 16866,
+          "to": 16960,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 16866,
+          "to": 16960,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112048,
+          "to": 112142,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112048,
+          "to": 112142,
+          "issue": "#659",
+          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        }
+      ]
+    },
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 1492
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 1494
+          }
+        },
+        "L": {
+          "no-stats": {
+            "statements": 14,
+            "vmSteps": 10492
+          },
+          "analyzed": {
+            "statements": 14,
+            "vmSteps": 10492
+          }
+        }
+      }
     }
   ]
 }

@@ -59,6 +59,9 @@ const rule = store.recordKnowledge({
   kind: "gotcha",
   title: "Synthetic rule",
   body: "Synthetic rule body.",
+  // A rule that names files: its staleness, which its Attention revision and its review fingerprint read, names its
+  // project (B32 round 7, M-2: a reader without that dropped every review item of the file).
+  appliesTo: ["src/synthetic.ts"],
 });
 store.finalizeSession({
   projectRoot: root,
@@ -66,6 +69,7 @@ store.finalizeSession({
   title: "Synthetic contradiction",
   summary: "Synthetic contradiction.",
   contradictedKnowledgeIds: [rule.knowledge.id],
+  changedFiles: ["src/synthetic.ts"],
 });
 store.close();
 
@@ -103,8 +107,8 @@ const facts = {
   reviewRequestId: review.request.id,
   reviewStates: store
     .getAgentReviewContext({ requestId: review.request.id })
-    .items.filter((item) => item.itemKind === "knowledge")
-    .map((item) => item.state),
+    .items.map((item) => `${item.itemKind}: ${item.state}`)
+    .sort(),
   visibleAfterHiding: store.getAttention().items.length,
 };
 store.close();

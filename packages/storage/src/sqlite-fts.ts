@@ -10,9 +10,11 @@ export function runFtsWrite(statement: StatementSync, ...parameters: SQLInputVal
 }
 
 /** Call after FTS writes and again after their transaction commits, because merges at commit can write tombstones. */
+/*
+ * Prepared rather than exec'd so a read probe counts the work; `all()` because `run()` itself reports the out-of-range
+ * rowid this replaces.
+ */
 export function resetLastInsertRowid(db: DatabaseSync): void {
-  db.exec(
-    "CREATE TEMP TABLE IF NOT EXISTS work_intelligence_rowid_reset (id INTEGER PRIMARY KEY); " +
-      "INSERT OR REPLACE INTO temp.work_intelligence_rowid_reset (id) VALUES (1);",
-  );
+  db.prepare("CREATE TEMP TABLE IF NOT EXISTS work_intelligence_rowid_reset (id INTEGER PRIMARY KEY)").all();
+  db.prepare("INSERT OR REPLACE INTO temp.work_intelligence_rowid_reset (id) VALUES (1)").all();
 }

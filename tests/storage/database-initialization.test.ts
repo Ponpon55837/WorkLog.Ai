@@ -1,4 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -103,6 +113,81 @@ function holdWriteLock(databasePath: string): { release: () => void } {
       holder.close();
     },
   };
+}
+
+/** A rollback-journal database one migration behind, as a file from before the switch to WAL is. */
+function rollbackJournalDatabaseBehind(): ReturnType<typeof createDatabasePaths> {
+  const paths = createDatabasePaths();
+  new WorkIntelligenceStore(paths.databasePath).close();
+  removePendingMigration(paths.databasePath);
+  const legacy = new DatabaseSync(paths.databasePath);
+  try {
+    legacy.exec("PRAGMA journal_mode = DELETE");
+  } finally {
+    legacy.close();
+  }
+  return paths;
+}
+
+/**
+ * Lets nothing in a folder be removed, as a scanner holding a file open does on Windows: a folder without write
+ * permission, or `chattr +i` where permissions do not bind (root). Undefined where neither works (Windows, a file
+ * system without the flag).
+ */
+function lockFolder(directory: string): (() => void) | undefined {
+  if (process.platform === "win32") return undefined;
+  chmodSync(directory, 0o555);
+  const probe = join(directory, "lock-probe");
+  try {
+    writeFileSync(probe, "");
+  } catch {
+    return () => chmodSync(directory, 0o755);
+  }
+  rmSync(probe);
+  chmodSync(directory, 0o755);
+  try {
+    execFileSync("chattr", ["+i", directory], { stdio: "ignore" });
+  } catch {
+    return undefined;
+  }
+  return () => execFileSync("chattr", ["-i", directory], { stdio: "ignore" });
+}
+
+/**
+ * Fails the upgrade's transaction at its first statement after the backup (`failure`), or lets it run to `COMMIT`;
+ * `atStatement` runs just before `COMMIT` or `ROLLBACK` reaches SQLite.
+ */
+function interceptUpgrade(
+  db: DatabaseSync,
+  options: { failure?: Error; atStatement?: (sql: "COMMIT" | "ROLLBACK") => void },
+): void {
+  const exec = db.exec.bind(db);
+  let inTransaction = false;
+  let failed = false;
+  db.exec = (sql: string) => {
+    if (sql === "BEGIN IMMEDIATE") inTransaction = true;
+    else if (inTransaction && (sql === "COMMIT" || sql === "ROLLBACK")) {
+      inTransaction = false;
+      options.atStatement?.(sql);
+    } else if (inTransaction && options.failure && !failed && !sql.trimStart().startsWith("PRAGMA")) {
+      failed = true;
+      throw options.failure;
+    }
+    return exec(sql);
+  };
+}
+
+function readVersionsAfterReopen(databasePath: string): { pending: boolean; integrity: unknown; journal: boolean } {
+  const reopened = new DatabaseSync(databasePath);
+  try {
+    return {
+      pending: !hasSchemaVersion(reopened, PENDING_MIGRATION_VERSION),
+      integrity: reopened.prepare("PRAGMA quick_check").get(),
+      journal: existsSync(`${databasePath}-journal`),
+    };
+  } finally {
+    reopened.close();
+  }
 }
 
 describe("database initialization", () => {
@@ -568,6 +653,298 @@ describe("database initialization", () => {
     } finally {
       repaired.close();
     }
+  });
+
+  // M-1 (B32 round 9): a failed upgrade removes its backup only when the file is shown to be as the backup copied it.
+  // Here the rollback cannot delete the journal (a scanner holding the folder), so SQLite is left in its error state with
+  // a hot journal beside the file; until it is played back the file may hold half an upgrade, so the backup stays.
+  it("keeps the backup when a failed upgrade's rollback leaves a hot journal", (context) => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    let unlock: (() => void) | undefined;
+    let locked = true;
+    interceptUpgrade(db, {
+      failure: new Error("injected migration failure"),
+      atStatement: (sql) => {
+        if (sql !== "ROLLBACK") return;
+        unlock = lockFolder(paths.root);
+        locked = unlock !== undefined;
+      },
+    });
+    let failure: unknown;
+    try {
+      failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+      );
+    } finally {
+      unlock?.();
+    }
+    if (!locked) context.skip();
+    db.close();
+    expect(failure).toBeInstanceOf(DatabaseInitializationError);
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+    expect((failure as Error).message).not.toContain("已刪除");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    // Opened again, SQLite plays the journal back: the file is the one before the upgrade.
+    expect(readVersionsAfterReopen(paths.databasePath)).toEqual({
+      pending: true,
+      integrity: { quick_check: "ok" },
+      journal: false,
+    });
+  });
+
+  // M-1 (B32 round 9): COMMIT decides which side of the upgrade the file is on, so an error there keeps the backup. A
+  // journal COMMIT cannot delete answers a classified error that points at the disk, not SQLite's bare I/O error.
+  it("keeps the backup and points at the disk when COMMIT fails on an I/O error", (context) => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    let unlock: (() => void) | undefined;
+    let locked = true;
+    interceptUpgrade(db, {
+      atStatement: (sql) => {
+        if (sql !== "COMMIT") return;
+        unlock = lockFolder(paths.root);
+        locked = unlock !== undefined;
+      },
+    });
+    let failure: unknown;
+    try {
+      failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+      );
+    } finally {
+      unlock?.();
+    }
+    if (!locked) context.skip();
+    db.close();
+    expect(failure).toBeInstanceOf(DatabaseInitializationError);
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("磁碟");
+    expect((failure as Error).message).not.toContain("請更新 Work Intelligence");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    expect(readVersionsAfterReopen(paths.databasePath)).toEqual({
+      pending: true,
+      integrity: { quick_check: "ok" },
+      journal: false,
+    });
+  });
+
+  // M-1 (B32 round 9): in WAL an error from COMMIT does not say whether the commit frame reached the disk (its sync
+  // failed), where a later recovery would replay it, and the connection cannot see it. Here COMMIT is answered with an
+  // I/O error after the transaction was rolled back, so nothing shows a change: the backup still stays.
+  it("keeps the backup when COMMIT fails on a WAL file, whose commit may reach the disk unseen", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removePendingMigration(paths.databasePath);
+    const db = new DatabaseSync(paths.databasePath);
+    const exec = db.exec.bind(db);
+    db.exec = (sql: string) => {
+      if (sql !== "COMMIT") return exec(sql);
+      exec("ROLLBACK");
+      throw Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 1034 });
+    };
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    db.close();
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+  });
+
+  // L-1 (red team on B32 round 9): an upgrade whose outcome cannot be confirmed keeps its backup and prunes nothing, so
+  // older, different pre-upgrade backups are not pushed out by a copy that only duplicates the file. Only the prune
+  // before the next backup bounds the folder, to the kept count plus that attempt's copy.
+  it("keeps older pre-upgrade backups when upgrades fail without a confirmed rollback", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removePendingMigration(paths.databasePath);
+    mkdirSync(paths.backupDirectory, { recursive: true });
+    const older = ["v40-20250101T000000Z", "v44-20250601T000000Z"].map(
+      (stamp) => `work-intelligence-pre-migration-${stamp}.sqlite`,
+    );
+    for (const name of older) copyFileSync(paths.databasePath, join(paths.backupDirectory, name));
+    const left: string[][] = [];
+    for (const attempt of [1, 2]) {
+      const db = new DatabaseSync(paths.databasePath);
+      const exec = db.exec.bind(db);
+      db.exec = (sql: string) => {
+        if (sql !== "COMMIT") return exec(sql);
+        exec("ROLLBACK");
+        throw Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 1034 });
+      };
+      const failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, {
+          directory: paths.backupDirectory,
+        }),
+      );
+      db.close();
+      expect(failure, `attempt ${attempt}`).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+      left.push(migrationBackups(paths.backupDirectory).sort());
+    }
+    // The first failure removes nothing: both older backups and its own are there.
+    expect(left[0]).toEqual(expect.arrayContaining(older));
+    expect(left[0]).toHaveLength(3);
+    // The second attempt's prune before its backup takes the folder to the kept count (2) first: the oldest goes, the
+    // other older backup stays beside the two copies of this file.
+    expect(left[1]).toContain(older[1]);
+    expect(left[1]).not.toContain(older[0]);
+    expect(left[1]).toHaveLength(3);
+  });
+
+  // L-2 (red team on B32 round 9): a transaction left open (here ROLLBACK fails and the error is swallowed) reads its own
+  // writes, so a read finding the migrations from before proves nothing: the backup stays.
+  it("keeps the backup when the failed upgrade's transaction is still open", () => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    interceptUpgrade(db, {
+      failure: new Error("injected migration failure"),
+      atStatement: (sql) => {
+        if (sql === "ROLLBACK") throw new Error("injected rollback failure");
+      },
+    });
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    const open = db.isTransaction;
+    db.close();
+    expect(open).toBe(true);
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
+  });
+
+  // External red team on B32 round 9: a full disk went straight to removing the backup. It follows the same decision
+  // now; the error only names the cause. A disk that fills at COMMIT, where the rollback cannot be shown (a WAL commit
+  // frame may be on disk; a rollback-journal file keeps a hot journal SQLite cannot delete), keeps the backup, and the
+  // message does not say the file is unchanged.
+  const diskFull = (): Error =>
+    Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+  for (const mode of ["wal", "rollback journal"] as const) {
+    it(`keeps the backup when the disk fills at COMMIT and the rollback cannot be shown (${mode})`, (context) => {
+      const paths = mode === "wal" ? createDatabasePaths() : rollbackJournalDatabaseBehind();
+      if (mode === "wal") {
+        new WorkIntelligenceStore(paths.databasePath).close();
+        removePendingMigration(paths.databasePath);
+      }
+      const db = new DatabaseSync(paths.databasePath);
+      const exec = db.exec.bind(db);
+      let unlock: (() => void) | undefined;
+      let locked = true;
+      db.exec = (sql: string) => {
+        if (sql !== "COMMIT") return exec(sql);
+        if (mode === "wal") exec("ROLLBACK");
+        else {
+          unlock = lockFolder(paths.root);
+          locked = unlock !== undefined;
+          try {
+            exec("COMMIT");
+          } catch {
+            // The journal cannot be deleted; the error reported is the full disk's.
+          }
+        }
+        throw diskFull();
+      };
+      let failure: unknown;
+      try {
+        failure = openFailure(() =>
+          initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+        );
+      } finally {
+        unlock?.();
+      }
+      if (!locked) context.skip();
+      db.close();
+      expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+      expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
+      expect((failure as Error).message).toContain("已保留");
+      expect((failure as Error).message).not.toContain("沒有任何變更");
+      expect((failure as Error).message).not.toContain("刪除了這次寫出的更新前備份");
+      expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+      expect(readVersionsAfterReopen(paths.databasePath)).toMatchObject({
+        pending: true,
+        integrity: { quick_check: "ok" },
+      });
+    });
+  }
+
+  // A full disk whose rollback is shown still gives the backup's space back.
+  it("removes the backup when the disk fills inside the upgrade and the rollback is shown", () => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    interceptUpgrade(db, { failure: diskFull() });
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    db.close();
+    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+    expect((failure as Error).message).toContain("沒有任何變更");
+    expect((failure as Error).message).toContain("刪除了這次寫出的更新前備份");
+    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
+  });
+
+  // L-2 (B32 round 9): a backup that cannot be removed (a scanner reading the file it just wrote) is kept, and the
+  // upgrade still answers DATABASE_MIGRATION_FAILED, not the file system's error.
+  it("keeps the backup, and its own error, when the rolled-back upgrade's backup cannot be removed", (context) => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    let unlock: (() => void) | undefined;
+    let locked = true;
+    interceptUpgrade(db, {
+      failure: new Error("injected migration failure"),
+      atStatement: (sql) => {
+        if (sql !== "ROLLBACK") return;
+        unlock = lockFolder(paths.backupDirectory);
+        locked = unlock !== undefined;
+      },
+    });
+    let failure: unknown;
+    try {
+      failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+      );
+    } finally {
+      unlock?.();
+    }
+    if (!locked) context.skip();
+    db.close();
+    expect(failure).toBeInstanceOf(DatabaseInitializationError);
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("資料庫仍是更新前的版本");
+    expect((failure as Error).message).not.toContain("已刪除");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
+    expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
+  });
+
+  // M-1 and N-1 (B32 round 9): a rollback that took is shown by reading the file's versions on the connection and by no
+  // hot journal beside it; then the backup, a copy of the file as it still is, is removed. An I/O error points at the
+  // disk: updating Work Intelligence would not help it.
+  it.each([
+    ["an error in the migration", new Error("injected migration failure"), "請更新 Work Intelligence"],
+    [
+      "an I/O error",
+      Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 778 }),
+      "請確認資料庫所在的磁碟",
+    ],
+  ])("removes the backup of an upgrade that rolled back on %s", (_name, injected, advice) => {
+    const paths = rollbackJournalDatabaseBehind();
+    const db = new DatabaseSync(paths.databasePath);
+    interceptUpgrade(db, { failure: injected });
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
+    );
+    db.close();
+    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect((failure as Error).message).toContain("已刪除");
+    expect((failure as Error).message).toContain(advice);
+    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
+    expect(readVersionsAfterReopen(paths.databasePath)).toEqual({
+      pending: true,
+      integrity: { quick_check: "ok" },
+      journal: false,
+    });
   });
 
   it("refuses to create a missing database when requireExistingDatabase is set, and still opens an existing one", () => {

@@ -41,12 +41,20 @@ function canonicalJson(filter: Readonly<Record<string, CursorFilterValue>>): str
   return JSON.stringify(sorted);
 }
 
+/**
+ * The hash a cursor carries of the query it belongs to: its filter and, when it has one, the range of its first key
+ * column (in order, ends kept apart, so `[a, b)` and `[b, a)` differ). A range with no end hashes as no range. The
+ * canonical JSON has no raw line break, so the range's line cannot be mistaken for part of the filter.
+ */
 export function hashFilter(
   databaseId: string,
   name: string,
   filter: Readonly<Record<string, CursorFilterValue>>,
+  range?: { readonly from?: CursorValue; readonly before?: CursorValue },
 ): string {
-  return sha256Hex(`${databaseId}\n${name}\n${canonicalJson(filter)}`).slice(0, CURSOR_FILTER_HASH_LENGTH);
+  const bounded = range !== undefined && (range.from !== undefined || range.before !== undefined);
+  const rangeLine = bounded ? `\n${JSON.stringify([range.from ?? null, range.before ?? null])}` : "";
+  return sha256Hex(`${databaseId}\n${name}\n${canonicalJson(filter)}${rangeLine}`).slice(0, CURSOR_FILTER_HASH_LENGTH);
 }
 
 export function hashDatabase(databaseId: string): string {
@@ -60,6 +68,18 @@ export function hashDatabase(databaseId: string): string {
 function isValueOfKind(value: unknown, kind: CursorValueKind): value is CursorValue {
   if (kind === "integer") return typeof value === "number" && Number.isSafeInteger(value);
   return typeof value === "string" && parseInstant(value) === value;
+}
+
+/**
+ * Throws unless `value` is of `kind`: the check on every value a keyset bound compares in Node.js (a range end, a cursor
+ * value, a source's constant key). Within one kind the values share one storage class and are ASCII text or safe
+ * integers, and there JavaScript's `<` is SQLite's BINARY order. Outside it the two orders differ: SQLite puts every
+ * number before every text, and compares text by UTF-8 bytes where JavaScript compares UTF-16 code units (U+FFFF sorts
+ * before U+1F600 in SQLite and after it in JavaScript). A bound compared in the wrong order selects other rows without
+ * an error, so it is refused instead. The message does not echo the value.
+ */
+export function assertKeyValue(value: unknown, kind: CursorValueKind): asserts value is CursorValue {
+  if (!isValueOfKind(value, kind)) throw new Error(`A key bound is not of kind ${kind}.`);
 }
 
 /**

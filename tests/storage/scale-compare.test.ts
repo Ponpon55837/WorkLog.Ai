@@ -4,24 +4,37 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { compareReports, parseReport } from "../../packages/storage/bench/scale-compare.mjs";
+import { compareReports, parseReport, recordCeilings } from "../../packages/storage/bench/scale-compare.mjs";
 
 const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
-function report(overrides: { sP90?: number; lP90?: number; lRows?: number; violations?: string[] } = {}) {
-  const entry = (p90: number, rows: number) => ({
+function report(
+  overrides: {
+    sP90?: number;
+    lP90?: number;
+    lRows?: number;
+    lStatements?: number;
+    lVmSteps?: number;
+    violations?: string[];
+  } = {},
+) {
+  const entry = (p90: number, rows: number, statements = 2, vmSteps = 4000) => ({
     name: "recall",
     p90Ms: p90,
     medianMs: p90,
     rows,
     bytes: rows * 10,
-    statements: 2,
+    statements,
+    vmSteps,
   });
   return {
     tiers: ["S", "L"],
     results: {
       S: { cases: [entry(overrides.sP90 ?? 5, 20)], finalize: { p90Ms: 3 } },
-      L: { cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400)], finalize: { p90Ms: 8 } },
+      L: {
+        cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400, overrides.lStatements, overrides.lVmSteps)],
+        finalize: { p90Ms: 8 },
+      },
     },
     knownViolationsReported: (overrides.violations ?? []).map((gate) => ({ name: "recall", gate, detail: "" })),
     failures: [],
@@ -53,10 +66,54 @@ describe("scale-compare", () => {
     expect(result.stdout).toContain("gates fixed: 1");
   });
 
-  it("exits non-zero on an injected p90 regression", () => {
-    const result = run(report(), report({ lP90: 80 }));
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("regressed 50 -> 80");
+  it("judges reads by work: exits non-zero when executions or VM steps grow, not when only p90 does", () => {
+    expect(run(report(), report({ lP90: 80 })).status).toBe(0);
+    const executions = run(report(), report({ lStatements: 5 }));
+    expect(executions.status).toBe(1);
+    expect(executions.stdout).toContain("executions 2 -> 5");
+    const steps = run(report(), report({ lVmSteps: 9000 }));
+    expect(steps.status).toBe(1);
+    expect(steps.stdout).toContain("vmSteps 4000 -> 9000");
+    expect(run(report(), report({ lVmSteps: 4130 })).status).toBe(0);
+  });
+
+  it("compares the same tier with the work baseline's tolerance, not the growth rule between tiers", () => {
+    // 24% more VM steps passed the growth rule (1.25 x + 500); the same data allows 2% + 50 (red team F8).
+    expect(compareReports(report(), report({ lVmSteps: 4960 })).problems).toEqual([
+      "recall: work at L regressed, vmSteps 4000 -> 4960 (allowed up to 4130)",
+    ]);
+    expect(compareReports(report(), report({ lStatements: 3 })).problems).toEqual([
+      "recall: work at L regressed, executions 2 -> 3 (allowed up to 2)",
+    ]);
+  });
+
+  it("lists a rows violation a budget now exempts as exempted, not fixed", () => {
+    const before = report({ violations: ["rows"] });
+    const after = {
+      ...report(),
+      exempted: [{ name: "recall", gate: "rows", detail: "no-stats: rows 20 at S, 400 at L" }],
+    };
+    const result = compareReports(before, after);
+    expect(result.moved).toEqual({ fixed: [], exempted: ["recall|rows"], added: [] });
+    const output = run(before, after).stdout;
+    expect(output).toContain("exempted by a budget (not fixed): 1");
+    expect(output).toContain("exempted, not fixed: recall (rows)");
+    expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows"]);
+  });
+
+  it("compares the work after ANALYZE when both reports carry it", () => {
+    const withAnalyzed = (vmSteps: number) => {
+      const value = report();
+      for (const tier of ["S", "L"] as const)
+        for (const entry of value.results[tier].cases)
+          Object.assign(entry, { analyzed: { statements: 2, vmSteps, rows: entry.rows, bytes: entry.bytes } });
+      return value;
+    };
+    expect(compareReports(withAnalyzed(4000), withAnalyzed(4100)).problems).toEqual([]);
+    expect(compareReports(withAnalyzed(4000), withAnalyzed(90_000)).problems).toEqual([
+      expect.stringMatching(/^recall: work at S after ANALYZE regressed, vmSteps 4000 -> 90000/),
+      expect.stringMatching(/^recall: work at L after ANALYZE regressed/),
+    ]);
   });
 
   it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
@@ -66,6 +123,38 @@ describe("scale-compare", () => {
       compareReports(report(), report(), { knownViolations: { recall: [{ gate: "growth", phase: 1 }] }, phase: 1 })
         .problems,
     ).toHaveLength(1);
+  });
+
+  it("records a known violation's ceiling, keeps it on a raise inside the band, and needs a reason beyond it", () => {
+    const known = { recall: [{ gate: "growth", phase: 3 }] };
+    const first = recordCeilings(report(), known);
+    expect(first.refusals).toEqual([]);
+    // Only the measures the growth gate compares (red team gates round 4, L6).
+    expect(first.knownViolations.recall?.[0]?.at).toEqual({
+      L: { "no-stats": { statements: 2, vmSteps: 4000 } },
+    });
+    const inBand = recordCeilings(report({ lVmSteps: 4100 }), first.knownViolations);
+    expect((inBand.knownViolations.recall?.[0]?.at as Record<string, unknown>).L).toEqual({
+      "no-stats": { statements: 2, vmSteps: 4000 },
+    });
+    expect(recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations).refusals).toEqual([
+      expect.stringContaining("vmSteps 4000 -> 9000 is a raise"),
+    ]);
+    const raised = recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations, {
+      reason: "reads every hotspot",
+      issue: "#659",
+    });
+    expect(raised.knownViolations.recall?.[0]?.raised).toEqual([
+      {
+        tier: "L",
+        state: "no-stats",
+        measure: "vmSteps",
+        from: 4000,
+        to: 9000,
+        issue: "#659",
+        reason: "reads every hotspot",
+      },
+    ]);
   });
 
   it("reads the JSON block of a timestamped job log and the case tables of an older log", () => {

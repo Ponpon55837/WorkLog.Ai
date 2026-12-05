@@ -1661,6 +1661,72 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(confirmingTitle);
   });
 
+  test("lists a withdrawn confirmation in the history as withdrawn and counts only the standing one @cross-browser", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = `E2E withdrawn confirmation Knowledge ${process.pid}`;
+    withAgentStore((store) => {
+      const recorded = store.recordKnowledge({
+        projectRoot,
+        idempotencyKey: `e2e-withdrawn-knowledge-${process.pid}`,
+        kind: "pattern",
+        title,
+        body: "A withdrawn confirmation stays in the history but counts for nothing.",
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the withdrawn fixture Knowledge.");
+      const knowledgeId = recorded.knowledge.id;
+      store.updateKnowledge({ projectRoot, knowledgeId, confirm: true });
+      const confirmedAt = store.getKnowledgeHistory({ projectRoot, knowledgeId });
+      if (confirmedAt.outcome !== "knowledge_history" || !confirmedAt.knowledge.lastConfirmedAt) {
+        throw new Error("Expected the manual confirmation.");
+      }
+      const service = (store as unknown as { knowledgeService: { withdrawConfirmation: Function } }).knowledgeService;
+      const withdrawn = service.withdrawConfirmation(
+        recorded.knowledge.projectId,
+        knowledgeId,
+        confirmedAt.knowledge.lastConfirmedAt,
+      );
+      if (!withdrawn?.withdrawn) throw new Error("Expected the confirmation to be withdrawn.");
+      const finalized = store.finalizeSession({
+        projectRoot,
+        idempotencyKey: `e2e-withdrawn-session-${process.pid}`,
+        title: `E2E withdrawn confirming Session ${process.pid}`,
+        summary: "Applied the withdrawn fixture Knowledge.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "passed" },
+        appliedKnowledgeIds: [knowledgeId],
+      });
+      if (finalized.outcome !== "finalized") throw new Error("Expected the withdrawn fixture Session.");
+    });
+
+    await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
+    const row = page.getByTestId("knowledge-row").filter({ hasText: title });
+    await row
+      .getByRole("button", {
+        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
+      })
+      .click();
+    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
+    const entries = panel.getByTestId("knowledge-feedback").getByRole("listitem");
+    await expect(entries).toHaveCount(2);
+    // The counter is the Knowledge's standing count (1), not the two loaded rows.
+    await expect(
+      panel
+        .locator("summary")
+        .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*1(?!\\d)`) }),
+    ).toHaveCount(1);
+    const withdrawn = entries.filter({ hasText: tt("knowledge.confirmationWithdrawn") });
+    await expect(withdrawn).toHaveCount(1);
+    await expect(withdrawn).toContainText(tt("knowledge.confirmedByHand"));
+    await expect(withdrawn.locator("time")).toHaveCount(2);
+    await expect(entries.filter({ hasText: tt("knowledge.confirmedBySession") })).not.toContainText(
+      tt("knowledge.confirmationWithdrawn"),
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   test("lists hotspot files on the graph page and opens their Sessions", async ({ page }) => {
     await page.goto(`/graph/hotspots?project=${projectId}`);
     const hotspots = page.getByTestId("graph-hotspots");

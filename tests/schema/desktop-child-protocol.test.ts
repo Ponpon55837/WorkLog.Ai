@@ -210,6 +210,7 @@ describe("error codes", () => {
     for (const code of [
       "DB_MISSING",
       "DB_OFFLINE",
+      "DB_BUSY",
       "DB_PERMISSION",
       "SCHEMA_TOO_NEW",
       "PORT_OCCUPIED_BY_OTHER",

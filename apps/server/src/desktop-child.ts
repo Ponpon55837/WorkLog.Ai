@@ -70,6 +70,10 @@ const REVALIDATION_FAILURES: Record<RevalidationFailureReason, ChildFailure> = {
   offline: { code: "DB_OFFLINE", detail: "the database storage is offline" },
   denied: { code: "DB_PERMISSION", detail: "the database file cannot be read" },
   unreadable: { code: "REPAIR_REQUIRED", detail: "the database file cannot be read" },
+  busy: {
+    code: "DB_BUSY",
+    detail: "another program kept the database locked; nothing changed, and the check can be retried",
+  },
   "path-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database path now resolves elsewhere" },
   "file-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database file was replaced" },
   "lineage-changed": { code: "DB_IDENTITY_CHANGED", detail: "the database history changed" },
@@ -152,6 +156,7 @@ const PREFLIGHT_DETAILS: Record<DatabasePreflightResult["status"], string> = {
   offline: "the database storage is offline",
   denied: "the database file cannot be read",
   unreadable: "the database file cannot be read",
+  busy: "another program kept the database locked; the check can be retried",
   "unsupported-schema": "the database schema is not supported by this build",
 };
 

@@ -287,6 +287,12 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       ? [...historyQuery.data.value.feedback.items, ...historyExtraFeedback.value]
       : [],
   );
+  /** Standing confirmations and contradictions of the open Knowledge: the record's exact counts, not the loaded rows. */
+  const knowledgeFeedbackTotal = computed<number | undefined>(() => {
+    const result = historyQuery.data.value;
+    if (result?.outcome !== "knowledge_history") return undefined;
+    return (result.knowledge.evidence?.confirmed ?? 0) + (result.knowledge.evidence?.contradicted ?? 0);
+  });
   const knowledgeHistoryHasMore = computed(() => Boolean(historyAuditCursor.value));
   const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
   const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
@@ -509,6 +515,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeFeedback,
     knowledgeHistoryHasMore,
     knowledgeFeedbackHasMore,
+    knowledgeFeedbackTotal,
     knowledgeHistoryPageLoading,
     knowledgeHistoryPageError,
     loadMoreKnowledgeHistory,

@@ -111,25 +111,37 @@ export function budgetViolation(
  *
  * @internal test-only
  */
-export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegExp; reason: string }> = [
+export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegExp; reason: string }> = [
   {
-    step: "USE TEMP B-TREE FOR ORDER BY",
+    step: /^USE TEMP B-TREE FOR ORDER BY$/,
     sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
   },
   {
-    step: "USE TEMP B-TREE FOR ORDER BY",
+    step: /^USE TEMP B-TREE FOR ORDER BY$/,
     sql: /^SELECT id, title FROM sessions\s+WHERE id IN \(SELECT value FROM json_each\(\?\)\) AND voided_at IS NULL ORDER BY completed_at DESC$/,
     reason:
       "The Sessions one Knowledge page version cites, each sought by its primary key, are sorted by time; bounded by that version's citations (the read's items, at most the section limit times the per-section source limit).",
   },
   {
-    step: "USE TEMP B-TREE FOR GROUP BY",
+    step: /^USE TEMP B-TREE FOR GROUP BY$/,
     sql: new RegExp(
       `FROM json_each\\(\\?\\) ids CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON`,
     ),
     reason:
       "The trust counts of the listed Knowledge: each ID's live feedback, a range of idx_knowledge_feedback_knowledge_occurred_walk sought from the ID list, is grouped by ID; bounded by those IDs' feedback, which any plan reads. The list drives the read so that no statistics can turn it into a scan of all feedback (as `IN (...)` did with statistics of different ages).",
+  },
+  // The entries below show only after ANALYZE (tests/helpers/query-plan.ts, inBothStatStates).
+  {
+    step: /^SCAN s$/,
+    sql: /FROM report_summaries s (LEFT )?JOIN .* WHERE s\.id ?= ?\?/,
+    reason:
+      "After ANALYZE of a database with one report the planner scans report_summaries (one row) instead of seeking its key; more reports make the statistics choose the seek. Statistics taken at one report stay until the next maintenance ANALYZE: a follow-up to pin the seek (#659).",
+  },
+  {
+    step: /^SCAN r$/,
+    sql: /FROM report_summaries s JOIN report_synthesis_requests r ON r\.id = s\.request_id/,
+    reason: "Same one-report statistics as SCAN s above, on its synthesis request (one row).",
   },
 ];

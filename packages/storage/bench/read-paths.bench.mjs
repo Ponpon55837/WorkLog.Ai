@@ -2,18 +2,7 @@ import console from "node:console";
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -22,11 +11,50 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { templateRow } from "./lib/synthetic-scale.mjs";
+import { setStatState, workClock } from "./lib/work-gates.mjs";
+import {
+  checkAgainstBaseline,
+  fixtureRoot,
+  measureCaseWork,
+  measureWorkInStates,
+  pinClock,
+  printWork,
+  readBaseline,
+  seedRandomUuids,
+  updateBaseline,
+  writeBaseline,
+} from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const sessionCountArgument = args.find((argument) => !argument.startsWith("--"));
 const sessionCount = Number(sessionCountArgument ?? 5000);
 const checkMode = args.includes("--check");
+// --work measures each case's SQL work once instead of timing it, against bench/work-baseline.json (--check) or into it
+// (--update-baseline [--reason="..." --issue=#n] [--retire="<case>" [--renamed-to="<case>"]]). docs/testing.md, "讀取工作量".
+const workMode = args.includes("--work");
+const updateMode = args.includes("--update-baseline");
+const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+const benchRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const baselinePath = resolve(
+  valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
+);
+if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
+// Pending deadlines are checked against the real date: read before pinClock replaces the clock.
+const clock = workClock(benchRoot);
+// Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
+// the clock starts at the same instant, so reads relative to now see the same dates on any day.
+// Every connection that prepares a statement, so the work mode can put each database into both planner-statistics
+// states (lib/work-gates.mjs, STAT_STATES). Installed before the fixture opens anything.
+const workConnections = new Set();
+if (workMode) {
+  seedRandomUuids();
+  pinClock();
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (...args) {
+    workConnections.add(this);
+    return prepare.apply(this, args);
+  };
+}
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
 const caseFilter = caseArgument?.slice("--case=".length);
@@ -65,7 +93,10 @@ const [
 const { evaluateRecallQuestions, parseRecallEvaluationQuestions } = recallEvaluation;
 const { getMcpRuntimeDirectory, getMcpRuntimeStatus, readMcpBuildIdentity, registerMcpProcess } = mcpRuntime;
 const runs = 15;
-const root = mkdtempSync(join(tmpdir(), "wi-bench-"));
+// The fixture's project paths are part of the rows the work baseline measures (`bytes`) and of the appliesTo matching
+// it counts (`appliesToUnits`), so the root has the same length whatever the temporary directory (lib/work-baseline.mjs,
+// fixtureRoot; the scale bench uses the same root).
+const { directory: fixtureDirectory, root } = fixtureRoot("wi-bench-");
 const alphaRoot = join(root, "alpha");
 const betaRoot = join(root, "beta");
 mkdirSync(alphaRoot);
@@ -1043,7 +1074,7 @@ try {
   const withBenchConnection = (path, operation) => {
     const connection = new DatabaseSync(path);
     try {
-      connection.exec("PRAGMA busy_timeout = 5000");
+      connection.prepare("PRAGMA busy_timeout = 5000").run();
       operation(connection);
     } finally {
       connection.close();
@@ -2026,105 +2057,15 @@ try {
     "importProjectData (all projects, already present)": resetHeavyOutputs,
   };
 
+  // Milliseconds gate only what no work count can: the heavy operations' totals, health and event loop (no SQL
+  // statements to count, so they keep their time until an in-process measure exists), the MCP runtime's file and lease
+  // handling, and the overlap scorer's JavaScript. Every other read is judged by its work (`--work`, work-baseline.json;
+  // docs/testing.md, "讀取工作量"); its time is still measured and printed, not gated.
   const limitsMs = {
-    "getContext (large report source request)": 500,
-    "report fixed-source context page": 1500,
-    "report Agent context budget": 1500,
-    "report Agent context later page": 1500,
-    "getReportPresentation (version and source gate)": 250,
-    "exportReportPresentation (snapshot and Markdown)": 250,
-    "getAttention (mixed sources)": 500,
-    "getAttention (suppressed preferences)": 500,
-    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": 250,
-    "getRelatedWork (file overlap)": 250,
-    "getSessionDetail (200 architecture nodes)": 250,
-    "getSessionDetailForAgent (full + revision, 200 nodes)": 250,
-    "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": 250,
-    "getSessionProjection (completion, 200 nodes omitted)": 250,
-    "getSessionProjection (handoff, 200 nodes omitted)": 250,
-    "getSessionProjection (selected native source)": 250,
-    "listSessionsPage (default)": 200,
-    "listSessionsPage (query)": 300,
-    "listSessionsPage (query, no match)": 300,
-    "listSessionDigests (page 100 + pending items)": 100,
-    "listSessionsForAgent (commitSha prefix)": 50,
-    getDashboardSummary: 250,
-    "getReport week": 750,
-    "getReport (in-progress verification)": 750,
-    "getReport year": 1500,
-    "getReport year (after ANALYZE)": 1500,
-    getContext: 500,
-    "metadata follow-up counts": 100,
-    "metadata follow-up counts (after a write)": 100,
-    "requestKnowledgeCandidates selection": 250,
-    "getContext with knowledge backlog (cold token)": 500,
-    "getContext with knowledge backlog (warm token)": 500,
-    "first read after 5,000 dirty documents": 1500,
-    "getContext (project with pages)": 500,
-    "getContext (related pending items)": 500,
-    "getContext (paths, appliesTo-matched Knowledge)": 250,
-    "getContext (paths, appliesTo-matched Knowledge, after a write)": 400,
-    "getContext (task only, no inference)": 250,
-    "getContext (task only, inferred-path Knowledge)": 250,
-    "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": 250,
-    "recall (paths, appliesTo)": 100,
-    "recall (paths, appliesTo, after a write)": 150,
-    "finalizeSession (related pending reminder)": 250,
-    "finalizeSession (changed files, Knowledge review)": 250,
-    "listKnowledgePages (staleness)": 250,
-    "finalizeSession (knowledge page reminder)": 250,
-    "MCP guarded finalize (schema check)": 250,
     "getMcpRuntimeStatus (cached identity)": 50,
     "getMcpRuntimeStatus (286 expired leases)": 100,
     "registerMcpProcess (286 expired leases)": 100,
-    "getKnowledgePageContext (review)": 250,
-    "getKnowledgePageContext (review-only)": 250,
-    "getKnowledgePageContext (not_found diagnostics)": 50,
-    "listSessionDecisions (pending)": 250,
-    "listOutstandingItems (pending)": 250,
-    "listOutstandingItems (source date range)": 250,
-    "listOutstandingCleanupRequests (page 5)": 250,
-    "getOutstandingCleanupContext (5 items + 10 Sessions)": 250,
-    "listOutstandingCleanupProposals (page 100)": 250,
-    search: 500,
-    "recall (month range)": 500,
-    "recall (synonym expansion)": 500,
-    "recall (20 Knowledge hits with staleness)": 250,
-    "recall evaluator (snapshot + MCP recall/context)": 1000,
-    "getGraph (default 180 nodes)": 250,
-    "getGraph (with derived)": 750,
-    "getGraphPath (500 nodes)": 750,
-    "getTimeline (month)": 250,
-    "getTimeline (year)": 750,
-    "getActivity (year)": 250,
-    "getHotspots (files)": 500,
-    "getHotspots (directories, month)": 500,
-    "getFileHistory (3 paths)": 50,
-    "appliesTo glob (star-heavy pattern, 500-char paths)": 20,
-    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths)": 20,
-    "appliesTo scan (16-star patterns until the match budget runs out)": 250,
-    "appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths)": 250,
-    "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": 250,
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": 150,
-    "agentReview (500 pending decisions: snapshot, first context page)": 250,
-    "agentReview (200 possibly stale Knowledge: snapshot, first context page)": 250,
-    "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": 100,
-    "listAgentReviewPending (200 possibly stale Knowledge: one trust batch)": 250,
-    "listAgentReviewedKnowledge (200 standing verdicts)": 100,
-    "summarizeAgentReads (5,000 rows)": 100,
-    "searchKnowledge (staleness)": 500,
-    "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": 1000,
-    "knowledgeToReview (200 candidates, 5,000 later Sessions)": 250,
-    "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": 250,
-    "scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions)": 250,
-    "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": 500,
-    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": 500,
-    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": 500,
-    "searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20)": 1000,
-    "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": 1000,
-    "searchKnowledgeForAgent (relaxed fallback)": 250,
-    "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": 250,
-    "matchingProjects (unregistered subfolder)": 50,
     createBackup: 300,
     "exportTo (whole database)": 300,
     // 1.1x the highest quiet local p90 (312-327 ms, measured to the response's last byte since 1.6.45).
@@ -2132,6 +2073,7 @@ try {
     "previewProjectDataImport (all projects)": 1500,
     "importProjectData (all projects, already present)": 1500,
   };
+  // The write transaction a finalize holds, which blocks every other writer: its time is the contract, not its reads.
   const transactionLimitsMs = {
     "finalizeSession (related pending reminder)": 50,
     "finalizeSession (changed files, Knowledge review)": 50,
@@ -2139,14 +2081,113 @@ try {
   // Twice the 44.83 ms maximum event-loop block p90 Ubuntu CI observed, rounded up.
   const eventLoopBlockLimitMs = 100;
 
+  if (workMode) {
+    // The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older
+    // one has no VM steps), and the probe hooks node:sqlite for the whole process either way.
+    const { withProcessReadProbe } = await import(
+      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
+    );
+    // Each case twice: every database without planner statistics, then after ANALYZE (`<case> [analyzed]`). A file
+    // reached by several connections takes the state once, through its first writable connection; the others reload
+    // the statistics (ANALYZE of the schema table loads sqlite_stat1 into that connection's planner).
+    const enterState = (state) => {
+      const files = new Set();
+      let skipped = 0;
+      for (const connection of workConnections) {
+        if (!connection.isOpen) continue;
+        const file = connection.location() ?? connection;
+        try {
+          if (files.has(file)) connection.exec("ANALYZE sqlite_schema");
+          else {
+            setStatState(connection, state);
+            files.add(file);
+          }
+        } catch {
+          // A read-only connection (the overlap database): a writable one puts the file into the state, and creating
+          // sqlite_stat1 changes the schema cookie, so the read-only connection reloads the statistics on its next
+          // statement.
+          if (files.has(file) || typeof file !== "string") skipped += 1;
+          else {
+            const writable = new DatabaseSync(file);
+            try {
+              setStatState(writable, state);
+              files.add(file);
+            } finally {
+              writable.close();
+            }
+          }
+        }
+      }
+      console.log(`Statistics state ${state}: ${files.size} databases (${skipped} read-only connections skipped).`);
+    };
+    // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
+    // case runs under --case too, so the selected one measures what the full run measures (measureWorkInStates).
+    const { measured, uncounted } = await measureWorkInStates({
+      cases,
+      only: benchmarkCaseFilter,
+      enterState,
+      measure: (name, run) =>
+        measureCaseWork({ run, before: beforeEachRun[name], probe: withProcessReadProbe, setAppliesToBudgetProbe }),
+    });
+    if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
+      throw new Error(`No work case matched --case=${caseFilter}.`);
+    if (uncounted.length > 0) {
+      throw new Error(`The work probe could not count ${uncounted.length} statement(s):\n${uncounted.join("\n")}`);
+    }
+    const baseline = existsSync(baselinePath)
+      ? readBaseline(baselinePath)
+      : {
+          fixture: { bench: "read-paths", sessions: sessionCount },
+          measuredWith: { node: process.version, sqlite: process.versions.sqlite },
+          cases: {},
+        };
+    if (baseline.fixture.sessions !== sessionCount)
+      throw new Error(`The baseline is for ${baseline.fixture.sessions} Sessions; this run seeded ${sessionCount}.`);
+    printWork(measured, baseline);
+    if (updateMode) {
+      const updated = updateBaseline(baseline, measured, {
+        reason: valueOf("reason"),
+        issue: valueOf("issue"),
+        retire: args.filter((argument) => argument.startsWith("--retire=")).map((argument) => argument.slice(9)),
+        renamedTo: valueOf("renamed-to"),
+        clock,
+      });
+      if (updated.refusals.length > 0) {
+        for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);
+        process.exitCode = 1;
+      } else {
+        writeBaseline(baselinePath, updated.baseline);
+        console.log(`Wrote ${Object.keys(measured).length} cases to ${baselinePath}.`);
+      }
+    } else if (checkMode) {
+      const failures = checkAgainstBaseline(
+        benchmarkCaseFilter
+          ? {
+              ...baseline,
+              cases: Object.fromEntries(
+                [benchmarkCaseFilter, `${benchmarkCaseFilter} [analyzed]`].map((name) => [name, baseline.cases[name]]),
+              ),
+            }
+          : baseline,
+        measured,
+        clock,
+      );
+      for (const failure of failures) console.error(`FAIL ${failure}`);
+      if (failures.length > 0) process.exitCode = 1;
+      else console.log(`Work baseline check passed (${Object.keys(measured).length} cases, Node ${process.version}).`);
+    }
+  }
+
   const results = [];
   // Heavy cases run first: run last, they were measured while the OS still wrote out the earlier cases' files.
   const benchmarkCases = backupWorkerOnly ? heavyCases : { ...heavyCases, ...cases };
   const selectedCases = Object.entries(benchmarkCases).filter(
     ([name]) =>
-      (backupWorkerOnly || !checkMode || name in limitsMs) && (!benchmarkCaseFilter || name === benchmarkCaseFilter),
+      !workMode &&
+      (backupWorkerOnly || !checkMode || name in limitsMs || name in transactionLimitsMs) &&
+      (!benchmarkCaseFilter || name === benchmarkCaseFilter),
   );
-  if (benchmarkCaseFilter && selectedCases.length === 0) {
+  if (benchmarkCaseFilter && selectedCases.length === 0 && !workMode) {
     throw new Error(`No benchmark case matched --case=${caseFilter}.`);
   }
   // Shared CI runners occasionally stall a whole case, so a failing case is measured once more before the gate fails.
@@ -2199,7 +2240,7 @@ try {
       p90Ms,
       maxMs: Number(samples[caseRuns - 1].toFixed(2)),
       limitMs: limitsMs[name] ?? null,
-      passed: checkMode ? p90Ms <= limitsMs[name] : undefined,
+      passed: checkMode ? limitsMs[name] === undefined || p90Ms <= limitsMs[name] : undefined,
     };
     if (transactionSamples.length > 0) {
       transactionSamples.sort((left, right) => left - right);
@@ -2274,7 +2315,7 @@ try {
   for (const [name, run] of selectedCases) {
     results.push(await measureCase(name, run));
   }
-  if (checkMode) {
+  if (checkMode && !workMode) {
     for (const [index, result] of results.entries()) {
       if (result.passed) continue;
       const remeasured = await measureCase(result.case, benchmarkCases[result.case]);
@@ -2284,7 +2325,7 @@ try {
       results[index] = { ...remeasured, remeasured: true, firstPassP90Ms: result.operationP90Ms ?? result.p90Ms };
     }
   }
-  if (backgroundStore) {
+  if (backgroundStore && !workMode) {
     const processRssBeforeAutoBackupMb = Number((process.memoryUsage.rss() / 1024 / 1024).toFixed(1));
     const automaticBackup = await measureProcessResources(() => backgroundStore.backupIfDue());
     await new Promise((resolve) => setTimeout(resolve, backupWorkerIdleTimeoutMs + 250));
@@ -2298,11 +2339,13 @@ try {
       workerIdleTimeoutMs: backupWorkerIdleTimeoutMs,
     });
   }
-  console.log(
-    "Heavy cases: operationMedianMs/P90Ms (gated) end at the response's last byte; verifiedOperationMedianMs/P90Ms also include the client's concat, toString, JSON.parse and shape checks (the pre-1.6.45 metric).",
-  );
-  console.table(results);
-  if (checkMode) {
+  if (!workMode) {
+    console.log(
+      "Heavy cases: operationMedianMs/P90Ms (gated) end at the response's last byte; verifiedOperationMedianMs/P90Ms also include the client's concat, toString, JSON.parse and shape checks (the pre-1.6.45 metric).",
+    );
+    console.table(results);
+  }
+  if (checkMode && !workMode) {
     const failures = results.filter((result) => !result.passed);
     if (failures.length > 0) {
       console.error(
@@ -2353,5 +2396,5 @@ try {
     // Already closed.
   }
   rmSync(getMcpRuntimeDirectory(join(root, "synthetic-runtime")), { recursive: true, force: true });
-  rmSync(root, { recursive: true, force: true });
+  rmSync(fixtureDirectory, { recursive: true, force: true });
 }

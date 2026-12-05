@@ -198,7 +198,8 @@ const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
+export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
@@ -893,14 +894,21 @@ export class AgentReviewService {
     return { items, omitted: decisionTotal + candidateTotal + knowledge.length - items.length };
   }
 
+  /**
+   * The Knowledge the attention reader holds in doubt, read from its ID list like `knowledgeRows`: one primary-key seek
+   * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
+   * sort is over those IDs only.
+   */
   private knowledgeInDoubt(projectId?: string): KnowledgeInDoubt[] {
     const { items } = this.dependencies.knowledgeInDoubt(projectId);
     if (items.length === 0) return [];
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${notOverturned("knowledge", "k")}
+        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(JSON.stringify([...sessionCounts.keys()])) as KnowledgeRow[];

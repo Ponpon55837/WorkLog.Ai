@@ -27,6 +27,7 @@ import { readProjectDataImportBytes } from "../../packages/storage/src/project-d
 import { reportCalendarKey } from "../../packages/storage/src/report-versions.js";
 import { ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -477,8 +478,7 @@ function seedCleanupReview(
 }
 
 describe("portable project data transfer", () => {
-  // V8 coverage instruments fixture setup; the import itself still has a strict 20 s assertion below.
-  it("imports 5,000 sessions and 50,000 events within the 20-second performance budget", () => {
+  it("imports 5,000 sessions and 50,000 events with a bounded number of statements per row", async () => {
     const source = createSource();
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     const baseSession = bundle.tables.sessions[0];
@@ -541,17 +541,24 @@ describe("portable project data transfer", () => {
     stores.push(destination);
     const beforeImport = destination.getChangeToken();
     const startedAt = performance.now();
-    const result = destination.importProjectData({ bundle: largeBundle });
+    const { value: result, totals } = await withProcessReadProbe(() =>
+      destination.importProjectData({ bundle: largeBundle }),
+    );
     const elapsedMs = performance.now() - startedAt;
 
     expect(result.additions.sessions).toBe(5_000);
     expect(result.additions.work_events).toBe(50_000);
     expect(total(result.conflicts)).toBe(0);
     expect(destination.getChangeToken().dataRevision).toBeGreaterThan(beforeImport.dataRevision);
-    expect(elapsedMs).toBeLessThanOrEqual(20_000);
+    // The work, not the time, is the gate: a statement or two per imported row, never a lookup that scans per row.
+    const importedRows = 5_000 + 50_000;
     console.info(
-      `Synthetic portable import: 5,000 sessions + 50,000 events in ${elapsedMs.toFixed(1)} ms (Node ${process.version}).`,
+      `Synthetic portable import: ${importedRows} rows, ${totals.executions} statements, ${totals.vmSteps ?? "-"} VM steps in ${elapsedMs.toFixed(1)} ms (Node ${process.version}).`,
     );
+    // Measured 150,150 statements and 16.6 M VM steps (about 2.7 and 300 per row, Node 26.14): the bounds are about
+    // twice that per row, while a per-row lookup that walks a table adds thousands of steps to every row.
+    expect(totals.executions).toBeLessThanOrEqual(3 * importedRows + 1_000);
+    if (totals.vmSteps !== undefined) expect(totals.vmSteps).toBeLessThanOrEqual(600 * importedRows);
   }, 60_000);
 
   it("exports Session children of every selected project in the same locale order as the Session list", () => {

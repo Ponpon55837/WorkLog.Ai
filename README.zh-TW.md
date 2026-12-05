@@ -232,7 +232,7 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 <details>
 <summary>有 Linux 安裝檔嗎？</summary>
 
-沒有。發行頁面只提供 Windows 與 macOS 的安裝檔。命令列使用者可以改用[獨立套件](docs/standalone.md)，需要 Node.js。
+沒有。發行頁面只提供 Windows 與 macOS 的安裝檔。命令列使用者可以改用[獨立套件](docs/standalone.md)，需要 Node.js 24.7 以上；用 24.15 以上時，檢查不會再提醒內建 SQLite 的問題。
 
 </details>
 

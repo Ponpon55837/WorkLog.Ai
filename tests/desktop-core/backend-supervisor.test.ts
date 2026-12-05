@@ -360,6 +360,7 @@ describe("the database preflight", () => {
     ["offline", {}, "DB_OFFLINE"],
     ["denied", {}, "DB_PERMISSION"],
     ["unreadable", {}, "REPAIR_REQUIRED"],
+    ["busy", {}, "DB_BUSY"],
     ["unsupported-schema", { compatibility: "newer-unsupported" }, "SCHEMA_TOO_NEW"],
     ["unsupported-schema", { detail: "not-work-intelligence" }, "REPAIR_REQUIRED"],
   ])("maps a %s preflight (%j) to %s and never sends start", async (status, extra, code) => {

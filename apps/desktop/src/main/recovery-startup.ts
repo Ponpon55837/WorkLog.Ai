@@ -75,23 +75,31 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
         if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
         dbIdentity = preview.preflight.status === "ok" ? (preview.preflight.identity ?? null) : null;
         dbSchemaVersion = preview.preflight.status === "ok" ? (preview.preflight.schemaVersion ?? null) : null;
+        return preview.preflight.status;
+      };
+      // A read under the file's write lock, waiting for it without a limit, which the tray says; quitting is the way out.
+      const settledRead = async (previewOptions: { quickCheck?: boolean }) => {
+        state.waitingForDatabaseWriter = true;
+        state.touch();
+        try {
+          await read({ ...previewOptions, settled: true });
+        } finally {
+          state.waitingForDatabaseWriter = false;
+          state.touch();
+        }
       };
       if (awaitsUpgradeEnding(record)) {
         // The upgrade fence (M-1): the run is revoked in the journal first, then the version is read under the file's
         // write lock. A child that took the lock earlier has committed or rolled back once the read gets it; one that
         // takes it later reads the revocation and changes nothing. A writer that keeps the lock (the interrupted update
-        // or another program) makes the read wait, which the tray says; quitting is the way out.
+        // or another program) makes the read wait.
         if (run && !run.revoked) await journal.revokeUpgradeRun(record.operationId);
-        state.waitingForDatabaseWriter = true;
-        state.touch();
-        try {
-          await read({ settled: true });
-        } finally {
-          state.waitingForDatabaseWriter = false;
-          state.touch();
-        }
+        await settledRead({});
       } else {
-        await read(record.kind === "legacy-disable" ? { quickCheck: true } : {});
+        const previewOptions = record.kind === "legacy-disable" ? { quickCheck: true } : {};
+        // A lock kept past the plain read's bounded wait means another writer is still at work: not known yet, never a
+        // file problem (graph red team M1), so the read waits for that writer as the fence's read does.
+        if ((await read(previewOptions)) === "busy") await settledRead(previewOptions);
       }
     }
     return {

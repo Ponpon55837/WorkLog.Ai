@@ -2,7 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
-import { backupDatabaseBeforeMigration, defaultBackupDirectory, type PendingMigrationBackup } from "./backup.js";
+import {
+  backupDatabaseBeforeMigration,
+  defaultBackupDirectory,
+  MIGRATION_BACKUP_KEEP,
+  type PendingMigrationBackup,
+} from "./backup.js";
 import {
   DATABASE_SCHEMA,
   NAMED_READ_INDEXES,
@@ -27,7 +32,7 @@ import {
   UnsupportedTextEncodingError,
 } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
-import { databaseUnavailableMessage, databaseUnavailableReason } from "./sqlite-errors.js";
+import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import {
   configureWorkIntelligenceDatabaseConnection,
@@ -35,7 +40,13 @@ import {
   type DatabaseInitializationErrorCode,
 } from "./database-connection.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
-import { journalBytesOnDisk, planUpgradeSpace, UPGRADE_HEADROOM_BYTES, type UpgradeDisk } from "./upgrade-space.js";
+import {
+  journalBytesOnDisk,
+  planUpgradeSpace,
+  UPGRADE_HEADROOM_BYTES,
+  type UpgradeDisk,
+  upgradeVolumes,
+} from "./upgrade-space.js";
 
 const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
@@ -252,7 +263,7 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
  */
 function useWriteAheadLog(db: DatabaseSync): void {
   if (usesWriteAheadLog(db)) return;
-  db.exec("PRAGMA journal_mode = WAL;");
+  db.prepare("PRAGMA journal_mode = WAL").get();
   db.prepare("SELECT count(*) FROM sqlite_master").get();
 }
 
@@ -269,7 +280,7 @@ function unavailableError(error: unknown): DatabaseInitializationError | undefin
  */
 function assertWritable(db: DatabaseSync): void {
   const { user_version: userVersion } = db.prepare("PRAGMA user_version").get() as { user_version: number };
-  db.exec(`PRAGMA user_version = ${Number(userVersion)}`);
+  db.prepare(`PRAGMA user_version = ${Number(userVersion)}`).run();
 }
 
 function assertSchemaVersionSupported(db: DatabaseSync): void {
@@ -290,6 +301,19 @@ function assertSchemaVersionSupported(db: DatabaseSync): void {
       `資料庫 schema 版本 ${databaseVersion} 比此程式支援的版本 ${LATEST_SCHEMA_VERSION} 新。請更新 Work Intelligence 後再開啟資料庫。`,
     );
   }
+}
+
+/** What a failed upgrade's file is compared with: the applied migrations, and the journal mode, before it began. */
+interface BeforeUpgrade {
+  versions: string;
+  writeAheadLog: boolean;
+}
+
+/** What became of a failed upgrade's backup, and whether the file was shown to be as before it. */
+interface SettledBackup {
+  backup: PendingMigrationBackup | undefined;
+  unchanged: boolean;
+  discarded: boolean;
 }
 
 interface MigrationState {
@@ -354,7 +378,7 @@ function backupInsideMigrationLock(
   try {
     const snapshotSource = new DatabaseSync(databasePath, { readOnly: true });
     try {
-      snapshotSource.exec(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`);
+      snapshotSource.prepare(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`).run();
       return backupDatabaseBeforeMigration(snapshotSource, databasePath, schemaVersion, backupOptions);
     } finally {
       snapshotSource.close();
@@ -528,56 +552,201 @@ function upgradeSpaceOrRefuse(
     disk,
   );
   if (plan.fits) return plan.maxPageCount;
-  const { neededBytes, freeBytes, backupBytes, databaseVolume } = plan.shortfall;
-  const parts = databaseVolume
-    ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
-        backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
-      }更新過程的暫存最多約 ${gibibytes(neededBytes - backupBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
-    : `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
+  const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
+  // SQLite's temporary folder on this volume: index builds write there, outside the page cap (B32 round 5, MF-C).
+  const temporary =
+    temporaryBytes > 0
+      ? `SQLite 的暫存資料夾也在這個磁碟上，建立索引時的暫存檔最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；`
+      : "";
+  const place = { database: "資料庫", backup: "備份資料夾", temporary: "暫存資料夾" }[volume];
+  const parts =
+    volume === "database"
+      ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
+          backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
+        }${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(neededBytes - backupBytes - temporaryBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
+      : volume === "backup"
+        ? `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（${temporary}含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
+        : `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB，需要約 ${gibibytes(neededBytes)} GiB，這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
   throw new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，無法安全更新資料庫：${parts}。請在${databaseVolume ? "資料庫" : "備份資料夾"}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。Work Intelligence 尚未修改資料庫，也沒有寫入任何檔案。${leftoverJournalNote(databasePath)}`,
+    `磁碟空間不足，無法安全更新資料庫：${parts}。請在${place}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。Work Intelligence 尚未修改資料庫，也沒有寫入任何檔案。${leftoverJournalNote(databasePath)}`,
   );
 }
 
 /**
  * A disk that filled during the upgrade's transaction, or a migration that needed more pages than the room allowed
- * (`max_page_count`): SQLite rolled the whole upgrade back, so the file is as it was. What the attempt took is given
- * back first: its backup copies the unchanged file and is removed, and the WAL is emptied unless a reader still needs it.
+ * (`max_page_count`). The error only names the cause: whether the backup went was decided as for any upgrade that did
+ * not commit (`settleBackup`, B32 round 9), so a disk that filled near COMMIT, where the rollback cannot be shown, keeps
+ * it and the message does not claim the file is as it was. A file shown unchanged has its WAL emptied unless a reader
+ * still needs it.
  */
 function upgradeDiskFull(
   db: DatabaseSync,
   databasePath: string,
-  backup: PendingMigrationBackup | undefined,
+  settled: SettledBackup,
+  backupDirectory: string,
+  disk: UpgradeDisk | undefined,
   error: unknown,
 ): DatabaseInitializationError {
-  const written = databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
-  backup?.discard();
-  const emptied = databasePath === ":memory:" || reclaimJournal(db, databasePath);
+  const { backup, unchanged, discarded } = settled;
+  // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
+  // connection may be in SQLite's error state, where reading the journal mode fails too.
+  const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
+  const emptied = written === 0 || reclaimJournal(db, databasePath);
   const returned = [
-    ...(backup ? [`刪除了這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB，內容與現在的資料庫相同）`] : []),
+    ...(backup && discarded
+      ? [`刪除了這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB，內容與現在的資料庫相同）`]
+      : []),
     ...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : []),
   ];
+  const state = unchanged
+    ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
+        backup && !discarded ? `這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）沒能刪除，已保留。` : ""
+      }`
+    : `更新已取消，但無法確認資料庫仍是更新前的版本${
+        backup ? `；這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）已保留` : ""
+      }。SQLite 開啟時會先還原沒有完成的變更；仍然無法開啟時，請從備份還原。`;
   const kept =
     written > 0 && !emptied
       ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
       : "";
+  const { short, free } = filledVolume(databasePath, backupDirectory, disk);
   return new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，資料庫更新沒有完成：更新需要的空間比資料庫所在磁碟目前可用的多。更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
+    `磁碟空間不足，資料庫更新沒有完成：${short}。${state}${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
-    }${kept}請釋放資料庫所在磁碟的空間後再試。`,
+    }${kept}${free}`,
     { cause: error },
   );
 }
 
-/** Older pre-migration snapshots are pruned once the upgrade has ended; a failure to prune leaves one more copy. */
+/**
+ * Which disk an upgrade filled, as far as it can be told (B32 round 6, S-i). SQLITE_FULL is the same for the page cap,
+ * the database's disk, the backup and SQLite's temporary files. With every folder on the database's disk that is the
+ * one; otherwise each disk the upgrade writes to is named with its folder and what it has free now.
+ */
+function filledVolume(
+  databasePath: string,
+  backupDirectory: string,
+  disk: UpgradeDisk | undefined,
+): { short: string; free: string } {
+  const volumes = databasePath === ":memory:" ? [] : upgradeVolumes(databasePath, backupDirectory, disk);
+  if (volumes.length <= 1) {
+    const temporary = volumes[0]?.folders.find((folder) => folder.name === "temporary");
+    return {
+      short: `更新需要的空間比資料庫所在磁碟目前可用的多${
+        temporary ? `（SQLite 的暫存資料夾 ${temporary.directory} 也在這個磁碟上）` : ""
+      }`,
+      free: "請釋放資料庫所在磁碟的空間後再試。",
+    };
+  }
+  const names = { database: "資料庫", backup: "備份資料夾", temporary: "SQLite 的暫存資料夾" };
+  const listed = volumes.map((volume) => {
+    const folders = volume.folders.map((folder) => `${names[folder.name]}（${folder.directory}）`).join("、");
+    const free = volume.freeBytes === undefined ? "" : `，現在可用 ${gibibytes(volume.freeBytes)} GiB`;
+    return `${folders}所在的磁碟${free}`;
+  });
+  return {
+    short: `更新寫入的磁碟中有一個空間不夠，SQLite 不會指出是哪一個：${listed.join("；")}`,
+    free: "請釋放其中空間不足的磁碟後再試。",
+  };
+}
+
+/**
+ * A step after the upgrade committed failed (B32 round 5, S-f): the switch of a rollback-journal file to WAL, which
+ * writes. The file holds the new version and the backup from before it is kept, so the message says so; the next open
+ * finds the schema current and only switches.
+ */
+function failedAfterCommit(error: unknown): DatabaseInitializationError {
+  const diskFull = databaseUnavailableReason(error) === "disk_full";
+  return new DatabaseInitializationError(
+    diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
+    `資料庫已更新到新版本，更新前的備份已保留。更新完成後切換到 WAL 寫入模式時${
+      diskFull
+        ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
+        : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
+    }`,
+    { cause: error },
+  );
+}
+
+/** Older pre-migration snapshots are pruned once the upgrade has committed; a failure to prune leaves one more copy. */
 function keepBackup(backup: PendingMigrationBackup | undefined): void {
   try {
     backup?.keep();
   } catch {
     // The new snapshot is written; an old one left over is pruned by the next upgrade's backup.
   }
+}
+
+/**
+ * Whether an upgrade that did not commit left the file as its backup copied it (B32 round 9, M-1), from what can be
+ * seen, not from the connection's transaction flag: SQLite ends the transaction on an I/O error, and can even answer
+ * ROLLBACK with success, while the journal it could not delete is still hot. So no transaction may be open (a read in
+ * one sees its own writes), and a read on this connection must find the migrations from before: before reading, SQLite
+ * plays back a hot journal, and the read fails when it cannot. In WAL an error from COMMIT does not say whether the
+ * commit frame reached the disk, where a later recovery would replay it unseen here, so there the upgrade must have
+ * failed before COMMIT.
+ */
+function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCommit: boolean): boolean {
+  if (db.isTransaction || (reachedCommit && before.writeAheadLog)) return false;
+  try {
+    return getAppliedSchemaVersions(db).join(",") === before.versions;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) stays. */
+function discardBackup(backup: PendingMigrationBackup): boolean {
+  try {
+    backup.discard();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The backup of an upgrade that ended before it committed, whatever the cause (B32 round 9): removed only when the file
+ * is shown unchanged, kept otherwise. Nothing older is pruned here (B32 round 10, L-1): a kept copy may only duplicate
+ * the file, and must not push out an older, different snapshot; the prune before the next backup bounds the folder. The
+ * cause only shapes the message.
+ */
+function settleBackup(
+  db: DatabaseSync,
+  backup: PendingMigrationBackup | undefined,
+  before: BeforeUpgrade,
+  reachedCommit: boolean,
+): SettledBackup {
+  const unchanged = unchangedSinceBackup(db, before, reachedCommit);
+  const discarded = unchanged && backup !== undefined && discardBackup(backup);
+  return { backup, unchanged, discarded };
+}
+
+/** An upgrade that ended before it committed, for a reason other than space; the message follows `settleBackup`. */
+function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
+  const { backup, unchanged, discarded } = settled;
+  const known = knownInitializationError(error);
+  if (known) return known;
+  const disk = isDiskIoError(error)
+    ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
+    : undefined;
+  const kept = backup && !discarded ? "這次寫出的更新前備份已保留" : "";
+  const message = unchanged
+    ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
+        discarded
+          ? `（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 ${MIGRATION_BACKUP_KEEP} 份）`
+          : kept
+            ? `（${kept}）`
+            : ""
+      }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
+    : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
+        disk
+          ? `${disk}；SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，請從備份還原。`
+          : "請從備份還原或更新 Work Intelligence。"
+      }`;
+  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error });
 }
 
 function readMaxPageCount(db: DatabaseSync): number {
@@ -611,6 +780,8 @@ export function initializeWorkIntelligenceDatabase(
   let exclusiveLocking: boolean;
   let state: MigrationState;
   let maxPageCount: number | undefined;
+  // A failed upgrade's backup is removed only if the file is shown to be as it was here.
+  let before: BeforeUpgrade;
   try {
     assertUtf8(db);
     assertSchemaVersionSupported(db);
@@ -618,6 +789,7 @@ export function initializeWorkIntelligenceDatabase(
     if (isCurrent(db, state)) {
       return;
     }
+    before = { versions: getAppliedSchemaVersions(db).join(","), writeAheadLog: usesWriteAheadLog(db) };
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
@@ -636,16 +808,20 @@ export function initializeWorkIntelligenceDatabase(
   let previousBusyTimeout: number | undefined;
   const restoreBusyTimeout = (): void => {
     if (previousBusyTimeout !== undefined) {
-      db.exec(`PRAGMA busy_timeout = ${previousBusyTimeout}`);
+      db.prepare(`PRAGMA busy_timeout = ${previousBusyTimeout}`).run();
       previousBusyTimeout = undefined;
     }
   };
   const previousMaxPageCount = maxPageCount === undefined ? undefined : readMaxPageCount(db);
   let backup: PendingMigrationBackup | undefined;
+  // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
+  let committed = false;
+  // Whether COMMIT ran: in WAL an error from it does not say which side of the commit the file is on.
+  let reachedCommit = false;
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
-      db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`);
+      db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`).run();
     }
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.
@@ -659,23 +835,33 @@ export function initializeWorkIntelligenceDatabase(
       migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context, upgradeFence, (written) => {
         backup = written;
       });
+      reachedCommit = true;
     });
+    committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
     useWriteAheadLog(db);
   } catch (error) {
-    if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
-    if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
-      throw upgradeDiskFull(db, databasePath, backup, error);
+    try {
+      if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
+    } catch {
+      // SQLite left in its error state (a rollback it could not finish) refuses this too; the upgrade's error stands.
     }
-    keepBackup(backup);
-    throw (
-      knownInitializationError(error) ??
-      new DatabaseInitializationError(
-        "DATABASE_MIGRATION_FAILED",
-        "Work Intelligence 無法安全完成資料庫升級；migration 前備份已保留（如果已成功建立）。請從備份還原或更新 Work Intelligence。",
-        { cause: error },
-      )
-    );
+    if (committed) {
+      keepBackup(backup);
+      throw failedAfterCommit(error);
+    }
+    const settled = settleBackup(db, backup, before, reachedCommit);
+    if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
+      throw upgradeDiskFull(
+        db,
+        databasePath,
+        settled,
+        backupOptions.directory ?? defaultBackupDirectory(databasePath),
+        disk,
+        error,
+      );
+    }
+    throw upgradeNotCommitted(settled, error);
   } finally {
     restoreBusyTimeout();
   }

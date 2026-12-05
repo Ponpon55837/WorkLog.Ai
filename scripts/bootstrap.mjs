@@ -5,18 +5,9 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runPnpm } from "./run-pnpm.mjs";
+import { minimumNodeVersion, satisfiesNodeRange } from "./standalone/node-range.mjs";
 
 // `pnpm bootstrap`. Node built-ins only: it can run before `pnpm install`.
-
-export const MINIMUM_NODE = "22.16.0";
-
-/** Mirrors isSupportedNodeVersion in packages/shared (this script runs before pnpm install): 23.x has no FTS5. */
-export function isSupportedNode(version) {
-  const parts = versionParts(version);
-  if (!parts) return false;
-  const [major, minor] = parts;
-  return major >= 24 || (major === 22 && minor >= 16);
-}
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -58,13 +49,17 @@ function atLeast(installed, minimum) {
   return true;
 }
 
-function readRequiredPnpm() {
+function readEngines() {
   try {
     const manifest = JSON.parse(readFileSync(resolve(repositoryRoot, "package.json"), "utf8"));
-    return /^>=\s*(\S+)$/.exec(String(manifest?.engines?.pnpm ?? "").trim())?.[1];
+    return manifest?.engines ?? {};
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+function readRequiredPnpm(engines) {
+  return /^>=\s*(\S+)$/.exec(String(engines.pnpm ?? "").trim())?.[1];
 }
 
 function readPnpmVersion() {
@@ -96,10 +91,12 @@ async function readServiceInstalled() {
 
 export function defaultBootstrapDependencies() {
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const engines = readEngines();
   return {
     nodeVersion: process.versions.node,
+    requiredNode: engines.node,
     pnpmVersion: readPnpmVersion,
-    requiredPnpm: readRequiredPnpm(),
+    requiredPnpm: readRequiredPnpm(engines),
     interactive,
     serviceInstalled: readServiceInstalled,
     log: (message) => consoleLog(message),
@@ -133,11 +130,13 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     return 0;
   }
 
-  if (!isSupportedNode(dependencies.nodeVersion)) {
-    error(
-      `Node.js 版本不支援：目前 ${dependencies.nodeVersion}，需要 ${MINIMUM_NODE} 以上的 22.x，或 24 以上（23.x 內建的 SQLite 沒有 FTS5）。`,
-    );
-    error("請升級 Node.js（建議 24），再重新執行 pnpm bootstrap。");
+  // engines.node in package.json is the source of the minimum (MINIMUM_NODE_VERSION in shared is a copy that a test keeps
+  // equal); the standalone launcher reads it the same way.
+  const requiredNode = dependencies.requiredNode;
+  if (requiredNode && !satisfiesNodeRange(requiredNode, dependencies.nodeVersion)) {
+    const minimum = minimumNodeVersion(requiredNode);
+    error(`Node.js 版本不支援：目前 ${dependencies.nodeVersion}，需要 Node.js ${minimum} 以上。`);
+    error(`請升級到 Node.js ${minimum} 以上，再重新執行 pnpm bootstrap。`);
     return 1;
   }
   const requiredPnpm = dependencies.requiredPnpm;

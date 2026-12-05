@@ -193,6 +193,7 @@ const PREFLIGHT_FAILURES: Readonly<Record<string, BackendErrorCode>> = {
   offline: "DB_OFFLINE",
   denied: "DB_PERMISSION",
   unreadable: "REPAIR_REQUIRED",
+  busy: "DB_BUSY",
 };
 
 function preflightFailure(result: DesktopPreflightResultMessage): BackendFailure | undefined {

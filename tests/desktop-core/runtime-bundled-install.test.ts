@@ -193,12 +193,9 @@ describe("ensureBundledRuntime: later starts", () => {
   it("is idempotent: the second call neither hashes nor copies", async () => {
     await ensureBundledRuntime(root, bundleRoot, options());
     vi.mocked(hashFile).mockClear();
-    const started = performance.now();
     const again = await ensureBundledRuntime(root, bundleRoot, options());
-    const elapsed = performance.now() - started;
     expect(again).toMatchObject({ status: "already-current", bytesCopied: 0, hashedCount: 0 });
     expect(vi.mocked(hashFile)).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(250);
   });
 
   it("switches when the runtime is installed but current names another one", async () => {

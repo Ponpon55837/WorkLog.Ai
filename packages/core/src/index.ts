@@ -831,6 +831,8 @@ export interface KnowledgeFeedbackRecord {
   sessionId?: string;
   sessionTitle?: string;
   occurredAt: string;
+  /** Set when a person withdrew it; it is listed for the record and counts for nothing. */
+  reversedAt?: string;
 }
 
 export interface KnowledgeReview {
@@ -1109,7 +1111,7 @@ export interface KnowledgeHistoryQueryResult {
   knowledge: KnowledgeRecord;
   /** Audit rows, newest first. */
   history: Page<KnowledgeAuditRecord>;
-  /** Live confirmations and contradictions, newest first. */
+  /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
   feedback: Page<KnowledgeFeedbackRecord>;
 }
 
@@ -3393,7 +3395,9 @@ export type CancelOutstandingCleanupRequestResult =
 
 export const AGENT_REVIEW_REQUEST_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
 export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[number];
-export type AgentReviewItemKind = "decision" | "candidate" | "knowledge";
+/** Every kind of item an Agent review holds; `agent_review_request_items.item_kind` allows exactly these. */
+export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;
+export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
 export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
 export type AgentReviewItemState = "open" | "applied" | "skipped" | "stale" | "reviewed";
