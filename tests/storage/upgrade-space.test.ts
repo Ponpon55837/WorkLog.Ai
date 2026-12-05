@@ -366,6 +366,35 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     expect(version(databasePath)).toBeGreaterThan(DEFAULT_OLD_SCHEMA_VERSION);
   });
 
+  // S-i (B32 round 6): SQLITE_FULL is one code for the page cap, the database's disk, the backup and SQLite's temporary
+  // files. With the temporary folder on its own volume, round 5 still told the user to free the database's disk, which
+  // may be the wrong one. Every disk the upgrade writes to is named now, with its folder and what it has free.
+  it("names each disk the upgrade writes to when the temporary folder is on another one", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const compact = new DatabaseSync(databasePath);
+    compact.exec("VACUUM");
+    compact.close();
+    const before = readFileSync(databasePath);
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const room = backup + journalBytesFor(pages, pages, pageSize) + H;
+    const thrown = initializeError(databasePath, backupDirectory, disk(room, undefined, true, temporary + H + 7 * MiB));
+    expectRolledBack(databasePath, before, thrown);
+    const message = (thrown as Error).message;
+    expect(message).toContain(`SQLite 的暫存資料夾（${resolve("/sqlite-temporary")}）所在的磁碟，現在可用`);
+    expect(message).toContain(
+      `資料庫（${dirname(resolve(databasePath))}）、備份資料夾（${resolve(backupDirectory)}）所在的磁碟`,
+    );
+    expect(message).not.toContain("請釋放資料庫所在磁碟");
+    // One volume for all three: that disk, and the temporary folder on it, are named.
+    const one = oldFile();
+    const compactOne = new DatabaseSync(one.databasePath);
+    compactOne.exec("VACUUM");
+    compactOne.close();
+    const single = initializeError(one.databasePath, one.backupDirectory, roomForNoGrowth(one.databasePath));
+    expect((single as Error).message).toContain(`SQLite 的暫存資料夾 ${resolve("/sqlite-temporary")} 也在這個磁碟上`);
+    expect((single as Error).message).toContain("請釋放資料庫所在磁碟的空間後再試");
+  });
+
   // S-f (B32 round 5): a rollback-journal file (1.7.28 wrote its fixture so) switches to WAL after the upgrade commits,
   // and that switch writes. Run out of space there (another program filled the disk meanwhile), round 4 took it for a
   // failed upgrade: it deleted the only backup from before the committed upgrade and said nothing had changed.
@@ -589,6 +618,52 @@ describe.skipIf(process.platform !== "linux")(
           expect(db.prepare("SELECT count(*) AS n FROM knowledge_audit WHERE sequence = 0").get()).toEqual({ n: 0 });
           expect(written.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(counted);
           expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE walk_seq IS NULL").get()).toEqual({ n: 0 });
+        } finally {
+          db.exec("ROLLBACK");
+        }
+      } finally {
+        db.close();
+      }
+    });
+
+    // S-h (B32 round 6): a one-row UPDATE is still a multi-row write when a trigger fires, and the temporary copy
+    // triggers' UPDATEs check NOT NULL with ABORT, so SQLite opened a statement journal for every respelled Session and
+    // Knowledge record: that row's pages and its index copies, written to the temporary folder once per row (3.1 GiB for
+    // the red team's 369 MiB file). The file stays small, so only the bytes written show it: on Linux, the write calls
+    // this process makes while the transaction is open, where WAL mode writes nothing to the database itself.
+    it("respells Sessions with index copies without writing a statement journal per row", () => {
+      const { databasePath } = oldFile();
+      const db = new DatabaseSync(databasePath);
+      try {
+        undoMigrationsAfter(db, 46);
+        expect(db.prepare("PRAGMA journal_mode = WAL").get()).toEqual({ journal_mode: "wal" });
+        // Room for every changed page, so none spills to the WAL before the commit.
+        db.exec("PRAGMA cache_size = -262144");
+        // Each Session about 700 KB and stored with an offset, so the upgrade respells every one and its copies.
+        db.exec(`UPDATE sessions SET summary = summary || ' ' || hex(zeroblob(350000)),
+          completed_at = substr(completed_at, 1, 19) || '+00:00' WHERE completed_at IS NOT NULL`);
+        const respelled = (
+          db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get() as {
+            n: number;
+          }
+        ).n;
+        expect(respelled).toBeGreaterThanOrEqual(3);
+        const sessionBytes = (
+          db.prepare("SELECT sum(pgsize) AS bytes FROM dbstat WHERE name = 'sessions'").get() as {
+            bytes: number;
+          }
+        ).bytes;
+        const writtenBytes = () => Number(/^wchar: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"))![1]);
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const before = writtenBytes();
+          applySchemaMigrations(db, { timeHashes: null });
+          const written = writtenBytes() - before;
+          expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get()).toEqual({
+            n: 0,
+          });
+          // One journal per row writes at least every respelled Session's pages, the size of the table.
+          expect(written).toBeLessThan(sessionBytes / 4);
         } finally {
           db.exec("ROLLBACK");
         }
