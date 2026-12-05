@@ -361,6 +361,7 @@
     "zoomTimeline": "Zoom timeline"
   },
   "knowledge": {
+    "couldNotCheckKnowledgeProject": "Could not check the project this Knowledge belongs to, so it has not opened yet. The link is kept; reload the page later.",
     "kindOverview": "Kinds",
     "kindOverviewIgnoresKind": "The kind filter does not affect these counts.",
     "kindOverviewIgnoresSearch": "The search does not affect these counts.",

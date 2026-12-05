@@ -182,8 +182,8 @@ function createReportsViewModel() {
     void openSessionDetail(session.id, { sequence: list.map((item) => item.id) });
   }
 
-  function openReportSession(sessionId: string | undefined): Promise<void> {
-    return openSessionDetail(sessionId, { failureMessage: t("reports.couldNotLoadTheSource") });
+  async function openReportSession(sessionId: string | undefined): Promise<void> {
+    await openSessionDetail(sessionId, { failureMessage: t("reports.couldNotLoadTheSource") });
   }
 
   function openReportEvidence(evidence: ReportEvidence): Promise<void> {

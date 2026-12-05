@@ -454,9 +454,12 @@ export const useSessionsStore = defineStore("sessions", () => {
    * Opens a Session from an entry point. The entry names the ordered list that previous and next move through, or no
    * list when it opens a single Session; a list left by an earlier entry is never reused.
    */
-  async function openSessionDetail(sessionId: string | undefined, options: OpenSessionOptions = {}): Promise<void> {
+  async function openSessionDetail(
+    sessionId: string | undefined,
+    options: OpenSessionOptions = {},
+  ): Promise<ShowOutcome | undefined> {
     if (!sessionId) return;
-    await showSessionDetail(sessionId, { ...options, sequence: options.sequence ?? [] });
+    return await showSessionDetail(sessionId, { ...options, sequence: options.sequence ?? [] });
   }
 
   /**

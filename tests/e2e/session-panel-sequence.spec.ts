@@ -41,6 +41,21 @@ async function finalize(request: APIRequestContext, root: string, title: string)
   return ((await saved.json()) as { session: { id: string } }).session.id;
 }
 
+// A deletion writes a pre-deletion snapshot; remove it so the backup specs that share this server start empty.
+async function deleteSession(request: APIRequestContext, sessionId: string): Promise<void> {
+  expect(
+    (await request.patch(`/api/sessions/${sessionId}/void`, { data: { voided: true, reason: "test" } })).ok(),
+  ).toBe(true);
+  const removed = await request.delete(`/api/sessions/${sessionId}`, { data: { confirm: true } });
+  expect(removed.ok()).toBeTruthy();
+  const { backupFileName } = (await removed.json()) as { backupFileName: string };
+  expect((await request.delete(`/api/backups/${encodeURIComponent(backupFileName)}`, { data: {} })).ok()).toBe(true);
+}
+
+function panelHeading(page: Page, title: string) {
+  return page.getByRole("dialog").getByRole("heading", { level: 2, name: title, exact: true });
+}
+
 async function openReports(page: Page): Promise<void> {
   // Below 640px the sidebar is a drawer behind the header's menu button.
   const menu = page.getByRole("button", { name: textIn("zh-TW", "layout.openMainMenu") });
@@ -66,6 +81,15 @@ test("Next from a Session opened in a single-project report stays in that report
     )
     .toBe(2);
   await page.goto(`/sessions?q=${tag}`);
+  // The cross-project list opens a Session once, so a list it leaves behind could be reused by the next entry.
+  await page
+    .getByTestId("session-row")
+    .getByRole("button", { name: `Rollover review beta ${tag}` })
+    .click();
+  await expect(panelHeading(page, `Rollover review beta ${tag}`)).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/^[12] \/ 2$/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/[?&]session=/);
   // 2. In the same tab, open project A's report and one Session from the source evidence.
   await openReports(page);
   await filterMenu(page, textIn("zh-TW", "common.project")).click();
@@ -93,8 +117,7 @@ test("Next steps over a Session deleted elsewhere after the list was opened @cro
   await finalize(request, root, `Gone one ${tag}`);
   const middle = await finalize(request, root, `Gone two ${tag}`);
   await finalize(request, root, `Gone three ${tag}`);
-  const heading = (title: string) =>
-    page.getByRole("dialog").getByRole("heading", { level: 2, name: title, exact: true });
+  const heading = (title: string) => panelHeading(page, title);
 
   await page.goto(`/sessions?q=${tag}`);
   await page
@@ -103,14 +126,7 @@ test("Next steps over a Session deleted elsewhere after the list was opened @cro
     .click();
   await expect(heading(`Gone three ${tag}`)).toBeVisible();
   // Another tab or an Agent deletes the next Session while this panel stays open.
-  expect((await request.patch(`/api/sessions/${middle}/void`, { data: { voided: true, reason: "test" } })).ok()).toBe(
-    true,
-  );
-  const removed = await request.delete(`/api/sessions/${middle}`, { data: { confirm: true } });
-  expect(removed.ok()).toBeTruthy();
-  // The deletion writes a pre-deletion snapshot; remove it so the backup specs that share this server start empty.
-  const { backupFileName } = (await removed.json()) as { backupFileName: string };
-  expect((await request.delete(`/api/backups/${encodeURIComponent(backupFileName)}`, { data: {} })).ok()).toBe(true);
+  await deleteSession(request, middle);
   await expect(page.getByTestId("session-row").filter({ hasText: `Gone two ${tag}` })).toHaveCount(0, {
     timeout: 15_000,
   });
@@ -118,4 +134,69 @@ test("Next steps over a Session deleted elsewhere after the list was opened @cro
   await page.keyboard.press("j");
   await expect(heading(`Gone one ${tag}`)).toBeVisible();
   await expect(page.getByRole("button", { name: textIn("zh-TW", "session.nextJ") })).toBeDisabled();
+});
+
+test("a row chosen before the panel has loaded opens in the panel and in the address @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const root = await trackedProject(request, `Early ${tag}`);
+  const chosen = await finalize(request, root, `Early one ${tag}`);
+  // The panel code loads lazily after the first page; hold it until the row is chosen, as on a slow device.
+  let releasePanel = () => {};
+  const panelHeld = new Promise<void>((resolve) => (releasePanel = resolve));
+  let panelRequested = false;
+  await page.route(/\/assets\/AppOverlays-[^/]*\.js$/, async (route) => {
+    panelRequested = true;
+    await panelHeld;
+    await route.continue();
+  });
+
+  await page.goto(`/sessions?q=${tag}`);
+  await page
+    .getByTestId("session-row")
+    .getByRole("button", { name: `Early one ${tag}` })
+    .click();
+  await expect.poll(() => panelRequested).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`[?&]session=${chosen}(?:&|$)`));
+  releasePanel();
+  await expect(panelHeading(page, `Early one ${tag}`)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]session=${chosen}(?:&|$)`));
+});
+
+test("Back to the address of a Session deleted since puts the address back on the Session shown @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const root = await trackedProject(request, `Back ${tag}`);
+  const gone = await finalize(request, root, `Back gone ${tag}`);
+  const shown = await finalize(request, root, `Back shown ${tag}`);
+
+  await page.goto(`/sessions?q=${tag}`);
+  await page
+    .getByTestId("session-row")
+    .getByRole("button", { name: `Back gone ${tag}` })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`[?&]session=${gone}(?:&|$)`));
+  // In-app navigation adds a history entry; there the palette opens the other Session. The sidebar link is clicked
+  // through the DOM because on a phone the open panel covers the menu button.
+  await page.locator('nav a[href="/dashboard"]').first().dispatchEvent("click");
+  await expect(page).not.toHaveURL(/[?&]session=/);
+  await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
+  const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
+  await palette.getByRole("combobox").fill(`Back shown ${tag}`);
+  await palette
+    .getByRole("option", { name: new RegExp(`Back shown ${tag}`) })
+    .first()
+    .click();
+  await expect(panelHeading(page, `Back shown ${tag}`)).toBeVisible();
+  await deleteSession(request, gone);
+
+  await page.goBack();
+  await expect(page.locator(".ui-toast").first()).toBeVisible();
+  // The panel still shows the Session it had, so the address (and Copy link) must name that one, not the deleted one.
+  await expect(panelHeading(page, `Back shown ${tag}`)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]session=${shown}(?:&|$)`));
 });

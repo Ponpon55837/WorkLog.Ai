@@ -8,6 +8,7 @@ import {
   type KnowledgeKind,
   type KnowledgeRecord,
   type KnowledgeStatus,
+  type ProjectRecord,
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -247,13 +248,21 @@ async function openSelectedKnowledge(): Promise<void> {
   const id = selectedKnowledgeId.value;
   const projectId = knowledgeProjectId.value;
   if (!id || !projectsStore.projectsLoaded) return;
-  const findProject = () => projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
-  let project = findProject();
+  const findProject = (projects: readonly ProjectRecord[]) =>
+    projects.find((item) => item.id === projectId && item.status === "tracked");
+  let project = findProject(projectsStore.projects);
   if (!project) {
-    // The cached list can predate a project added or tracked since (a link from the palette); ask once before refusing.
-    await projectsStore.loadProjects().catch(() => undefined);
-    if (request !== latestOpen) return;
-    project = findProject();
+    // The cached list can predate a project added or tracked since (a link from the palette): only the server's current
+    // list may say the project is gone. A list that could not load is that failure, not "not found", and keeps the link.
+    let projects: ProjectRecord[] | undefined;
+    try {
+      projects = await projectsStore.loadProjects();
+    } catch {
+      if (request === latestOpen) useToast().showToast(t("knowledge.couldNotCheckKnowledgeProject"), "danger");
+      return;
+    }
+    if (request !== latestOpen || !projects) return;
+    project = findProject(projects);
   }
   if (!project) {
     knowledgeProjectId.value = "";

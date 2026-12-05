@@ -134,3 +134,90 @@ test("a link to an archived Knowledge says it is archived and opens only that re
   await expect(history).toContainText(`Body of Archive Alpha ${tag}`);
   await expect(page.locator("main")).not.toContainText(`Body of Archive Beta ${tag}`);
 });
+
+// The view asks the server for the project list once when a link names a project its cached list does not have yet.
+// Every project-list request is held here until the test releases it, so the order of events is fixed.
+async function holdProjectList(page: Page): Promise<{ held: () => number; release: () => Promise<void> }> {
+  const waiting: Array<() => Promise<void>> = [];
+  let holding = true;
+  let count = 0;
+  await page.route(
+    (url) => url.pathname === "/api/projects",
+    async (route) => {
+      if (route.request().method() !== "GET" || !holding) return route.continue();
+      count += 1;
+      // A request the page has aborted meanwhile can no longer be continued.
+      await new Promise<void>((resolve) =>
+        waiting.push(async () => resolve(await route.continue().catch(() => undefined))),
+      );
+    },
+  );
+  return {
+    held: () => count,
+    release: async () => {
+      holding = false;
+      await Promise.all(waiting.splice(0).map((resume) => resume()));
+    },
+  };
+}
+
+test("a write event while the project list reloads does not turn a palette link into project not found @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const title = `Reload fictional title ${tag}`;
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  const projects = await holdProjectList(page);
+  // The new project's change events ask for the project list too; that answer is held, so the cache stays without it.
+  const alpha = await seedSameTitle(request, `Reload Alpha ${tag}`, title);
+  await expect.poll(projects.held).toBeGreaterThan(0);
+  const beforeChoice = projects.held();
+  await choosePaletteOption(page, title, `Reload Alpha ${tag}`, 0);
+  // The view's own reload of the list is now in flight.
+  await expect.poll(projects.held).toBeGreaterThan(beforeChoice);
+  const beforeWrite = projects.held();
+  // Another tab or an Agent writes something: its change event refetches the list and aborts the view's reload.
+  const other = mkdtempSync(join(tmpdir(), "palette-fictional-other-"));
+  roots.push(other);
+  expect((await request.post("/api/projects", { data: { name: `Reload Other ${tag}`, rootPath: other } })).ok()).toBe(
+    true,
+  );
+  await expect.poll(projects.held).toBeGreaterThan(beforeWrite);
+  await projects.release();
+
+  // The link stays whole and opens; an aborted reload read as "no such project" would clear both and say so.
+  const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
+  await expect(history).toContainText(`Body of Reload Alpha ${tag}`);
+  const url = new URL(page.url());
+  expect(url.searchParams.get("knowledge")).toBe(alpha.knowledgeId);
+  expect(url.searchParams.get("project")).toBe(alpha.id);
+  await expect(page.getByText(textIn("zh-TW", "knowledge.knowledgeProjectNotFound"))).toHaveCount(0);
+});
+
+test("a project list that fails to load says so and keeps the Knowledge link @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const title = `Offline fictional title ${tag}`;
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  const projects = await holdProjectList(page);
+  const alpha = await seedSameTitle(request, `Offline Alpha ${tag}`, title);
+  await expect.poll(projects.held).toBeGreaterThan(0);
+  // From now on the project list cannot be reached at all.
+  await page.route(
+    (url) => url.pathname === "/api/projects",
+    (route) => (route.request().method() === "GET" ? route.abort("connectionrefused") : route.continue()),
+  );
+  await choosePaletteOption(page, title, `Offline Alpha ${tag}`, 0);
+
+  await expect(page.getByText(textIn("zh-TW", "knowledge.couldNotCheckKnowledgeProject"))).toBeVisible();
+  await expect(page.getByText(textIn("zh-TW", "knowledge.knowledgeProjectNotFound"))).toHaveCount(0);
+  const url = new URL(page.url());
+  expect(url.searchParams.get("knowledge")).toBe(alpha.knowledgeId);
+  expect(url.searchParams.get("project")).toBe(alpha.id);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

@@ -8,8 +8,11 @@ import { tt } from "./helpers/i18n.js";
 
 type Fixture = { id: string; name: string; root: string; sourceTitles: string[] };
 
-const NAME_PREFIX = "!Reading fixture";
-const PAGE_TITLE = "Mooring notes";
+// Each worker seeds its own fixture: browser projects and repeated runs share one server database, and a fixed name
+// would let one worker see (or delete) another worker's pages.
+const RUN = `${process.pid.toString(36)}${Date.now().toString(36)}`;
+const NAME_PREFIX = `!Reading fixture ${RUN}`;
+const PAGE_TITLE = `Mooring notes ${RUN}`;
 const SECTION_TEXT = ["Tie the bow line first.", "Check the fenders."];
 const SOURCE_COUNT = 5;
 const OLD_FORMAT_SECOND = "再檢查護舷。";
@@ -253,8 +256,11 @@ test.describe("Knowledge reading", () => {
         ).toBeTruthy();
 
         await page.route("**/api/knowledge?*", async (route) => {
-          const response = await route.fetch();
-          const body = (await response.json()) as { items: { title: string }[] };
+          // The page can abort this list request (a change event refetches it) while it is fetched here.
+          const response = await route.fetch().catch(() => undefined);
+          if (!response) return;
+          const body = (await response.json()) as { items?: { title: string }[] };
+          if (!Array.isArray(body.items)) return route.fulfill({ response }).catch(() => undefined);
           body.items = body.items.map((item) => {
             if (item.title === titles.unchecked || item.title === archivedTitle) {
               return { ...item, stalenessUnchecked: true };
@@ -275,7 +281,7 @@ test.describe("Knowledge reading", () => {
             }
             return item;
           });
-          await route.fulfill({ response, json: body });
+          await route.fulfill({ response, json: body }).catch(() => undefined);
         });
         await page.addInitScript((value: string) => localStorage.setItem("work-intelligence:theme", value), theme);
         await page.setViewportSize({ width, height: 900 });

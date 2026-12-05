@@ -37,6 +37,7 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 
 - **訊息目錄**：`tests/web/i18n/catalog.test.ts` 確認 `zh-TW.json` 與 `en-US.json` 的 key 與 `{placeholder}` 完全一致、沒有空字串、沒有已不再使用的 key，且 `apps/web/src` 裡沒有寫死的中文字串（只允許 `資料不足` 這類資料標記）。不存在的 key 由型別檢查擋下（`t()` 只接受 `MessageKey`）。同一檔案也測試插值、單複數與常數標籤表隨語系切換。
 - **測試也不寫死介面文字**：單元測試以 `t("key", 參數)` 取得預期文字；E2E 以 `tests/e2e/helpers/i18n.ts` 的 `tt()`、`ttPattern()`、`textIn()` 從同一份 JSON 取字。`tests/web/i18n/e2e-copy.test.ts` 會在 spec 把中文直接傳給 locator 或文字斷言時失敗（伺服器與 fixture 寫入的資料除外）。
+- **時序問題用攔截固定順序**：要測「請求還在進行時又發生寫入事件」、「面板程式碼還沒載入就先選了一列」這類時序時，用 `page.route` 把那個請求擋住，等觸發條件發生後再放行，不要靠固定的等待時間碰運氣。例如 `tests/e2e/knowledge-palette-identity.spec.ts` 擋住每個專案清單請求，`tests/e2e/session-panel-sequence.spec.ts` 擋住 `AppOverlays` 的程式碼。這樣舊版每次都會失敗，修好後每次都會通過。
 - **virtual list 的列不一定在 DOM**：多個 spec 共用同一個資料庫，目標列可能在可視範圍外而未被渲染。依文字找 virtual list 的列時，使用 `tests/e2e/helpers/virtual-list.ts` 的 `scrollVirtualListToRow()`，不要直接對列做 `filter({ hasText })`。
 - **指令面板與選單的 axe 只掃開啟的元件**：整頁 axe 由主要頁面的測試負責。`accessibility-states.spec.ts` 的指令面板與「open menus」測試以 `seriousViolations(page, label, scope)`（`AxeBuilder.include()`）限定在開啟時加入或改變的部分：指令面板是背景遮罩與其中的 dialog；選單與日期選擇是 Teleport 到 `<body>` 的面板，加上變成 `aria-expanded="true"` 的觸發按鈕。這兩項測試原本在每個狀態都掃描整頁。總覽頁有約 370 個工作熱度日期按鈕，axe 檢查的節點約為指令面板的 20 倍，所以指令面板測試的四次整頁掃描占了大部分時間（Firefox 約 17 秒，慢的 runner 會逾時）。axe 解析 `aria-controls`、`aria-activedescendant` 等 ID 參照與色彩對比時仍查整份文件，在面板、選單與觸發按鈕注入的缺陷，限定範圍與整頁掃描抓到的項目相同。同檔其他對話框測試仍掃整頁，因為所在頁面較輕，每項只要 2–4 秒。
 - **偏好設定**：`tests/web/stores/preferences-store.test.ts` 涵蓋主題（含跟隨系統）、語言的保存與還原，以及無法使用 localStorage 時的退回行為。

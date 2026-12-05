@@ -256,12 +256,12 @@ function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
   return fields.length ? fields.join(t("common.listSeparator")) : t("knowledge.statusSnapshot");
 }
 
-function openKnowledgeSession(item: KnowledgeRecord): Promise<void> {
-  return useSessionsStore().openSessionDetail(item.sessionId, { failureMessage: t("knowledge.couldNotLoadTheSource") });
+async function openKnowledgeSession(item: KnowledgeRecord): Promise<void> {
+  await useSessionsStore().openSessionDetail(item.sessionId, { failureMessage: t("knowledge.couldNotLoadTheSource") });
 }
 
-function openKnowledgeStaleSession(item: KnowledgeRecord): Promise<void> {
-  return useSessionsStore().openSessionDetail(item.possiblyStale?.sessionId, {
+async function openKnowledgeStaleSession(item: KnowledgeRecord): Promise<void> {
+  await useSessionsStore().openSessionDetail(item.possiblyStale?.sessionId, {
     failureMessage: t("knowledge.couldNotLoadTheSession"),
   });
 }
