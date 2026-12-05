@@ -101,7 +101,7 @@ export function budgetViolation(
 export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: string; sql: RegExp; reason: string }> = [
   {
     step: "USE TEMP B-TREE FOR ORDER BY",
-    sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
+    sql: /FROM \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
   },

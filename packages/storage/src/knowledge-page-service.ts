@@ -55,6 +55,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { ID_LIST, ID_PROJECT_MATCH, idListJson, idProjectListJson } from "./query/id-list.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
 
 function focusedContext(
@@ -1046,7 +1047,7 @@ export class KnowledgePageService {
     const firstAfter = this.db.prepare(
       `SELECT id, completed_at FROM sessions
        WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-         AND (completed_at > ? OR (completed_at = ? AND id > ?))
+         AND completed_at >= ? AND (completed_at > ? OR id > ?)
        ORDER BY completed_at ASC, id ASC LIMIT 1`,
     );
     const cursorOf = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
@@ -1445,14 +1446,17 @@ export class KnowledgePageService {
         })),
       );
     }
-    const checkedIds = [
-      ...new Set(rows.flatMap((row) => (row.checked_through_session_id ? [row.checked_through_session_id] : []))),
-    ];
+    // A checked position counts only in its page's project (`checkedThrough` below), so it is read by that key.
+    const checkedKeys = rows.flatMap((row) =>
+      row.checked_through_session_id ? [[row.checked_through_session_id, row.project_id] as const] : [],
+    );
     const checkedSessions = new Map<string, CompletedSessionCursor & { projectId: string }>();
-    if (checkedIds.length > 0) {
+    if (checkedKeys.length > 0) {
       for (const session of this.db
-        .prepare("SELECT id, project_id, completed_at FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify(checkedIds)) as Array<{ id: string; project_id: string; completed_at: string }>) {
+        .prepare(
+          `SELECT s.id, s.project_id, s.completed_at FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON ${ID_PROJECT_MATCH("s")}`,
+        )
+        .all(idProjectListJson(checkedKeys)) as Array<{ id: string; project_id: string; completed_at: string }>) {
         checkedSessions.set(session.id, {
           id: session.id,
           projectId: session.project_id,
@@ -1465,12 +1469,19 @@ export class KnowledgePageService {
     const citedSessions = new Map<string, CitedSessionRow>();
     const voidEvents = new Map<string, CitedSessionVoidEventRow[]>();
     if (citedIds.length > 0) {
+      // A cited Session counts only in its page's project (any other reads as missing), so it is read by that key.
+      const citedKeys = idProjectListJson(
+        rows.flatMap((row) =>
+          citedSessionIds(sectionsByPage.get(row.id) ?? []).map((id) => [id, row.project_id] as const),
+        ),
+      );
       for (const source of this.db
         .prepare(
-          `SELECT id, project_id, title, COALESCE(content_updated_at, updated_at) AS content_updated_at, voided_at FROM sessions
-           WHERE id IN (SELECT value FROM json_each(?))`,
+          `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
+                  s.voided_at
+           FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON ${ID_PROJECT_MATCH("s")}`,
         )
-        .all(JSON.stringify(citedIds)) as CitedSessionRow[]) {
+        .all(citedKeys) as CitedSessionRow[]) {
         citedSessions.set(source.id, source);
       }
       for (const event of this.db
@@ -2142,7 +2153,7 @@ export class KnowledgePageService {
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM sessions
          WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND (completed_at > ? OR (completed_at = ? AND id >= ?))
+           AND completed_at >= ? AND (completed_at > ? OR id >= ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
       )
@@ -2456,26 +2467,34 @@ export class KnowledgePageService {
     const none: LateSessions = { rows: [], coveredThrough: readRevision, cut: false };
     const cited = citedSessionIds(sections);
     if (row.version === 0 || cited.length === 0 || readRevision <= row.reviewed_through_revision) return none;
-    const citedJson = JSON.stringify(cited);
+    // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
+    // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
+    // links, to the planner statistics (docs/architecture.md, "查詢計畫不依賴統計").
+    const citedJson = idListJson(cited);
     const files = (alias: string) =>
       `json_each(CASE WHEN json_valid(${alias}.changed_files_json) THEN ${alias}.changed_files_json ELSE '[]' END)`;
     const candidates = this.db
       .prepare(
-        `SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision FROM sessions s
+        `SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision
+         FROM sessions s INDEXED BY idx_sessions_project_receipt
          WHERE s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
            AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND (s.completed_at < ? OR (s.completed_at = ? AND (? IS NULL OR s.id <= ?)))
+           AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
            AND (
              EXISTS (
-               SELECT 1 FROM session_links l
-               WHERE ${LIVE_LINK_SQL("l")}
-                 AND ((l.session_id = s.id AND l.related_session_id IN (SELECT value FROM json_each(?)))
-                  OR (l.related_session_id = s.id AND l.session_id IN (SELECT value FROM json_each(?))))
+               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
+             )
+             OR EXISTS (
+               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
              )
              OR EXISTS (
                SELECT 1 FROM ${files("s")} f
                WHERE f.value IN (
-                 SELECT g.value FROM sessions c, ${files("c")} g WHERE c.id IN (SELECT value FROM json_each(?))
+                 SELECT g.value FROM ${ID_LIST} CROSS JOIN sessions c INDEXED BY idx_sessions_id_project
+                   ON c.id = ids.value AND c.project_id = ?,
+                   ${files("c")} g
                )
              )
            )
@@ -2493,6 +2512,7 @@ export class KnowledgePageService {
         citedJson,
         citedJson,
         citedJson,
+        row.project_id,
         LATE_CANDIDATE_LIMIT + 1,
       ) as ContextSessionRow[];
     const examined = candidates.slice(0, LATE_CANDIDATE_LIMIT);
@@ -2510,7 +2530,7 @@ export class KnowledgePageService {
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM sessions
          WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND (completed_at > ? OR (completed_at = ? AND id > ?))
+           AND completed_at >= ? AND (completed_at > ? OR id > ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
       )
@@ -2533,11 +2553,11 @@ export class KnowledgePageService {
     if (changedIds.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT id, title, completed_at, work_summary_json FROM sessions
-         WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))
-         ORDER BY completed_at ASC, id ASC`,
+        `SELECT s.id, s.title, s.completed_at, s.work_summary_json
+         FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = ids.value AND s.project_id = ?
+         ORDER BY s.completed_at ASC, s.id ASC`,
       )
-      .all(projectId, JSON.stringify(changedIds)) as ContextSessionRow[];
+      .all(idListJson(changedIds), projectId) as ContextSessionRow[];
   }
 
   private newSessionSections(
@@ -2555,17 +2575,22 @@ export class KnowledgePageService {
       }
     });
     if (sectionsByCited.size === 0 || newRows.length === 0) return result;
-    const newIds = JSON.stringify(newRows.map((session) => session.id));
-    const citedIds = JSON.stringify([...sectionsByCited.keys()]);
+    const newIds = idListJson(newRows.map((session) => session.id));
+    const citedIds = idListJson(sectionsByCited.keys());
     const linksByNew = new Map<string, string[]>();
+    // Both lists drive the read and each pair is one seek on the (session_id, related_session_id) key, so the plan does
+    // not depend on the planner statistics (docs/architecture.md, "查詢計畫不依賴統計").
     for (const link of this.db
       .prepare(
-        `SELECT session_id AS new_id, related_session_id AS cited_id FROM session_links l
+        `SELECT n.value AS new_id, c.value AS cited_id
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+           ON l.session_id = n.value AND l.related_session_id = c.value
          WHERE ${LIVE_LINK_SQL("l")}
-           AND session_id IN (SELECT value FROM json_each(?)) AND related_session_id IN (SELECT value FROM json_each(?))
          UNION
-         SELECT related_session_id, session_id FROM session_links l
-         WHERE ${LIVE_LINK_SQL("l")} AND related_session_id IN (SELECT value FROM json_each(?)) AND session_id IN (SELECT value FROM json_each(?))`,
+         SELECT n.value, c.value
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+           ON l.session_id = c.value AND l.related_session_id = n.value
+         WHERE ${LIVE_LINK_SQL("l")}`,
       )
       .all(newIds, citedIds, newIds, citedIds) as Array<{ new_id: string; cited_id: string }>) {
       const linked = linksByNew.get(link.new_id) ?? [];
@@ -2574,10 +2599,13 @@ export class KnowledgePageService {
     }
     const files = this.db
       .prepare(
-        `SELECT id, changed_files_json FROM sessions
-         WHERE project_id = ? AND id IN (SELECT value FROM json_each(?) UNION SELECT value FROM json_each(?))`,
+        `SELECT s.id, s.changed_files_json
+         FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = ids.value AND s.project_id = ?`,
       )
-      .all(projectId, newIds, citedIds) as Array<{ id: string; changed_files_json: string }>;
+      .all(idListJson([...newRows.map((session) => session.id), ...sectionsByCited.keys()]), projectId) as Array<{
+      id: string;
+      changed_files_json: string;
+    }>;
     const filesById = new Map(
       files.map((session) => [session.id, new Set(parseChangedFiles(session.changed_files_json))]),
     );

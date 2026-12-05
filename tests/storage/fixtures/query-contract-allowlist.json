@@ -15,8 +15,8 @@
       "reason": "review requests page (class B) and snapshot items by position (class C)"
     },
     "selectStar": {
-      "count": 11,
-      "reason": "snapshot, decision and Knowledge rows of one review request; the open items whose fingerprints migration 57 carries"
+      "count": 12,
+      "reason": "snapshot, decision and Knowledge rows of one review request (one statement for one project, one across projects); the open items whose fingerprints migration 57 carries"
     }
   },
   "packages/storage/src/attention-service.ts": {

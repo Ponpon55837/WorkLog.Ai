@@ -22,7 +22,9 @@ import {
 } from "./list-search-scan.js";
 import { instantClauses, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
+import { ID_LIST, ID_PROJECT_MATCH, idProjectListJson } from "./query/id-list.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
+import { TRACKED_PROJECT_SQL } from "./query/project-scope.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
 
@@ -124,11 +126,61 @@ export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.veri
   THEN json_extract(s.verification_json, '$.status') END, '') <> 'in_progress'`;
 
 /**
- * Sessions of every project in display order are read through the completion index. After ANALYZE the planner would
- * otherwise skip-scan the project-first index and sort, which reads every Session before the LIMIT applies.
+ * The Sessions of a commit prefix, as the driving table: a rowid range read of `idx_sessions_commit_sha`, and a second
+ * one for upper-case shas stored by an older build or an import, then each Session by its rowid. As a filter
+ * (`s.rowid IN (...)`) the planner scanned the whole table instead once statistics said it was small. Its parameters
+ * come first in every statement that reads it (`buildFilter`).
  */
-function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha">): string {
-  return options.projectId || options.commitSha ? "sessions s" : "sessions s INDEXED BY idx_sessions_completed";
+function commitSource(commitSha: string): { from: string; parameters: string[] } {
+  const prefixes = [...new Set([commitSha, commitSha.toUpperCase()])];
+  const range = "SELECT rowid FROM sessions WHERE commit_sha >= ? AND commit_sha < ?";
+  return {
+    from: `(${prefixes.map(() => range).join(" UNION ALL ")}) hit CROSS JOIN sessions s ON s.rowid = hit.rowid`,
+    parameters: prefixes.flatMap((prefix) => [
+      prefix,
+      prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1),
+    ]),
+  };
+}
+
+/**
+ * Sessions of every project in display order are read through the completion index. After ANALYZE the planner would
+ * otherwise skip-scan the project-first index and sort, which reads every Session before the LIMIT applies. One
+ * project's live Sessions are read through its live-Session index: a date range also fits the project's completion
+ * index, and the planner statistics chose between the two (docs/architecture.md, "查詢計畫不依賴統計"). A commit prefix
+ * names its rows by rowid, which drive.
+ */
+function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided">): string {
+  if (options.commitSha) return commitSource(options.commitSha).from;
+  if (!options.projectId) return "sessions s INDEXED BY idx_sessions_completed";
+  return (options.voided ?? "exclude") === "exclude"
+    ? "sessions s INDEXED BY idx_sessions_project_voided_completed"
+    : "sessions s";
+}
+
+/**
+ * What a count or a distinct read walks, and how it checks the project is tracked. A commit prefix names a few rows,
+ * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across projects, the
+ * projects come first and each one's Sessions are a seek, where walking the Sessions scanned every index entry. Each
+ * shape is one plan whatever the planner statistics say (docs/architecture.md, "查詢計畫不依賴統計").
+ */
+function countSource(options: Pick<SessionListOptions, "projectId" | "commitSha">): {
+  from: string;
+  tracked: TrackedCheck;
+} {
+  if (options.commitSha) return { from: commitSource(options.commitSha).from, tracked: "row" };
+  if (options.projectId) return { from: "sessions s", tracked: "row" };
+  return { from: "projects p CROSS JOIN sessions s ON s.project_id = p.id", tracked: "projects-join" };
+}
+
+/**
+ * How a statement checks that a Session's project is tracked: `row` against the tracked projects read once
+ * (`TRACKED_PROJECT_SQL`), in a statement with no project join; `projects-join` on the `projects p` its walk starts from.
+ */
+type TrackedCheck = "row" | "projects-join";
+
+function whereOf(clauses: readonly string[]): string {
+  return clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
 }
 
 type SessionMapper = (row: SessionRow) => WorkSessionRecord;
@@ -173,17 +225,16 @@ export class SessionRepository {
     const { clauses, parameters } = this.buildFilter(options);
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
-    // CROSS JOIN keeps sessions as the outer loop so a newest-first list stops at the limit (a plain JOIN sorted all
-    // Sessions). ORDER BY ends with the unique id, so the order is the same under any plan.
+    // No project join: the Sessions index order serves the ORDER BY, so a newest-first list stops at the limit
+    // (`withProjectNames`). ORDER BY ends with the unique walk key.
     const { value: rows } = runListSearchScan(
       this.db,
       1,
       () =>
         this.db
           .prepare(
-            `SELECT s.*, p.name AS project_name
+            `SELECT s.*
              FROM ${displaySource(options)}
-             CROSS JOIN projects p ON p.id = s.project_id
              ${where}
              ORDER BY s.completed_at DESC, s.walk_seq DESC
              LIMIT ?`,
@@ -191,13 +242,17 @@ export class SessionRepository {
           .all(...parameters, limit) as SessionRow[],
       SESSION_SEARCH_ROW_BYTES,
     );
-    return rows.map(this.mapSession);
+    return this.withProjectNames(rows).map(this.mapSession);
   }
 
   /** The WHERE clauses and parameters of a list, for the keyset readers that page the same rows another way. */
-  public filterFor(options: SessionListOptions): { clauses: string[]; parameters: Array<string | number | null> } {
+  public filterFor(options: SessionListOptions): {
+    from: string;
+    clauses: string[];
+    parameters: Array<string | number | null>;
+  } {
     const { clauses, parameters } = this.buildFilter(options);
-    return { clauses, parameters };
+    return { from: options.commitSha ? commitSource(options.commitSha).from : "sessions s", clauses, parameters };
   }
 
   /**
@@ -213,9 +268,9 @@ export class SessionRepository {
     const filter = sessionListFilter(options);
     const read = () =>
       runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter }, (plan) => ({
-        // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
-        sql: `SELECT ${SESSION_LIST_COLUMNS}, p.name AS project_name
-                FROM ${displaySource(options)} CROSS JOIN projects p ON p.id = s.project_id
+        // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
+        sql: `SELECT ${SESSION_LIST_COLUMNS}
+                FROM ${displaySource(options)}
                 WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [...parameters, ...plan.whereParameters],
       }));
@@ -228,7 +283,7 @@ export class SessionRepository {
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "sessions",
-      items: (page.items as unknown as SessionRow[]).map(this.mapSession),
+      items: this.withProjectNames(page.items as unknown as SessionRow[]).map(this.mapSession),
       // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
       completeness:
         scan && scan.overBound > 0
@@ -264,21 +319,17 @@ export class SessionRepository {
         ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
       };
     }
+    const count = countSource(options);
+    const counted = this.buildFilter(options, count.tracked);
     const totalRow = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
-         ${where}`,
-      )
-      .get(...parameters) as { count: number };
+      .prepare(`SELECT COUNT(*) AS count FROM ${count.from} ${whereOf(counted.clauses)}`)
+      .get(...counted.parameters) as { count: number };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, totalRow.count, 100);
-    // CROSS JOIN keeps sessions as the outer loop, so the index order serves the ORDER BY and LIMIT stops the scan.
+    // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
     const rows = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
+        `SELECT s.*
          FROM ${displaySource(options)}
-         CROSS JOIN projects p ON p.id = s.project_id
          ${where}
          ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT ? OFFSET ?`,
@@ -286,13 +337,16 @@ export class SessionRepository {
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as SessionRow[];
     return {
       outcome: "sessions",
-      items: rows.map(this.mapSession),
+      items: this.withProjectNames(rows).map(this.mapSession),
       pageInfo,
     };
   }
 
   public listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[] {
-    const { clauses, parameters } = this.buildFilter({ ...options, trackedOnly: true, inProgress: "exclude" });
+    const { clauses, parameters } = this.buildFilter(
+      { ...options, trackedOnly: true, inProgress: "exclude" },
+      "projects-join",
+    );
     const rows = this.db
       .prepare(
         `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
@@ -336,8 +390,9 @@ export class SessionRepository {
   }
 
   public distinctCommitShas(options: SessionListOptions, limit: number): string[] {
-    const { clauses, parameters } = this.buildFilter(options);
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const source = countSource(options);
+    const { clauses, parameters } = this.buildFilter(options, source.tracked);
+    const where = whereOf(clauses);
     const { value: rows } = runListSearchScan(
       this.db,
       1,
@@ -345,8 +400,7 @@ export class SessionRepository {
         this.db
           .prepare(
             `SELECT DISTINCT lower(s.commit_sha) AS commit_sha
-             FROM sessions s
-             JOIN projects p ON p.id = s.project_id
+             FROM ${source.from}
              ${where}
              LIMIT ?`,
           )
@@ -400,35 +454,53 @@ export class SessionRepository {
     parameters: Array<string | number | null>,
     options: SessionListOptions,
   ): SessionListResult {
-    const ids = (
+    const keys = (
       this.db
         .prepare(
-          `SELECT s.id
-           FROM sessions s
-           JOIN projects p ON p.id = s.project_id
+          `SELECT s.id, s.project_id
+           FROM ${displaySource(options)}
            ${where}
            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
         )
-        .all(...parameters) as Array<{ id: string }>
-    ).map((row) => row.id);
-    const pageInfo = this.buildPageInfo(options.page, options.pageSize, ids.length, 100);
-    const pageIds = ids.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize);
+        .all(...parameters) as Array<{ id: string; project_id: string }>
+    ).map((row) => [row.id, row.project_id] as const);
+    const pageInfo = this.buildPageInfo(options.page, options.pageSize, keys.length, 100);
+    const pageKeys = keys.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize);
+    // The page is read by the full (id, project_id) key of each row, in the order the list found them.
     const rows =
-      pageIds.length === 0
+      pageKeys.length === 0
         ? []
         : (this.db
             .prepare(
-              `SELECT s.*, p.name AS project_name
-               FROM json_each(?) page
-               CROSS JOIN sessions s ON s.id = page.value
-               JOIN projects p ON p.id = s.project_id
-               ORDER BY page.key`,
+              `SELECT s.*
+               FROM ${ID_LIST} CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON ${ID_PROJECT_MATCH("s")}
+               ORDER BY ids.key`,
             )
-            .all(JSON.stringify(pageIds)) as SessionRow[]);
-    return { outcome: "sessions", items: rows.map(this.mapSession), pageInfo };
+            .all(idProjectListJson(pageKeys)) as SessionRow[]);
+    return { outcome: "sessions", items: this.withProjectNames(rows).map(this.mapSession), pageInfo };
   }
 
-  private buildFilter(options: SessionListOptions): {
+  /**
+   * The project names of a page, each project read once by its key in a statement of its own. A `projects` join in a
+   * list statement was a seek per row without statistics and a scan of `projects` per row with them; a join from an id
+   * list scanned `projects` too once statistics called it small (docs/architecture.md, "查詢計畫不依賴統計").
+   */
+  private withProjectNames(rows: SessionRow[]): SessionRow[] {
+    if (rows.length === 0) return rows;
+    const nameOf = this.db.prepare("SELECT name FROM projects WHERE id = ?");
+    const names = new Map(
+      [...new Set(rows.map((row) => row.project_id))].map((id) => [
+        id,
+        (nameOf.get(id) as { name: string } | undefined)?.name ?? null,
+      ]),
+    );
+    return rows.map((row) => ({ ...row, project_name: names.get(row.project_id) ?? null }));
+  }
+
+  private buildFilter(
+    options: SessionListOptions,
+    tracked: TrackedCheck = "row",
+  ): {
     clauses: string[];
     parameters: Array<string | number | null>;
     terms: string[];
@@ -447,20 +519,16 @@ export class SessionRepository {
       parameters.push(options.agentClient);
     }
 
-    if (options.trackedOnly) {
+    // One project is checked once, so its rows need no project join to be read in its index order.
+    if (options.trackedOnly && options.projectId) {
+      if (!this.db.prepare("SELECT 1 FROM projects WHERE id = ? AND status = 'tracked'").get(options.projectId)) {
+        clauses.push("0");
+      }
+    } else if (options.trackedOnly && tracked === "projects-join") {
       clauses.push("p.status = 'tracked'");
     }
 
-    // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it; upper-case shas stored by an older build or
-    // an import get a second seek of their own range.
-    if (options.commitSha) {
-      const ranges = [...new Set([options.commitSha, options.commitSha.toUpperCase()])];
-      const range = "SELECT rowid FROM sessions WHERE commit_sha >= ? AND commit_sha < ?";
-      clauses.push(`s.rowid IN (${ranges.map(() => range).join(" UNION ALL ")})`);
-      for (const prefix of ranges) {
-        parameters.push(prefix, prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1));
-      }
-    }
+    // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
 
     const voided = options.voided ?? "exclude";
     if (voided === "exclude") {
@@ -521,6 +589,9 @@ export class SessionRepository {
       parameters.push(...bound.parameters);
     }
 
-    return { clauses, parameters, terms, warnings };
+    // Last, so a row the Session's own filters reject is never checked against the tracked projects.
+    if (options.trackedOnly && !options.projectId && tracked === "row") clauses.push(TRACKED_PROJECT_SQL("s"));
+    const sourceParameters = options.commitSha ? commitSource(options.commitSha).parameters : [];
+    return { clauses, parameters: [...sourceParameters, ...parameters], terms, warnings };
   }
 }

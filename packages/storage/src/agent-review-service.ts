@@ -75,6 +75,8 @@ import {
 } from "./agent-decision-order.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
+import { ID_LIST, idListJson } from "./query/id-list.js";
+import { PROJECT_NAME_SQL } from "./query/project-scope.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 
 interface Dependencies {
@@ -1551,14 +1553,25 @@ export class AgentReviewService {
     };
   }
 
+  /** The list drives (query/id-list.ts); one project's name is read once, not joined per row. */
   private knowledgeRows(projectId: string | undefined, ids: readonly string[]): KnowledgeRow[] {
     if (ids.length === 0) return [];
+    if (projectId === undefined) {
+      return this.db
+        .prepare(
+          `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name FROM ${ID_LIST} CROSS JOIN knowledge k ON k.id = ids.value`,
+        )
+        .all(idListJson(ids)) as KnowledgeRow[];
+    }
+    const project = this.db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as
+      { name: string } | undefined;
+    if (!project) return [];
     return this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${projectId ? "AND k.project_id = ?" : ""}`,
+        `SELECT k.*, ? AS project_name FROM ${ID_LIST} CROSS JOIN knowledge k ON k.id = ids.value
+         WHERE k.project_id = ?`,
       )
-      .all(JSON.stringify(ids), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
+      .all(project.name, idListJson(ids), projectId) as KnowledgeRow[];
   }
 
   private sessions(projectId: string, ids: readonly string[]): Map<string, SessionRow> {

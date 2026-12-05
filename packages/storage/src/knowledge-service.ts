@@ -151,8 +151,12 @@ interface FeedbackTargetRow extends KnowledgeRow {
   reported_contradicted: number;
 }
 
-const IN_DOUBT_COLUMNS = `k.id, k.project_id, p.name AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
+function inDoubtColumns(projectName: string): string {
+  return `k.id, k.project_id, ${projectName} AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
   k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
+}
+
+const IN_DOUBT_COLUMNS = inDoubtColumns("p.name");
 const ACTIVE_TRACKED_SQL = "p.status = 'tracked' AND k.status = 'active'";
 
 export const CONVENTION_WITHDRAWN_WARNING =
@@ -842,21 +846,47 @@ export class KnowledgeService {
     });
   }
 
-  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
-    const where = `${ACTIVE_TRACKED_SQL}${projectId ? " AND k.project_id = ?" : ""}`;
-    const parameters = projectId ? [projectId] : [];
+  /**
+   * One project is checked once and read as one table, its active Knowledge by their index and then sorted (the read
+   * has no LIMIT, so an index order would save nothing); a joined `projects` was read first or per row as the planner
+   * statistics decided (docs/architecture.md, "查詢計畫不依賴統計").
+   */
+  private inDoubtRowsOf(projectId: string): { available: number; rows: InDoubtRow[] } {
+    const project = this.db.prepare("SELECT name FROM projects WHERE id = ? AND status = 'tracked'").get(projectId) as
+      { name: string } | undefined;
+    if (!project) return { available: 0, rows: [] };
     const { available } = this.db
-      .prepare(`SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${where}`)
-      .get(...parameters) as { available: number };
-    const candidates = (
-      this.db
-        .prepare(
-          `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE ${where} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
-           ORDER BY k.created_at ASC, k.id ASC`,
-        )
-        .all(...parameters) as InDoubtRow[]
-    ).map(toInDoubtCandidate);
+      .prepare("SELECT COUNT(*) AS available FROM knowledge k WHERE k.project_id = ? AND k.status = 'active'")
+      .get(projectId) as { available: number };
+    const rows = this.db
+      .prepare(
+        `SELECT ${inDoubtColumns("?")} FROM knowledge k INDEXED BY idx_knowledge_project_status_updated_walk
+         WHERE k.project_id = ? AND k.status = 'active' AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         ORDER BY k.created_at ASC, k.id ASC`,
+      )
+      .all(project.name, projectId) as InDoubtRow[];
+    return { available, rows };
+  }
+
+  private inDoubtRowsAcross(): { available: number; rows: InDoubtRow[] } {
+    const { available } = this.db
+      .prepare(
+        `SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${ACTIVE_TRACKED_SQL}`,
+      )
+      .get() as { available: number };
+    const rows = this.db
+      .prepare(
+        `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
+         WHERE ${ACTIVE_TRACKED_SQL} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         ORDER BY k.created_at ASC, k.id ASC`,
+      )
+      .all() as InDoubtRow[];
+    return { available, rows };
+  }
+
+  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
+    const { available, rows } = projectId ? this.inDoubtRowsOf(projectId) : this.inDoubtRowsAcross();
+    const candidates = rows.map(toInDoubtCandidate);
     const { results } = this.computeStaleness(
       groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)),
       limits,

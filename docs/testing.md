@@ -466,6 +466,19 @@ ledger 每個項目有 `phase`、`pending` 與 `before`（修正前每個層級�
 
 單元測試：`tests/storage/equivalence-classify.test.ts`（分類器、ledger 判定、輸出器只接受案例名稱與整數）。
 
+### 查詢計畫在各種統計狀態下相同
+
+`tests/storage/stat-independent-plans.test.ts` 建一個檔案資料庫（三個專案，其中一個最後改為暫停），先寫 60 筆、取一次統計，再以複製列長到 3,000 筆 Session，連同未結項、Knowledge、Agent 審查結果與清理請求，最後取一次新統計。之後在五種狀態下重新開啟 store，跑 16 條讀取（Session 列表與計數、commit 前綴、文字查詢頁、未結項、清理請求、Agent 審查過的 Knowledge、相關工作、Knowledge page 內容與新鮮度等）：
+
+- `none`：沒有 `sqlite_stat1`。
+- `analyzed`：最新的 `ANALYZE`。
+- `stale`：表還小時取的統計留到資料長大後。
+- `mixed`／`mixed-inverse`：同一張表裡隔一個索引用舊統計，其餘用新統計，兩種交錯方式各一次（只 `ANALYZE` 部分索引時會留下這種狀態；它曾讓 Knowledge page 版本清單換到非覆蓋索引）。
+
+每條讀取在每種狀態下的每一條語句，計畫與回傳列數都必須和 `none` 相同；Node 有 `StatementSync.stat`（Node 26）時也比對 VM steps。VM steps 不計溢位頁的讀取，所以判斷以計畫為準。設定 `STAT_STATES_DEBUG=1` 會印出不同的語句。對照：同一份測試在修正前的程式上，16 條讀取有 11 條失敗。
+
+`read-paths.bench.mjs` 新增 `getKnowledgePageContext (review, cursor near newest)`：beta 專案的 `pitfalls` 頁，游標在第 30 新的 Session、已審查到目前的資料版本，量游標接近最新時的晚到 Session 讀取（上限 50 ms）。這頁也讓 `getContext`、`getAttention (mixed sources)` 與 `listKnowledgePages` 多讀一頁。
+
 ## 檢索品質回歸門檻
 
 `tests/storage/retrieval-quality.test.ts` 以 20 題虛構查詢和暫存目錄的合成專案資料，透過 `WorkIntelligenceStore.recall` 評估 `work_recall` 使用的排序路徑。評估包含 K（gotcha／pattern）、S（Session 主題）、R（答案只在 raw handoff）、N（自然語句）與 P（路徑查詢）五類，各 4 題；題目涵蓋中文雙字詞、原始交接文件與絕對／相對／Windows 形式路徑。每題都放入合成近似干擾紀錄，以檢查正確答案排名。額外的 B1 合成案例獨立驗證固定詞彙擴展與完成紀錄對舊規劃片段的排序，不計入這 20 題分類指標。

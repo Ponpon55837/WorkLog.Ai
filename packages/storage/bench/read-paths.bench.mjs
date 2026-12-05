@@ -373,6 +373,42 @@ function seedKnowledgePages(targetStore, project) {
   }
 }
 
+/**
+ * A page whose review cursor sits on the 30th newest Session of its project: the review read must find the Sessions
+ * after it from that bound, not walk the project from its oldest Session (docs/architecture.md, "查詢計畫不依賴統計").
+ * The page is reviewed through the current data revision, so the late-Session check reads only what the cases after
+ * it write, and the case measures the cursor read.
+ */
+function seedRecentCoveragePage(targetStore, project, projectRoot) {
+  const [source] = targetStore.listSessionsPage({ projectId: project.id, page: 1, pageSize: 1 }).items;
+  targetStore.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });
+  const saved = targetStore.saveKnowledgePage({
+    projectRoot,
+    slug: "pitfalls",
+    idempotencyKey: "bench-page-beta-pitfalls",
+    sections: [{ heading: "Synthetic section", content: "Synthetic page reviewed up to its newest Sessions.", sourceSessionIds: [source.id] }],
+  });
+  if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
+  const database = new DatabaseSync(databasePath);
+  try {
+    const cursor = database
+      .prepare(
+        `SELECT id, completed_at FROM sessions WHERE project_id = ? AND voided_at IS NULL
+         ORDER BY completed_at DESC, id DESC LIMIT 1 OFFSET 29`,
+      )
+      .get(project.id);
+    database
+      .prepare(
+        `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
+           reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+         WHERE project_id = ? AND slug = 'pitfalls'`,
+      )
+      .run(cursor.completed_at, cursor.id, project.id);
+  } finally {
+    database.close();
+  }
+}
+
 function seedOutstandingItems(targetStore, projectIds) {
   const candidateByProject = new Map();
   const database = new DatabaseSync(targetStore.databasePath);
@@ -912,6 +948,7 @@ try {
   const cleanupRequestId = seedOutstandingCleanupReview(benchStore, alpha, finalizeReminderCandidate.id);
   seedStaleKnowledge(benchStore, alpha);
   seedKnowledgePages(benchStore, alpha);
+  seedRecentCoveragePage(benchStore, beta, betaRoot);
   const pathTarget = `file:${alpha.id}:${newestAlpha.changedFiles.at(-1)}`;
   const benchPath = benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget });
   if (benchPath.outcome !== "graph_path" || !benchPath.found) {
@@ -1618,6 +1655,12 @@ try {
       benchStore.getKnowledgePageContext({ projectRoot: alphaRoot, slug: "pitfalls", reviewOnly: true }),
     "getKnowledgePageContext (not_found diagnostics)": () =>
       benchStore.getKnowledgePageContext({ projectRoot: alphaRoot, slug: "pitfall-notes" }),
+    "getKnowledgePageContext (review, cursor near newest)": () => {
+      const result = benchStore.getKnowledgePageContext({ projectRoot: betaRoot, slug: "pitfalls", reviewOnly: true });
+      if (result.outcome !== "knowledge_page_context")
+        throw new Error(`The beta pitfalls review must return its context, not ${result.outcome}.`);
+      return result;
+    },
     "listSessionDecisions (pending)": () => benchStore.listSessionDecisions({ status: "pending", limit: 50 }),
     "listOutstandingItems (pending)": () =>
       benchStore.listOutstandingItems({ projectId: alpha.id, status: "pending", page: 1, pageSize: 20 }),
@@ -2080,6 +2123,7 @@ try {
     "getKnowledgePageContext (review)": 250,
     "getKnowledgePageContext (review-only)": 250,
     "getKnowledgePageContext (not_found diagnostics)": 50,
+    "getKnowledgePageContext (review, cursor near newest)": 50,
     "listSessionDecisions (pending)": 250,
     "listOutstandingItems (pending)": 250,
     "listOutstandingItems (source date range)": 250,

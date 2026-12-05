@@ -149,6 +149,23 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 
 檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。列出的每個 Session 的待處理未結項只讀它顯示得到的列：每個 Session 一次 `ORDER BY position, id LIMIT n` 的索引查找（n 是文字層級表裡最多顯示的項目數，目前 2），加上同一批 Session 一次 `GROUP BY source_session_id` 的 `COUNT(*)`，只用 `idx_outstanding_items_project_status` 回答（不讀資料表）；`pendingItemsOmitted` 是計數減去顯示數，路徑的 `totals.pendingItems` 也讀同一個計數。回傳的列數最多是「Session 數 × n」加上每個 Session 一列計數；計數的工作量是這些 Session 的索引項目數（和時間軸的 totals 一樣），若 C4 顯示它超過門檻，改存計數是階段 2 的事，不在這裡設上限。
 
+### 查詢計畫不依賴統計
+
+`pnpm db:maintain` 會執行 `ANALYZE`，所以同一個版本的資料庫可能沒有 `sqlite_stat1`、有最新的統計、有表還小時留下的舊統計，或同一張表裡有些索引的統計比其他索引舊。這四種情況下，下列讀取的計畫（`EXPLAIN QUERY PLAN`）、回傳列與工作量必須相同；統計只能讓 SQLite 在多個候選裡選，不能決定一條讀取讀多少。做法只有兩種，依讀取選擇：
+
+- **`INDEXED BY`**：只有一個索引對的讀取直接指名它。索引不存在時查詢在準備時就失敗（不會靜默改走掃描），`tests/storage/session-list-plans.test.ts` 檢查每個被指名的索引在現行 schema 的資料庫裡都存在。用在：`idx_sessions_completed`（跨專案的 Session 顯示）、`idx_sessions_project_voided_completed`（單一專案）、`idx_sessions_id_project`（以 (id, project_id) 讀 Session；`sessions` 另有以 id 開頭的主鍵索引，統計會在兩者間選）、`idx_sessions_project_receipt`（Knowledge page 的晚到 Session）、`idx_outstanding_items_session`、`idx_outstanding_cleanup_requests_date`、`idx_agent_review_items_effective`、`idx_knowledge_project_status_updated_walk`。
+- **改寫成只有一個候選**：
+  - 以唯一鍵讀單一表（`WHERE id = ?` 或純量子查詢 `(SELECT ... FROM t WHERE id = x.id)`），SQLite 不經成本估計直接用該鍵；專案名稱與「另一端是否屬於這個專案」都用這個形式（`query/project-scope.ts`）。
+  - id 清單當驅動表：`FROM json_each(?) ids CROSS JOIN t ON t.id = ids.value`（`query/id-list.ts`）。寫成 `id IN (...) AND project_id = ?` 時，沒有統計會走整個專案，有統計又會換另一個索引。
+  - 列表不 join `projects`：有統計時 SQLite 認為 `projects` 很小，改成每列掃一次 `projects`，或先讀 `projects`。名稱在 JS 依每個不同的專案讀一次；「專案為追蹤中」寫成 `project_id IN (SELECT id FROM projects WHERE status = 'tracked')`，放在條件最後，只在走法已由其他條件固定時當過濾。跨專案的計數改成 `projects p CROSS JOIN t ON t.project_id = p.id`，每個專案一次索引查找。
+  - commit 前綴：以 `commit_sha` 範圍的 rowid 當驅動的 FROM 子查詢，有統計時 `s.rowid IN (...)` 曾變成整表掃描。
+  - 游標要有單一界限：寫成 `x <= ? AND (x < ? OR id <= ?)`，不寫 `x < ? OR (x = ? AND id <= ?)`；後者有統計時變成多索引 OR。`tests/storage/query-contract-inventory.test.ts` 計算 `packages/storage/src` 裡手寫的後者形式，現在是 0（`query/keyset.ts` 產生的通用游標不在此列）。
+  - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，傳不傳由統計決定，計畫文字相同但工作量不同。
+
+判斷用計畫比對，不只用 VM steps：一條契約是「不讀列本體」的讀取，換到非覆蓋索引時 VM steps 只多約 10%，但讀入的位元組多約 100 倍（溢位頁不計入 VM steps）。`tests/storage/stat-independent-plans.test.ts` 在五種狀態（無、最新、舊、交錯、反向交錯）下逐條比對 16 條讀取的每一條語句的計畫與回傳列，Node 有 `StatementSync.stat` 時也比對 VM steps（`tests/helpers/stat-states.ts`）。
+
+`ANALYZE` 仍留在 `db:maintain`，也沒有清除統計的 migration。仍會因統計而改變計畫的讀取：加權 `appliesTo` 掃描與兩個 recall 路徑查詢（`search-repository.ts`，P2-8）、`matchingProjects`（19 步）、`previewMetadataBackfill`（未分頁讀取），以及只在有統計時才更好或更差、未修正的幾條（未結項待處理清單的 Bloom filter、Knowledge page 新鮮度的 `void_audit` 掃描等，見 1.8.0 發行說明）。
+
 ## 設計原則與驗收基準
 
 以下需求來自實際用 MCP 回填既有 handoff 的使用經驗，作為目前版本的設計與驗收基準：

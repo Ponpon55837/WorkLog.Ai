@@ -19,7 +19,7 @@ type ReviewedKnowledgeRow = {
  * its project. The list, its count and the reversal all name the same row.
  */
 const STANDING_SQL = `i.project_id = ? AND i.item_kind = 'knowledge' AND i.outcome = 'applied' AND i.overturned_at IS NULL
-  AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = i.item_id AND k.project_id = i.project_id)
+  AND (SELECT k.project_id FROM knowledge k WHERE k.id = i.item_id) = i.project_id
   AND i.id = ${effectiveDecisionIdSql("i.project_id", "i.item_kind", "i.item_id")}`;
 
 /**
@@ -79,7 +79,12 @@ export function readReviewedKnowledgePage(
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the count belongs to the first page.
   if (request.cursor) return { rows: page.items, completeness: page.completeness, databaseId: scope.databaseId };
-  const count = db.prepare(`SELECT COUNT(*) AS total FROM agent_review_request_items i WHERE ${STANDING_SQL}`);
+  // The partial index holds exactly the applied, standing rows; two other indexes share its (project_id, item_kind)
+  // prefix, and which one the planner took changed with planner statistics, a full scan included.
+  const count = db.prepare(
+    `SELECT COUNT(*) AS total FROM agent_review_request_items i INDEXED BY idx_agent_review_items_effective
+     WHERE ${STANDING_SQL}`,
+  );
   let total = 0;
   for (const project of projects) total += (count.get(project) as { total: number }).total;
   return { rows: page.items, completeness: page.completeness, total, databaseId: scope.databaseId };
