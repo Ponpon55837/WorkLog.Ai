@@ -10,6 +10,7 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useMetadataBackfillStore } from "../../../apps/web/src/stores/metadata-backfill.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 
@@ -493,6 +494,25 @@ describe("resource stores", () => {
     expect(mocks.showToast).toHaveBeenCalledWith(
       t("projects.importedHandoffsSkippedFailed", { length: 1, length2: 0, length3: 0 }),
     );
+  });
+
+  it("returns the history from the refetch that an invalidation starts while the first request is in flight", async () => {
+    const store = useKnowledgeStore();
+    let held = true;
+    harness.setResponder((request) => {
+      if (held && request.url.pathname === "/api/knowledge/knowledge-1/history") {
+        held = false;
+        return new Promise((_, reject) =>
+          request.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
+        );
+      }
+      return resourceResponder(request);
+    });
+    const loading = store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
+    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(1));
+    void useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
+    expect((await loading)?.id).toBe("knowledge-1");
+    expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2);
   });
 
   it("loads Knowledge, history, and candidates, then refreshes the active list after an edit", async () => {

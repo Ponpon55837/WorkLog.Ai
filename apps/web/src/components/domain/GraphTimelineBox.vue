@@ -378,7 +378,7 @@ function sessionLabel(session: TimelineSession): string {
 }
 
 function openSession(sessionId: string): void {
-  void sessionsStore.openSessionDetail(sessionId, t("graph.couldNotLoadTheSessionOnTheTimeline"));
+  void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("graph.couldNotLoadTheSessionOnTheTimeline") });
 }
 
 function onScroll(): void {

@@ -362,6 +362,7 @@
     "zoomTimeline": "放大時間軸"
   },
   "knowledge": {
+    "couldNotCheckKnowledgeProject": "無法確認這筆 Knowledge 所屬的專案，所以還沒有開啟。連結已保留，請稍後重新整理頁面。",
     "kindOverview": "類型分布",
     "kindOverviewIgnoresKind": "種類篩選不影響此處數字。",
     "kindOverviewIgnoresSearch": "搜尋條件不影響此處數字。",
@@ -506,6 +507,7 @@
     "knowledgeChangeHistoryList": "Knowledge 變更紀錄清單",
     "knowledgeCreatedAndLinkedTo": "已建立 Knowledge 並連結來源 Session。",
     "knowledgeGone": "這筆 Knowledge 已不存在。",
+    "knowledgeIsArchived": "這筆 Knowledge 已封存，使用中的清單不會列出它。要再使用，請在「已封存」清單中選「恢復使用」。",
     "knowledgeOnlyAcceptsConfirmedContent": "Knowledge 只接受 Agent 明確提交、已確認的內容，不會自行讀取 source 或用猜測取代證據。",
     "knowledgePageList": "知識頁清單",
     "knowledgePages": "{length} 個知識頁",

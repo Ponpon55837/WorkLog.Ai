@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
 import { Check, ExternalLink, Info, Pencil, Sparkles, X } from "lucide-vue-next";
 import type { KnowledgeCandidate, KnowledgeCandidateOverlap, ProjectRecord } from "@work-intelligence/core";
@@ -14,6 +14,7 @@ import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatPercent, formatRelative } from "../../utils/format";
+import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeCandidateOverlapLabels } from "../../utils/labels";
 import { knowledgeKindVisual, requestStatus } from "../../utils/status";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
@@ -162,11 +163,6 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
   return (
     knowledgeCandidateOverlapLabels[`${overlap.relation}:${overlap.type}`] ?? t("labels.overlapDuplicateKnowledge")
   );
-}
-
-// Opens the matched Knowledge in the list's history panel, scoped to the candidate's own project.
-function overlapKnowledgeLink(candidate: KnowledgeCandidate, overlap: KnowledgeCandidateOverlap): RouteLocationRaw {
-  return { name: "knowledge", params: { tab: "list" }, query: { project: candidate.projectId, knowledge: overlap.id } };
 }
 
 function onRequest(projectId: string): void {
@@ -330,7 +326,7 @@ function onRequest(projectId: string): void {
                 <RouterLink
                   v-if="overlap.type === 'knowledge' && overlap.title"
                   class="knowledge-candidates__overlap-link"
-                  :to="overlapKnowledgeLink(candidate, overlap)"
+                  :to="knowledgeRoute(candidate.projectId, overlap.id)"
                   >{{ overlap.title }}</RouterLink
                 >
                 <span v-else-if="overlap.title" class="knowledge-candidates__overlap-title">{{ overlap.title }}</span>

@@ -85,7 +85,9 @@ function close(): void {
 function openSource(sessionId: string): void {
   // The Session panel is also a modal side panel; close this one so focus moves cleanly.
   close();
-  void sessionsStore.openSessionDetail(sessionId, t("knowledge.couldNotLoadTheSourceSessionOfThis"));
+  void sessionsStore.openSessionDetail(sessionId, {
+    failureMessage: t("knowledge.couldNotLoadTheSourceSessionOfThis"),
+  });
 }
 
 async function requestUpdate(): Promise<void> {

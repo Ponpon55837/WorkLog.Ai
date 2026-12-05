@@ -8,6 +8,7 @@ import {
   type KnowledgeKind,
   type KnowledgeRecord,
   type KnowledgeStatus,
+  type ProjectRecord,
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -137,6 +138,8 @@ const entryTab = ref<KnowledgeTab | null>(null);
 const selectedKnowledgeId = ref("");
 const targetedDecisionId = ref("");
 const openedKnowledgeId = ref("");
+// Address changes can start a second open before the first finishes; only the latest one may show or refuse.
+let latestOpen = 0;
 
 useRouteQuery("knowledge", selectedKnowledgeId, stringQuery());
 useRouteQuery("decision", targetedDecisionId, stringQuery());
@@ -241,19 +244,44 @@ const statusItems = (Object.keys(knowledgeStatusLabels) as KnowledgeStatus[]).ma
 }));
 
 async function openSelectedKnowledge(): Promise<void> {
+  const request = ++latestOpen;
   const id = selectedKnowledgeId.value;
   const projectId = knowledgeProjectId.value;
-  if (!id) return;
-  const project = projectsStore.projects.find((item) => item.id === projectId && item.status === "tracked");
-  if (!project) return;
+  if (!id || !projectsStore.projectsLoaded) return;
+  const findProject = (projects: readonly ProjectRecord[]) =>
+    projects.find((item) => item.id === projectId && item.status === "tracked");
+  let project = findProject(projectsStore.projects);
+  if (!project) {
+    // The cached list can predate a project added or tracked since (a link from the palette): only the server's current
+    // list may say the project is gone. A list that could not load is that failure, not "not found", and keeps the link.
+    let projects: ProjectRecord[] | undefined;
+    try {
+      projects = await projectsStore.loadProjects();
+    } catch {
+      if (request === latestOpen) useToast().showToast(t("knowledge.couldNotCheckKnowledgeProject"), "danger");
+      return;
+    }
+    if (request !== latestOpen || !projects) return;
+    project = findProject(projects);
+  }
+  if (!project) {
+    knowledgeProjectId.value = "";
+    rejectSelectedKnowledge(t("knowledge.knowledgeProjectNotFound"));
+    return;
+  }
   const item = await knowledgeStore.loadKnowledgeHistory(id, project.rootPath);
-  if (selectedKnowledgeId.value !== id || knowledgeProjectId.value !== projectId) return;
+  if (request !== latestOpen) return;
   if (item && item.id === id && item.projectId === projectId) {
     openedKnowledgeId.value = id;
     editorStore.knowledgeHistoryItem = item;
   } else {
-    useToast().showToast(knowledgeStore.knowledgeHistoryError || t("knowledge.knowledgeGone"), "danger");
+    rejectSelectedKnowledge(knowledgeStore.knowledgeHistoryError || t("knowledge.knowledgeGone"));
   }
+}
+
+function rejectSelectedKnowledge(message: string): void {
+  selectedKnowledgeId.value = "";
+  useToast().showToast(message, "danger");
 }
 
 function removeKnowledgeFilter(key: string): void {
@@ -313,9 +341,13 @@ watch(
   },
   { immediate: true },
 );
-watch([selectedKnowledgeId, knowledgeProjectId, () => projectsStore.projects], () => void openSelectedKnowledge(), {
-  immediate: true,
-});
+watch(
+  [selectedKnowledgeId, knowledgeProjectId, () => projectsStore.projectsLoaded],
+  () => void openSelectedKnowledge(),
+  {
+    immediate: true,
+  },
+);
 watch(
   () => editorStore.knowledgeHistoryItem,
   (item) => {

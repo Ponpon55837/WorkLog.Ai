@@ -219,16 +219,45 @@ describe("appliesTo glob matching", () => {
     }
   });
 
+  // #678: work, not milliseconds. The previous RegExp needed seconds at 60 characters and hung at 500; the matcher's
+  // units are charged before each step, so an exact closed form at two lengths shows the work is linear in the path.
   it("stays linear on star-heavy stored patterns against long caller paths", () => {
     const paths = ["a".repeat(500), `${"a/".repeat(249)}a`, "ba".repeat(250)];
-    const started = performance.now();
+    compileAppliesTo(ADVERSARIAL_PATTERN);
+    const measure = (run: (budget: ReturnType<typeof createAppliesToBudget>) => unknown) => {
+      const budget = createAppliesToBudget();
+      const counter = { examined: 0 };
+      setAppliesToWorkCounter(counter);
+      try {
+        return { value: run(budget), units: budget.units, examined: counter.examined };
+      } finally {
+        setAppliesToWorkCounter(undefined);
+      }
+    };
+    // `**a**a**a**a**a**a**a**b`: no literal prefix, suffix "b"; between them 15 tokens and seven "a" runs.
     for (const path of paths) {
-      expect(matchesAppliesTo(path, ADVERSARIAL_PATTERN)).toBe(false);
-      expect(appliesToStrength(ADVERSARIAL_PATTERN, path)).toBe(0);
+      // 12 per pair and 1 for the suffix check, which rejects every one of these paths before any scan.
+      expect(measure((budget) => compileAppliesTo(ADVERSARIAL_PATTERN)(path, budget))).toMatchObject({
+        value: false,
+        units: 12 + 1,
+      });
+      // The same, plus 1 for the cached compiled glob.
+      expect(measure((budget) => appliesToStrength(ADVERSARIAL_PATTERN, path, budget))).toMatchObject({
+        value: 0,
+        units: 1 + 12 + 1,
+      });
     }
-    expect(matchesAppliesTo(`${"a".repeat(499)}b`, ADVERSARIAL_PATTERN)).toBe(true);
-    // A generous bound: the previous RegExp needed seconds at 60 characters and hung at this length.
-    expect(performance.now() - started).toBeLessThan(200);
+    for (const length of [500, 1_000]) {
+      const end = length - 1;
+      // Each "a" run searches the rest of the path (2 per character, the k-th starting k characters in), then the
+      // simulation pays 16 (tokens + 1) to set up and per middle character: O(tokens x characters), never exponential.
+      const literals = Array.from({ length: 7 }, (_, k) => 2 * (end - k)).reduce((sum, units) => sum + units, 0);
+      const work = measure((budget) => compileAppliesTo(ADVERSARIAL_PATTERN)(`${"a".repeat(end)}b`, budget));
+      expect(work).toMatchObject({ value: true, units: 12 + 1 + literals + 16 * (end + 1) });
+      // What the loops really did stays within what they were charged.
+      expect(work.examined).toBeGreaterThan(0);
+      expect(work.examined).toBeLessThanOrEqual(work.units);
+    }
   });
 
   it("keeps file history and relaxed Knowledge search fast when stored appliesTo is star-heavy", () => {

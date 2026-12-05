@@ -26,6 +26,7 @@ import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
+import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -404,14 +405,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     historyKnowledgeId.value = knowledgeId;
     historyProjectRoot.value = projectRoot;
     historyEnabled.value = true;
-    try {
-      const response = await historyQuery.refetch(true);
-      if (historyKnowledgeId.value !== knowledgeId || historyProjectRoot.value !== projectRoot) return;
-      if (response.status === "success" && response.data.outcome === "knowledge_history")
-        return response.data.knowledge;
-    } catch (error) {
-      if (!useApi().isAbortError(error)) return;
-    }
+    // A failure stays on the query, where `knowledgeHistoryError` shows it.
+    const answer = await queryAnswer(historyQuery).catch(() => undefined);
+    const current = historyKnowledgeId.value === knowledgeId && historyProjectRoot.value === projectRoot;
+    return current && answer?.outcome === "knowledge_history" ? answer.knowledge : undefined;
   }
 
   async function loadMoreKnowledgeHistory(list: KnowledgeHistoryList): Promise<void> {

@@ -19,6 +19,7 @@ import type {
   VerificationSummary,
   WorkSummarySections,
 } from "@work-intelligence/core";
+import { ApiError } from "../api/client";
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
@@ -47,6 +48,8 @@ export type SessionEditorSaveInput = {
   verification?: VerificationSummary;
 };
 
+type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string };
+type ShowOutcome = "shown" | "missing" | "failed" | "superseded";
 type SessionLinkInput = { sessionId: string; relatedSessionId: string; relation: SessionLinkRelation };
 type EvidenceVoidMutationInput = SetEvidenceVoidInput & { sessionId: string };
 type DiagramVoidMutationInput = SetDiagramVoidInput & { sessionId: string };
@@ -61,6 +64,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const queryCache = useQueryCache();
   const selectedSessionId = ref<string | null>(null);
   const sequence = ref<string[]>([]);
+  let latestShow = 0;
   const listActive = ref(false);
   const searchTerm = ref("");
   const appliedSearchTerm = ref("");
@@ -267,7 +271,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     mutation: (sessionId: string) => useApi().client.deleteSession(sessionId),
     onSuccess: async (_result, sessionId) => {
       if (selectedSessionId.value === sessionId) selectedSessionId.value = null;
-      sequence.value = sequence.value.filter((id) => id !== sessionId);
       // The deleted Session can appear anywhere a voided one could; the new snapshot shows up in backups.
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
@@ -447,36 +450,68 @@ export const useSessionsStore = defineStore("sessions", () => {
     return await setEvidenceVoidMutation.mutateAsync(input);
   }
 
+  /**
+   * Opens a Session from an entry point. The entry names the ordered list that previous and next move through, or no
+   * list when it opens a single Session; a list left by an earlier entry is never reused.
+   */
   async function openSessionDetail(
     sessionId: string | undefined,
-    failureMessage = t("session.couldNotLoadSessionDetails"),
-  ): Promise<void> {
+    options: OpenSessionOptions = {},
+  ): Promise<ShowOutcome | undefined> {
     if (!sessionId) return;
-    const previousId = selectedSessionId.value;
-    selectedSessionId.value = sessionId;
+    return await showSessionDetail(sessionId, { ...options, sequence: options.sequence ?? [] });
+  }
+
+  /**
+   * Loads the Session first and selects it only once it has loaded, together with its list when one is given, so a
+   * Session that cannot open never replaces the shown one, its list or its `?session=` address. Only the latest call
+   * selects; closing the panel cancels the one in flight.
+   */
+  async function showSessionDetail(
+    sessionId: string,
+    options: OpenSessionOptions & { quietWhenMissing?: boolean } = {},
+  ): Promise<ShowOutcome> {
+    const request = ++latestShow;
     try {
-      await detailQuery.refresh(true);
+      const detail = await useApi().client.getSessionDetail(sessionId);
+      if (request !== latestShow) return "superseded";
+      queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
+      if (options.sequence) sequence.value = [...options.sequence];
+      selectedSessionId.value = sessionId;
+      return "shown";
     } catch (error) {
-      if (useApi().isAbortError(error)) return;
-      if (selectedSessionId.value === sessionId) {
-        selectedSessionId.value = previousId;
-        useToast().showToast(errorMessage(error, failureMessage), "danger");
+      if (request !== latestShow) return "superseded";
+      const missing = error instanceof ApiError && error.status === 404;
+      if (!(missing && options.quietWhenMissing)) {
+        useToast().showToast(
+          errorMessage(error, options.failureMessage ?? t("session.couldNotLoadSessionDetails")),
+          "danger",
+        );
       }
+      return missing ? "missing" : "failed";
     }
   }
 
   function closeSessionDetail(): void {
+    latestShow += 1;
     selectedSessionId.value = null;
   }
 
-  function setSessionSequence(ids: readonly string[]): void {
-    sequence.value = [...ids];
+  function openAdjacentSession(step: 1 | -1): void {
+    const fromId = selectedDetail.value?.session.id;
+    if (fromId) void stepFrom(fromId, step);
   }
 
-  function openAdjacentSession(step: 1 | -1): void {
-    const { index } = position.value;
+  /**
+   * The list is the one the entry showed when it opened the panel; a Session deleted since then (here, in another tab
+   * or by an Agent) is dropped from it when previous or next reaches it, and the move goes on in the same direction.
+   */
+  async function stepFrom(fromId: string, step: 1 | -1): Promise<void> {
+    const index = sequence.value.indexOf(fromId);
     const nextId = index >= 0 ? sequence.value[index + step] : undefined;
-    void openSessionDetail(nextId);
+    if (!nextId || (await showSessionDetail(nextId, { quietWhenMissing: true })) !== "missing") return;
+    sequence.value = sequence.value.filter((id) => id !== nextId);
+    await stepFrom(fromId, step);
   }
 
   return {
@@ -520,7 +555,6 @@ export const useSessionsStore = defineStore("sessions", () => {
     closeLinkCandidates,
     openSessionDetail,
     closeSessionDetail,
-    setSessionSequence,
     openAdjacentSession,
     linkSessions,
     unlinkSessions,

@@ -7,6 +7,7 @@ import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
+import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -141,24 +142,16 @@ export const useProjectsStore = defineStore("projects", () => {
 
   async function loadDashboard(): Promise<void> {
     dashboardEnabled.value = true;
-    try {
-      await dashboardQuery.refetch(true);
-    } catch (error) {
-      if (!useApi().isAbortError(error)) {
-        throw error;
-      }
-    }
+    await queryAnswer(dashboardQuery);
   }
 
-  async function loadProjects(): Promise<void> {
+  /**
+   * The project list as the server has it now; a network or server failure throws instead of reading as "no projects",
+   * and only a cancel that nothing replaced (the app closing) answers `undefined`.
+   */
+  async function loadProjects(): Promise<ProjectRecord[] | undefined> {
     projectsEnabled.value = true;
-    try {
-      await projectsQuery.refetch(true);
-    } catch (error) {
-      if (!useApi().isAbortError(error)) {
-        throw error;
-      }
-    }
+    return await queryAnswer(projectsQuery);
   }
 
   async function loadProjectDeletionAudits(): Promise<void> {

@@ -52,7 +52,7 @@ const {
 const activityStore = useActivityStore();
 const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const sessionsStore = useSessionsStore();
-const { openSessionDetail, setSessionSequence } = sessionsStore;
+const { openSessionDetail } = sessionsStore;
 const systemStatusStore = useSystemStatusStore();
 const { systemStatus, systemStatusLoading, systemStatusError } = storeToRefs(systemStatusStore);
 
@@ -94,7 +94,7 @@ const showFirstRunChecklist = computed(
 );
 
 function openSession(session: WorkSessionRecord): void {
-  void openSessionDetail(session.id);
+  void openSessionDetail(session.id, { sequence: recentSessions.value.map((item) => item.id) });
 }
 
 async function openDayReport(date: string): Promise<void> {
@@ -110,7 +110,6 @@ watch(
   },
   { immediate: true },
 );
-watch(recentSessions, (items) => setSessionSequence(items.map((item) => item.id)), { immediate: true });
 watch(showFirstRunChecklist, (visible) => systemStatusStore.setSystemStatusActive(visible), { immediate: true });
 
 onMounted(() => activityStore.setActive(true));

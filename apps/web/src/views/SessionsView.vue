@@ -72,7 +72,7 @@ const {
   hasSessionFilters,
 } = storeToRefs(sessionsStore);
 const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
-const { openSessionDetail, setSessionSequence } = sessionsStore;
+const { openSessionDetail } = sessionsStore;
 const { dashboard } = storeToRefs(useProjectsStore());
 const dayInsightsStore = useSessionDayInsightsStore();
 const { insights: dayInsights } = storeToRefs(dayInsightsStore);
@@ -261,7 +261,7 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
 }
 
 function openSession(session: WorkSessionRecord): void {
-  void openSessionDetail(session.id);
+  void openSessionDetail(session.id, { sequence: sessions.value.map((item) => item.id) });
 }
 
 watch(
@@ -272,7 +272,6 @@ watch(
   },
   { immediate: true },
 );
-watch(sessions, (items) => setSessionSequence(items.map((item) => item.id)), { immediate: true });
 // Whole-day numbers come from the timeline, which cannot filter by Agent or text or include voided Sessions, so under those filters they are left out.
 // The decision uses the filters the list was actually requested with, and waits while the list still shows the previous answer.
 watch(
