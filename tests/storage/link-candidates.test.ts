@@ -194,7 +194,12 @@ describe("what a walk returns", () => {
   it("refuses a cursor of another read mode as other_query", () => {
     const f = seeded(["live", "live"]);
     const scope = { databaseId: readDatabaseId(f.db) };
-    const cursor = cursorForRow(SESSION_LINKS_BY_WALK, { walk_seq: 1 }, { sessionId: f.hub, mode: "live" }, scope);
+    const cursor = cursorForRow(
+      SESSION_LINKS_BY_WALK,
+      { walk_seq: 1 },
+      { filter: { sessionId: f.hub, mode: "live" } },
+      scope,
+    );
     expect(f.store.listSessionLinks({ sessionId: f.hub, cursor })).toEqual({
       outcome: "invalid_cursor",
       reason: "other_query",
@@ -353,11 +358,11 @@ describe("a resumed page", () => {
   it("must move past the position it was asked to resume from", () => {
     const f = seeded(["live"]);
     const scope = { databaseId: readDatabaseId(f.db) };
-    const filter = { sessionId: f.hub, mode: "detail" };
-    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 7 }, [7], filter, scope)).toThrow(/did not move/);
-    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 6 }, [7], filter, scope)).toThrow(/did not move/);
-    expect(resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, [7], filter, scope)).toEqual(
-      cursorForRow(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, filter, scope),
+    const query = { filter: { sessionId: f.hub, mode: "detail" } };
+    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 7 }, [7], query, scope)).toThrow(/did not move/);
+    expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 6 }, [7], query, scope)).toThrow(/did not move/);
+    expect(resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, [7], query, scope)).toEqual(
+      cursorForRow(SESSION_LINKS_BY_WALK, { walk_seq: 8 }, query, scope),
     );
   });
 });

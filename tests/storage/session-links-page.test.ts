@@ -137,7 +137,7 @@ describe("a Session's links as an embedded page", () => {
     undoMigrationsAfter(f.db, 51);
     expect(names()).toEqual([]);
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db);
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(names()).toHaveLength(5);
   });

@@ -1,32 +1,23 @@
-/** Node.js built-ins only: the version check runs before the bundled CLI loads, which needs node:sqlite with FTS5. */
+/** Node.js built-ins only: the version check runs before the bundled CLI loads, which needs node:sqlite. */
 
-function compareVersions(left, right) {
-  for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index]) return left[index] - right[index];
-  }
-  return 0;
+/**
+ * Reads `engines.node`, which the project keeps as one `>=MAJOR.MINOR.PATCH` bound. Any other form throws instead of
+ * letting every Node.js through, so a reworded range fails the tests rather than disabling the check.
+ */
+export function minimumNodeVersion(range) {
+  const bound = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(String(range).trim());
+  if (!bound) throw new Error(`engines.node "${range}" is not one ">=MAJOR.MINOR.PATCH" bound.`);
+  return bound.slice(1, 4).join(".");
 }
 
-/** A range in a form other than `||`-separated comparators, or an unparsable version, counts as satisfied rather than blocking. */
+/** An unreadable version counts as too old. */
 export function satisfiesNodeRange(range, version) {
+  const minimum = minimumNodeVersion(range).split(".").map(Number);
   const actual = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(version).trim());
-  if (!actual) return true;
+  if (!actual) return false;
   const current = actual.slice(1, 4).map(Number);
-  let understood = true;
-  const matches = range.split("||").map((set) =>
-    set
-      .trim()
-      .split(/\s+/)
-      .every((comparator) => {
-        const match = /^(>=|<)(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(comparator);
-        if (!match) {
-          understood = false;
-          return false;
-        }
-        const bound = [match[2], match[3] ?? 0, match[4] ?? 0].map(Number);
-        const order = compareVersions(current, bound);
-        return match[1] === ">=" ? order >= 0 : order < 0;
-      }),
-  );
-  return !understood || matches.some(Boolean);
+  for (let index = 0; index < 3; index += 1) {
+    if (current[index] !== minimum[index]) return current[index] > minimum[index];
+  }
+  return true;
 }

@@ -360,6 +360,7 @@ describe("the database preflight", () => {
     ["offline", {}, "DB_OFFLINE"],
     ["denied", {}, "DB_PERMISSION"],
     ["unreadable", {}, "REPAIR_REQUIRED"],
+    ["busy", {}, "DB_BUSY"],
     ["unsupported-schema", { compatibility: "newer-unsupported" }, "SCHEMA_TOO_NEW"],
     ["unsupported-schema", { detail: "not-work-intelligence" }, "REPAIR_REQUIRED"],
   ])("maps a %s preflight (%j) to %s and never sends start", async (status, extra, code) => {
@@ -433,9 +434,40 @@ describe("schema migration consent", () => {
 
   it("reports willMigrate false for a current database", async () => {
     const beforeStart = vi.fn(async () => undefined);
-    await makeHarness().supervisor.start(startRequest({ beforeStart }));
+    const current = makeHarness();
+    const harness = () => current;
+    await current.supervisor.start(
+      startRequest({ beforeStart, upgradeJournalPath: "/synthetic/config/operations.json" }),
+    );
 
-    expect(beforeStart).toHaveBeenCalledWith({ identity: IDENTITY, schemaVersion: 33, willMigrate: false, pid: 4242 });
+    expect(beforeStart).toHaveBeenCalledWith({
+      identity: IDENTITY,
+      schemaVersion: 33,
+      willMigrate: false,
+      upgradeRunId: expect.any(String),
+    });
+    expect(harness().children[0]?.sent.find((message) => message.type === "start")).not.toHaveProperty("upgradeFence");
+  });
+
+  it("sends an upgrading child its fence: the journal and the run beforeStart recorded (M-1)", async () => {
+    const recorded: string[] = [];
+    const migrating = makeHarness({
+      scripts: [{ preflight: { compatibility: "older-needs-migration", schemaVersion: 20 } }],
+    });
+    await migrating.supervisor.start(
+      startRequest({
+        allowSchemaMigration: true,
+        upgradeJournalPath: "/synthetic/config/operations.json",
+        beforeStart: async (summary) => {
+          recorded.push(summary.upgradeRunId);
+        },
+      }),
+    );
+    const start = migrating.children[0]?.sent.find((message) => message.type === "start");
+    expect(recorded).toHaveLength(1);
+    expect(start).toMatchObject({
+      upgradeFence: { journalPath: "/synthetic/config/operations.json", runId: recorded[0] },
+    });
   });
 
   it("fails, and stops the child, when beforeStart throws", async () => {

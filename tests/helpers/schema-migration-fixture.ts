@@ -134,7 +134,7 @@ export function applyMigrationsThrough(db: DatabaseSync, version: number): void 
   const later = Array.from({ length: LATEST_SCHEMA_VERSION - version }, (_, index) => version + 1 + index);
   const hold = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
   for (const pending of later) hold.run(pending);
-  applySchemaMigrations(db);
+  applySchemaMigrations(db, { timeHashes: null });
   db.prepare(`DELETE FROM schema_migrations WHERE name = 'held back'`).run();
   db.exec("COMMIT");
 }

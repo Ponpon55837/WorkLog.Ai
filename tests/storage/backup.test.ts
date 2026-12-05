@@ -523,7 +523,7 @@ describe("database backups", () => {
   it("classifies migration, deletion, and maintenance snapshots by purpose", () => {
     const { databasePath } = setup({ keep: 10 });
     const db = new DatabaseSync(databasePath);
-    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 });
+    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep();
     backupDatabaseBeforeProjectDeletion(db, databasePath, { keep: 10 });
     backupDatabaseBeforeMaintenance(db, databasePath, { keep: 10 });
     db.close();
@@ -576,7 +576,7 @@ describe("database backups", () => {
     const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
     const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
-      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })),
+      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(),
     );
     db.close();
 

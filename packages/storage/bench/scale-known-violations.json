@@ -1300,7 +1300,7 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters.",
+      "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters. The integration branch removed this entry after one passing run of the old time gate and restored it in c65e23eb; the work gates count VM steps, which do not flap, so it needs no onlyAt and is checked at M and L.",
       "at": {
         "M": {
           "no-stats": {

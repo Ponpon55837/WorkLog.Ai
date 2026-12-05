@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isSupportedNodeVersion, MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
-import { isSupportedNode, MINIMUM_NODE, runBootstrap, type BootstrapDependencies } from "../../scripts/bootstrap.mjs";
+import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { defaultBootstrapDependencies, runBootstrap, type BootstrapDependencies } from "../../scripts/bootstrap.mjs";
 
 interface Harness {
   dependencies: BootstrapDependencies;
@@ -20,7 +20,8 @@ function createHarness(
   const questions: string[] = [];
   const answers = [...(options.answers ?? [])];
   const dependencies: BootstrapDependencies = {
-    nodeVersion: "24.0.0",
+    nodeVersion: "24.22.3",
+    requiredNode: `>=${MINIMUM_NODE_VERSION}`,
     pnpmVersion: () => "11.16.0",
     requiredPnpm: "11.16.0",
     interactive: true,
@@ -42,27 +43,8 @@ function createHarness(
 }
 
 describe("pnpm bootstrap", () => {
-  it("keeps the script's Node.js minimum in step with the shared constant", () => {
-    expect(MINIMUM_NODE).toBe(MINIMUM_NODE_VERSION);
-  });
-
-  it("accepts only Node.js releases whose built-in SQLite has FTS5, matching the shared rule", () => {
-    // Probed on GitHub Actions: 22.13.1, 22.14.0, 22.15.0 and 23.11.0 report "no such module: fts5".
-    const versions = [
-      "22.12.0",
-      "22.13.1",
-      "22.15.0",
-      "22.16.0",
-      "v22.22.0",
-      "23.0.0",
-      "23.11.0",
-      "24.0.0",
-      "26.13.0",
-      "x",
-    ];
-    const expected = [false, false, false, true, true, false, false, true, true, false];
-    expect(versions.map(isSupportedNode)).toEqual(expected);
-    expect(versions.map(isSupportedNodeVersion)).toEqual(expected);
+  it("reads the Node.js minimum from package.json engines", () => {
+    expect(defaultBootstrapDependencies().requiredNode).toBe(`>=${MINIMUM_NODE_VERSION}`);
   });
 
   it("runs install, build, setup:agents and doctor in order after one confirmation", async () => {
@@ -83,16 +65,15 @@ describe("pnpm bootstrap", () => {
     expect(output).not.toContain("在 Agent 重新連線 MCP");
   });
 
-  it.each(["22.15.0", "23.11.0"])(
-    "stops before running anything on Node.js %s, which lacks FTS5",
-    async (nodeVersion) => {
-      const harness = createHarness({ nodeVersion });
-      expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
-      expect(harness.steps).toEqual([]);
-      expect(harness.errors.join("\n")).toContain(MINIMUM_NODE);
-      expect(harness.errors.join("\n")).toContain("FTS5");
-    },
-  );
+  it.each(["22.23.5", "24.6.0"])("stops before running anything on Node.js %s", async (nodeVersion) => {
+    const harness = createHarness({ nodeVersion });
+    expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
+    expect(harness.steps).toEqual([]);
+    expect(harness.errors).toEqual([
+      `Node.js 版本不支援：目前 ${nodeVersion}，需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+      `請升級到 Node.js ${MINIMUM_NODE_VERSION} 以上，再重新執行 pnpm bootstrap。`,
+    ]);
+  });
 
   it("stops when pnpm is older than the repository requires", async () => {
     const harness = createHarness({ pnpmVersion: () => "10.0.0" });

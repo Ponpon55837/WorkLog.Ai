@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseInitializationError } from "@work-intelligence/storage";
@@ -288,6 +288,64 @@ describe("DesktopChild", () => {
     });
   });
 
+  it("gives the store a fence that reads the journal: allowed while the run stands, refused once revoked (M-1)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    try {
+      const journalPath = join(directory, "operations.json");
+      const runId = "synthetic-upgrade-run-0123456789-child";
+      const journal = (revoked: boolean) =>
+        JSON.stringify({
+          records: [{ upgradeRun: { id: runId, databasePath: "/synthetic/work.sqlite", revoked } }],
+        });
+      const { child, startApi } = setup();
+      await child.handle({ ...START, upgradeFence: { journalPath, runId } });
+      const { upgradeFence } = startApi.mock.calls[0]?.[0] as { upgradeFence: () => string };
+
+      // No journal: the App's record of this upgrade cannot be read, so it is not confirmed (S-c), not revoked.
+      expect(upgradeFence()).toBe("unconfirmed");
+      writeFileSync(journalPath, journal(false));
+      expect(upgradeFence()).toBe("allowed");
+      writeFileSync(journalPath, journal(true));
+      expect(upgradeFence()).toBe("revoked");
+
+      const plain = setup();
+      await plain.child.handle(START);
+      expect(plain.startApi.mock.calls[0]?.[0]).not.toHaveProperty("upgradeFence");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  // S-c, reproduced: a journal the child cannot read at that moment (here a folder in its place; on Windows a scanner
+  // holding the file) used to read as a revocation, "start-up recovery revoked this upgrade".
+  it("does not call a journal it cannot read a revocation (S-c)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    try {
+      const journalPath = join(directory, "operations.json");
+      mkdirSync(journalPath);
+      const { child, startApi } = setup();
+      await child.handle({ ...START, upgradeFence: { journalPath, runId: "synthetic-upgrade-run-0123456789-child" } });
+      const { upgradeFence } = startApi.mock.calls[0]?.[0] as { upgradeFence: () => string };
+      expect(upgradeFence()).toBe("unconfirmed");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("names an unconfirmed upgrade for what it is, not as a revocation (S-c)", async () => {
+    const unconfirmed = setup(
+      failing(
+        new StartApiError("store-open", "d", {
+          storeError: new DatabaseInitializationError("DATABASE_UPGRADE_UNCONFIRMED", "synthetic"),
+        }),
+      ),
+    );
+    await unconfirmed.child.handle(START);
+    const detail = (unconfirmed.sent[1] as { detail: string }).detail;
+    expect(detail).toMatch(/journal could not be read/);
+    expect(detail).not.toMatch(/revoked/);
+  });
+
   it("passes settled to the preflight, so start-up recovery reads under the write lock (M-1)", async () => {
     const preflight = vi.fn(async (_path: string, _options?: { settled?: boolean }) => ({
       status: "ok" as const,
@@ -382,6 +440,7 @@ describe("DesktopChild", () => {
     ["offline", "DB_OFFLINE"],
     ["denied", "DB_PERMISSION"],
     ["unreadable", "REPAIR_REQUIRED"],
+    ["busy", "DB_BUSY"],
     ["path-replaced", "DB_IDENTITY_CHANGED"],
     ["file-replaced", "DB_IDENTITY_CHANGED"],
     ["lineage-changed", "DB_IDENTITY_CHANGED"],
@@ -404,6 +463,8 @@ describe("DesktopChild", () => {
     ["DATABASE_READ_ONLY", "DB_PERMISSION"],
     ["DATABASE_DISK_FULL", "DB_DISK_FULL"],
     ["DATABASE_BUSY", "REPAIR_REQUIRED"],
+    ["DATABASE_UPGRADE_REVOKED", "SCHEMA_MIGRATION_BLOCKED"],
+    ["DATABASE_UPGRADE_UNCONFIRMED", "SCHEMA_MIGRATION_BLOCKED"],
   ] as const)("maps the store error %s to %s", async (storeCode, code) => {
     const storeError = new DatabaseInitializationError(storeCode, "synthetic");
     const { child, sent } = setup(failing(new StartApiError("store-open", "d", { storeError })));

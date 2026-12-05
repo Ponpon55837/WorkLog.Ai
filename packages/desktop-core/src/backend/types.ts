@@ -64,6 +64,9 @@ export interface BackendPreflightSummary {
   readonly identity: DesktopDatabaseIdentity;
   readonly schemaVersion: number | undefined;
   readonly willMigrate: boolean;
-  /** The child that will open (and may upgrade) the file, verified at `hello`. */
-  readonly pid: number;
+  /**
+   * The fence id of the upgrade this start makes when `willMigrate` (not the child's secret runId): recorded in the
+   * journal before the child may write, and sent to it with `upgradeFence` when the request names the journal (M-1).
+   */
+  readonly upgradeRunId: string;
 }

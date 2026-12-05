@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   OperationJournal,
   InMemoryOperationJournalStore,
-  ORPHAN_UPGRADE_WAIT_MS,
   awaitsUpgradeEnding,
+  describeRecovery,
   recover,
-  settledSchemaVersion,
   type NewOperationInput,
   type OperationRecord,
   type ServiceOwnerState,
@@ -341,72 +340,61 @@ describe("recover with a different or unverifiable database", () => {
   });
 });
 
-describe("settledSchemaVersion (M-1)", () => {
-  async function upgrading(childPid: number | null): Promise<OperationRecord> {
-    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
-    await journal.begin(newInput({ schemaVersionAtStart: null }));
-    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
-    await journal.markMigrationStarted("op-1", 46, childPid ?? undefined);
-    return (await journal.get("op-1")) as OperationRecord;
-  }
+const RUN = { id: "synthetic-upgrade-run-0123456789", databasePath: "/synthetic/b/work.db" };
 
-  function world(versions: Array<number | null>, aliveFor: number) {
-    let clock = 0;
-    let reads = 0;
-    return {
-      reads: () => reads,
-      deps: {
-        read: async () => versions[Math.min(reads++, versions.length - 1)] ?? null,
-        processAlive: () => clock < aliveFor,
-        now: () => clock,
-        sleep: async (ms: number) => {
-          clock += ms;
-        },
-      },
-    };
+describe("the upgrade run and its fence (M-1, S-2, B32 round 3)", () => {
+  async function upgrading(kind: NewOperationInput["kind"] = "restart") {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin(newInput({ kind, previousOwner: "MANAGED", selectedDb: DB_B, schemaVersionAtStart: null }));
+    for (const state of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-1", state);
+    await journal.markMigrationStarted("op-1", 46, RUN);
+    return journal;
   }
 
   it("is asked only for the start step of an upgrade that recorded the version it found", async () => {
-    expect(awaitsUpgradeEnding(await upgrading(4242))).toBe(true);
-    expect(awaitsUpgradeEnding({ ...(await upgrading(4242)), schemaVersionAtStart: null })).toBe(false);
-    expect(awaitsUpgradeEnding({ ...(await upgrading(4242)), phase: "MANAGED" })).toBe(false);
+    const record = (await (await upgrading()).get("op-1"))!;
+    expect(awaitsUpgradeEnding(record)).toBe(true);
+    expect(awaitsUpgradeEnding({ ...record, schemaVersionAtStart: null })).toBe(false);
+    expect(awaitsUpgradeEnding({ ...record, phase: "MANAGED" })).toBe(false);
     expect(awaitsUpgradeEnding(await recordAt("STARTING"))).toBe(false);
   });
 
-  it("records the child's pid with the version it found", async () => {
-    expect(await upgrading(4242)).toMatchObject({ schemaVersionAtStart: 46, childPid: 4242, migrationStarted: true });
+  it("records the run (fence id and the file it upgrades) with the version found, unrevoked", async () => {
+    expect(await (await upgrading()).get("op-1")).toMatchObject({
+      schemaVersionAtStart: 46,
+      migrationStarted: true,
+      upgradeRun: { ...RUN, revoked: false },
+    });
   });
 
-  it("returns at once a version that moved past the recorded one, or none", async () => {
-    for (const versions of [[57], [null]]) {
-      const { deps, reads } = world(versions, Number.POSITIVE_INFINITY);
-      expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(versions[0]);
-      expect(reads()).toBe(1);
+  it("revokes the run once and keeps it revoked; a retry records a run of its own", async () => {
+    const journal = await upgrading();
+    expect((await journal.revokeUpgradeRun("op-1")).upgradeRun).toEqual({ ...RUN, revoked: true });
+    expect((await journal.revokeUpgradeRun("op-1")).upgradeRun?.revoked).toBe(true);
+    const retry = { id: "synthetic-upgrade-run-retry-0123456", databasePath: RUN.databasePath };
+    expect((await journal.markMigrationStarted("op-1", 46, retry)).upgradeRun).toEqual({ ...retry, revoked: false });
+  });
+
+  it("a database switch whose settings still name the previous database: kept, never repair, whatever the target holds", async () => {
+    const record = (await (await upgrading("change-db")).get("op-1"))!;
+    for (const target of [
+      { dbSchemaVersion: 46, dbIdentity: DB_B },
+      { dbSchemaVersion: 57, dbIdentity: DB_B },
+      // The copy was removed already (copy-to-local), or cannot be read.
+      { dbSchemaVersion: null, dbIdentity: null },
+    ]) {
+      const report = probe({ ...target, oldServiceRunning: false, upgradeTargetInSettings: false })();
+      const decision = await recover(record, () => report);
+      expect(decision).toMatchObject({ action: "none", nextState: "MANAGED" });
+      // Not "upgrade-interrupted": that would send the user to update the previous database in place.
+      expect(describeRecovery(record, decision, report)?.kind).toBe("db-kept");
     }
   });
 
-  it("keeps reading while the child lives and takes the version it commits", async () => {
-    const { deps, reads } = world([46, 46, 46, 57], Number.POSITIVE_INFINITY);
-    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(57);
-    expect(reads()).toBe(4);
-  });
-
-  it("settles on the recorded version once the child is gone", async () => {
-    const { deps, reads } = world([46], 600);
-    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(46);
-    expect(reads()).toBe(4);
-  });
-
-  it("does not wait on a pid for longer than a queued child could wait for the lock (pid reuse)", async () => {
-    const { deps } = world([46], Number.POSITIVE_INFINITY);
-    expect(await settledSchemaVersion(await upgrading(4242), deps)).toBe(46);
-    expect(deps.now()).toBeGreaterThanOrEqual(ORPHAN_UPGRADE_WAIT_MS);
-    expect(deps.now()).toBeLessThan(ORPHAN_UPGRADE_WAIT_MS + 1_000);
-  });
-
-  it("reads once when no pid was recorded", async () => {
-    const { deps, reads } = world([46, 57], Number.POSITIVE_INFINITY);
-    expect(await settledSchemaVersion(await upgrading(null), deps)).toBe(46);
-    expect(reads()).toBe(1);
+  it("a database switch whose settings name the target goes by the target's version", async () => {
+    const record = (await (await upgrading("change-db")).get("op-1"))!;
+    const committed = probe({ dbSchemaVersion: 57, dbIdentity: DB_B, upgradeTargetInSettings: true })();
+    const decision = await recover(record, () => committed);
+    expect(describeRecovery(record, decision, committed)?.kind).toBe("upgrade-finished");
   });
 });

@@ -27,7 +27,7 @@ export interface ShellMessages {
   readonly trayQuit: string;
   readonly trayDisabledTemplate: string;
   readonly trayReasonStarting: string;
-  readonly trayUpgradeSettling: string;
+  readonly trayWaitingForDatabaseWriter: string;
   readonly trayReasonNeedsRepair: string;
   readonly trayReasonStopped: string;
   readonly trayTooltipManaged: string;
@@ -124,7 +124,7 @@ const zhTW: ShellMessages = {
   trayQuit: "退出（退出後不會每日備份）",
   trayDisabledTemplate: "{label}（{reason}）",
   trayReasonStarting: "服務啟動中",
-  trayUpgradeSettling: "上次的資料庫更新還在收尾，App 正在等它結束…",
+  trayWaitingForDatabaseWriter: "另一個程式正在寫入資料庫（可能是上次被中斷的更新，或其他工具），App 正在等它結束…",
   trayReasonNeedsRepair: "服務需要修復",
   trayReasonStopped: "服務未執行",
   trayTooltipManaged: "Work Intelligence：服務執行中",
@@ -154,6 +154,8 @@ const zhTW: ShellMessages = {
     "upgrade-interrupted": "上次更新資料庫時 App 被結束或中斷，更新沒有完成。資料庫仍是更新前的版本，資料沒有被改動。",
     "upgrade-finished":
       "上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷。資料庫已經是新版本，不需要再更新一次。",
+    "upgrade-other-service":
+      "上次更新資料庫時 App 被結束或中斷，更新沒有完成，資料庫仍是更新前的版本。舊的登入服務仍在執行並使用這個資料庫，所以 App 沒有接手服務，也沒有自動啟動。",
     "needs-repair":
       "上次{operation}時 App 被中斷，無法確認資料目前處於哪個狀態，所以 App 先沒有自動啟動服務，也沒有改動任何資料。",
   },
@@ -170,6 +172,8 @@ const zhTW: ShellMessages = {
     "agent-interrupted": "請到「Agent」分頁確認各 Agent 的狀態，需要時再設定一次。",
     "upgrade-interrupted": "準備好時，在「狀態」分頁按「先備份再更新資料庫」再更新一次。",
     "upgrade-finished": "不需要再做任何事，服務會照常啟動。",
+    "upgrade-other-service":
+      "想改由 App 執行服務並更新資料庫，先在「狀態」分頁按「停用舊的登入服務…」，再按「重試啟動」。",
     "needs-repair": "請在「狀態」分頁按「重試啟動」；若仍無法啟動，可以到「資料」分頁選擇資料庫。",
   },
   recoveryOperationNames: {
@@ -282,6 +286,7 @@ const zhTW: ShellMessages = {
     offline: "儲存位置離線",
     denied: "沒有讀取權限",
     unreadable: "無法讀取",
+    busy: "另一個程式正在使用",
     "unsupported-schema": "版本不支援",
     "needs-migration": "需要更新資料庫",
     unknown: "尚未檢查",
@@ -296,10 +301,14 @@ const zhTW: ShellMessages = {
       hint: "檔案可能被移動或刪除。請選擇資料庫，或到「資料」分頁 → 「從備份還原」。",
     },
     DB_OFFLINE: { title: "資料庫所在的儲存位置離線", hint: "請接上外接硬碟或網路磁碟後重試。" },
+    DB_BUSY: {
+      title: "另一個程式正在使用資料庫",
+      hint: "資料庫沒有問題，也沒有被改動：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
+    },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
-      hint: "你的資料沒有被改動。更新需要的可用空間約是資料庫檔案的兩倍（備份加上更新過程的暫存）。請釋放資料庫所在磁碟的空間後，在「狀態」分頁按「先備份再更新資料庫」。",
+      hint: "你的資料沒有遺失：更新是一次存入的，空間不夠時會整個取消，資料庫仍是更新前的版本。更新已經存入、只差最後切換寫入模式時，訊息會寫明，更新前的備份也會保留。更新需要放得下一份會保留的備份，以及更新過程的暫存（完成或取消後歸還）。請依訊息釋放磁碟空間後，在「狀態」分頁按「先備份再更新資料庫」。",
     },
     DB_IDENTITY_CHANGED: { title: "資料庫已不是先前確認的那一份", hint: "檔案可能被取代。請重新選擇並確認資料庫。" },
     DB_INTEGRITY_CHECK_FAILED: {
@@ -404,7 +413,8 @@ const en: ShellMessages = {
   trayQuit: "Quit (no daily backup after quitting)",
   trayDisabledTemplate: "{label} ({reason})",
   trayReasonStarting: "service is starting",
-  trayUpgradeSettling: "The last database update is still finishing; the App is waiting for it…",
+  trayWaitingForDatabaseWriter:
+    "Another program is writing to the database (the interrupted update, or another tool); the App is waiting for it to finish…",
   trayReasonNeedsRepair: "service needs repair",
   trayReasonStopped: "service is not running",
   trayTooltipManaged: "Work Intelligence: service running",
@@ -449,6 +459,8 @@ const en: ShellMessages = {
       "The App was quit or interrupted while updating the database last time, so the update did not finish. The database is still the version from before the update, and your data was not changed.",
     "upgrade-finished":
       "The App was quit or interrupted last time after the database update finished and before the service started. The database is already the new version and does not need another update.",
+    "upgrade-other-service":
+      "The App was quit or interrupted while updating the database last time, so the update did not finish and the database is still the version from before the update. The old login service is still running and using this database, so the App did not take over the service or start it by itself.",
     "needs-repair":
       "The App was interrupted during the last attempt to {operation}, and it cannot confirm what state your data is in. So the App did not start the service by itself and did not change any data.",
   },
@@ -466,6 +478,8 @@ const en: ShellMessages = {
     "upgrade-interrupted":
       'When you are ready, choose "Back up and update database" on the Status tab to update again.',
     "upgrade-finished": "There is nothing more to do; the service starts as usual.",
+    "upgrade-other-service":
+      'To have the App run the service and update the database, choose "Turn off the old login service…" on the Status tab, then "Retry start".',
     "needs-repair":
       'Choose "Retry start" on the Status tab; if it still cannot start, choose a database on the Data tab.',
   },
@@ -584,6 +598,7 @@ const en: ShellMessages = {
     offline: "Storage offline",
     denied: "No read permission",
     unreadable: "Cannot be read",
+    busy: "In use by another program",
     "unsupported-schema": "Unsupported version",
     "needs-migration": "Needs update",
     unknown: "Not checked yet",
@@ -601,10 +616,14 @@ const en: ShellMessages = {
       title: "The storage holding the database is offline",
       hint: "Reconnect the external or network drive and retry.",
     },
+    DB_BUSY: {
+      title: "Another program is using the database",
+      hint: "Nothing is wrong with the database and nothing was changed: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
+    },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",
-      hint: "Your data was not changed. The update needs free space of about twice the database file (the backup plus the update's temporary data). Free some space on the database's disk, then choose “Back up and update database” on the Status tab.",
+      hint: "None of your data is lost: the update is saved in one step, and when space runs out it is cancelled whole, leaving the database at the version it had. If the update was already saved and only the final switch of the write mode is left, the message says so and the backup from before the update is kept. The update needs room for a backup copy it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free the space the message names, then choose “Back up and update database” on the Status tab.",
     },
     DB_IDENTITY_CHANGED: {
       title: "The database is no longer the one you confirmed",

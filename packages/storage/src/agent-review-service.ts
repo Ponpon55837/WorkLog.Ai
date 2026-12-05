@@ -197,7 +197,8 @@ const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
+export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
@@ -1497,6 +1498,30 @@ export class AgentReviewService {
       items: new Map(itemRows.map((item) => [itemKey(item.item_kind, item.item_id), item])),
       ...this.currentRows(request.project_id, itemRows),
     };
+  }
+
+  /**
+   * Each undecided item of an open request whose source is still there, by item row id: the fingerprint it stored and
+   * the one its source has now (carried across migration 57's respelling, `stored-time-hashes.ts`).
+   */
+  public openItemFingerprints(): Map<string, { stored: string; current: string }> {
+    const itemRows = this.db
+      .prepare(
+        `SELECT i.* FROM agent_review_request_items i
+         JOIN agent_review_requests r ON r.id = i.request_id AND r.status IN (SELECT value FROM json_each(?))
+         WHERE i.outcome IS NULL`,
+      )
+      .all(JSON.stringify(OPEN_STATUS_LIST)) as ItemRow[];
+    const fingerprints = new Map<string, { stored: string; current: string }>();
+    for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
+      const items = itemRows.filter((item) => item.project_id === projectId);
+      const rows = this.currentRows(projectId, items);
+      for (const item of items) {
+        const current = currentOf(item, rows);
+        if (current) fingerprints.set(item.id, { stored: item.fingerprint, current: current.fingerprint });
+      }
+    }
+    return fingerprints;
   }
 
   private currentRows(projectId: string, itemRows: readonly ItemRow[]): CurrentRows {

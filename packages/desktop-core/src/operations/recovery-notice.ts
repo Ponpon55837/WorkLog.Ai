@@ -22,8 +22,14 @@ export function describeRecovery(
   decision: RecoveryDecision,
   report: ProbeReport | null,
 ): RecoveryNoticeInput | null {
+  if (report?.oldServiceRunning && upgradeEnding(record, report) === "rolled-back") {
+    return notice(record, "upgrade-other-service");
+  }
   if (decision.action === "repair" || report === null) {
     return notice(record, "needs-repair", { port: report?.settingsPort ?? null });
+  }
+  if (record.kind === "change-db" && report.upgradeTargetInSettings === false && !report.oldServiceRunning) {
+    return notice(record, "db-kept");
   }
   const ending = upgradeEnding(record, report);
   if (ending === "rolled-back") return notice(record, "upgrade-interrupted");

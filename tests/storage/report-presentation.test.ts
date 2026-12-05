@@ -265,7 +265,7 @@ describe("report presentation revisions", () => {
     const db = new DatabaseSync(store.databasePath);
     try {
       undoMigrationsAfter(db, 28);
-      applySchemaMigrations(db);
+      applySchemaMigrations(db, { timeHashes: null });
       expect(db.prepare("SELECT title FROM report_summaries WHERE id=?").get(summary.id)).toEqual({
         title: summary.title,
       });

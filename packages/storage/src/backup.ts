@@ -312,13 +312,22 @@ export function exportDatabase(db: DatabaseSync, target: string, options: Export
   return { bytes: statSync(target).size };
 }
 
-function writeDatabaseBackup(
+interface WrittenBackup {
+  readonly directory: string;
+  readonly target: string;
+  readonly kind: "manual" | "automatic";
+  readonly keep: number;
+  readonly automaticKeep: number;
+  readonly kindKeep: number;
+}
+
+function writeBackupFile(
   db: DatabaseSync,
   databasePath: string,
-  options: BackupWriteOptions = {},
+  options: BackupWriteOptions,
   filePrefix: string,
-  bucket: RetentionBucket = options.kind === "automatic" ? "automatic" : "manual",
-): DatabaseBackupCreated {
+  bucket: RetentionBucket,
+): WrittenBackup {
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
   const kind = options.kind ?? "manual";
   const keep = Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP));
@@ -346,12 +355,26 @@ function writeDatabaseBackup(
     return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
   };
   const target = writeSnapshot(db, nextTarget(), undefined, nextTarget);
-  const fileName = basename(target);
+  return { directory, target, kind, keep, automaticKeep, kindKeep };
+}
 
+/** The written snapshot stays; its retention group is pruned to the kept count, oldest first. */
+/** Removes the oldest snapshots of a retention group past `kindKeep`. */
+function pruneBucket(databasePath: string, directory: string, bucket: RetentionBucket, kindKeep: number): void {
   const backups = listDatabaseBackups(databasePath, directory);
   for (const stale of backups.filter((backup) => retentionBucket(backup.kind) === bucket).slice(kindKeep)) {
     rmSync(join(directory, stale.fileName), { force: true });
   }
+}
+
+function pruneAfterBackup(
+  databasePath: string,
+  written: WrittenBackup,
+  bucket: RetentionBucket,
+): DatabaseBackupCreated {
+  const { directory, target, kind, keep, automaticKeep, kindKeep } = written;
+  const fileName = basename(target);
+  pruneBucket(databasePath, directory, bucket, kindKeep);
   const kept = listDatabaseBackups(databasePath, directory);
   const created = kept.find((backup) => backup.fileName === fileName) ?? {
     kind,
@@ -360,6 +383,16 @@ function writeDatabaseBackup(
     bytes: statSync(target).size,
   };
   return { outcome: "database_backups", keep, automaticKeep, backups: kept, created };
+}
+
+function writeDatabaseBackup(
+  db: DatabaseSync,
+  databasePath: string,
+  options: BackupWriteOptions = {},
+  filePrefix: string,
+  bucket: RetentionBucket = options.kind === "automatic" ? "automatic" : "manual",
+): DatabaseBackupCreated {
+  return pruneAfterBackup(databasePath, writeBackupFile(db, databasePath, options, filePrefix, bucket), bucket);
 }
 
 export function deleteDatabaseBackup(
@@ -408,22 +441,50 @@ export function deleteDatabaseBackup(
   };
 }
 
+/**
+ * A pre-migration snapshot whose fate follows the upgrade's. Nothing older is pruned until the upgrade has ended, so an
+ * upgrade that rolls back for lack of space leaves the backup folder as it found it (B32 round 4, MF-A).
+ */
+export interface PendingMigrationBackup {
+  readonly fileName: string;
+  readonly bytes: number;
+  /** The upgrade committed, or failed in a way the snapshot may help with: it stays, and older ones are pruned. */
+  keep(): DatabaseBackupCreated;
+  /** The upgrade rolled back whole: the snapshot copies the file as it still is, so it is removed. */
+  discard(): void;
+}
+
 export function backupDatabaseBeforeMigration(
   db: DatabaseSync,
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
-): DatabaseBackupCreated {
+): PendingMigrationBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
-  return writeDatabaseBackup(
+  // What earlier attempts left (an attempt killed before it ended prunes nothing) goes down to the kept count first,
+  // so the snapshots of upgrades never pass that count by more than this one, and a rolled-back attempt that discards
+  // this one leaves every earlier snapshot it found.
+  pruneBucket(
+    databasePath,
+    options.directory ?? defaultBackupDirectory(databasePath),
+    "migration",
+    MIGRATION_BACKUP_KEEP,
+  );
+  const written = writeBackupFile(
     db,
     databasePath,
     { ...options, kind: "manual" },
     `pre-migration-v${schemaVersion}-`,
     "migration",
   );
+  return {
+    fileName: basename(written.target),
+    bytes: statSync(written.target).size,
+    keep: () => pruneAfterBackup(databasePath, written, "migration"),
+    discard: () => rmSync(written.target, { force: true }),
+  };
 }
 
 export function backupDatabaseBeforeProjectDeletion(

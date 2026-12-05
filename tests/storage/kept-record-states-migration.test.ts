@@ -103,7 +103,7 @@ describe("kept-record-states migration", () => {
       const revision = () => db.prepare("SELECT data_revision AS value FROM change_revisions").get();
       const before = revision();
       db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
+      applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
       for (const [table, column] of ADDED) expect(hasColumn(db, table, column)).toBe(true);
       expect(revision()).toEqual(before);
@@ -123,7 +123,7 @@ describe("kept-record-states migration", () => {
           .prepare("SELECT knowledge_id, kind, occurred_at, reversed_at FROM knowledge_feedback ORDER BY rowid")
           .all() as Array<{ knowledge_id: string; kind: string; occurred_at: string; reversed_at: string | null }>;
       db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
+      applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
 
       const byKnowledge = new Map(rows().map((row) => [row.knowledge_id, row]));
@@ -144,7 +144,7 @@ describe("kept-record-states migration", () => {
       const again = rows();
       undoMigrationsAfter(db, 47);
       db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
+      applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
       expect(rows().map((row) => row.knowledge_id)).toEqual(again.map((row) => row.knowledge_id));
     } finally {
