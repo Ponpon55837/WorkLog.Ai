@@ -181,11 +181,11 @@
         "L": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 1530283
+            "vmSteps": 1530275
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 1530275
+            "vmSteps": 1530267
           }
         }
       }
@@ -448,11 +448,11 @@
         "L": {
           "no-stats": {
             "statements": 618,
-            "vmSteps": 478067
+            "vmSteps": 474779
           },
           "analyzed": {
             "statements": 618,
-            "vmSteps": 478067
+            "vmSteps": 474779
           }
         }
       }
@@ -620,6 +620,27 @@
       }
     }
   ],
+  "knowledgePage.versionCount": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "onlyAt": "L",
+      "note": "The delete confirmation's version count, SELECT COUNT(*) over the page's versions in idx_knowledge_page_versions_list: one row back, about 3 VM steps per version (93 at S with 10 versions, 663 at L with 200; within the growth limit at M). It runs only when a person presses Delete, and the list no longer reads it. Surfaced when the versions stream met the integration line's VM-step growth gate. Phase 3: a per-page version count kept with the versions.",
+      "at": {
+        "L": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 663
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 663
+          }
+        }
+      }
+    }
+  ],
   "knowledgePage.context": [
     {
       "gate": "growth",
@@ -694,11 +715,11 @@
         "L": {
           "no-stats": {
             "statements": 522,
-            "vmSteps": 121179564
+            "vmSteps": 121179398
           },
           "analyzed": {
             "statements": 522,
-            "vmSteps": 129964206
+            "vmSteps": 129964040
           }
         }
       },
@@ -1033,11 +1054,11 @@
         "L": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 1569171
+            "vmSteps": 1497162
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 1569171
+            "vmSteps": 1497162
           }
         }
       }
@@ -1321,11 +1342,11 @@
         "L": {
           "no-stats": {
             "statements": 7,
-            "vmSteps": 16598
+            "vmSteps": 16510
           },
           "analyzed": {
             "statements": 7,
-            "vmSteps": 16995
+            "vmSteps": 16907
           }
         }
       }
@@ -1376,11 +1397,11 @@
         "L": {
           "no-stats": {
             "statements": 586,
-            "vmSteps": 1454711
+            "vmSteps": 1451679
           },
           "analyzed": {
             "statements": 586,
-            "vmSteps": 1454711
+            "vmSteps": 1451679
           }
         }
       }
