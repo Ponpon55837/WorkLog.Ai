@@ -442,15 +442,16 @@ export function deleteDatabaseBackup(
 }
 
 /**
- * A pre-migration snapshot whose fate follows the upgrade's. Nothing older is pruned until the upgrade has ended, so an
- * upgrade that rolls back for lack of space leaves the backup folder as it found it (B32 round 4, MF-A).
+ * A pre-migration snapshot whose fate follows the upgrade's. Nothing older is pruned until the upgrade has committed, so
+ * an upgrade that does not commit leaves the older snapshots as it found them; its own goes only when the file is shown
+ * unchanged, and otherwise stays beside them (B32 round 10, L-1).
  */
 export interface PendingMigrationBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The upgrade committed, or failed in a way the snapshot may help with: it stays, and older ones are pruned. */
+  /** The upgrade committed: the snapshot stays, older ones are pruned. */
   keep(): DatabaseBackupCreated;
-  /** The upgrade rolled back whole: the snapshot copies the file as it still is, so it is removed. */
+  /** The upgrade was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
   discard(): void;
 }
 
@@ -463,9 +464,9 @@ export function backupDatabaseBeforeMigration(
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
-  // What earlier attempts left (an attempt killed before it ended prunes nothing) goes down to the kept count first,
-  // so the snapshots of upgrades never pass that count by more than this one, and a rolled-back attempt that discards
-  // this one leaves every earlier snapshot it found.
+  // What earlier attempts left goes down to the kept count first (an attempt that did not commit prunes nothing, and
+  // one killed or not shown to have rolled back leaves its copy), so the snapshots of upgrades never pass that count by
+  // more than this one. Only such an extra copy is removed here; an attempt that discards this one leaves the count.
   pruneBucket(
     databasePath,
     options.directory ?? defaultBackupDirectory(databasePath),

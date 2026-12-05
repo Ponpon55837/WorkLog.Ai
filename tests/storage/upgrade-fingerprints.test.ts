@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AttentionKind } from "../../packages/core/src/index.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { AGENT_REVIEW_ITEM_KINDS, ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
+import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -295,6 +295,113 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     ).toEqual({ last_confirmed_at: "2026-01-01T00:00:00.000Z" });
     expect(states(upgraded)).toEqual(["decision: open", "knowledge: open"]);
   });
+
+  // B32 round 8: an upgrade stops when a hash's SQL reads what schema 56 lacks, but only the kinds a test hides or holds
+  // in review are read in development; for any other kind the gap first shows as an upgrade that fails on every start.
+  // Every Attention kind is hidden and every Agent review item kind is held here, so a gap in any of them fails this test.
+  it("carries a hidden item of every Attention kind and an open review item of every kind", () => {
+    const here = fixture();
+    const root = (
+      handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
+        root_path: string;
+      }
+    ).root_path;
+    const recorded = here.store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "every-rule",
+      kind: "gotcha",
+      title: "Fictional doubted rule",
+      body: "Fictional rule body.",
+      appliesTo: ["src/fictional.ts"],
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    const contradicting = here.store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "every-contradiction",
+      title: "Fictional contradiction",
+      summary: "Fictional work that contradicts the rule.",
+      contradictedKnowledgeIds: [recorded.knowledge.id],
+      changedFiles: ["src/fictional.ts"],
+    });
+    if (contradicting.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    const candidates = here.store.requestKnowledgeCandidates(root);
+    if (candidates.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");
+    const proposed = here.store.submitKnowledgeCandidates({
+      requestId: candidates.request.id,
+      candidates: [
+        {
+          sourceSessionId: here.sessionId,
+          kind: "gotcha",
+          title: "Fictional candidate",
+          body: "Fictional candidate body.",
+          appliesTo: ["src/other.ts"],
+          rationale: "Fictional rationale.",
+        },
+      ],
+    });
+    if (proposed.outcome !== "knowledge_candidates_submitted") throw new Error("Expected a candidate.");
+    expect(here.store.requestReportSynthesis({ projectRoot: root, period: "day", date: "2026-01-01" }).outcome).toBe(
+      "report_synthesis_request",
+    );
+    expect(here.store.requestMetadataBackfill({ projectRoot: root }).outcome).toBe("metadata_backfill_request");
+    expect(here.store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }).outcome).toBe(
+      "knowledge_page_update_requested",
+    );
+    respellAsSeventeen(here.store, here.sessionId);
+
+    const before = here.store.getAttention();
+    if (before.outcome !== "attention") throw new Error("Expected Attention.");
+    const hiddenKinds = new Set<AttentionKind>();
+    for (const item of before.items) {
+      if (hiddenKinds.has(item.kind)) continue;
+      const hidden = here.store.updateAttentionPreference({
+        projectId: here.projectId,
+        kind: item.kind,
+        sourceId: item.sourceId,
+        sourceRevision: item.sourceRevision,
+        expectedRevision: 0,
+        action: "hide",
+      });
+      expect(hidden.outcome).toBe("attention_preference");
+      hiddenKinds.add(item.kind);
+    }
+    // A new kind has to be hidden here too.
+    expect([...hiddenKinds].sort()).toEqual([...ATTENTION_KINDS].sort());
+    const review = here.store.requestAgentReview({ projectRoot: root, idempotencyKey: "every-review" });
+    if (review.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${review.outcome}.`);
+    const states = (store: WorkIntelligenceStore) => {
+      const context = store.getAgentReviewContext({ requestId: review.request.id });
+      if (context.outcome !== "agent_review_context") throw new Error("Expected the context.");
+      return context.items.map((item) => `${item.itemKind}: ${item.state}`).sort();
+    };
+    // A new review item kind has to be held here too (L-3, B32 round 9): the kinds come from the one list the schema's
+    // CHECK is asserted to allow, not from a list written out here.
+    const itemKindCheck = (
+      handle(here.store)
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_review_request_items'")
+        .get() as { sql: string }
+    ).sql.match(/item_kind IN \(([^)]*)\)/)?.[1];
+    expect(
+      itemKindCheck
+        ?.split(",")
+        .map((kind) => kind.trim().replace(/'/g, ""))
+        .sort(),
+    ).toEqual([...AGENT_REVIEW_ITEM_KINDS].sort());
+    const everyItemKindOpen = AGENT_REVIEW_ITEM_KINDS.map((kind) => `${kind}: open`).sort();
+    expect(states(here.store)).toEqual(everyItemKindOpen);
+
+    const upgraded = upgradeFrom56(here, here.store);
+    // The upgrade ran every later migration too, so a merged migration that breaks a carried hash fails here.
+    expect(handle(upgraded).prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({
+      v: LATEST_SCHEMA_VERSION,
+    });
+    const after = upgraded.getAttention();
+    if (after.outcome !== "attention") throw new Error("Expected Attention.");
+    expect(after.items.filter((item) => hiddenKinds.has(item.kind))).toEqual([]);
+    expect(after.suppressedCount).toBe(ATTENTION_KINDS.length);
+    expect(states(upgraded)).toEqual(everyItemKindOpen);
+  });
+
   // M-1 (B32 round 7): the hashes are computed by this build's services, whose SQL is written for the latest schema, but
   // migration 57 reads them on schema 56. A missing column was stepped past, so a column that a later migration adds and
   // a hash reads made every hidden item of that kind come back without a word. No error is stepped past now: such a read
@@ -303,15 +410,26 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
   for (const column of ["report", "renamed_report"]) {
     it(`stops the upgrade when a hash reads a column schema 56 lacks (${column})`, () => {
       const here = hiddenOutstanding();
+      // Two snapshots an earlier upgrade kept. An upgrade that rolls back removes the one it wrote, so starts that fail
+      // every time leave these (B32 round 8; before it, each start's snapshot pruned an earlier one).
+      const earlier = [
+        "work-pre-migration-v46-20250101T000000Z.sqlite",
+        "work-pre-migration-v56-20250201T000000Z.sqlite",
+      ];
+      mkdirSync(here.backups, { recursive: true });
+      for (const name of earlier) writeFileSync(join(here.backups, name), "earlier snapshot");
       hashReads.column = column;
       try {
-        expect(() => open(here.path, here.backups)).toThrow(
-          expect.objectContaining({ code: "DATABASE_MIGRATION_FAILED" }),
-        );
+        for (let start = 0; start < 3; start += 1) {
+          expect(() => open(here.path, here.backups)).toThrow(
+            expect.objectContaining({ code: "DATABASE_MIGRATION_FAILED" }),
+          );
+        }
         expect(hashReads.failed).toBeGreaterThan(0);
       } finally {
         hashReads.column = undefined;
       }
+      expect(readdirSync(here.backups).sort()).toEqual(earlier);
       const db = new DatabaseSync(here.path);
       try {
         expect(db.prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });

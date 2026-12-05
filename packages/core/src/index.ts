@@ -3402,7 +3402,9 @@ export type CancelOutstandingCleanupRequestResult =
 
 export const AGENT_REVIEW_REQUEST_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
 export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[number];
-export type AgentReviewItemKind = "decision" | "candidate" | "knowledge";
+/** Every kind of item an Agent review holds; `agent_review_request_items.item_kind` allows exactly these. */
+export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;
+export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
 export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
 export type AgentReviewItemState = "open" | "applied" | "skipped" | "stale" | "reviewed";
