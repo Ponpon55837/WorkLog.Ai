@@ -386,9 +386,16 @@ function seedRecentCoveragePage(targetStore, project, projectRoot) {
     projectRoot,
     slug: "pitfalls",
     idempotencyKey: "bench-page-beta-pitfalls",
-    sections: [{ heading: "Synthetic section", content: "Synthetic page reviewed up to its newest Sessions.", sourceSessionIds: [source.id] }],
+    sections: [
+      {
+        heading: "Synthetic section",
+        content: "Synthetic page reviewed up to its newest Sessions.",
+        sourceSessionIds: [source.id],
+      },
+    ],
   });
-  if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
+  if (saved.outcome !== "knowledge_page_saved")
+    throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
   const database = new DatabaseSync(databasePath);
   try {
     const cursor = database
