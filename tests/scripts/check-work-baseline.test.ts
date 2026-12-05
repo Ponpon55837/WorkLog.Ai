@@ -958,6 +958,93 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(verdict(repo).output).toContain("X: vmSteps raised 1000 -> 9000");
   });
 
+  // Red team gates round 9, L1: a base record whose tier or state names no row of its item matched nothing, so the head
+  // could rewrite it to a row that exists and take it as new. Such a record counts for the whole item.
+  it.each([
+    ["tier m", { tier: "m" }],
+    ["an empty tier", { tier: "" }],
+    ["tier XL", { tier: "XL" }],
+    ["state Analyzed", { state: "Analyzed" }],
+  ])("L1: a base record with %s names no row, so it explains no raise once the head corrects it", (_name, wrong) => {
+    const repo = stream(known(1000, { withL: false, raised: [{ ...raise(1000, 9000), ...wrong }] }));
+    write(repo, CEILINGS, known(9000, { raised: [raise(1000, 9000)] }));
+    repo.commit("correct the base's record, and raise");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("vmSteps raised 1000 -> 9000");
+  });
+
+  // Round 9, L3: a base record whose from the head's rules cannot read as a count is matched loosely (its item and
+  // measure), not by guessing which number its text stood for; a missing from, a null and a missing measure the same.
+  it.each([
+    ["1,000", "1,000"],
+    ["1_000", "1_000"],
+    ["a full-width number", "１０００"],
+    ["1000n", "1000n"],
+    ["null", null],
+  ])("L3: a base record whose from is %s explains no raise once the head makes it a count", (_name, from) => {
+    const old = { measure: "vmSteps", from, to: 9000, issue: "#659", reason: "old" };
+    const repo = repository("integration");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, raised: [old] } } });
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 9000, raised: [{ ...old, from: 1000 }] } } });
+    repo.commit("make from a number, and raise");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("X: vmSteps raised 1000 -> 9000");
+  });
+
+  it.each([
+    ["no from", { measure: "vmSteps", to: 9000 }, { measure: "vmSteps", from: 1000, to: 9000 }],
+    ["no measure", { from: 1000, to: 9000 }, { measure: "vmSteps", from: 1000, to: 9000 }],
+  ])("L3: a base record with %s explains no raise once the head fills it in", (_name, before, after) => {
+    const repo = repository("integration");
+    const why = { issue: "#659", reason: "old" };
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, raised: [{ ...before, ...why }] } } });
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 9000, raised: [{ ...after, ...why }] } } });
+    repo.commit("fill the record in, and raise");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("X: vmSteps raised 1000 -> 9000");
+  });
+
+  it("L3: a loosely read base record does not stop another measure's own record from explaining its raise", () => {
+    const old = { measure: "vmSteps", from: "1,000", to: 9000, issue: "#659", reason: "old" };
+    const repo = repository("integration");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: 1000, executions: 10, raised: [old] } } });
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    const own = { measure: "executions", from: 10, to: 30, issue: "#659", reason: "reads more" };
+    write(repo, BASELINE, {
+      cases: { X: { ...values, vmSteps: 1000, executions: 30, raised: [{ ...old, from: 1000 }, own] } },
+    });
+    repo.commit("raise executions on its own record");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
+  });
+
+  // Round 9, L2: a base record with no tier or state counts for the whole item, so the head's own record for another
+  // tier with the same numbers is the base's too; the record is written with a from inside the band instead.
+  it("L2: a legitimate raise at another state fails on a record the base had without its state, and passes with another from", () => {
+    const { state: _state, ...old } = raise(1000, 9000);
+    const at = (analyzed: number) => ({
+      M: { "no-stats": { statements: 2, vmSteps: 9000 }, analyzed: { statements: 2, vmSteps: analyzed } },
+    });
+    const entry = (analyzed: number, raised: unknown[]) => ({
+      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "n", at: at(analyzed), raised }],
+    });
+    const repo = stream(entry(1000, [old]));
+    const complete = { ...old, state: "no-stats" };
+    write(repo, CEILINGS, entry(9000, [complete, { ...raise(1000, 9000), state: "analyzed" }]));
+    repo.commit("complete the old record, and raise analyzed with the same numbers");
+    expect(verdict(repo).output).toContain("M (analyzed): vmSteps raised 1000 -> 9000");
+    write(repo, CEILINGS, entry(9000, [complete, { ...raise(999, 9000), state: "analyzed" }]));
+    repo.commit("a from inside the band");
+    expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
+  });
+
   // Red team gates round 8, M1: the key of a record had no tier or state, so a record the base had at one tier or state
   // made the head's own record at another one, with the same numbers, count as the base's, and a legitimate raise failed.
   const rows = (at: unknown, raised?: unknown[]) => ({
