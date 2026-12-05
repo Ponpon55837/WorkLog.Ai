@@ -867,6 +867,98 @@ function seedGraphNeighbours(baseRoot) {
   return { store: graphStore, small, crossing, crossingCursor: first.nextCursor };
 }
 
+/**
+ * Two hundred tracked projects with one Session and one Knowledge item each, and 600 Knowledge items across them that
+ * cite a Session of an untracked project, as an import of 1.4-1.6 could leave them (graph red team round 4, M1). An
+ * all-projects page runs one statement per tracked project in its project phase; each must cost what its own rows
+ * cost, never a pass over the scope's project list, so the page grows with the project count, not with its square.
+ */
+function seedGraphManyProjects(baseRoot) {
+  const path = join(baseRoot, "graph-many-projects.sqlite");
+  const seedStore = new WorkIntelligenceStore(path);
+  const add = (name) => {
+    const projectRoot = join(baseRoot, name);
+    mkdirSync(projectRoot, { recursive: true });
+    return { project: seedStore.addProject(name, projectRoot), projectRoot };
+  };
+  const projects = Array.from({ length: 200 }, (_, index) => add(`graph-many-${index}`));
+  for (const { project } of projects) seedStore.updateProject(project.id, { status: "tracked" });
+  const elsewhere = add("graph-many-elsewhere");
+  const [first] = projects;
+  const finalized = seedStore.finalizeSession({
+    projectRoot: first.projectRoot,
+    idempotencyKey: "graph-many-template",
+    title: "Synthetic many-projects Session",
+    summary: "Synthetic.",
+    changedFiles: ["src/x.ts"],
+    completedAt: "2026-01-02T00:00:00.000Z",
+  });
+  if (finalized.outcome !== "finalized") throw new Error("Could not seed the many-projects Session.");
+  const recorded = seedStore.recordKnowledge({
+    projectRoot: first.projectRoot,
+    sessionId: finalized.session.id,
+    idempotencyKey: "graph-many-knowledge",
+    kind: "gotcha",
+    title: "Synthetic many-projects rule",
+    body: "Synthetic body.",
+  });
+  if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not seed the many-projects Knowledge.");
+  seedStore.close();
+  const database = new DatabaseSync(path);
+  try {
+    const addSession = copier(
+      database,
+      "sessions",
+      templateRow(database, "SELECT * FROM sessions WHERE id = ?", finalized.session.id),
+    );
+    const addKnowledge = copier(
+      database,
+      "knowledge",
+      templateRow(database, "SELECT * FROM knowledge WHERE id = ?", recorded.knowledge.id),
+    );
+    const at = (base, index) => new Date(Date.parse(base) + index * 1_000).toISOString();
+    database.exec("BEGIN");
+    for (let index = 1; index < projects.length; index += 1) {
+      const projectId = projects[index].project.id;
+      const sessionId = `gm-s-${index}`;
+      const completedAt = at("2026-01-02T00:00:00.000Z", index);
+      addSession({ id: sessionId, idempotency_key: sessionId, project_id: projectId, completed_at: completedAt });
+      const key = `gm-k-${index}`;
+      addKnowledge({
+        id: key,
+        idempotency_key: key,
+        project_id: projectId,
+        session_id: sessionId,
+        updated_at: completedAt,
+      });
+    }
+    addSession({
+      id: "gm-s-elsewhere",
+      idempotency_key: "gm-s-elsewhere",
+      project_id: elsewhere.project.id,
+      completed_at: "2026-01-05T00:00:00.000Z",
+    });
+    for (let index = 0; index < 600; index += 1) {
+      const key = `gm-f-${index}`;
+      addKnowledge({
+        id: key,
+        idempotency_key: key,
+        project_id: projects[index % projects.length].project.id,
+        session_id: "gm-s-elsewhere",
+        updated_at: at("2026-02-01T00:00:00.000Z", index),
+      });
+    }
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
+  const graphStore = new WorkIntelligenceStore(path);
+  const firstPage = graphStore.getGraph({ pageSize: 500 });
+  if (firstPage.outcome !== "graph" || !firstPage.nextCursor || firstPage.pageInfo.phase !== "projects")
+    throw new Error("The many-projects first graph page must end inside its project phase.");
+  return { store: graphStore, cursor: firstPage.nextCursor };
+}
+
 function seedAttentionKnowledge(baseRoot) {
   const attentionRoot = join(baseRoot, "attention-knowledge");
   mkdirSync(attentionRoot, { recursive: true });
@@ -1471,6 +1563,7 @@ try {
       .prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?")
       .run(attentionKnowledge.projectId);
   const graphNeighbours = seedGraphNeighbours(root);
+  const graphManyProjects = seedGraphManyProjects(root);
   const cases = {
     "getContext (large report source request)": () => {
       const result = benchStore.getContext(alphaRoot);
@@ -1842,6 +1935,18 @@ try {
       });
       if (result.outcome !== "graph" || result.pageInfo.phase !== "projects" || result.nodes.length < 180)
         throw new Error("The crossing project's next graph page must resume inside its project phase.");
+      return result;
+    },
+    "getGraph (200 tracked projects, every project, first page)": () => {
+      const result = graphManyProjects.store.getGraph({ pageSize: 500 });
+      if (result.outcome !== "graph" || result.pageInfo.phase !== "projects" || result.nodes.length !== 500)
+        throw new Error("The all-projects first graph page must list 200 projects and 300 Knowledge items.");
+      return result;
+    },
+    "getGraph (200 tracked projects, every project, next page)": () => {
+      const result = graphManyProjects.store.getGraph({ pageSize: 500, cursor: graphManyProjects.cursor });
+      if (result.outcome !== "graph" || result.nodes.filter((node) => node.kind === "knowledge").length < 300)
+        throw new Error("The all-projects next graph page must list the rest of the cited-elsewhere Knowledge.");
       return result;
     },
     "getGraphPath (500 nodes)": () =>

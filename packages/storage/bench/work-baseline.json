@@ -1398,7 +1398,7 @@
       "executions": 3,
       "rows": 116,
       "bytes": 23734,
-      "vmSteps": 836100,
+      "vmSteps": 836098,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1522,7 +1522,7 @@
       "executions": 252,
       "rows": 1460,
       "bytes": 198623,
-      "vmSteps": 152464,
+      "vmSteps": 152460,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -3591,7 +3591,7 @@
       "executions": 5,
       "rows": 185,
       "bytes": 23775,
-      "vmSteps": 6622,
+      "vmSteps": 6612,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -3607,7 +3607,39 @@
       "executions": 5,
       "rows": 185,
       "bytes": 23775,
-      "vmSteps": 6622,
+      "vmSteps": 6612,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, every project, first page)": {
+      "executions": 207,
+      "rows": 707,
+      "bytes": 115615,
+      "vmSteps": 40955,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, every project, next page)": {
+      "executions": 402,
+      "rows": 701,
+      "bytes": 104046,
+      "vmSteps": 31396,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, every project, first page) [analyzed]": {
+      "executions": 207,
+      "rows": 707,
+      "bytes": 115615,
+      "vmSteps": 40956,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, every project, next page) [analyzed]": {
+      "executions": 402,
+      "rows": 701,
+      "bytes": 104046,
+      "vmSteps": 31396,
       "changes": 0,
       "appliesToUnits": 0
     }

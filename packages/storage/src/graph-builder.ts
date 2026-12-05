@@ -210,18 +210,23 @@ const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.proj
  * check it and `knowledge.session_id` is a single-column key, so in one project's scope such an item is reached by no
  * Session. Deciding it needs each attached item's Session, so over a walk this read examines the scope's attached
  * Knowledge once, as the first page's totals count it (P2-6d): each row in the project's `(status, updated_at,
- * walk_seq)` range, one Session primary-key lookup each, with no sort, so a page stops at its LIMIT. That work falls on
- * the project phase's pages, normally the first; when more such Knowledge than a page holds exists, it is spread over
- * those pages and the page that ends the phase reads the rest of the range. One statement per project, merged in key
- * order like the unattached read, so one project's Knowledge is never read for another's scope. Parameters: project,
- * scope project IDs (JSON), at, seq, limit.
+ * walk_seq)` range, one Session and one project primary-key lookup each, with no sort, so a page stops at its LIMIT.
+ * That work falls on the project phase's pages, normally the first; when more such Knowledge than a page holds exists,
+ * it is spread over those pages and the page that ends the phase reads the rest of the range. One statement per
+ * project, merged in key order like the unattached read, so one project's Knowledge is never read for another's scope;
+ * an all-projects page therefore also runs one statement per tracked project. The scope test reads the Session's own
+ * project row, never a list of the scope's projects, so a statement costs the same however many projects are tracked:
+ * the all-projects scope is every tracked project (`listTrackedProjects`, read in the same transaction), and a
+ * one-project scope is that project. `CROSS JOIN` and both index hints keep the order Session then project in every
+ * statistics state. Parameters: project, scope project ID (empty for all projects), at, seq, limit.
  */
 const FOREIGN_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
     k.updated_at, k.walk_seq
   FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
   WHERE k.project_id = ?1 AND k.status = 'active' AND k.session_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
-      WHERE s.id = k.session_id AND s.project_id IN (SELECT value FROM json_each(?2)))
+        CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = s.project_id
+      WHERE s.id = k.session_id AND (?2 = '' OR s.project_id = ?2) AND (?2 <> '' OR p.status = 'tracked'))
     AND (k.updated_at, k.walk_seq) < (?3, ?4)
   ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?5`;
 /** One project's active Knowledge that cites no Session, after `(updated_at, walk_seq)`, newest first. */
@@ -615,7 +620,7 @@ export class GraphBuilder {
         // Every row read is listed, or is the one look-ahead row.
         const [at, seq] = resumed ? [position.at, position.seq] : [NEWEST, LAST];
         position = { ...START, projectOffset: offset, at, seq };
-        const scope = JSON.stringify([...projectIds]);
+        const scope = scopedProject?.id ?? "";
         const room = nodeLimit - nodes.length;
         const sources = projects.map(
           (project) =>

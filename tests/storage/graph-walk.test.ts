@@ -512,7 +512,9 @@ describe("the plans of a graph page in every statistics state", () => {
         ]),
       );
       for (const [sql, plan] of plans)
-        expect(plan, `${state}: ${sql.slice(0, 90)}`).not.toMatch(/USE TEMP B-TREE|SCAN (s|k|e|l)\b(?! USING)/);
+        expect(plan, `${state}: ${sql.slice(0, 90)}`).not.toMatch(
+          /USE TEMP B-TREE|SCAN (s|k|e|l)\b(?! USING)|SCAN p\b/,
+        );
       return plans;
     };
     enterStatState(f.db, "none", old, fresh);
@@ -521,12 +523,30 @@ describe("the plans of a graph page in every statistics state", () => {
     expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
     expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
     expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_status_updated_walk/);
+    // The read of Knowledge citing a Session outside the scope tests the Session's own project row, one seek each
+    // (M1 of the graph red team, round 4), never a list of the scope's projects.
+    expect([...reference.values()].join("\n")).toMatch(
+      /SEARCH s USING INDEX sqlite_autoindex_sessions_1 \(id=\?\)\n.*SEARCH p USING INDEX sqlite_autoindex_projects_1 \(id=\?\)/,
+    );
+    expect([...reference.keys()].join("\n")).not.toMatch(/json_each\(\?2\)/);
     const states: Array<[string, () => void]> = [
       ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
       ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [
         state,
         () => enterStats(f.db, make(fresh)),
       ]),
+      // A planner that believes projects hold one row and Sessions millions would read projects first.
+      [
+        "projects-tiny",
+        () =>
+          enterStats(f.db, [
+            ...fresh.filter((row) => row.tbl !== "projects" && row.tbl !== "sessions"),
+            { tbl: "sessions", idx: null, stat: "10000000" },
+            { tbl: "sessions", idx: "sqlite_autoindex_sessions_1", stat: "10000000 1" },
+            { tbl: "projects", idx: null, stat: "1" },
+            { tbl: "projects", idx: "sqlite_autoindex_projects_1", stat: "1 1" },
+          ]),
+      ],
     ];
     for (const [state, enter] of states) {
       enter();
