@@ -1,19 +1,38 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isSupportedNodeVersion, MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
-import { satisfiesNodeRange } from "../../scripts/standalone/node-range.mjs";
+import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { minimumNodeVersion, satisfiesNodeRange } from "../../scripts/standalone/node-range.mjs";
 
-describe("standalone Node.js range check", () => {
-  it("agrees with the shared rule at the edges of the supported range", () => {
-    const versions = ["22.23.5", "24.0.0", "24.6.9", "v24.7.0", "24.22.3", "26.13.0"];
-    expect(versions.map((version) => satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, version))).toEqual(
-      versions.map(isSupportedNodeVersion),
-    );
+const ENGINES_NODE = (
+  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { engines: { node: string } }
+).engines.node;
+
+describe("Node.js minimum", () => {
+  it("is written once: engines.node is the shared constant as a >= bound", () => {
+    expect(ENGINES_NODE).toBe(`>=${MINIMUM_NODE_VERSION}`);
+    expect(minimumNodeVersion(ENGINES_NODE)).toBe(MINIMUM_NODE_VERSION);
   });
 
-  it("reads partial bounds and lets an unreadable range or version through", () => {
-    expect(satisfiesNodeRange(">=24", "24.0.0")).toBe(true);
-    expect(satisfiesNodeRange(">=24.1", "24.0.9")).toBe(false);
-    expect(satisfiesNodeRange("^24.0.0", "22.0.0")).toBe(true);
-    expect(satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, "nightly")).toBe(true);
+  it("checks the real engines.node at the edges of the supported range", () => {
+    const versions = ["22.23.5", "24.0.0", "24.6.9", "v24.7.0", "24.22.3", "26.13.0"];
+    expect(versions.map((version) => satisfiesNodeRange(ENGINES_NODE, version))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it.each(["^24.7.0", ">=24.7.0 <27", ">=24", "24.x", ">=22.16.0 <23 || >=24.0.0"])(
+    "refuses to read %s instead of letting every Node.js through",
+    (range) => {
+      expect(() => satisfiesNodeRange(range, "22.0.0")).toThrow(/engines\.node/);
+    },
+  );
+
+  it("treats an unreadable Node.js version as too old", () => {
+    expect(satisfiesNodeRange(ENGINES_NODE, "nightly")).toBe(false);
   });
 });

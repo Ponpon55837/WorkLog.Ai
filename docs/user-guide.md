@@ -8,7 +8,7 @@ Work Intelligence 是本機優先的工作記憶工具。一般使用者透過�
 
 > **對象：開發者與習慣在終端機工作的人。** 桌面 App 的安裝方式見 [README](../README.zh-TW.md#下載與安裝)，不需要本節。
 
-需求：Node.js 24.7 以上與專案指定版本的 pnpm。請在 WorkLog.Ai 專案根目錄執行：
+需求：Node.js 24.7 以上與專案指定版本的 pnpm。24.7 到 24.14 內建的 SQLite 有 WAL-reset 問題，`pnpm check` 會提醒；建議用 24.15 以上。請在 WorkLog.Ai 專案根目錄執行：
 
 ```sh
 pnpm install

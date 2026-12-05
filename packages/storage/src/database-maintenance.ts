@@ -5,7 +5,11 @@ import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
-import { DatabaseInitializationError, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+import {
+  assertNodeSqliteSupported,
+  DatabaseInitializationError,
+  initializeWorkIntelligenceDatabase,
+} from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
@@ -327,6 +331,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
+  assertNodeSqliteSupported();
   const database = new DatabaseSync(databasePath);
   try {
     acquireExclusiveLock(database);

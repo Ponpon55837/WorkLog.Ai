@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { commandName, isSupportedNodeVersion, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { bindsPositionalParameters, commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -583,30 +583,61 @@ export function pnpmRequirementSatisfied(installed: string | undefined, required
   return true;
 }
 
+interface SqliteProbe {
+  sqlite: boolean;
+  fts5: boolean;
+  /** The same probe the storage layer runs on every connection it opens. */
+  positionalParameters: boolean;
+  version?: string;
+}
+
 /** node:sqlite is imported dynamically so a Node without it is reported, not a crash. */
-async function probeSqlite(): Promise<{ sqlite: boolean; fts5: boolean; version?: string }> {
+async function probeSqlite(): Promise<SqliteProbe> {
   try {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(":memory:");
     try {
       const version = String((db.prepare("SELECT sqlite_version() AS version").get() as { version: unknown }).version);
+      const positionalParameters = bindsPositionalParameters(db);
       try {
         db.exec("CREATE VIRTUAL TABLE fts5_probe USING fts5(tokens, content = '', contentless_delete = 1)");
-        return { sqlite: true, fts5: true, version };
+        return { sqlite: true, fts5: true, positionalParameters, version };
       } catch {
-        return { sqlite: true, fts5: false, version };
+        return { sqlite: true, fts5: false, positionalParameters, version };
       }
     } finally {
       db.close();
     }
   } catch {
-    return { sqlite: false, fts5: false };
+    return { sqlite: false, fts5: false, positionalParameters: false };
   }
 }
 
+/** Says which capability is missing, so the reason matches the Node.js the user runs. */
+export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFinding {
+  const missing = !sqlite.sqlite
+    ? "缺少內建的 node:sqlite"
+    : !sqlite.positionalParameters
+      ? "node:sqlite 無法依位置綁定 ?NNN 參數"
+      : !sqlite.fts5
+        ? "內建 SQLite 缺少搜尋索引需要的 FTS5"
+        : undefined;
+  return {
+    severity: missing ? "error" : "ok",
+    title: "Node.js",
+    detail:
+      `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，` +
+      `?NNN 位置參數 ${sqlite.positionalParameters ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}；` +
+      `需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+    recommendation: missing ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：${missing}）。` : undefined,
+  };
+}
+
+/** The first official 24.x whose bundled SQLite (3.51.3) has the WAL-reset fix; the supported minimum is older. */
+const FIRST_NODE_WITH_WAL_RESET_FIX = "24.15.0";
+
 export function sqliteFinding(version: string, cmd: (script: string) => string): DoctorFinding {
   const runtime = sqliteRuntimeStatusFromVersion(version);
-  const fixedIn = runtime.fixedIn;
   return {
     // Warning, not error: the bug needs a specific WAL checkpoint/reset race. CI hard-fails on an affected SQLite
     // separately.
@@ -615,10 +646,11 @@ export function sqliteFinding(version: string, cmd: (script: string) => string):
     detail: runtime.walResetFixed
       ? `內建 SQLite ${runtime.version}，已包含 WAL-reset 資料庫損毀問題的修正。`
       : `內建 SQLite ${runtime.version} 可能受 WAL-reset 資料庫損毀問題影響（修正版本：3.51.3、3.50.7、3.44.6）。` +
-        (fixedIn ? `建議升級至內建 SQLite ${fixedIn} 以上的 Node.js。` : ""),
+        `官方 Node.js 從 ${FIRST_NODE_WITH_WAL_RESET_FIX} 起內建 SQLite 3.51.3。`,
+    // A Node.js built against the system SQLite does not follow the official versions, so the SQLite version is named too.
     recommendation: runtime.walResetFixed
       ? undefined
-      : `請升級 Node.js，使內建 SQLite 達到 3.51.3 以上（或同系列的 3.50.7、3.44.6 以上），再重新執行 ${cmd("check")}。`,
+      : `請升級至 Node.js ${FIRST_NODE_WITH_WAL_RESET_FIX} 以上；若 Node.js 使用系統的 SQLite，請讓它達到 3.51.3 以上（或同系列的 3.50.7、3.44.6 以上），再重新執行 ${cmd("check")}。`,
   };
 }
 
@@ -780,21 +812,7 @@ export async function collectDoctorFindings(
   const findings: DoctorFinding[] = [];
 
   const sqlite = await probeSqlite();
-  const nodeVersion = process.versions.node;
-  const nodeSupported = isSupportedNodeVersion(nodeVersion) && sqlite.sqlite && sqlite.fts5;
-  addFinding(
-    findings,
-    nodeSupported ? "ok" : "error",
-    "Node.js",
-    "目前版本 " +
-      nodeVersion +
-      "，node:sqlite " +
-      (sqlite.sqlite ? "可用" : "無法使用") +
-      "，FTS5 " +
-      (sqlite.fts5 ? "可用" : "無法使用") +
-      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
-    nodeSupported ? undefined : `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上；搜尋索引需要內建 SQLite 的 FTS5。`,
-  );
+  findings.push(nodeFinding(process.versions.node, sqlite));
 
   if (sqlite.sqlite && sqlite.version) {
     findings.push(sqliteFinding(sqlite.version, cmd));

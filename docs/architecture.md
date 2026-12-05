@@ -8,7 +8,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 
 - Vue 3 + TypeScript + Vite Dashboard
 - Node.js + TypeScript REST API
-- Node.js 內建的 `node:sqlite` SQLite 儲存，避免額外 native binding；搜尋索引需要內建 SQLite 的 FTS5，查詢使用 `?NNN` 位置參數，`node:sqlite` 從 Node.js 24.7.0 起支援，因此最低版本為 Node.js 24.7
+- Node.js 內建的 `node:sqlite` SQLite 儲存，避免額外 native binding；搜尋索引需要內建 SQLite 的 FTS5，查詢使用 `?NNN` 位置參數，`node:sqlite` 從 Node.js 24.7.0 起支援，因此最低版本為 Node.js 24.7。每條連線設定時（`configureWorkIntelligenceDatabaseConnection`，另加 stored-time 修復）都先在一條獨立的 `:memory:` 連線上實際執行 `SELECT ?2` 檢查綁定（約 20 µs；不用資料庫檔的連線，因為 prepare 會讀 schema，檔案被鎖住時會被誤判成 Node 太舊），不支援時以 `NODE_SQLITE_UNSUPPORTED` 拒絕開庫並寫出最低版本；MCP、plugin、`pnpm start`、server、桌面後端都經過這裡，doctor 也用同一個探測。版本下限只寫在根目錄 `package.json` 的 `engines.node`，`MINIMUM_NODE_VERSION` 由測試確認與它相同
 - MCP stdio server：4 個依安全語義分類的 dispatcher 對應 55 個 operation，並提供 2 個 prompts（`finalize-work`、`synthesize-report`）；精簡 MCP resource 提供 operation index，每個 operation 的完整 schema、行為與原始 annotations 由對應 resource template 提供，詳見 [mcp-tools.md](mcp-tools.md)
 - Reports：日報／週報／月報／季報／年報（日曆日期依請求的 `timeZone`，不帶時依 server 所在系統時區，回應附 `timezone`），包含期間摘要、上一期比較、主要完成事項、Verification、風險／決策、活動趨勢與來源證據；季報／年報以月份聚合趨勢
 - 報告匯出：唯讀 dispatcher `work_read` 的 operation `work_export_report` 與 REST `/api/reports/export`，可輸出 Markdown 或 JSON

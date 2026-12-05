@@ -8,6 +8,7 @@ import {
   INSTANCE_PROOF_HEADER,
 } from "../../packages/shared/src/instance-proof.js";
 import { DEFAULT_SERVER_PORT, resolveServerPort } from "../../apps/server/src/server-port.js";
+import { expectedSqliteStatus } from "../helpers/sqlite-runtime-expectation.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore }> = [];
 
@@ -54,7 +55,7 @@ describe("GET /api/health", () => {
 
     expect(status).toBe(200);
     expect(body).toMatchObject({ ok: true, database: "connected" });
-    expect(body.sqlite).toEqual({ version: process.versions.sqlite, walResetFixed: true });
+    expect(body.sqlite).toEqual(expectedSqliteStatus());
   });
 
   it("reports a failing database as not ok", async () => {

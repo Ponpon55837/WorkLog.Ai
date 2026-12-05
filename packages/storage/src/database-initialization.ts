@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
-import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
+import {
+  bindsPositionalParameters,
+  MIGRATION_LOCK_BUSY_TIMEOUT_MS,
+  MINIMUM_NODE_VERSION,
+} from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMigration, defaultBackupDirectory } from "./backup.js";
 import { DATABASE_SCHEMA } from "./database-schema.js";
@@ -37,7 +41,8 @@ export type DatabaseInitializationErrorCode =
   | "DATABASE_READ_ONLY"
   | "DATABASE_DISK_FULL"
   | "DATABASE_UPGRADE_REVOKED"
-  | "DATABASE_FILE_MISSING";
+  | "DATABASE_FILE_MISSING"
+  | "NODE_SQLITE_UNSUPPORTED";
 
 export class DatabaseInitializationError extends Error {
   public constructor(
@@ -66,11 +71,34 @@ const DEFAULT_CACHE_SIZE_KIB = 16_000;
 const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
 
+/**
+ * The one runtime check of the Node.js minimum. Every entry (MCP, plugin, `pnpm start`, the server, the desktop
+ * backend) opens the database through a connection configured below, and the stored-time repair calls it directly,
+ * so an older `node:sqlite` stops here with a clear message instead of failing later with `column index out of range`.
+ * The probe runs on its own in-memory connection (about 20 µs): preparing it on the file's connection reads the schema,
+ * so a locked or damaged file would be misreported as an old Node.js.
+ */
+export function assertNodeSqliteSupported(): void {
+  const probe = new DatabaseSync(":memory:");
+  let bound: boolean;
+  try {
+    bound = bindsPositionalParameters(probe);
+  } finally {
+    probe.close();
+  }
+  if (bound) return;
+  throw new DatabaseInitializationError(
+    "NODE_SQLITE_UNSUPPORTED",
+    `Node.js ${process.versions.node} 的 node:sqlite 無法依位置綁定 ?NNN 參數；Work Intelligence 需要 Node.js ${MINIMUM_NODE_VERSION} 以上，請升級後再啟動。`,
+  );
+}
+
 /** The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one. */
 export function configureWorkIntelligenceDatabaseConnection(
   db: DatabaseSync,
   cacheSizeKib = DEFAULT_CACHE_SIZE_KIB,
 ): void {
+  assertNodeSqliteSupported();
   db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -${Math.trunc(cacheSizeKib)};`);
 }
 
