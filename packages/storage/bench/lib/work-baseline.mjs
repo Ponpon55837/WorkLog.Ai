@@ -148,9 +148,15 @@ export async function measureWorkInStates({ cases, only, enterState, measure }) 
   return { measured, uncounted };
 }
 
-/** One case's work: warm once, then one run under the process-wide probe and the appliesTo budget probe. */
-export async function measureCaseWork({ run, before, probe, setAppliesToBudgetProbe }) {
+/**
+ * One case's work: warm once, then one run under the process-wide probe and the appliesTo budget probe. The warm run
+ * starts from empty appliesTo compile caches: they are bounded and process-wide, their misses are charged, and the
+ * 600-glob attention case holds more globs than they keep, so without the reset its units followed whatever ran
+ * earlier in the process (one extra miss, +272, on CI run 47512262874 attempt 2).
+ */
+export async function measureCaseWork({ run, before, probe, setAppliesToBudgetProbe, clearAppliesToCaches }) {
   before?.();
+  clearAppliesToCaches();
   await run();
   before?.();
   const budgets = [];

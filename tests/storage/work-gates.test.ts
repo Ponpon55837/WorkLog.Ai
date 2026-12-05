@@ -13,6 +13,12 @@ import {
   measureWorkInStates,
   updateBaseline,
 } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import {
+  clearAppliesToCaches,
+  compileAppliesTo,
+  createAppliesToBudget,
+  setAppliesToBudgetProbe,
+} from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   CURRENT_PHASE,
@@ -261,6 +267,27 @@ describe("work mode", () => {
     });
   });
 
+  it("counts the same appliesTo units for a case whatever the process compiled before it (#678 round 2)", async () => {
+    // 600 distinct globs, more than the bounded compile cache keeps: like the attention case, every run evicts, so
+    // the units of a run follow the cache state it starts from (one extra miss was +272 on CI).
+    const run = () => {
+      const budget = createAppliesToBudget();
+      for (let index = 0; index < 600; index += 1)
+        compileAppliesTo(`src/area-${index}/*.ts`, budget)(`src/area-${index}/file.ts`, budget);
+    };
+    const measure = async (earlier: number) => {
+      for (let index = 0; index < earlier; index += 1) compileAppliesTo(`src/earlier-${index}/*.ts`);
+      for (let index = 0; index < earlier; index += 7) compileAppliesTo(`src/area-${index}/*.ts`);
+      return (
+        await measureCaseWork({ run, probe: withProcessReadProbe, setAppliesToBudgetProbe, clearAppliesToCaches })
+      ).appliesToUnits;
+    };
+    const units = [];
+    for (const earlier of [0, 100, 511, 900]) units.push(await measure(earlier));
+    expect(new Set(units).size).toBe(1);
+    expect(units[0]).toBeGreaterThan(0);
+  });
+
   it("counts FTS5 segments, so a merge policy that writes less and reads more is a regression (red team M5)", async () => {
     const sync = (automerge: boolean) => {
       const db = new DatabaseSync(":memory:");
@@ -283,7 +310,12 @@ describe("work mode", () => {
     const measure = async (automerge: boolean) => {
       const { db, run } = sync(automerge);
       try {
-        return await measureCaseWork({ run, probe: withProcessReadProbe, setAppliesToBudgetProbe: () => undefined });
+        return await measureCaseWork({
+          run,
+          probe: withProcessReadProbe,
+          setAppliesToBudgetProbe: () => undefined,
+          clearAppliesToCaches: () => undefined,
+        });
       } finally {
         db.close();
       }

@@ -66,9 +66,16 @@ export function reportReplacementId(replacedId: string, replacedById: string): s
  * through (a record from it or to it still connects the versions around it). One iterative Tarjan pass over the IDs and
  * the records: strongly connected components complete sinks first, so each one knows whether it reaches a version by
  * the time it is closed. The store reads heads through `reportGroupUnreplaced`.
+ *
+ * `steps` is the pass's work, counted where it happens: one per turn of the walk (each edge followed, each node left)
+ * and one per member and per edge as a component closes, so exactly 2 x (nodes + edges), nodes being the distinct IDs
+ * of `ids` and `records`. Tests assert that closed form instead of a time.
  * @internal test-only
  */
-export function unreplaced(ids: readonly string[], records: readonly ReportReplacement[]): string[] {
+export function unreplaced(
+  ids: readonly string[],
+  records: readonly ReportReplacement[],
+): { heads: string[]; steps: number } {
   const index = new Map<string, number>();
   const node = (id: string): number => {
     let found = index.get(id);
@@ -96,6 +103,7 @@ export function unreplaced(ids: readonly string[], records: readonly ReportRepla
   const holdsVersion: boolean[] = [];
   const reachesVersion: boolean[] = [];
   let next = 0;
+  let steps = 0;
   for (let root = 0; root < total; root += 1) {
     if (order[root] !== -1) continue;
     const work: Array<[number, number]> = [[root, 0]];
@@ -103,6 +111,7 @@ export function unreplaced(ids: readonly string[], records: readonly ReportRepla
     stack.push(root);
     onStack[root] = 1;
     while (work.length > 0) {
+      steps += 1;
       const frame = work[work.length - 1]!;
       const current = frame[0];
       const targets = outgoing[current]!;
@@ -136,8 +145,10 @@ export function unreplaced(ids: readonly string[], records: readonly ReportRepla
       let holds = false;
       let reaches = false;
       for (const each of members) {
+        steps += 1;
         if (each < versions) holds = true;
         for (const target of outgoing[each]!) {
+          steps += 1;
           const other = component[target]!;
           if (other !== id && (holdsVersion[other] || reachesVersion[other])) reaches = true;
         }
@@ -146,7 +157,7 @@ export function unreplaced(ids: readonly string[], records: readonly ReportRepla
       reachesVersion.push(reaches);
     }
   }
-  return ids.filter((id) => !reachesVersion[component[index.get(id)!]!]);
+  return { heads: ids.filter((id) => !reachesVersion[component[index.get(id)!]!]), steps };
 }
 
 /** The IDs of a group's versions in the one order, and the group's records. */
@@ -172,7 +183,7 @@ function readReportGroup(db: DatabaseSync, group: ReportGroup): { ids: string[];
 /** The current versions of a group (its unreplaced versions, newest first); the head is element 0. */
 export function reportGroupUnreplaced(db: DatabaseSync, group: ReportGroup): string[] {
   const { ids, records } = readReportGroup(db, group);
-  return unreplaced(ids, records);
+  return unreplaced(ids, records).heads;
 }
 
 /** The order of SQL's BINARY collation on text: UTF-8 bytes. */

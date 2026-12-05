@@ -58,6 +58,7 @@ interface CacheEntry<T> {
 interface BoundedCache<T> {
   get(key: string): T | undefined;
   set(key: string, value: T, size: number): void;
+  clear(): void;
 }
 
 export const APPLIES_TO_SCAN_LIMIT = 2_000;
@@ -114,6 +115,10 @@ function createBoundedCache<T>(): BoundedCache<T> {
       if (!entry) return undefined;
       entry.recent = true;
       return entry.value;
+    },
+    clear() {
+      entries.clear();
+      characters = 0;
     },
     set(key, value, size) {
       entries.set(key, { value, size, recent: false });
@@ -389,6 +394,16 @@ export function chargeGrantedAppliesTo(budget: AppliesToBudget, units: number): 
 
 export function chargeAppliesTo(budget: AppliesToBudget, units: number): boolean {
   return charge(budget, units);
+}
+
+/**
+ * @internal test-only
+ * Empties both compile caches. Their hits and misses are charged, and a bounded cache holds what the process did
+ * before, so the work baseline starts each case from this empty state to make its units a function of the case alone.
+ */
+export function clearAppliesToCaches(): void {
+  globCache.clear();
+  segmentCache.clear();
 }
 
 /** @internal test-only */
