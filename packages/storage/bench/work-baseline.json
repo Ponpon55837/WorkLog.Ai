@@ -162,7 +162,7 @@
       "executions": 13,
       "rows": 6,
       "bytes": 24284,
-      "vmSteps": 298,
+      "vmSteps": 290,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -179,7 +179,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 360,
+      "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -196,7 +196,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 360,
+      "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -213,7 +213,7 @@
       "executions": 19,
       "rows": 10,
       "bytes": 25015,
-      "vmSteps": 471,
+      "vmSteps": 455,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -230,7 +230,7 @@
       "executions": 20,
       "rows": 10,
       "bytes": 25029,
-      "vmSteps": 500,
+      "vmSteps": 484,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -247,7 +247,7 @@
       "executions": 17,
       "rows": 10,
       "bytes": 48445,
-      "vmSteps": 377,
+      "vmSteps": 369,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -562,7 +562,7 @@
       "executions": 129,
       "rows": 22850,
       "bytes": 1392847,
-      "vmSteps": 715023,
+      "vmSteps": 715005,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -634,7 +634,7 @@
       "executions": 116,
       "rows": 19801,
       "bytes": 1373803,
-      "vmSteps": 530511,
+      "vmSteps": 530493,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -651,7 +651,7 @@
       "executions": 123,
       "rows": 19853,
       "bytes": 1383688,
-      "vmSteps": 532162,
+      "vmSteps": 532144,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1059,8 +1059,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 275,
-      "rows": 32718,
-      "bytes": 2436834,
+      "rows": 32726,
+      "bytes": 2437754,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1120,6 +1120,20 @@
           "to": 2436834,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "rows",
+          "from": 32718,
+          "to": 32726,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2436834,
+          "to": 2437754,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
@@ -1199,10 +1213,10 @@
       ]
     },
     "getGraph": {
-      "executions": 8,
-      "rows": 5137,
-      "bytes": 209631,
-      "vmSteps": 550307,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1212,31 +1226,21 @@
           "to": 209631,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
-        }
-      ]
-    },
-    "getGraph (default 180 nodes)": {
-      "executions": 8,
-      "rows": 5137,
-      "bytes": 209631,
-      "vmSteps": 550307,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
+        },
         {
-          "measure": "bytes",
-          "from": 209415,
-          "to": 209631,
-          "issue": "#659",
-          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
     "getGraph (with derived)": {
-      "executions": 9,
-      "rows": 10148,
-      "bytes": 619095,
-      "vmSteps": 580409,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1246,6 +1250,13 @@
           "to": 619095,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 9,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
@@ -1253,7 +1264,7 @@
       "executions": 12,
       "rows": 64,
       "bytes": 3396,
-      "vmSteps": 61079,
+      "vmSteps": 61071,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1272,10 +1283,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 441,
+      "executions": 19,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 112821,
+      "vmSteps": 93293,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1294,10 +1305,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 515,
+      "executions": 19,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 329159,
+      "vmSteps": 306227,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1822,7 +1833,7 @@
       "executions": 10,
       "rows": 6207,
       "bytes": 1999943,
-      "vmSteps": 111842,
+      "vmSteps": 110642,
       "changes": 0,
       "appliesToUnits": 84727732,
       "raised": [
@@ -1846,7 +1857,7 @@
       "executions": 13,
       "rows": 6,
       "bytes": 24284,
-      "vmSteps": 355,
+      "vmSteps": 351,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1863,7 +1874,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 417,
+      "vmSteps": 413,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1880,7 +1891,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 417,
+      "vmSteps": 413,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1897,7 +1908,7 @@
       "executions": 19,
       "rows": 10,
       "bytes": 25015,
-      "vmSteps": 524,
+      "vmSteps": 516,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1914,7 +1925,7 @@
       "executions": 20,
       "rows": 10,
       "bytes": 25029,
-      "vmSteps": 553,
+      "vmSteps": 545,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1931,7 +1942,7 @@
       "executions": 17,
       "rows": 10,
       "bytes": 48445,
-      "vmSteps": 434,
+      "vmSteps": 430,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2246,7 +2257,7 @@
       "executions": 129,
       "rows": 22894,
       "bytes": 1399278,
-      "vmSteps": 746731,
+      "vmSteps": 746706,
       "changes": 0,
       "appliesToUnits": 31606,
       "raised": [
@@ -2270,7 +2281,7 @@
       "executions": 121,
       "rows": 10992,
       "bytes": 1621692,
-      "vmSteps": 878517,
+      "vmSteps": 878495,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -2294,7 +2305,7 @@
       "executions": 129,
       "rows": 16039,
       "bytes": 2301705,
-      "vmSteps": 1568759,
+      "vmSteps": 1568737,
       "changes": 0,
       "appliesToUnits": 6750805,
       "raised": [
@@ -2318,7 +2329,7 @@
       "executions": 116,
       "rows": 19821,
       "bytes": 1377982,
-      "vmSteps": 565843,
+      "vmSteps": 565818,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2335,7 +2346,7 @@
       "executions": 123,
       "rows": 19875,
       "bytes": 1388267,
-      "vmSteps": 602056,
+      "vmSteps": 602031,
       "changes": 0,
       "appliesToUnits": 34660,
       "raised": [
@@ -2743,8 +2754,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 275,
-      "rows": 32753,
-      "bytes": 2443176,
+      "rows": 32761,
+      "bytes": 2444096,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2804,6 +2815,20 @@
           "to": 2443176,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "rows",
+          "from": 32753,
+          "to": 32761,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2443176,
+          "to": 2444096,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
@@ -2883,10 +2908,10 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 8,
-      "rows": 5147,
-      "bytes": 211621,
-      "vmSteps": 551391,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2896,31 +2921,21 @@
           "to": 211621,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
-        }
-      ]
-    },
-    "getGraph (default 180 nodes) [analyzed]": {
-      "executions": 8,
-      "rows": 5147,
-      "bytes": 211621,
-      "vmSteps": 551391,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
+        },
         {
-          "measure": "bytes",
-          "from": 211405,
-          "to": 211621,
-          "issue": "#659",
-          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 9,
-      "rows": 10166,
-      "bytes": 622245,
-      "vmSteps": 611643,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2930,6 +2945,13 @@
           "to": 622245,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 9,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
         }
       ]
     },
@@ -2937,7 +2959,7 @@
       "executions": 12,
       "rows": 64,
       "bytes": 3396,
-      "vmSteps": 61509,
+      "vmSteps": 61505,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2956,10 +2978,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 441,
+      "executions": 19,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 153068,
+      "vmSteps": 135244,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2978,10 +3000,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 515,
+      "executions": 19,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 6724590,
+      "vmSteps": 6703658,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3121,7 +3143,7 @@
       "executions": 543,
       "rows": 561,
       "bytes": 103732,
-      "vmSteps": 325209,
+      "vmSteps": 325196,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -3139,7 +3161,7 @@
       "executions": 252,
       "rows": 1460,
       "bytes": 198623,
-      "vmSteps": 151283,
+      "vmSteps": 150883,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -3382,6 +3404,45 @@
       "vmSteps": 127510,
       "changes": 0,
       "appliesToUnits": 0
+    },
+    "getGraph (default first page)": {
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
+      "changes": 0,
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open reads the seven named read indexes migration 59 and the link pins add (recall evaluator +8 rows)"
+        }
+      ]
+    },
+    "getGraph (default first page) [analyzed]": {
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
+      "changes": 0,
+      "appliesToUnits": 0
     }
-  }
+  },
+  "retired": [
+    {
+      "name": "getGraph (default 180 nodes)",
+      "issue": "#649",
+      "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open reads the seven named read indexes migration 59 and the link pins add (recall evaluator +8 rows)",
+      "renamedTo": "getGraph (default first page)"
+    },
+    {
+      "name": "getGraph (default 180 nodes) [analyzed]",
+      "issue": "#649",
+      "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)",
+      "renamedTo": "getGraph (default first page) [analyzed]"
+    }
+  ]
 }
