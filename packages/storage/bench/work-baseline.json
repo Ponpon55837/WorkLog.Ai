@@ -1058,9 +1058,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 274,
-      "rows": 32713,
-      "bytes": 2436030,
+      "executions": 275,
+      "rows": 32714,
+      "bytes": 2436038,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1085,6 +1085,27 @@
           "to": 12996569,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 936 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 275,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
+        },
+        {
+          "measure": "rows",
+          "from": 32713,
+          "to": 32714,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
+        },
+        {
+          "measure": "bytes",
+          "from": 2436030,
+          "to": 2436038,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
         }
       ]
     },
@@ -2707,9 +2728,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 274,
-      "rows": 32748,
-      "bytes": 2442372,
+      "executions": 275,
+      "rows": 32749,
+      "bytes": 2442380,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2734,6 +2755,27 @@
           "to": 13059001,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 960 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 275,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
+        },
+        {
+          "measure": "rows",
+          "from": 32748,
+          "to": 32749,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
+        },
+        {
+          "measure": "bytes",
+          "from": 2442372,
+          "to": 2442380,
+          "issue": "#659",
+          "reason": "Each connection the store configures now runs SELECT ?2 on a separate in-memory connection (the node:sqlite gate of the integrated B32 work): one more statement, one row of 8 bytes per connection the recall evaluator opens."
         }
       ]
     },

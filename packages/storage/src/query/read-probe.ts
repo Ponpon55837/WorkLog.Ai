@@ -399,7 +399,12 @@ function uncountedRoutes(): Array<{ name: string; prototype: object | undefined;
       methods: ["createTagStore", "applyChangeset", "serialize", "deserialize"],
     },
     { name: "tag store", prototype: tagStore() ?? undefined, methods: ["all", "get", "iterate", "run"] },
-    { name: "Session", prototype: sqlite.Session?.prototype, methods: ["changeset", "patchset"] },
+    // `in`, not a read: vitest's module mock throws on a name the real module does not export (Node 24.7 has no Session).
+    {
+      name: "Session",
+      prototype: "Session" in sqlite ? sqlite.Session?.prototype : undefined,
+      methods: ["changeset", "patchset"],
+    },
   ];
 }
 
