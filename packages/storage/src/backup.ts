@@ -448,7 +448,7 @@ export function deleteDatabaseBackup(
 export interface PendingMigrationBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The upgrade committed, or failed in a way the snapshot may help with: it stays, and older ones are pruned. */
+  /** The upgrade committed, or its rollback did not take: the snapshot stays, and older ones are pruned. */
   keep(): DatabaseBackupCreated;
   /** The upgrade rolled back whole: the snapshot copies the file as it still is, so it is removed. */
   discard(): void;

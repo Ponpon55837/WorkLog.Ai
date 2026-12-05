@@ -706,12 +706,20 @@ export function initializeWorkIntelligenceDatabase(
         error,
       );
     }
-    keepBackup(backup);
+    // Rolled back whole, the file is as the backup copied it: keeping the copy would only let an upgrade that fails on
+    // every start prune the earlier pre-migration backups (B32 round 8). A rollback that did not take keeps it.
+    const rolledBack = !db.isTransaction;
+    if (rolledBack) backup?.discard();
+    else keepBackup(backup);
     throw (
       knownInitializationError(error) ??
       new DatabaseInitializationError(
         "DATABASE_MIGRATION_FAILED",
-        "Work Intelligence 無法安全完成資料庫升級；migration 前備份已保留（如果已成功建立）。請從備份還原或更新 Work Intelligence。",
+        rolledBack
+          ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
+              backup ? "（這次寫出的更新前備份與它相同，已刪除，較早的備份都保留）" : ""
+            }。請更新 Work Intelligence。`
+          : "Work Intelligence 無法安全完成資料庫升級；migration 前備份已保留（如果已成功建立）。請從備份還原或更新 Work Intelligence。",
         { cause: error },
       )
     );
