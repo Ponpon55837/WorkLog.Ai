@@ -9,6 +9,7 @@ import {
   budgetViolation,
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
+import { readReviewedKnowledgePage } from "../../packages/storage/src/agent-reviewed-knowledge-pages.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
@@ -36,12 +37,16 @@ import {
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
 /**
- * VM steps of the first page's exact total, per standing verdict and per project: one entry of the partial effective
- * index, the effective-decision seek and the Knowledge primary-key seek per verdict. Measured 37.0 to 37.4 steps per
- * verdict (4,935 for 133 verdicts in one project, 16,645 for 448 over five) in every statistics state below; the
- * bound leaves room for another SQLite build, not for a scan or a project walk per verdict (hundreds of steps each).
+ * VM steps per applied decision: the exact total reads every applied, not overturned Knowledge decision of a project
+ * through the partial `idx_agent_review_items_effective` and keeps those its effective-decision seek and Knowledge
+ * primary-key seek confirm; a superseded decision costs the same entry and seek and is dropped. The page skips, the
+ * same way, each superseded decision inside its time range. Measured on Node 26.14.0: 37.0 to 37.4 steps per applied
+ * decision in the count in every statistics state below; per superseded decision exactly 36 in the count, 40 on the
+ * first page and 44 on a cursor page (its keyset comparison) at 1,000 and 4,000. The bound is above the largest of
+ * them, not room for a scan or a project walk per decision (hundreds of steps each). Phase 3 removes this cost: the
+ * list and the total read one source keyed by item.
  */
-const COUNT_STEPS_PER_VERDICT = 45;
+const COUNT_STEPS_PER_APPLIED_DECISION = 45;
 const COUNT_STEPS_PER_PROJECT = 50;
 const fixtures: ReadBudgetFixture[] = [];
 
@@ -186,14 +191,20 @@ describe("read budgets", () => {
       raw.close();
       const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
       try {
-        const read = (run: () => unknown) => {
+        const read = (run: () => unknown, root?: string) => {
           const { result, reads } = observeReads(store.databaseHandle, run);
-          return { total: (result as { total?: number }).total ?? 0, reads };
+          const { applied } = store.databaseHandle
+            .prepare(
+              `SELECT COUNT(*) AS applied FROM agent_review_request_items i JOIN projects p ON p.id = i.project_id
+               WHERE p.status = 'tracked' AND (? IS NULL OR p.root_path = ?) AND i.item_kind = 'knowledge'
+                 AND i.outcome = 'applied' AND i.overturned_at IS NULL`,
+            )
+            .get(root ?? null, root ?? null) as { applied: number };
+          return { total: (result as { total?: number }).total ?? 0, applied, reads };
         };
+        const root = roots.get(history)!;
         return {
-          one: read(() =>
-            store.listAgentReviewedKnowledge({ projectRoot: roots.get(history)!, limit: READ_BUDGET_PAGE_SIZE }),
-          ),
+          one: read(() => store.listAgentReviewedKnowledge({ projectRoot: root, limit: READ_BUDGET_PAGE_SIZE }), root),
           all: read(() => store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE })),
         };
       } finally {
@@ -216,6 +227,10 @@ describe("read budgets", () => {
           for (const scope of ["one", "all"] as const) {
             const label = `${name}, ${scope === "one" ? "one project" : "all projects"}`;
             expect(large[scope].total, `${label}: the history grew`).toBeGreaterThan(small[scope].total);
+            expect(
+              large[scope].applied,
+              `${label}: the applied decisions hold the standing ones`,
+            ).toBeGreaterThanOrEqual(large[scope].total);
             if (small[scope].reads.some((read) => read.vmSteps !== undefined)) {
               // The page, its Knowledge rows and their trust counts: the same work at 400 and 1,200 Sessions
               // (measured 1,027 steps for one project and 1,252 for all, at both sizes, in every state).
@@ -223,12 +238,12 @@ describe("read budgets", () => {
               expect(pageSteps[1], `${label}: page steps ${pageSteps.join(" -> ")}`).toBeLessThanOrEqual(
                 pageSteps[0]! * 1.05 + 20,
               );
-              // The exact total of the first page counts every standing verdict: linear in them, never per verdict
-              // times the history (Phase 3 replaces it with a counter). The per-verdict cost is a constant of the plan.
+              // The exact total reads every applied, not overturned decision once, at a constant cost each: not per
+              // decision times the history.
               for (const run of [small, large]) {
                 const countSteps = steps(run[scope].reads.filter(isCount));
-                expect(countSteps, `${label}: count steps for ${run[scope].total} verdicts`).toBeLessThanOrEqual(
-                  COUNT_STEPS_PER_VERDICT * run[scope].total +
+                expect(countSteps, `${label}: count steps for ${run[scope].applied} applied`).toBeLessThanOrEqual(
+                  COUNT_STEPS_PER_APPLIED_DECISION * run[scope].applied +
                     COUNT_STEPS_PER_PROJECT * (1 + READ_BUDGET_SIBLING_PROJECTS),
                 );
               }
@@ -251,5 +266,140 @@ describe("read budgets", () => {
         120_000,
       );
     }
+  });
+
+  // The axis the statistics states cannot see: the standing verdicts stay the same and only superseded history grows.
+  // The page walks `idx_agent_review_items_project_kind_decided` and skips each decision in its time range that is not
+  // the effective one; the count reads every applied, not overturned decision of the partial index and drops the
+  // superseded ones by the effective seek. Both are linear in that history, by a constant per decision; this pins the
+  // constant, so a plan that turns it quadratic (round 4) fails. Phase 3 reads the list and the total from one source
+  // keyed by item, which removes both.
+  describe("Agent-reviewed Knowledge with a fixed result and a growing superseded history", () => {
+    const STANDING = 133;
+    const LIMIT = 20;
+    const directory = mkdtempSync(join(tmpdir(), "wi-rb-superseded-"));
+    type Where = "within" | "older";
+    /**
+     * `within`: earlier applied decisions of the Knowledge at `rank` (0 = newest), timed between it and the next older
+     * standing verdict, so they lie inside the time range of the page that shows it. `older`: earlier decisions of the
+     * newest Knowledge, older than every standing verdict, outside every page read here.
+     */
+    function build(superseded: number, where: Where, rank: number): string {
+      const path = join(directory, `${where}-${rank}-${superseded}.sqlite`);
+      new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }).close();
+      const raw = new DatabaseSync(path);
+      try {
+        const at = (second: number) => new Date(Date.UTC(2026, 0, 2) + second * 1000).toISOString();
+        const request = raw.prepare(
+          `INSERT INTO agent_review_requests (id, project_id, idempotency_key, status, requested_at, item_count)
+           VALUES (?, 'p1', ?, 'completed', '2026-01-01T00:00:00.000Z', 0)`,
+        );
+        const knowledge = raw.prepare(
+          `INSERT INTO knowledge (id, project_id, idempotency_key, kind, title, body, created_at, updated_at)
+           VALUES (?, 'p1', ?, 'decision', ?, 'synthetic', ?, ?)`,
+        );
+        const decision = raw.prepare(
+          `INSERT INTO agent_review_request_items (id, request_id, project_id, item_kind, item_id, position, fingerprint,
+             verdict, outcome, reason, knowledge_id, decided_at, decision_sequence)
+           VALUES (?, ?, 'p1', 'knowledge', ?, ?, ?, 'confirm', 'applied', 'synthetic', ?, ?, ?)`,
+        );
+        raw.exec("BEGIN");
+        raw
+          .prepare(
+            `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
+             VALUES ('p1', 'P', '/wi-fixture/superseded', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+          )
+          .run();
+        request.run("r-standing", "r-standing");
+        const BASE = 10_000_000;
+        // Standing verdict i at BASE + 1,000 i seconds: the newest is i = STANDING - 1.
+        for (let i = 0; i < STANDING; i += 1) {
+          knowledge.run(`k${i}`, `k${i}`, `t${i}`, at(0), at(0));
+          decision.run(`d${i}`, "r-standing", `k${i}`, i, `f${i}`, `k${i}`, at(BASE + i * 1000), 1);
+        }
+        const target = STANDING - 1 - rank;
+        for (let j = 0; j < superseded; j += 1) {
+          // One request per decision: (request_id, item_kind, item_id) is unique.
+          request.run(`r-h${j}`, `r-h${j}`);
+          const second = where === "within" ? BASE + (target - 1) * 1000 + 1 + (j % 998) : j;
+          decision.run(`h${j}`, `r-h${j}`, `k${target}`, 0, `fh${j}`, `k${target}`, at(second), 0);
+        }
+        raw.exec("COMMIT");
+        raw.exec("ANALYZE");
+      } finally {
+        raw.close();
+      }
+      return path;
+    }
+
+    function pages(path: string) {
+      const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
+      try {
+        const db = store.databaseHandle;
+        const first = observeReads(db, () => readReviewedKnowledgePage(db, "p1", { limit: LIMIT }));
+        if ("outcome" in first.result) throw new Error(first.result.reason);
+        const { completeness } = first.result;
+        if (!("nextCursor" in completeness) || !completeness.nextCursor)
+          throw new Error("the first page has no next cursor");
+        const cursor = completeness.nextCursor;
+        const next = observeReads(db, () => readReviewedKnowledgePage(db, "p1", { limit: LIMIT, cursor }));
+        if ("outcome" in next.result) throw new Error(next.result.reason);
+        const isCount = (read: ObservedRead) => /\bCOUNT\(\*\)/.test(read.sql);
+        const sum = (reads: readonly ObservedRead[]) => reads.reduce((total, read) => total + (read.vmSteps ?? 0), 0);
+        return {
+          measured: first.reads.some((read) => read.vmSteps !== undefined),
+          total: first.result.total,
+          ids: [first.result.rows.map((row) => row.id), next.result.rows.map((row) => row.id)],
+          page: [sum(first.reads.filter((read) => !isCount(read))), sum(next.reads)],
+          count: sum(first.reads.filter(isCount)),
+        };
+      } finally {
+        store.close();
+      }
+    }
+
+    afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+    it("costs a constant per superseded decision in the page's range and per applied decision in the count", () => {
+      const base = pages(build(0, "older", 0));
+      expect(base.total).toBe(STANDING);
+      const sizes = [1000, 4000] as const;
+      // [label, where, rank of the Knowledge whose history grows, which page's range holds it]
+      const cases: Array<[string, Where, number, 0 | 1 | undefined]> = [
+        ["within the first page's range", "within", 0, 0],
+        ["within the next page's range", "within", LIMIT, 1],
+        ["older than every standing verdict", "older", 0, undefined],
+      ];
+      for (const [label, where, rank, inPage] of cases) {
+        const runs = sizes.map((size) => ({ size, ...pages(build(size, where, rank)) }));
+        for (const run of runs) {
+          const name = `${label}, ${run.size} superseded`;
+          expect(run.ids, `${name}: the same pages`).toEqual(base.ids);
+          expect(run.total, `${name}: the same total`).toBe(base.total);
+          if (!base.measured) continue;
+          for (const page of [0, 1] as const) {
+            const inRange = page === inPage ? run.size : 0;
+            expect(run.page[page], `${name}: page ${page + 1} steps (base ${base.page[page]})`).toBeLessThanOrEqual(
+              base.page[page]! + COUNT_STEPS_PER_APPLIED_DECISION * inRange,
+            );
+          }
+          expect(run.count, `${name}: count steps`).toBeLessThanOrEqual(
+            COUNT_STEPS_PER_APPLIED_DECISION * (STANDING + run.size) + COUNT_STEPS_PER_PROJECT,
+          );
+        }
+        if (!base.measured) continue;
+        // Linear: the steps each superseded decision adds are the same at 1,000 and 4,000.
+        const slopes = (pick: (run: (typeof runs)[number]) => number, from: number) =>
+          runs.map((run) => (pick(run) - from) / run.size);
+        const series: Array<[string, number[]]> = [["count", slopes((run) => run.count, base.count)]];
+        if (inPage !== undefined) series.push(["page", slopes((run) => run.page[inPage]!, base.page[inPage]!)]);
+        for (const [what, [small, large]] of series) {
+          expect(
+            Math.abs(large! - small!),
+            `${label}: ${what} steps per decision ${small} -> ${large}`,
+          ).toBeLessThanOrEqual(0.05 * small!);
+        }
+      }
+    }, 300_000);
   });
 });
