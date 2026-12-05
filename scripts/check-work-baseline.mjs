@@ -7,16 +7,23 @@
 // - The head must be well formed as its readers take it (recordFileProblems, the function readBaseline and
 //   readKnownViolations refuse a file with): every value and every record's from and to a non-negative integer, so a
 //   quoted number cannot widen a band through string concatenation; one entry per case and gate, with an issue and a
-//   note; a ceiling records only the measures its gate compares.
+//   note; a ceiling records only the measures its gate compares. These rules bind the head only.
 // - Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of
 //   every commit that descends from the base and changes the file (merges that differ from any parent included), a
-//   commit without the file counting as an empty one. Only descendants: a pull request's merge, or that merge pushed to
-//   main, has the branch's older commits on its other side, and their versions are the state before the base, not
-//   values this change lowered (red team gates round 5, M1). A version that is not JSON is left out like any version
-//   its readers refuse. A key's head value is compared with the lowest value it had in any of them, and a
-//   value above that lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not
-//   have, carrying it there step by step; so neither a second push, a merge, a removal and re-add nor a retire and
-//   revive can make a raise its own base. A failure names the record that would carry it.
+//   commit without the file counting as an empty one. An older version passed the rules of its day, so a stricter rule
+//   added since does not leave it out: its values and records are read one by one as counts (nothing converted), and
+//   only a version that is not JSON is left out (the count is printed). A base that is not JSON, or holds a value
+//   that is not a count, fails: nothing says what the change started from (red team gates round 6, H1).
+// - A key's head value is compared with the lowest value it had in any of those versions, and a value above that
+//   lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not have, carrying it
+//   there step by step; so neither a second push, a merge, a removal and re-add nor a retire and revive can make a
+//   raise its own base. A failure names the record that would carry it. `from` bounds a record's start from above (a
+//   record cannot claim a smaller raise than the value made), not from below.
+// - What is guaranteed is the target branch's value: every value above its band at the base carries a record. Only
+//   descendants of the base count, so a pull request's merge, that merge pushed to main, and a branch after it merges
+//   its target see the target's value, not a lower one the branch reached on the way; a branch's own push check sees
+//   those too, but a branch that lowers a value and raises it back is guaranteed nothing more (red team gates round 6,
+//   M1).
 // - Records added since the base, and every `retired` entry, are append-only, so the head carries every record of its
 //   own history and a record added later repairs a raise pushed without one (history is never rewritten); a record
 //   the base already had explains nothing and may go. A baseline case that leaves needs a `retired` entry, a measure
@@ -109,17 +116,19 @@ async function checkHistory(repo, bottom) {
   ];
   const problems = [];
   let versions = 0;
+  let leftOut = 0;
   for (const { path, kind, empty } of files) {
     const history = [bottom, ...changes(repo, bottom, path)].map((commit) => ({
       label: commit.slice(0, 10),
       file: fileAt(repo, commit, path, empty),
     }));
     versions += history.length;
+    leftOut += history.slice(1).filter((version) => version.file === undefined).length;
     const head = fileAt(repo, "HEAD", path, empty);
     for (const problem of head === undefined ? ["not JSON"] : ledgerProblems(kind, history, head))
       problems.push(`${path} at HEAD: ${problem}`);
   }
-  return { problems, versions };
+  return { problems, versions, leftOut };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -154,7 +163,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const history = await checkHistory(repo, bottom);
     const pending = pendingProblems(fileAt(repo, "HEAD", BASELINE, { cases: {} }) ?? { cases: {} }, clock);
     problems = [...history.problems, ...pending.map((problem) => `${BASELINE} at HEAD: ${problem}`)];
-    against = `${history.versions} version(s) since ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}`;
+    against = `${history.versions - history.leftOut} version(s) judged since ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}, ${history.leftOut} left out as not JSON`;
   }
   for (const problem of problems) console.error(`FAIL ${problem}`);
   if (problems.length > 0) process.exitCode = 1;

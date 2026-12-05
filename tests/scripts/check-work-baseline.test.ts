@@ -562,13 +562,14 @@ describe("the record files, round 5", () => {
     ).toThrow(/is not a count/);
   });
 
-  // A version its readers refuse never gated anything, so it is left out of the history; at 1df43c6b a version that was
-  // not JSON (a syntax error, a BOM) failed the branch until it merged (red team gates round 5, L5).
+  // A mistake pushed once fails at the head and is fixed there: a version that is not JSON is left out, and a value or
+  // record that is not a count is not read; at 1df43c6b a version that was not JSON (a syntax error, a BOM) failed the
+  // branch until it merged (red team gates round 5, L5).
   it.each([
     ["a quoted number", JSON.stringify(head({ vmSteps: "3000" }, [raise(5000, "5100")]))],
     ["a syntax error", `${JSON.stringify(head({ vmSteps: 3000 }))},`],
     ["a BOM", `\uFEFF${JSON.stringify(head({ vmSteps: 3000 }))}`],
-  ])("H1: a version with %s pushed earlier is left out, so fixing it at the head passes", (_label, text) => {
+  ])("H1: a version with %s pushed earlier fails at its head only, so fixing it there passes", (_label, text) => {
     const repo = stream(BASELINE, base);
     write(repo, BASELINE, text);
     repo.commit("malformed, by mistake");
@@ -578,7 +579,7 @@ describe("the record files, round 5", () => {
     write(repo, BASELINE, head({ vmSteps: 3000 }));
     repo.commit("fixed");
     expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
-    // The version no reader took sets no floor; the fixed one does.
+    // What is not a count sets no floor; the fixed version does.
     write(repo, BASELINE, head({ vmSteps: 5000 }));
     repo.commit("back up");
     expect(verdict(repo).output).toContain("vmSteps raised 3000 -> 5000 (3000 at");
@@ -798,5 +799,114 @@ describe("the main push's base (red team gates round 4, L4)", () => {
       return old;
     });
     expect(forced.args).toBe(`--base ${forced.rev("HEAD~2")}`);
+  });
+});
+
+// Red team gates round 6, H1: at 5b1595b8 a version the current rules refuse was left out whole, so a rule added
+// later dropped the versions written before it, the merge base's among them, and with it the floor and the base's
+// records; a base its readers refused let the next push raise anything. Each of these passed there.
+describe("the history as it was (red team gates round 6, H1)", () => {
+  const raise = (from: number, to: number) => ({
+    tier: "M",
+    state: "no-stats",
+    measure: "vmSteps",
+    from,
+    to,
+    issue: "#659",
+    reason: "reads every kind now",
+  });
+  /** One growth entry with `onlyAt: "L"`; without `at.L` it is what the rules allowed before round 6's L3. */
+  const known = (vmSteps: number, { withL = true, raised }: { withL?: boolean; raised?: unknown[] } = {}) => ({
+    "sessions.list": [
+      {
+        gate: "growth",
+        phase: 3,
+        issue: "#659",
+        note: "the page total counts every Session",
+        onlyAt: "L",
+        at: {
+          M: { "no-stats": { statements: 2, vmSteps } },
+          ...(withL ? { L: { "no-stats": { statements: 2, vmSteps: 20000 } } } : {}),
+        },
+        ...(raised ? { raised } : {}),
+      },
+    ],
+  });
+
+  function stream(content: unknown) {
+    const repo = repository("integration");
+    write(repo, CEILINGS, content);
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "stream");
+    return repo;
+  }
+
+  function verdict(repo: ReturnType<typeof repository>, ...args: string[]) {
+    const run = repo.check(...(args.length > 0 ? args : ["--merge-base-with", "integration"]));
+    return { status: run.status, output: run.stdout + run.stderr };
+  }
+
+  it("D1: a commit that meets a new rule cannot raise a value the base held under the old one", () => {
+    const repo = stream(known(1000, { withL: false }));
+    write(repo, CEILINGS, known(9000));
+    repo.commit("add at.L, and raise M nine times");
+    const run = verdict(repo);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("sessions.list (growth) at M (no-stats): vmSteps raised 1000 -> 9000");
+  });
+
+  it("D2: a record the base had under the old rule explains no raise", () => {
+    const repo = stream(known(1000, { withL: false, raised: [raise(1000, 9000)] }));
+    write(repo, CEILINGS, known(9000, { raised: [raise(1000, 9000)] }));
+    repo.commit("raise on the base's record");
+    expect(verdict(repo).output).toContain("vmSteps raised 1000 -> 9000");
+  });
+
+  it("C1: a base that is not JSON fails, so the push that fixes it cannot raise", () => {
+    const repo = repository("main");
+    write(repo, BASELINE, { cases: { X: values, Y: values } });
+    repo.commit("base");
+    write(repo, BASELINE, `${JSON.stringify({ cases: { X: values, Y: values } })},`);
+    repo.commit("push 1: a syntax error");
+    const before = repo.git("rev-parse", "HEAD").trim();
+    write(repo, BASELINE, { cases: { X: values, Y: { ...values, vmSteps: 9000 } } });
+    repo.commit("push 2: fixed, and Y raised");
+    const run = verdict(repo, "--base", before);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("the file is not JSON at the base");
+    // From the commit before the broken one, the raise is judged as usual; the broken version is left out and counted.
+    const earlier = verdict(repo, "--base", "HEAD~2");
+    expect(earlier.output).toContain("Y: vmSteps raised 5000 -> 9000");
+    write(repo, BASELINE, { cases: { X: values, Y: values } });
+    repo.commit("push 2, without the raise");
+    expect(verdict(repo, "--base", "HEAD~3")).toEqual({
+      status: 0,
+      output: expect.stringContaining(", 1 left out as not JSON"),
+    });
+  });
+
+  it("C2: a quoted value at the base fails its key; other keys keep their floor", () => {
+    const repo = repository("main");
+    write(repo, BASELINE, { cases: { X: values, Y: values } });
+    repo.commit("base");
+    write(repo, BASELINE, { cases: { X: { ...values, vmSteps: "5000" }, Y: values } });
+    repo.commit("push 1: X quoted");
+    const before = repo.git("rev-parse", "HEAD").trim();
+    write(repo, BASELINE, { cases: { X: values, Y: { ...values, vmSteps: 9000 } } });
+    repo.commit("push 2: X fixed, and Y raised");
+    const run = verdict(repo, "--base", before);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('X: vmSteps is "5000", not a count, at the base');
+    expect(run.output).toContain("Y: vmSteps raised 5000 -> 9000");
+    // In the middle of the history the quoted value is not read, and the lower value beside it is.
+    const branch = repository("main");
+    write(branch, BASELINE, { cases: { X: values, Y: values } });
+    branch.commit("base");
+    branch.git("checkout", "-q", "-b", "stream");
+    write(branch, BASELINE, { cases: { X: { ...values, vmSteps: "5000" }, Y: { ...values, vmSteps: 3000 } } });
+    branch.commit("Y lowered, X quoted by mistake");
+    write(branch, BASELINE, { cases: { X: values, Y: values } });
+    branch.commit("X fixed, Y back up");
+    expect(verdict(branch, "--merge-base-with", "main").output).toContain("Y: vmSteps raised 3000 -> 5000");
   });
 });

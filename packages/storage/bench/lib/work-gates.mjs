@@ -328,12 +328,19 @@ export function readKnownViolations(text, label = "scale-known-violations.json")
   return knownViolations;
 }
 
+/** A record whose measure is one of `measures` and whose from and to are counts, as a ledger reads it. */
+const isRecord = (record, measures) =>
+  isObject(record) && measures.includes(record.measure) && isCount(record.from) && isCount(record.to);
+
 /**
  * The two kinds of record file as ledgers of keys. A key is a baseline case, or a known violation's entry, tier and
  * state (`<case> (<gate>) at <tier> (<state>)`, statements as `executions`, the entry's `raised` of that tier and state),
  * with the measures its gate compares (CEILING_MEASURES). Its `group` is what leaves the file as a whole: a baseline
  * case (only through `retired`), a known violation's entry (freely: the gate it excused applies again, which is
  * stricter). `scope` is what a record of the key carries besides its measure, from and to.
+ *
+ * A record that is not one as the head's rules take it (isRecord: a measure of the key, from and to counts) is not
+ * read; nothing is converted. The head passed recordFileProblems, so this leaves out nothing there.
  */
 const LEDGERS = {
   baseline: {
@@ -343,7 +350,9 @@ const LEDGERS = {
         group: name,
         scope: {},
         values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry?.[m] === undefined ? [] : [[m, entry[m]]]))),
-        raised: Array.isArray(entry?.raised) ? entry.raised : [],
+        raised: (Array.isArray(entry?.raised) ? entry.raised : []).filter((record) =>
+          isRecord(record, BASELINE_MEASURES),
+        ),
       })),
     groups: (file) => Object.keys(isObject(file?.cases) ? file.cases : {}),
     retired: (file) => (Array.isArray(file?.retired) ? file.retired : []),
@@ -352,7 +361,8 @@ const LEDGERS = {
     rows: (file) =>
       Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
         (Array.isArray(entries) ? entries.filter(isObject) : []).flatMap((entry) => {
-          const compared = CEILING_MEASURES[entry.gate] ?? [];
+          // An older version is read whatever its gate says (`constructor` is not a gate's measures).
+          const compared = Object.hasOwn(CEILING_MEASURES, entry.gate) ? CEILING_MEASURES[entry.gate] : [];
           const measures = compared.map(([, measure]) => measure);
           return Object.entries(isObject(entry.at) ? entry.at : {}).flatMap(([tier, states]) =>
             Object.entries(isObject(states) ? states : {}).map(([state, work]) => ({
@@ -363,9 +373,7 @@ const LEDGERS = {
                 compared.flatMap(([field, measure]) => (work?.[field] === undefined ? [] : [[measure, work[field]]])),
               ),
               raised: (Array.isArray(entry.raised) ? entry.raised : [])
-                .filter(
-                  (record) => record?.tier === tier && record.state === state && measures.includes(record.measure),
-                )
+                .filter((record) => isRecord(record, measures) && record.tier === tier && record.state === state)
                 .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
             })),
           );
@@ -381,7 +389,9 @@ const LEDGERS = {
  * Whether `records` (raises of one measure) carry a value from `floor` up to `now`: each record starts inside the band
  * of what the floor and the records before it reached. A record may start below the floor: the branch's own check
  * floors at the branch's lowest value, a pull request's merge or the merge pushed to main at the target's, and the
- * record written for the lower one serves both (red team gates round 5, M1).
+ * record written for the lower one serves both (red team gates round 5, M1). So `from` bounds a record's start from
+ * above (a record cannot claim a smaller raise than the value made), not from below: a record from 0 lets the branch
+ * lower the key and raise it back to its `to` again, never past it (round 6, L1).
  */
 function covers(measure, records, floor, now) {
   let reach = toleranceBand(measure, floor).high;
@@ -405,9 +415,13 @@ function covers(measure, records, floor, now) {
  * case retired and revived, is judged against what it was before (red team round 3, M1).
  *
  * - The head is well formed as its readers take it (`recordFileProblems`: counts, no key twice, an issue and a note
- *   for each known violation); nothing else is judged until it is. An older version its readers refuse (not JSON, a
- *   BOM, a value that is not a count) is left out: no gate ever ran on it, so it sets no floor and keeps no record, and
- *   a mistake pushed once is fixed at the head instead of failing the branch until it merges (red team gates round 5).
+ *   for each known violation, an `onlyAt` naming a tier); nothing else is judged until it is. These rules bind the
+ *   head only: an older version is a fact that passed the rules of its day, so one a later, stricter rule refuses
+ *   (an `onlyAt` without its tier, a measure no gate compares any more) still counts. Its values and records are read
+ *   one by one with the same isCount, nothing converted: a value or a record that is not a count is not read, and
+ *   only a version that is not JSON at all (a syntax error, a BOM) is left out. The merge base is what the change
+ *   started from, so there a version that is not JSON, or a value that is not a count, fails the check instead
+ *   (red team gates round 6, H1).
  * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
  *   issue) that the merge base did not have under the key or any name it was renamed from, and that carry the value
  *   from that lowest value up to the head's, each step from inside the band of the last. A pending mark does not
@@ -443,15 +457,18 @@ export function ledgerProblems(kind, history, head) {
     retired.set(entry.name, entry);
     retiredKeys.add(retiredKey(entry));
   }
-  const readable = (file) => file !== undefined && recordFileProblems(kind, file).length === 0;
+  const unknownBase = (what) =>
+    `${what} at the base (${history[0].label}), so nothing says what the change started from; fix it where the base is first`;
+  if (history.length > 0 && history[0].file === undefined) return [...problems, unknownBase("the file is not JSON")];
   const baseRecords = new Set(
-    (history.length > 0 && readable(history[0].file) ? ledger.rows(history[0].file) : []).flatMap((row) =>
+    (history.length > 0 ? ledger.rows(history[0].file) : []).flatMap((row) =>
       row.raised.map((record) => `${row.name}|${recordKey(record)}`),
     ),
   );
   // Every value and record each key had, with where it had it; a record the merge base had is not kept.
   const seen = new Map();
-  for (const { label, file } of history.filter((version) => readable(version.file))) {
+  for (const [index, { label, file }] of history.entries()) {
+    if (file === undefined) continue;
     for (const entry of ledger.retired(file))
       if (typeof entry?.name === "string" && !retiredKeys.has(retiredKey(entry))) {
         retiredKeys.add(retiredKey(entry));
@@ -461,7 +478,13 @@ export function ledgerProblems(kind, history, head) {
       }
     for (const row of ledger.rows(file)) {
       const known = seen.get(row.name) ?? { group: row.group, values: [], raised: new Map() };
-      known.values.push({ label, values: row.values });
+      // A value that is not a count is read as no value (nothing is converted); at the base it fails, as above.
+      const values = {};
+      for (const [measure, value] of Object.entries(row.values))
+        if (isCount(value)) values[measure] = value;
+        else if (index === 0)
+          problems.push(`${row.name}: ${unknownBase(`${measure} is ${shown(value)}, not a count,`)}`);
+      known.values.push({ label, values });
       for (const record of row.raised) {
         const key = recordKey(record);
         if (!known.raised.has(key) && !baseRecords.has(`${row.name}|${key}`)) known.raised.set(key, label);
