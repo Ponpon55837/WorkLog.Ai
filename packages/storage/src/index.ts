@@ -40,6 +40,7 @@ export {
   inspectDatabaseBackup,
   listDatabaseBackups,
   isSafeDatabaseBackupFileName,
+  preserveUnfinishedChange,
   restoreDatabase,
   RestoreDatabaseError,
   writeSnapshot,

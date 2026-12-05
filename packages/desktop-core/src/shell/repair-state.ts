@@ -154,6 +154,7 @@ export function databaseStatusFor(running: boolean, latest: ShellFailure | undef
   if (code === "DB_MISSING") return "missing";
   if (code === "DB_OFFLINE") return "offline";
   if (code === "DB_BUSY") return "busy";
+  if (code === "DB_NEEDS_RECOVERY") return "needs-recovery";
   if (code === "DB_PERMISSION") return "denied";
   if (code.startsWith("SCHEMA_")) return "unsupported-schema";
   return "unknown";

@@ -10,6 +10,7 @@ import {
   type DesktopChildDependencies,
   type DesktopChildHost,
 } from "../../apps/server/src/desktop-child.js";
+import { RECOVERY_DETAILS } from "../../apps/server/src/database-preflight.js";
 import {
   migrationHoldFromEnvironment,
   TEST_HOLD_MIGRATION_ENVIRONMENT,
@@ -378,6 +379,35 @@ describe("DesktopChild", () => {
     await child.handle({ type: "preflight", path: "/synthetic/work.sqlite", settled: true });
 
     expect(preflight).toHaveBeenCalledWith("/synthetic/work.sqlite", { settled: true });
+  });
+
+  it("passes recover with its backups folder only when the message asks for it (#677 round 3)", async () => {
+    const preflight = vi.fn(async (_path: string, _options?: { recover?: { backupDirectory?: string } }) => ({
+      status: "ok" as const,
+      identity: IDENTITY,
+      schemaVersion: 33,
+    }));
+    const { child } = setup({ preflight });
+
+    await child.handle({ type: "preflight", path: "/synthetic/work.sqlite", recover: true, backupDirectory: "/b" });
+    await child.handle({ type: "preflight", path: "/synthetic/work.sqlite", recover: true });
+
+    expect(preflight).toHaveBeenNthCalledWith(1, "/synthetic/work.sqlite", { recover: { backupDirectory: "/b" } });
+    expect(preflight).toHaveBeenNthCalledWith(2, "/synthetic/work.sqlite", { recover: {} });
+  });
+
+  it("sends a hot journal's fixed detail, never a path", async () => {
+    const { child, sent } = setup({
+      preflight: async () => ({
+        status: "needs-recovery" as const,
+        identity: { ...IDENTITY, lineageId: null },
+        detail: RECOVERY_DETAILS.setAside,
+      }),
+    });
+
+    await child.handle({ type: "preflight", path: "/synthetic/work.sqlite", recover: true });
+
+    expect(sent.at(-1)).toMatchObject({ status: "needs-recovery", detail: RECOVERY_DETAILS.setAside });
   });
 
   it("does not ask for a quick_check unless the message does", async () => {

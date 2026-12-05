@@ -67,7 +67,13 @@ describe("a successful start", () => {
     expect(options.env).toEqual({ HOME: "/synthetic/home", PATH: "/usr/bin:/bin" });
 
     const [preflight, start] = harness.children[0]?.sent ?? [];
-    expect(preflight).toEqual({ type: "preflight", path: DB_PATH });
+    // The start's read is the one that may apply a hot journal, kept first in the backups folder (#677 round 3).
+    expect(preflight).toEqual({
+      type: "preflight",
+      path: DB_PATH,
+      recover: true,
+      backupDirectory: "/synthetic/backups",
+    });
     expect(start).toEqual({
       type: "start",
       runId: RUN_ID,
@@ -361,6 +367,7 @@ describe("the database preflight", () => {
     ["denied", {}, "DB_PERMISSION"],
     ["unreadable", {}, "REPAIR_REQUIRED"],
     ["busy", {}, "DB_BUSY"],
+    ["needs-recovery", {}, "DB_NEEDS_RECOVERY"],
     ["unsupported-schema", { compatibility: "newer-unsupported" }, "SCHEMA_TOO_NEW"],
     ["unsupported-schema", { detail: "not-work-intelligence" }, "REPAIR_REQUIRED"],
   ])("maps a %s preflight (%j) to %s and never sends start", async (status, extra, code) => {

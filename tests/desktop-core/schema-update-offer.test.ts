@@ -102,7 +102,7 @@ describe("the text of a stopped update", () => {
 
   it("offers the update after a lock the upgrade waited for in vain, but not after a plain busy read (#677 M2)", () => {
     const stopped = errorMessageFor(zh, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } });
-    expect(stopped).toMatchObject({ title: "另一個程式鎖住了資料庫，更新沒有開始", offer: "update" });
+    expect(stopped).toMatchObject({ title: "另一個程式鎖住了資料庫，更新已整個取消", offer: "update" });
     expect(stopped.hint).toContain(zh.upgradeStop.reasons.DB_BUSY);
     expect(stopped.hint).not.toContain("自動再試");
     expect(databaseStatusFor(false, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } })).toBe(

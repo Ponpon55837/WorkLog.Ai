@@ -1,7 +1,13 @@
 import { parseDesktopChildMessage, type UpgradeStop } from "@work-intelligence/schema";
-import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+  DatabaseInitializationError,
+  WorkIntelligenceStore,
+  type DatabaseInitializationErrorCode,
+} from "@work-intelligence/storage";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { DesktopChild, type DesktopChildHost } from "../../apps/server/src/desktop-child.js";
 import { StartApiError } from "../../apps/server/src/start-api.js";
@@ -152,7 +158,7 @@ const ROWS: readonly Row[] = [
     row: "I write lock not granted",
     storage: { code: "DATABASE_BUSY", upgrade: UNCHANGED },
     desktop: { code: "DB_BUSY", upgrade: UNCHANGED },
-    zhTitle: "另一個程式鎖住了資料庫，更新沒有開始",
+    zhTitle: "另一個程式鎖住了資料庫，更新已整個取消",
     offer: "update",
     status: "needs-migration",
   },
@@ -192,6 +198,15 @@ const UPGRADE_STOP_CODES = [
 ] as const;
 
 async function childFailure(storage: NonNullable<Row["storage"]>): Promise<ShellFailure> {
+  // The storage message names sizes and could name a path: it must not reach the App.
+  return childFailureOf(
+    new DatabaseInitializationError(storage.code, "/synthetic/private/work.sqlite 12.00 GiB", {
+      upgrade: storage.upgrade,
+    }),
+  );
+}
+
+async function childFailureOf(storeError: DatabaseInitializationError): Promise<ShellFailure> {
   const sent: unknown[] = [];
   const host: DesktopChildHost = {
     pid: 777,
@@ -206,10 +221,6 @@ async function childFailure(storage: NonNullable<Row["storage"]>): Promise<Shell
     exit: () => undefined,
     log: () => undefined,
   };
-  // The storage message names sizes and could name a path: it must not reach the App.
-  const storeError = new DatabaseInitializationError(storage.code, "/synthetic/private/work.sqlite 12.00 GiB", {
-    upgrade: storage.upgrade,
-  });
   const listening = Promise.reject(new StartApiError("store-open", "d", { storeError }));
   listening.catch(() => undefined);
   const child = new DesktopChild(host, {
@@ -309,7 +320,7 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
   });
 
   // #677 M2: a lock the upgrade waited for in vain is no read the App retries on its own.
-  it("says an upgrade that could not get the lock did not start, and offers the update again; a plain busy read keeps its text", () => {
+  it("says an upgrade that could not get the lock was cancelled, and offers the update again; a plain busy read keeps its text", () => {
     for (const locale of ["zh-TW", "en"] as const) {
       const messages = shellMessages(locale);
       const upgrade = errorMessageFor(messages, { code: "DB_BUSY", upgrade: UNCHANGED });
@@ -321,6 +332,81 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
     }
     expect(databaseStatusFor(false, { code: "DB_BUSY" })).toBe("busy");
     expect(offersUpdate({ code: "DB_BUSY" })).toBe(false);
+  });
+
+  // #677 round 3, M2: the shape of red team probe busy-current-reserved.mjs. A current rollback-journal file (a restored
+  // backup) needs only the switch to WAL; another program holding the write lock past the open's wait made the App say
+  // "still at the earlier version" and offer the update. With no upgrade pending, the failure carries no facts.
+  it("shows a lock on a current database as the plain busy read, with no update offered", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-busy-current-"));
+    try {
+      const path = join(directory, "work.sqlite");
+      new WorkIntelligenceStore(path).close();
+      const rollbackJournal = new DatabaseSync(path);
+      rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+      rollbackJournal.close();
+      const holder = new DatabaseSync(path);
+      holder.exec("BEGIN IMMEDIATE");
+      let storeError: unknown;
+      try {
+        new WorkIntelligenceStore(path).close();
+      } catch (error) {
+        storeError = error;
+      } finally {
+        holder.exec("ROLLBACK");
+        holder.close();
+      }
+      expect(storeError).toBeInstanceOf(DatabaseInitializationError);
+      const failure = await childFailureOf(storeError as DatabaseInitializationError);
+
+      expect(failure).toEqual({ code: "DB_BUSY" });
+      expect(databaseStatusFor(false, failure)).toBe("busy");
+      expect(offersUpdate(failure)).toBe(false);
+      for (const locale of ["zh-TW", "en"] as const) {
+        const messages = shellMessages(locale);
+        const shown = errorMessageFor(messages, failure);
+        expect(shown).toEqual({ ...messages.errors.DB_BUSY, offer: "none" });
+        expect(shown.hint).not.toMatch(/更新前的版本|earlier version/);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // #677 round 3, L2: in a rollback-journal file the lock can run out at the final save, after the migration ran; the
+  // title of a stop shown unchanged says the update was cancelled, which holds either way, not that it never started.
+  it("never says a stopped update did not start", () => {
+    for (const locale of ["zh-TW", "en"] as const) {
+      const titles = Object.values(shellMessages(locale).upgradeStop.titles).map((byState) => byState.unchanged);
+      for (const title of titles) expect(title).not.toMatch(/沒有開始|did not start|has not started/);
+    }
+  });
+
+  // #677 round 3, M3: the Status tab's red banner stands above every failure card, upgrade stops included, so it says
+  // nothing of the data; only the facts' sentence on the card does.
+  it("keeps the Status tab's banner and status names free of any claim that the data was not changed", () => {
+    for (const locale of ["zh-TW", "en"] as const) {
+      const messages = shellMessages(locale);
+      for (const text of [messages.repairIntro, ...Object.values(messages.databaseStatuses)]) {
+        for (const pattern of NOT_CHANGED) expect(text).not.toMatch(pattern);
+      }
+    }
+  });
+
+  // #677 round 3, M1: a hot journal a check left alone, or one the start could not apply.
+  it("names an unfinished change beside the database, offers no update and claims nothing about the data", () => {
+    const failure = { code: "DB_NEEDS_RECOVERY" };
+    expect(databaseStatusFor(false, failure)).toBe("needs-recovery");
+    expect(offersUpdate(failure)).toBe(false);
+    for (const locale of ["zh-TW", "en"] as const) {
+      const messages = shellMessages(locale);
+      const shown = errorMessageFor(messages, failure);
+      expect(shown).toEqual({ ...messages.errors.DB_NEEDS_RECOVERY, offer: "none" });
+      expect(shown.hint).toContain("before-recovery-");
+      expect(shown.hint).toContain(messages.actionRetry);
+      for (const pattern of NOT_CHANGED) expect(`${shown.title} ${shown.hint}`).not.toMatch(pattern);
+      expect(messages.databaseStatuses["needs-recovery"]?.length).toBeGreaterThan(0);
+    }
   });
 
   // #677 L7: where the storage forbids an update in place, the hint names the copy button the card shows instead.

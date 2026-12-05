@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import { accessSync, copyFileSync, constants as fsConstants, renameSync, rmSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { defaultBackupDirectory, LATEST_SCHEMA_VERSION, preserveUnfinishedChange } from "@work-intelligence/storage";
 import {
   normalizePathForCompare,
   readFileIdentity,
@@ -19,9 +20,11 @@ export interface DatabaseIdentity {
 /**
  * `busy`: another connection held the file's lock past the read's bounded wait (a writer in exclusive locking mode, or
  * the last connection's closing checkpoint of a large WAL). Not known yet, so the caller retries; never a file problem.
+ * `needs-recovery`: a hot rollback journal is beside the file (a write cut off in a rollback-journal file). A read may
+ * not apply it, so nothing could be read and nothing was written; only `recover` applies it.
  */
 export type DatabasePreflightStatus =
-  "missing" | "offline" | "denied" | "unreadable" | "busy" | "unsupported-schema" | "ok";
+  "missing" | "offline" | "denied" | "unreadable" | "busy" | "needs-recovery" | "unsupported-schema" | "ok";
 
 export type SchemaCompatibility = "empty" | "current" | "older-needs-migration" | "newer-unsupported";
 
@@ -56,6 +59,12 @@ export interface PreflightOptions {
   lockAttemptMs?: number;
   /** How long the plain read waits for another connection's lock before it answers `busy` (tests shorten it). */
   busyTimeoutMs?: number;
+  /**
+   * Only for the configured database the App is about to open for writing (#677 round 3): a hot journal beside it is
+   * applied once the file and the journal are kept unchanged in `backupDirectory` (`applyHotJournal`). Without it the
+   * preflight writes nothing and answers `needs-recovery`.
+   */
+  recover?: { backupDirectory?: string };
 }
 
 export interface VerifiedDatabaseConfig {
@@ -207,16 +216,23 @@ function quickCheckPasses(database: ReadOnlySqliteDatabase): boolean {
   return rows.length === 1 && rows[0]?.quick_check === "ok";
 }
 
-/** The read met a hot journal (`SQLITE_READONLY_ROLLBACK`); `preflightDatabase` rolls it back and reads again. */
-const HOT_JOURNAL = Symbol("hot-journal");
+/** Fixed details of `needs-recovery`: what became of the journal. They name no path. */
+export const RECOVERY_DETAILS = {
+  found: "a rollback journal of an unfinished change is beside the file; nothing was written",
+  notKept: "the file and its journal could not be copied to the backups folder, so the journal was not applied",
+  notApplied: "the file and its journal were kept in the backups folder, but the journal could not be applied",
+  setAside:
+    "the journal did not fit the file, so the file was put back as it was and the journal is kept only in the backups folder",
+  notPutBack:
+    "the journal did not fit the file, and the file could not be put back; both are kept in the backups folder",
+} as const;
 
 function preflightSync(
   path: string,
   supportedSchemaVersion: number,
   quickCheck: boolean,
   busyTimeoutMs: number | undefined,
-  reportHotJournal: boolean,
-): DatabasePreflightResult | typeof HOT_JOURNAL {
+): DatabasePreflightResult {
   const located = readFileIdentity(path);
   if (!located.ok) {
     return { status: located.kind, detail: `${located.code}: ${located.message}` };
@@ -269,7 +285,13 @@ function preflightSync(
         : {}),
     });
   } catch (error) {
-    if (reportHotJournal && isHotJournal(error)) return HOT_JOURNAL;
+    if (isHotJournal(error)) {
+      return finish({
+        status: "needs-recovery",
+        identity: { realPath, fileId, lineageId: null },
+        detail: RECOVERY_DETAILS.found,
+      });
+    }
     return finish({
       status: sqliteErrorStatus(error, realPath),
       identity: { realPath, fileId, lineageId: null },
@@ -311,8 +333,8 @@ function openWriter(path: string, busyTimeoutMs: number): DatabaseSync {
  * event loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed
  * last, so the writable connection is never the last to close and never checkpoints the file on its way out.
  * `undefined` when the file cannot be opened for writing (read-only, denied) or the anchor cannot read it (a hot
- * journal, which `preflightDatabase` rolls back): then no writer of this user can be in a transaction on it either, and
- * the plain read stands.
+ * journal, which only `recover` applies): then no writer of this user can be in a transaction on it either, and the
+ * plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
@@ -370,20 +392,44 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
   };
 }
 
+function quickCheckOk(path: string, busyTimeoutMs: number): boolean {
+  let database: ReadOnlySqliteDatabase | undefined;
+  try {
+    database = openReadOnly(path, busyTimeoutMs);
+    return quickCheckPasses(database);
+  } catch {
+    return false;
+  } finally {
+    try {
+      database?.close();
+    } catch {
+      // The check already answered.
+    }
+  }
+}
+
 /**
- * Rolls back a hot journal, which only a writable connection may do (#677 M1). The write lock is taken as
- * `waitForWriteLock` takes it (`BEGIN IMMEDIATE`, then `ROLLBACK`, writing nothing of its own); taking it makes SQLite
- * restore the pages the interrupted transaction changed and delete the journal. Waits `busyTimeoutMs` for a connection
- * doing the same. A failure (a file that cannot be written) leaves the file as it was, and the read after it says so.
+ * Applies a hot journal, which only a writable connection may do (#677). SQLite cannot tell whether the journal belongs
+ * to the file beside it, so the file and the journal are first copied unchanged into the backups folder; when that fails
+ * nothing is applied. Taking the write lock (`BEGIN IMMEDIATE`, then `ROLLBACK`, writing nothing of its own) makes SQLite
+ * restore the pages the cut-off transaction changed and delete the journal. A file that then fails its check had
+ * another file's journal applied: the kept copy is put back, and the journal stays only in the backups folder. Returns
+ * the `needs-recovery` detail when the journal was not applied cleanly, `undefined` when the file is recovered.
  */
-function rollBackHotJournal(path: string, busyTimeoutMs: number): void {
+function applyHotJournal(path: string, backupDirectory: string, busyTimeoutMs: number): string | undefined {
+  let kept: string;
+  try {
+    kept = preserveUnfinishedChange(path, backupDirectory);
+  } catch {
+    return RECOVERY_DETAILS.notKept;
+  }
   let writer: DatabaseSync | undefined;
   try {
     writer = openWriter(path, busyTimeoutMs);
     writer.exec("BEGIN IMMEDIATE");
     writer.exec("ROLLBACK");
   } catch {
-    // The read that follows reports the file as it is.
+    return RECOVERY_DETAILS.notApplied;
   } finally {
     try {
       writer?.close();
@@ -391,42 +437,59 @@ function rollBackHotJournal(path: string, busyTimeoutMs: number): void {
       // Nothing of this connection's own was written.
     }
   }
+  if (quickCheckOk(path, busyTimeoutMs)) return undefined;
+  // Put back whole or not at all: the copy is renamed over the file, so a stop halfway never leaves half of each.
+  const staging = `${path}.recovering`;
+  try {
+    copyFileSync(join(kept, basename(path)), staging);
+    renameSync(staging, path);
+  } catch {
+    try {
+      rmSync(staging, { force: true });
+    } catch {
+      // A leftover copy beside the file is never opened as the database.
+    }
+    return RECOVERY_DETAILS.notPutBack;
+  }
+  return RECOVERY_DETAILS.setAside;
 }
 
 /**
- * Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
- * A read that meets a hot journal (an upgrade or other write cut off in a rollback-journal file, e.g. one restored from
- * a backup) rolls it back once on the write path and reads again; a second hot journal is reported as the read's error
- * (`denied`: the file could not be written to roll it back).
+ * Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread. A read
+ * writes nothing: a hot journal beside the file (an upgrade or other write cut off in a rollback-journal file) is
+ * reported as `needs-recovery`, and only a preflight with `recover` applies it (`applyHotJournal`) and reads again.
  */
 export async function preflightDatabase(
   path: string,
   options: PreflightOptions = {},
 ): Promise<DatabasePreflightResult> {
-  const read = (reportHotJournal: boolean) =>
+  const read = () =>
     preflightSync(
       path,
       options.supportedSchemaVersion ?? LATEST_SCHEMA_VERSION,
       options.quickCheck === true,
       options.busyTimeoutMs,
-      reportHotJournal,
     );
   const located = readFileIdentity(path);
-  if (!located.ok) return read(false) as DatabasePreflightResult;
+  if (!located.ok) return read();
   const { realPath } = located.identity;
-  const readOnce = async (reportHotJournal: boolean) => {
-    if (!options.settled) return read(reportHotJournal);
+  const readOnce = async () => {
+    if (!options.settled) return read();
     const lock = await waitForWriteLock(realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
     try {
-      return read(reportHotJournal);
+      return read();
     } finally {
       lock?.release();
     }
   };
-  const first = await readOnce(true);
-  if (first !== HOT_JOURNAL) return first;
-  rollBackHotJournal(realPath, options.busyTimeoutMs ?? READ_BUSY_TIMEOUT_MS);
-  return (await readOnce(false)) as DatabasePreflightResult;
+  const first = await readOnce();
+  if (first.status !== "needs-recovery" || !options.recover) return first;
+  const failed = applyHotJournal(
+    realPath,
+    options.recover.backupDirectory ?? defaultBackupDirectory(path),
+    options.busyTimeoutMs ?? READ_BUSY_TIMEOUT_MS,
+  );
+  return failed ? { ...first, detail: failed } : readOnce();
 }
 
 function sameKnownFile(expected: DatabaseIdentity, actual: FileIdentity): boolean {

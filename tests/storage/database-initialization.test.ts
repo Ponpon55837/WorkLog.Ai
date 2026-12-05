@@ -828,6 +828,40 @@ describe("database initialization", () => {
     expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
   });
 
+  // #677 round 3, M2: upgrade facts describe an upgrade. A current rollback-journal file (a restored backup: VACUUM INTO
+  // writes that header) only needs the switch to WAL; when another program holds the write lock, the open fails busy
+  // without facts, so the App shows its plain busy text and retries instead of "still at the earlier version" and an
+  // update button. The same lock on a file with an upgrade pending still carries them.
+  it("gives a lock met by a current file no upgrade facts, and one met by a pending upgrade its facts", () => {
+    const facts = (pending: boolean) => {
+      const paths = createDatabasePaths();
+      new WorkIntelligenceStore(paths.databasePath).close();
+      if (pending) removePendingMigration(paths.databasePath);
+      const rollbackJournal = new DatabaseSync(paths.databasePath);
+      rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+      rollbackJournal.close();
+      const holder = new DatabaseSync(paths.databasePath);
+      holder.exec("BEGIN IMMEDIATE");
+      const db = new DatabaseSync(paths.databasePath);
+      const failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(
+          db,
+          paths.databasePath,
+          { directory: paths.backupDirectory },
+          { lockTimeoutMs: 50 },
+        ),
+      );
+      db.close();
+      holder.exec("ROLLBACK");
+      holder.close();
+      expect(failure).toMatchObject({ code: "DATABASE_BUSY" });
+      expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(pending);
+      return (failure as DatabaseInitializationError).upgrade;
+    };
+    expect(facts(false)).toBeUndefined();
+    expect(facts(true)).toEqual({ database: "unchanged", backup: "none" });
+  }, 60_000);
+
   // #677: a stop decided under the write lock (here the App's fence) carries what was seen of the file, like any other.
   it("carries the facts of a stop under the lock: a revoked upgrade left the file and wrote no backup", () => {
     const paths = createDatabasePaths();

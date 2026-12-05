@@ -271,7 +271,7 @@ const zhTW: ShellMessages = {
   journalNewerVersion:
     "這個資料夾的操作紀錄是由較新版本的 Work Intelligence 寫入的，這個版本無法讀取。為了不影響資料，App 沒有自動啟動服務，也沒有改動任何資料。請先更新 App，再開啟一次。",
   notifyBody: "{title}。請開啟 App 的「狀態」分頁。",
-  repairIntro: "服務沒有正常執行。你的資料沒有被改動；下面列出目前的狀況和可以做的事。",
+  repairIntro: "服務沒有正常執行。下面列出目前的狀況和可以做的事。",
   repairServiceHeading: "服務",
   repairDatabaseHeading: "資料庫",
   repairErrorsHeading: "最近的錯誤",
@@ -352,6 +352,7 @@ const zhTW: ShellMessages = {
     denied: "沒有讀取權限",
     unreadable: "無法讀取",
     busy: "另一個程式正在使用",
+    "needs-recovery": "有沒有完成的變更",
     "unsupported-schema": "版本不支援",
     "needs-migration": "需要更新資料庫",
     "update-unfinished": "更新沒有完成",
@@ -372,6 +373,10 @@ const zhTW: ShellMessages = {
       hint: "資料庫沒有問題：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
     },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
+    DB_NEEDS_RECOVERY: {
+      title: "資料庫旁有一個沒有完成的變更",
+      hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。App 只在要開始使用設定中的資料庫時處理它：先把資料庫和這個檔案原樣複製到備份資料夾裡名稱以「before-recovery-」開頭的資料夾，再讓 SQLite 還原這次變更；還原後的資料庫通不過檢查時，App 會放回原本的資料庫，這個檔案只留在備份資料夾。請按「重試啟動」；仍看到這個訊息時，請確認資料庫所在的資料夾和備份資料夾都可以寫入、空間足夠。",
+    },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
       hint: "更新需要放得下一份會保留的更新前備份，以及更新過程的暫存（完成或取消後歸還）。請先釋放資料庫、備份資料夾與 SQLite 暫存資料夾所在磁碟的空間。",
@@ -507,7 +512,7 @@ const zhTW: ShellMessages = {
         upgraded: "磁碟空間不夠，資料庫已是新版本但還沒完成最後一步",
       },
       DB_BUSY: {
-        unchanged: "另一個程式鎖住了資料庫，更新沒有開始",
+        unchanged: "另一個程式鎖住了資料庫，更新已整個取消",
         unconfirmed: "另一個程式鎖住了資料庫，無法確認更新是否已還原",
         upgraded: "另一個程式鎖住了資料庫，資料庫已是新版本但還沒完成最後一步",
       },
@@ -642,8 +647,7 @@ const en: ShellMessages = {
   journalNewerVersion:
     "The App's record of operations was written by a newer version of Work Intelligence, which this version cannot read. To protect your data, the App did not start the service by itself and did not change any data. Update the App, then open it again.",
   notifyBody: "{title}. Open the Status tab in the App.",
-  repairIntro:
-    "The service is not running normally. Your data was not changed; below is what is going on and what you can do.",
+  repairIntro: "The service is not running normally. Below is what is going on and what you can do.",
   repairServiceHeading: "Service",
   repairDatabaseHeading: "Database",
   repairErrorsHeading: "Recent errors",
@@ -728,6 +732,7 @@ const en: ShellMessages = {
     denied: "No read permission",
     unreadable: "Cannot be read",
     busy: "In use by another program",
+    "needs-recovery": "Has an unfinished change",
     "unsupported-schema": "Unsupported version",
     "needs-migration": "Needs update",
     "update-unfinished": "Update not finished",
@@ -751,6 +756,10 @@ const en: ShellMessages = {
       hint: "Nothing is wrong with the database: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
+    DB_NEEDS_RECOVERY: {
+      title: "An unfinished change is beside the database",
+      hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. The App handles it only when it is about to use the database in its settings: it first copies the database and that file unchanged into a folder whose name starts with “before-recovery-” in the backups folder, then lets SQLite roll the change back. If the rolled-back database fails its check, the App puts the original database back and keeps that file only in the backups folder. Choose “Retry start”; if this message comes back, make sure the database's folder and the backups folder can be written to and have free space.",
+    },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",
       hint: "The update needs room for a pre-update backup it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free space on the disks that hold the database, the backups folder and SQLite's temporary folder first.",
@@ -904,7 +913,7 @@ const en: ShellMessages = {
         upgraded: "Not enough disk space; the database has the new version, but the last step did not finish",
       },
       DB_BUSY: {
-        unchanged: "Another program has the database locked; the update did not start",
+        unchanged: "Another program has the database locked; the update was cancelled whole",
         unconfirmed: "Another program has the database locked; it is not known whether the update was rolled back",
         upgraded:
           "Another program has the database locked; the database has the new version, but the last step did not finish",

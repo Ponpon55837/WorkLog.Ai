@@ -27,7 +27,10 @@ export type DatabaseInitializationErrorCode =
   | "NODE_SQLITE_UNSUPPORTED";
 
 export class DatabaseInitializationError extends Error {
-  /** Set on every error of the upgrade entry (`initializeWorkIntelligenceDatabase`): what became of the file. */
+  /**
+   * What became of the file, set by the upgrade entry (`initializeWorkIntelligenceDatabase`) when it stopped an upgrade
+   * that was pending or refused one at its checks; an open that needed no upgrade fails without it.
+   */
   public readonly upgrade?: UpgradeStop;
 
   public constructor(

@@ -48,13 +48,20 @@ async function copyToLocalJournal(): Promise<OperationJournal> {
 function harness(journal: OperationJournal, targetVersion: number | null) {
   const state = new ShellState();
   state.settings = settingsOn(DB_A.realPath);
-  const previews: Array<{ path: string; settled: boolean; revoked: boolean | undefined; trayWait: boolean }> = [];
+  const previews: Array<{
+    path: string;
+    settled: boolean;
+    recover?: { backupDirectory?: string };
+    revoked: boolean | undefined;
+    trayWait: boolean;
+  }> = [];
   const supervisor = {
     running: undefined,
-    preview: async (path: string, options: { settled?: boolean } = {}) => {
+    preview: async (path: string, options: { settled?: boolean; recover?: { backupDirectory?: string } } = {}) => {
       previews.push({
         path,
         settled: options.settled === true,
+        ...(options.recover ? { recover: options.recover } : {}),
         revoked: (await journal.get("op-switch"))?.upgradeRun?.revoked,
         trayWait: state.waitingForDatabaseWriter,
       });
@@ -104,7 +111,8 @@ describe("start-up recovery of an upgrade on another file than the settings' (S-
       const { state, previews, run } = harness(journal, version);
       const result = await run();
 
-      // The fence and the read concern the file the upgrade ran on, never the settings' database (A).
+      // The fence and the read concern the file the upgrade ran on, never the settings' database (A). That file is not
+      // the one the App opens next, so the read leaves a hot journal beside it alone (#677 round 3).
       expect(previews).toEqual([{ path: DB_B.realPath, settled: true, revoked: true, trayWait: true }]);
       expect(state.waitingForDatabaseWriter).toBe(false);
       expect(result).toMatchObject({ holdStart: false });
@@ -133,7 +141,16 @@ describe("start-up recovery of an upgrade on another file than the settings' (S-
     const { state, previews, run } = harness(journal, 46);
     state.settings = settingsOn(DB_B.realPath);
     await run();
-    expect(previews).toEqual([{ path: DB_B.realPath, settled: true, revoked: true, trayWait: true }]);
+    // The settings' database is the one the App opens next: a hot journal beside it is applied, kept first (#677 round 3).
+    expect(previews).toEqual([
+      {
+        path: DB_B.realPath,
+        settled: true,
+        recover: { backupDirectory: "/synthetic/backups" },
+        revoked: true,
+        trayWait: true,
+      },
+    ]);
     expect((await journal.get("op-switch"))?.recoveryNotice?.kind).toBe("upgrade-interrupted");
   });
 });

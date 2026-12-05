@@ -69,9 +69,15 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     if (path !== undefined) {
       await options.prepareRuntime();
       if (run && settings !== null) upgradeTargetInSettings = samePath(run.databasePath, settings.desired.databasePath);
-      // The read-only child opens the file without writing; `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
+      // The configured database is the one the App opens next, so a hot journal beside it is applied once it is kept in
+      // the backups folder (#677 round 3); any other file is only read, and a hot journal leaves its version unknown.
+      // `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
+      const recover =
+        settings !== null && samePath(path, settings.desired.databasePath)
+          ? { backupDirectory: settings.desired.backupDirectory }
+          : undefined;
       const read = async (previewOptions: { quickCheck?: boolean; settled?: boolean }) => {
-        const preview = await supervisor.preview(path, previewOptions);
+        const preview = await supervisor.preview(path, { ...previewOptions, ...(recover ? { recover } : {}) });
         if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
         dbIdentity = preview.preflight.status === "ok" ? (preview.preflight.identity ?? null) : null;
         dbSchemaVersion = preview.preflight.status === "ok" ? (preview.preflight.schemaVersion ?? null) : null;

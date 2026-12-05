@@ -238,10 +238,12 @@ export function mountSetup(
     const main: Node[] = [element("p", { className: "intro", text: intro })];
 
     if (state.errorCode) {
-      const message = errorMessageFor(shellMessages(state.locale), {
-        code: state.errorCode,
-        upgrade: state.errorUpgrade,
-      });
+      // Neither update button of the Status tab is on this page, so the hint names none (issue 677, round 3).
+      const message = errorMessageFor(
+        shellMessages(state.locale),
+        { code: state.errorCode, upgrade: state.errorUpgrade },
+        null,
+      );
       const failed = section(text.setupFailed, element("strong", { text: message.title }), hint(message.hint));
       failed.classList.add("card--danger");
       blocks.push(failed);

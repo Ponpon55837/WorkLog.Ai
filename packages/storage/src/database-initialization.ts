@@ -492,9 +492,20 @@ function knownInitializationError(error: unknown): DatabaseInitializationError |
   return unavailableError(error);
 }
 
-/** The facts are decided where the upgrade entry gives up, from what it saw of the file, and carried by every error. */
+/** The facts are decided where the upgrade entry gives up, from what it saw of the file. */
 function stopped(error: DatabaseInitializationError, upgrade: UpgradeStop): DatabaseInitializationError {
   return new DatabaseInitializationError(error.code, error.message, { cause: error.cause, upgrade });
+}
+
+/**
+ * Facts describe an upgrade, so they stay only on the failure of an open that had one pending (#677 round 3, M2). A
+ * current file that only needed its schema objects or the switch to WAL, or a read that met a lock before the state was
+ * known, fails with its plain code: "still at the earlier version" would claim an update it does not need.
+ */
+function forUpgrade(error: DatabaseInitializationError, pending: boolean): DatabaseInitializationError {
+  return pending || !error.upgrade
+    ? error
+    : new DatabaseInitializationError(error.code, error.message, { cause: error.cause });
 }
 
 /**
@@ -818,7 +829,16 @@ export function initializeWorkIntelligenceDatabase(
   try {
     assertUtf8(db);
     assertSchemaVersionSupported(db);
+  } catch (error) {
+    // A verdict of these checks refuses the upgrade before anything is written; a lock met while reading says nothing of one.
+    const known = knownInitializationError(error);
+    if (!known) throw error;
+    throw unavailableError(error) ? known : stopped(known, BEFORE_LOCK);
+  }
+  let pending = false;
+  try {
     state = readMigrationState(db);
+    pending = state.migrationPending;
     if (isCurrent(db, state)) {
       return;
     }
@@ -833,7 +853,8 @@ export function initializeWorkIntelligenceDatabase(
     }
   } catch (error) {
     const known = knownInitializationError(error);
-    throw known ? stopped(known, BEFORE_LOCK) : error;
+    if (!known) throw error;
+    throw forUpgrade(stopped(known, BEFORE_LOCK), pending);
   }
   if (storedTimePreflight && !exclusiveLocking) {
     throw new Error("A stored-time preflight can be reused only on the connection that holds the exclusive lock.");
@@ -886,16 +907,19 @@ export function initializeWorkIntelligenceDatabase(
     }
     const settled = settleBackup(db, backup, before, reachedCommit);
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
-      throw upgradeDiskFull(
-        db,
-        databasePath,
-        settled,
-        backupOptions.directory ?? defaultBackupDirectory(databasePath),
-        disk,
-        error,
+      throw forUpgrade(
+        upgradeDiskFull(
+          db,
+          databasePath,
+          settled,
+          backupOptions.directory ?? defaultBackupDirectory(databasePath),
+          disk,
+          error,
+        ),
+        pending,
       );
     }
-    throw upgradeNotCommitted(settled, error);
+    throw forUpgrade(upgradeNotCommitted(settled, error), pending);
   } finally {
     restoreBusyTimeout();
   }

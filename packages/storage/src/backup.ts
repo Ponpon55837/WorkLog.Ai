@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  constants as fsConstants,
+  copyFileSync,
   existsSync,
+  fsyncSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -716,6 +719,45 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
   }
 }
 
+function copyDurably(source: string, target: string): void {
+  copyFileSync(source, target, fsConstants.COPYFILE_EXCL);
+  const descriptor = openSync(target, "r+");
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function hasContent(path: string): boolean {
+  try {
+    return statSync(path).size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Copies the database file and its rollback journal, unchanged, into a new `before-recovery-…` folder of the backups
+ * folder, before anything lets SQLite apply the journal (#677 round 3). SQLite cannot tell whether a journal belongs to
+ * the file beside it: applied to another file (the database replaced by hand, or gone and restored), it overwrites that
+ * file's pages. With both copies kept, such a rollback can be undone. Throws when a copy cannot be written, and then
+ * nothing may apply the journal. Returns the folder.
+ */
+export function preserveUnfinishedChange(
+  databasePath: string,
+  directory = defaultBackupDirectory(databasePath),
+): string {
+  const folder = join(directory, `before-recovery-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const name = basename(databasePath);
+  for (const suffix of ["", "-journal"]) {
+    if (existsSync(`${databasePath}${suffix}`))
+      copyDurably(`${databasePath}${suffix}`, join(folder, `${name}${suffix}`));
+  }
+  return folder;
+}
+
 /** Nothing is removed yet: if the replacement is refused, the WAL was already checkpointed into the database. */
 function emptySideFile(path: string): boolean {
   try {
@@ -750,6 +792,9 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
+  // A journal beside the path is kept before anything opens the file for writing (which applies it to the current file)
+  // and is emptied below with the other side files, so it is never applied to the restored one.
+  if (hasContent(`${databasePath}-journal`)) preserveUnfinishedChange(databasePath, options.backupDirectory);
   if (existsSync(databasePath) && isInUse(databasePath)) {
     throw new RestoreDatabaseError(
       "RESTORE_DATABASE_IN_USE",
@@ -781,6 +826,7 @@ export function restoreDatabase(options: {
   rmSync(staging, { force: true });
   rmSync(`${staging}-wal`, { force: true });
   rmSync(`${staging}-shm`, { force: true });
+  rmSync(`${staging}-journal`, { force: true });
   // Copying through SQLite, not the file system, includes writes still in the source's WAL.
   const reader = new DatabaseSync(source, { readOnly: true });
   try {
@@ -843,9 +889,10 @@ export function restoreDatabase(options: {
 
   rmSync(`${staging}-wal`, { force: true });
   rmSync(`${staging}-shm`, { force: true });
-  // A leftover WAL would be applied to the new file, so the old side files must be neutralized, and that is settled before
-  // the replacement: if a lock keeps them from being emptied, nothing has changed yet and the restore is refused.
-  const sideFiles = [`${databasePath}-wal`, `${databasePath}-shm`];
+  // A leftover WAL or rollback journal would be applied to the new file, so the old side files must be neutralized, and
+  // that is settled before the replacement: if a lock keeps them from being emptied, nothing has changed yet and the
+  // restore is refused. A journal still here is not the restored file's: it was kept above.
+  const sideFiles = [`${databasePath}-wal`, `${databasePath}-shm`, `${databasePath}-journal`];
   // The staging copy took a while: an Agent or the API may have opened the database since the first check, and emptying its
   // WAL under it could drop what it wrote. Look once more right before anything is emptied; nothing is touched when it is.
   if (existsSync(databasePath) && isInUse(databasePath)) {

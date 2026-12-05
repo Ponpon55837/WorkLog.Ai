@@ -12,6 +12,8 @@ export const DESKTOP_BACKEND_ERROR_CODES = [
   // Another program kept the database locked past the read's bounded wait: transient, retried, never a repair.
   "DB_BUSY",
   "DB_PERMISSION",
+  // A hot rollback journal is beside the database: a check leaves it, and the start could not apply it (#677 round 3).
+  "DB_NEEDS_RECOVERY",
   "DB_DISK_FULL",
   "DB_IDENTITY_CHANGED",
   "SCHEMA_TOO_NEW",
@@ -63,7 +65,7 @@ const sidecarStateSchema = z.strictObject({ wal: sidecarFileSchema, shm: sidecar
 
 export const desktopPreflightResultSchema = z.strictObject({
   type: z.literal("preflight-result"),
-  status: z.enum(["missing", "offline", "denied", "unreadable", "busy", "unsupported-schema", "ok"]),
+  status: z.enum(["missing", "offline", "denied", "unreadable", "busy", "needs-recovery", "unsupported-schema", "ok"]),
   identity: desktopDatabaseIdentitySchema.optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   compatibility: z.enum(["empty", "current", "older-needs-migration", "newer-unsupported"]).optional(),
@@ -80,12 +82,17 @@ export const DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL = "the database failed its in
 // `createIfMissing` creates only when nothing at all exists at the path; without it the preflight stays read-only.
 // `settled` reads the file while holding its write lock (taken and given back with nothing written), waiting for as long
 // as another writer holds it, so the version it reports is final for every writer that had begun (M-1, B32).
+// `recover` is sent only for the configured database the App is about to open for writing: a hot rollback journal
+// beside it is applied after the file and the journal are copied unchanged into `backupDirectory` (the database's
+// default backups folder when absent). Without it a hot journal is answered `needs-recovery` and nothing is written.
 const preflightRequestSchema = z.strictObject({
   type: z.literal("preflight"),
   path: pathSchema,
   createIfMissing: z.literal(true).optional(),
   quickCheck: z.literal(true).optional(),
   settled: z.literal(true).optional(),
+  recover: z.literal(true).optional(),
+  backupDirectory: pathSchema.optional(),
 });
 
 export const SHELL_LANGUAGE_PREFERENCES = ["system", "zh-TW", "en"] as const;

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -337,5 +338,38 @@ describe("a restore that cannot finish never loses data", () => {
     const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  // #677 round 3, M1: the database file is gone but the hot journal of a write cut off in it is still there. Left beside
+  // the restored file, the next open would apply it to that file and damage it.
+  it("keeps a stray rollback journal in the backups folder and never applies it to the restored file", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const writer = new DatabaseSync(databasePath);
+    writer.exec("PRAGMA journal_mode = DELETE");
+    writer.close();
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(databasePath)});
+      db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE junk (v BLOB)");
+      db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO junk SELECT randomblob(600) FROM c; UPDATE projects SET name = name");
+      process.kill(process.pid, "SIGKILL");`;
+    spawnSync(process.execPath, ["-e", script]);
+    const journal = readFileSync(`${databasePath}-journal`);
+    expect(journal.length).toBeGreaterThan(0);
+    rmSync(databasePath);
+
+    restoreDatabase({ source: snapshot, databasePath, initializeStaging, backupDirectory: join(root, "backups") });
+
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    const check = new DatabaseSync(databasePath, { readOnly: true });
+    expect(check.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+    check.close();
+    const kept = readdirSync(join(root, "backups")).filter((name) => name.startsWith("before-recovery-"));
+    expect(kept).toHaveLength(1);
+    expect(
+      readFileSync(join(root, "backups", kept[0] as string, "work-intelligence.sqlite-journal")).equals(journal),
+    ).toBe(true);
   });
 });

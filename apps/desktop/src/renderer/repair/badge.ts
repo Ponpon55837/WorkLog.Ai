@@ -31,7 +31,8 @@ export function databaseTone(status: string): Tone {
   return status === "unsupported-schema" ||
     status === "needs-migration" ||
     status === "update-unfinished" ||
-    status === "busy"
+    status === "busy" ||
+    status === "needs-recovery"
     ? "attention"
     : "danger";
 }
