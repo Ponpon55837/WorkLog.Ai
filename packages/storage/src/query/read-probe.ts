@@ -1,3 +1,4 @@
+import * as nodeSqlite from "node:sqlite";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 
 export interface ReadProbeSqlTotals {
@@ -41,10 +42,17 @@ export interface ReadProbeTotals {
   bySql: Map<string, ReadProbeSqlTotals>;
   /**
    * Work the probe ran but could not count: SQL passed to `exec` (no statement, so no counters) other than transaction
-   * control, and, under the process probe, a statement prepared before the probe began. A probe with any of these
-   * throws when it ends (`ReadProbeUncountedError`), so uncounted work can never pass a gate as zero.
+   * control, on any connection; a statement this probe did not prepare (prepared before it began, in an earlier probe,
+   * or, under `withReadProbe`, on another connection); and every other node:sqlite route to SQL (`uncountedRoutes`). A
+   * probe with any of these throws when it ends (`ReadProbeUncountedError`), so uncounted work can never pass a gate as
+   * zero.
    */
   uncounted: string[];
+  /**
+   * The connections whose writes `changes` counted, for measures of their state after the probe (the read-paths work
+   * mode reads the FTS5 segment count of each). A connection closed inside the probe is listed but can no longer be read.
+   */
+  writers: DatabaseSync[];
 }
 
 /** Thrown when a probe ends with work it could not count (`ReadProbeTotals.uncounted`). */
@@ -61,16 +69,29 @@ export class ReadProbeUncountedError extends Error {
 const TRANSACTION_CONTROL =
   /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?|COMMIT|END|ROLLBACK(?:\s+TO(?:\s+SAVEPOINT)?\s+\w+)?|SAVEPOINT\s+\w+|RELEASE(?:\s+SAVEPOINT)?\s+\w+)\s*;?\s*$/i;
 
-/** Statements a probe counts or runs itself; under the process probe any other statement it sees is uncounted. */
-const probeStatements = new WeakSet<StatementSync>();
+/**
+ * The live probe. Probes do not nest, so there is at most one. `owned` holds the statements this probe prepared or runs
+ * itself: a statement from an earlier probe is not in it, so a statement cache cannot carry work from one probe into the
+ * next unseen. `open` settles the iterations that were pulled but not finished when the probe ends.
+ */
+interface Probe {
+  totals: ReadProbeTotals;
+  owned: WeakSet<StatementSync>;
+  open: Set<() => void>;
+  live: boolean;
+}
 
 function excerpt(sql: string): string {
   const flat = sql.replace(/\s+/g, " ").trim();
   return flat.length > 160 ? `${flat.slice(0, 157)}...` : flat;
 }
 
-function recordExec(totals: ReadProbeTotals, sql: string): void {
-  if (!TRANSACTION_CONTROL.test(sql)) totals.uncounted.push(`exec: ${excerpt(sql)}`);
+/** What an uncounted call ran: its SQL text, or a tag store's template with `?` for each value. */
+function describeCall(args: readonly unknown[]): string {
+  const [first] = args;
+  if (typeof first === "string") return excerpt(first);
+  if (Array.isArray(first) && first.every((part) => typeof part === "string")) return excerpt(first.join("?"));
+  return "";
 }
 
 /** A trailing `LIMIT ?` or `LIMIT n`, with an optional `OFFSET`: how a page read ends. */
@@ -87,7 +108,7 @@ const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 /** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
 
-let probeActive = false;
+let activeProbe: Probe | undefined;
 
 function valueBytes(value: unknown): number {
   if (value === null || value === undefined) return 0;
@@ -110,15 +131,16 @@ function rowBytes(row: unknown): number {
  * per-statement work counters to Node, so the matches are counted by running the read again without its LIMIT.
  */
 function sortedPageCounter(
+  probe: Probe,
   prepare: (sql: string) => StatementSync,
   sql: string,
 ): { counter: StatementSync; limitArguments: number } | undefined {
   const limit = PAGE_CLAUSE.exec(sql);
   if (!limit) return undefined;
-  if (!classifyPlan(sql, planDetails(prepare, sql)).fullSort) return undefined;
+  if (!classifyPlan(sql, planDetails(probe, prepare, sql)).fullSort) return undefined;
   const body = sql.slice(0, limit.index);
   return {
-    counter: own(prepare(`SELECT COUNT(*) AS matches FROM (${body})`)),
+    counter: own(probe, prepare(`SELECT COUNT(*) AS matches FROM (${body})`)),
     limitArguments: [limit[1], limit[2]].filter((part) => part?.startsWith("?")).length,
   };
 }
@@ -156,13 +178,15 @@ export function classifyPlan(sql: string, details: readonly string[]): PlanClass
   return { fullSort, unbounded };
 }
 
-function own(statement: StatementSync): StatementSync {
-  probeStatements.add(statement);
+function own(probe: Probe, statement: StatementSync): StatementSync {
+  probe.owned.add(statement);
   return statement;
 }
 
-function planDetails(prepare: (sql: string) => StatementSync, sql: string): string[] {
-  return (own(prepare(`EXPLAIN QUERY PLAN ${sql}`)).all() as Array<{ detail: string }>).map((step) => step.detail);
+function planDetails(probe: Probe, prepare: (sql: string) => StatementSync, sql: string): string[] {
+  return (own(probe, prepare(`EXPLAIN QUERY PLAN ${sql}`)).all() as Array<{ detail: string }>).map(
+    (step) => step.detail,
+  );
 }
 
 type CountedStatement = StatementSync & { stat(name: "vmStep"): number; resetStats(): void };
@@ -176,19 +200,19 @@ export function vmStepsAvailable(): boolean {
 }
 
 function wrapStatement(
+  probe: Probe,
   statement: StatementSync,
   sql: string,
-  totals: ReadProbeTotals,
-  live: () => boolean,
   prepare: (sql: string) => StatementSync,
 ): StatementSync {
-  own(statement);
+  own(probe, statement);
+  const { totals } = probe;
   const key = sql.replace(/\s+/g, " ").trim();
   const counted = vmStepsAvailable() ? (statement as CountedStatement) : undefined;
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
   let planRead = false;
   const entry = (): ReadProbeSqlTotals | undefined => {
-    if (!live()) return undefined;
+    if (!probe.live) return undefined;
     let found = totals.bySql.get(key);
     if (!found) {
       found = { executions: 0, rows: 0, sortedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
@@ -198,7 +222,7 @@ function wrapStatement(
     return found;
   };
   const sortedBeyond = (args: readonly unknown[], returned: number): number => {
-    sorted ??= sortedPageCounter(prepare, sql);
+    sorted ??= sortedPageCounter(probe, prepare, sql);
     if (!sorted) return 0;
     const counted = args.slice(0, args.length - sorted.limitArguments) as never[];
     const { matches } = sorted.counter.get(...counted) as { matches: number };
@@ -209,7 +233,7 @@ function wrapStatement(
     if (!sqlTotals) return;
     if (read && !planRead) {
       planRead = true;
-      const steps = classifyPlan(sql, planDetails(prepare, sql)).unbounded;
+      const steps = classifyPlan(sql, planDetails(probe, prepare, sql)).unbounded;
       if (steps.length > 0 && sqlTotals.unboundedSteps.length === 0) {
         sqlTotals.unboundedSteps = steps;
         totals.unbounded.push({ sql: key, steps });
@@ -234,8 +258,14 @@ function wrapStatement(
       sqlTotals.vmSteps! += steps;
     }
   };
+  // An iteration of this statement that was pulled but not finished: a new execution resets the statement, so the
+  // iteration is recorded first, with the rows and VM steps it got to.
+  let unfinished: (() => void) | undefined;
   // Statement counters add up across executions; each execution starts from zero so `record` reads its own steps.
-  const begin = (): void => counted?.resetStats();
+  const begin = (): void => {
+    unfinished?.();
+    counted?.resetStats();
+  };
   return new Proxy(statement, {
     get(target, property) {
       if (property === "all") {
@@ -257,17 +287,29 @@ function wrapStatement(
         };
       }
       if (property === "iterate") {
+        // Recorded when the iteration ends, when the statement runs again, or when the probe ends, whichever comes
+        // first: an iterator pulled by hand and never returned still counts what it ran.
         return function* (...args: never[]) {
           begin();
           const started = performance.now();
           const pulled: unknown[] = [];
+          let settled = false;
+          const settle = (): void => {
+            if (settled) return;
+            settled = true;
+            probe.open.delete(settle);
+            if (unfinished === settle) unfinished = undefined;
+            record(pulled, started, args);
+          };
+          unfinished = settle;
+          probe.open.add(settle);
           try {
             for (const row of target.iterate(...args)) {
               pulled.push(row);
               yield row;
             }
           } finally {
-            record(pulled, started, args);
+            settle();
           }
         };
       }
@@ -297,6 +339,7 @@ function emptyTotals(): ReadProbeTotals {
     unbounded: [],
     bySql: new Map(),
     uncounted: [],
+    writers: [],
   };
   if (vmStepsAvailable()) totals.vmSteps = 0;
   else if (process.env.WI_REQUIRE_VM_STEPS === "1")
@@ -306,67 +349,168 @@ function emptyTotals(): ReadProbeTotals {
   return totals;
 }
 
-function beginProbe(): ReadProbeTotals {
-  if (probeActive) throw new Error("Read probes cannot be nested.");
-  const totals = emptyTotals();
-  probeActive = true;
-  return totals;
+function beginProbe(): Probe {
+  if (activeProbe) throw new Error("Read probes cannot be nested.");
+  activeProbe = { totals: emptyTotals(), owned: new WeakSet(), open: new Set(), live: true };
+  return activeProbe;
+}
+
+type Method = (...args: unknown[]) => unknown;
+
+let tagStorePrototype: object | null | undefined;
+
+/**
+ * The prototype every tag store (`createTagStore`) shares, which node:sqlite does not export; null where stores do not
+ * share one (Node 24 gives each store its own) or there are none.
+ */
+function tagStore(): object | null {
+  if (tagStorePrototype !== undefined) return tagStorePrototype;
+  const db = new DatabaseSync(":memory:");
+  try {
+    const create = (db as unknown as { createTagStore?: () => object }).createTagStore;
+    const [first, second] = create
+      ? [create.call(db), create.call(db)].map((store) => Object.getPrototypeOf(store))
+      : [];
+    tagStorePrototype = first !== undefined && first === second ? (first as object) : null;
+  } finally {
+    db.close();
+  }
+  return tagStorePrototype;
+}
+
+/**
+ * Every node:sqlite route to SQL work other than a statement the probe prepared, by prototype: called while a probe is
+ * live, each is listed as uncounted. A tag store prepares and caches its own statements inside node:sqlite: one made
+ * inside the probe is refused when it is made, and one made before it when it runs (Node 26; on Node 24 each store has
+ * its own prototype, so a store made before the probe is not seen there, and the work gates run on Node 26). A
+ * changeset is applied and a session's changeset read without a statement, and `serialize`/`deserialize` copy every
+ * page.
+ * tests/storage/read-probe-escapes.test.ts lists every method of node:sqlite's classes (Node 26's `Database` and
+ * `Statement` are the same classes), so a method or class a new Node adds fails there until it is classified.
+ * `DatabaseSync.exec` is guarded on its own (transaction control passes), and `backup()` is a module function the
+ * recall evaluator needs (docs/testing.md, "讀取工作量").
+ */
+function uncountedRoutes(): Array<{ name: string; prototype: object | undefined; methods: string[] }> {
+  const sqlite = nodeSqlite as unknown as Record<string, { prototype: object } | undefined>;
+  return [
+    {
+      name: "DatabaseSync",
+      prototype: DatabaseSync.prototype,
+      methods: ["createTagStore", "applyChangeset", "serialize", "deserialize"],
+    },
+    { name: "tag store", prototype: tagStore() ?? undefined, methods: ["all", "get", "iterate", "run"] },
+    { name: "Session", prototype: sqlite.Session?.prototype, methods: ["changeset", "patchset"] },
+  ];
+}
+
+/**
+ * Wraps `method` of `prototype` so a call while the probe is live may add to `uncounted`; returns the undo.
+ */
+function guardMethod(
+  probe: Probe,
+  prototype: object,
+  method: string,
+  uncounted: (self: unknown, args: unknown[]) => string | undefined,
+): () => void {
+  const target = prototype as Record<string, Method>;
+  const original = target[method];
+  if (typeof original !== "function") return () => undefined;
+  target[method] = function (this: unknown, ...args: unknown[]) {
+    if (probe.live) {
+      const item = uncounted(this, args);
+      if (item !== undefined) probe.totals.uncounted.push(item);
+    }
+    return original.apply(this, args);
+  };
+  return () => {
+    target[method] = original;
+  };
 }
 
 /*
- * A statement prepared before the probe began runs without the probe's wrapper, so its work would go unseen: while the
- * probe is live, any statement the probe did not prepare is listed as uncounted. A statement has no handle on its
- * database, so under `withReadProbe` this also catches another connection's statement run inside the probe, which the
- * probe could not count either.
+ * Lists the work the probe cannot count while it is live: a statement this probe did not prepare (before the probe, in
+ * an earlier probe, or on a connection `withReadProbe` does not watch; a statement has no handle on its database, so the
+ * check is by statement), `exec` SQL other than transaction control on any connection, and the routes of
+ * `uncountedRoutes`.
  */
-function guardEarlyStatements(totals: ReadProbeTotals, live: () => boolean): () => void {
-  const statementPrototype = StatementSync.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const methods = ["all", "get", "iterate", "run"] as const;
-  const originals = methods.map((method) => statementPrototype[method]!);
-  methods.forEach((method, index) => {
-    statementPrototype[method] = function (this: StatementSync, ...args: unknown[]) {
-      if (live() && !probeStatements.has(this)) {
-        totals.uncounted.push(`prepared outside the probe: ${excerpt(this.sourceSQL)}`);
-      }
-      return originals[index]!.apply(this, args);
-    };
-  });
+function guardUncounted(probe: Probe): () => void {
+  const undo: Array<() => void> = [];
+  for (const method of ["all", "get", "iterate", "run"])
+    undo.push(
+      guardMethod(probe, StatementSync.prototype, method, (self) =>
+        probe.owned.has(self as StatementSync)
+          ? undefined
+          : `prepared outside the probe: ${excerpt((self as StatementSync).sourceSQL)}`,
+      ),
+    );
+  undo.push(
+    guardMethod(probe, DatabaseSync.prototype, "exec", (_self, [sql]) =>
+      TRANSACTION_CONTROL.test(String(sql)) ? undefined : `exec: ${excerpt(String(sql))}`,
+    ),
+  );
+  for (const route of uncountedRoutes()) {
+    if (!route.prototype) continue;
+    for (const method of route.methods)
+      undo.push(
+        guardMethod(probe, route.prototype, method, (_self, args) => `${route.name}.${method}: ${describeCall(args)}`),
+      );
+  }
   return () => {
-    methods.forEach((method, index) => {
-      statementPrototype[method] = originals[index]!;
-    });
+    for (const restore of undo.reverse()) restore();
   };
 }
 
 /*
  * `changes`: each connection's total_changes is read when the probe first prepares on it and again when the probe ends
- * or the connection closes, so a connection counts its writes once whatever statement made them.
+ * or the connection closes (`close()` or `Symbol.dispose`, as `using` does), so a connection counts its writes once
+ * whatever statement made them.
  */
-function changeLedger(totals: ReadProbeTotals, prepareOn: (db: DatabaseSync, sql: string) => StatementSync) {
+function changeLedger(probe: Probe, prepareOn: (db: DatabaseSync, sql: string) => StatementSync) {
+  const { totals } = probe;
   const started = new Map<DatabaseSync, number>();
   const read = (db: DatabaseSync): number =>
-    (own(prepareOn(db, "SELECT total_changes() AS changes")).get() as { changes: number }).changes;
+    (own(probe, prepareOn(db, "SELECT total_changes() AS changes")).get() as { changes: number }).changes;
   const settle = (db: DatabaseSync): void => {
     const start = started.get(db);
     if (start === undefined) return;
     started.delete(db);
-    if (db.isOpen) totals.changes += read(db) - start;
+    if (!db.isOpen) return;
+    const written = read(db) - start;
+    totals.changes += written;
+    if (written > 0) totals.writers.push(db);
   };
-  const prototype = DatabaseSync.prototype;
-  const originalClose = prototype.close;
-  prototype.close = function (this: DatabaseSync) {
-    settle(this);
-    return originalClose.call(this);
-  };
+  const prototype = DatabaseSync.prototype as unknown as Record<string | symbol, Method>;
+  const closers = ["close", Symbol.dispose].filter((key) => typeof prototype[key] === "function");
+  const originals = closers.map((key) => prototype[key]!);
+  closers.forEach((key, index) => {
+    prototype[key] = function (this: DatabaseSync, ...args: unknown[]) {
+      settle(this);
+      return originals[index]!.apply(this, args);
+    };
+  });
   return {
     see(db: DatabaseSync): void {
       if (!started.has(db)) started.set(db, read(db));
     },
     end(): void {
-      prototype.close = originalClose;
+      closers.forEach((key, index) => {
+        prototype[key] = originals[index]!;
+      });
       for (const db of [...started.keys()]) settle(db);
     },
   };
+}
+
+/** Ends `probe`: records its unfinished iterations, settles its writes and undoes its hooks, live until the last. */
+function finishProbe(probe: Probe, ledger: { end(): void }, restore: () => void): void {
+  try {
+    for (const settle of [...probe.open]) settle();
+    ledger.end();
+  } finally {
+    probe.live = false;
+    restore();
+    activeProbe = undefined;
+  }
 }
 
 function endProbe(totals: ReadProbeTotals): void {
@@ -375,38 +519,30 @@ function endProbe(totals: ReadProbeTotals): void {
 
 /**
  * @internal test-only. Counts the work of every statement `run` prepares on `db`: executions, rows, bytes, unbounded
- * plan steps and, where Node reports them, VM steps. A statement prepared before the probe is not seen.
+ * plan steps and, where Node reports them, VM steps. Any other SQL run inside the probe, on `db` or another connection,
+ * is uncounted work and fails the probe (`ReadProbeTotals.uncounted`).
  */
 export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; totals: ReadProbeTotals } {
-  const totals = beginProbe();
+  const probe = beginProbe();
+  const { totals } = probe;
   const ownPrepare = Object.prototype.hasOwnProperty.call(db, "prepare") ? db.prepare : undefined;
-  const ownExec = Object.prototype.hasOwnProperty.call(db, "exec") ? db.exec : undefined;
   const original = db.prepare.bind(db);
-  const originalExec = db.exec.bind(db);
-  let live = true;
-  const restoreStatements = guardEarlyStatements(totals, () => live);
-  const ledger = changeLedger(totals, (_db, sql) => original(sql));
+  const restoreGuards = guardUncounted(probe);
+  const ledger = changeLedger(probe, (_db, sql) => original(sql));
   db.prepare = ((sql: string) => {
     totals.statements += 1;
     ledger.see(db);
-    return wrapStatement(original(sql), sql, totals, () => live, original);
+    return wrapStatement(probe, original(sql), sql, original);
   }) as DatabaseSync["prepare"];
-  db.exec = ((sql: string) => {
-    if (live) recordExec(totals, sql);
-    return originalExec(sql);
-  }) as DatabaseSync["exec"];
   let value: T;
   try {
     value = run();
   } finally {
-    ledger.end();
-    live = false;
-    if (ownPrepare) db.prepare = ownPrepare;
-    else delete (db as { prepare?: unknown }).prepare;
-    if (ownExec) db.exec = ownExec;
-    else delete (db as { exec?: unknown }).exec;
-    restoreStatements();
-    probeActive = false;
+    finishProbe(probe, ledger, () => {
+      if (ownPrepare) db.prepare = ownPrepare;
+      else delete (db as { prepare?: unknown }).prepare;
+      restoreGuards();
+    });
   }
   endProbe(totals);
   return { value, totals };
@@ -419,34 +555,27 @@ export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; to
 export async function withProcessReadProbe<T>(
   run: () => T | Promise<T>,
 ): Promise<{ value: T; totals: ReadProbeTotals }> {
-  const totals = beginProbe();
+  const probe = beginProbe();
+  const { totals } = probe;
   const prototype = DatabaseSync.prototype;
   const original = prototype.prepare;
-  const originalExec = prototype.exec;
-  let live = true;
-  const restoreStatements = guardEarlyStatements(totals, () => live);
-  const ledger = changeLedger(totals, (db, sql) => original.call(db, sql));
+  const restoreGuards = guardUncounted(probe);
+  const ledger = changeLedger(probe, (db, sql) => original.call(db, sql));
   prototype.prepare = function (this: DatabaseSync, sql: string) {
     const prepare = (text: string): StatementSync => original.call(this, text);
-    if (!live || /^\s*EXPLAIN\b/i.test(sql)) return own(prepare(sql));
+    if (!probe.live || /^\s*EXPLAIN\b/i.test(sql)) return own(probe, prepare(sql));
     totals.statements += 1;
     ledger.see(this);
-    return wrapStatement(prepare(sql), sql, totals, () => live, prepare);
+    return wrapStatement(probe, prepare(sql), sql, prepare);
   } as DatabaseSync["prepare"];
-  prototype.exec = function (this: DatabaseSync, sql: string) {
-    if (live) recordExec(totals, sql);
-    return originalExec.call(this, sql);
-  };
   let value: T;
   try {
     value = await run();
   } finally {
-    ledger.end();
-    live = false;
-    prototype.prepare = original;
-    prototype.exec = originalExec;
-    restoreStatements();
-    probeActive = false;
+    finishProbe(probe, ledger, () => {
+      prototype.prepare = original;
+      restoreGuards();
+    });
   }
   endProbe(totals);
   return { value, totals };
