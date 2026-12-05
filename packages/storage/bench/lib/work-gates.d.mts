@@ -48,11 +48,6 @@ export declare function compareToBaseline(
   clock: WorkClock,
 ): { regressions: string[]; stale: string[]; missing: string[] };
 export declare function pendingProblems(baseline: WorkBaselineCases, clock: WorkClock): string[];
-export declare function unexplainedRaises(
-  base: WorkBaselineCases,
-  head: WorkBaselineCases,
-  later?: WorkBaselineCases[],
-): string[];
 export type StatState = "no-stats" | "analyzed";
 export interface ScaleWork {
   statements?: number;
@@ -78,12 +73,21 @@ export interface KnownScaleViolation {
   }>;
 }
 export declare const CEILING_FIELDS: Array<[keyof ScaleWork, keyof WorkValues]>;
-export declare function ceilingCases(knownViolations: Record<string, KnownScaleViolation[]>): WorkBaselineCases;
-export declare function unexplainedCeilingRaises(
-  base: Record<string, KnownScaleViolation[]>,
-  head: Record<string, KnownScaleViolation[]>,
-  later?: Array<Record<string, KnownScaleViolation[]>>,
+export interface LedgerVersion<File> {
+  label: string;
+  file: File;
+}
+export declare function ledgerProblems(
+  kind: "baseline",
+  history: Array<LedgerVersion<WorkBaselineCases>>,
+  head: WorkBaselineCases,
 ): string[];
+export declare function ledgerProblems(
+  kind: "ceilings",
+  history: Array<LedgerVersion<Record<string, KnownScaleViolation[]>>>,
+  head: Record<string, KnownScaleViolation[]>,
+): string[];
+export declare function readKnownViolations(text: string): Record<string, KnownScaleViolation[]>;
 export declare function knownCeilingProblems(
   name: string,
   entry: KnownScaleViolation,

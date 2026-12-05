@@ -167,7 +167,7 @@ export function checkAgainstBaseline(baseline, measured, clock) {
  * - A value above the recorded one but inside its band is not written: the recorded value stays, so steps inside the
  *   band cannot add up to a drift (35 raises of 2% double a value) without a reason.
  * - A value above its band needs `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to `raised`; a
- *   raised entry whose measure went back to its `from` or below is dropped.
+ *   raised entry stays when the measure goes back down (the history check keeps `raised` append-only).
  * - A new case needs no reason. A case marked `pending` keeps the mark, which must still hold.
  * - A recorded case this run did not measure stays as it is (a `--case` run updates one case), unless `retire` names
  *   it: then it moves to `retired` with the reason and issue, and `renamedTo` names its new case if it was renamed.
@@ -221,11 +221,10 @@ export function updateBaseline(baseline, measured, { reason, issue, retire = [],
       else raised.push({ measure, from: was[measure], to: value, issue, reason: reason.trim() });
       written[measure] = value;
     }
-    const kept = raised.filter((entry) => written[entry.measure] === undefined || written[entry.measure] > entry.from);
     cases[name] = {
       ...(baseline.cases[name]?.pending ? { pending: baseline.cases[name].pending } : {}),
       ...written,
-      ...(kept.length > 0 ? { raised: kept } : {}),
+      ...(raised.length > 0 ? { raised } : {}),
     };
   }
   if (refusals.length > 0) return { refusals };

@@ -258,12 +258,12 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-      # work-baseline.json and the ceilings of scale-known-violations.json (scripts/check-work-baseline.mjs): every
-      # commit after the merge base with the target branch that changes either file is compared with each of its parents,
-      # a side without the file counting as empty, so a merge base from before the files (the integration branch against
-      # main, its final PR, a stream branched before the gates) is no bypass. A raise needs a matching `raised` entry, a
-      # case that leaves a `retired` entry, a measure cannot disappear, and a pending mark ends by the next minor release,
-      # so a hand edit cannot widen either file. Targets: a PR's base branch, the integration branch for a stream branch,
+      # work-baseline.json and the ceilings of scale-known-violations.json (scripts/check-work-baseline.mjs) are ledgers:
+      # the head is judged against every version since the merge base with the target branch (a version without the
+      # file counting as empty), each value against the lowest its key had, so neither a merge base from before the files
+      # nor a removal and re-add is a bypass. A raise needs `raised` entries carrying it, records are append-only, a key
+      # cannot be listed twice, a case that leaves needs a `retired` entry, and a pending mark ends by the next minor
+      # release, so a hand edit cannot widen either file. Targets: a PR's base branch, the integration branch for a stream branch,
       # main for the integration branch; a push to main (its PR was checked) checks the commits after its first parent.
       - name: Work baseline and ceiling changes carry a record
         env:

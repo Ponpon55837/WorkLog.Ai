@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEILING_FIELDS, STAT_STATES, toleranceBand } from "./lib/work-gates.mjs";
+import { CEILING_FIELDS, STAT_STATES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -255,7 +255,7 @@ function main() {
     const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
     const { knownViolations, refusals } = recordCeilings(
       parseReport(readFileSync(files[0], "utf8")),
-      JSON.parse(readFileSync(knownPath, "utf8")),
+      readKnownViolations(readFileSync(knownPath, "utf8")),
       { reason: valueOf("reason"), issue: valueOf("issue") },
     );
     for (const refusal of refusals) console.error(`REFUSED ${refusal}`);
@@ -270,7 +270,7 @@ function main() {
     throw new Error("Usage: scale-compare.mjs <before> <after> [--phase=<n>]  (JSON report or job log)");
   const phaseArgument = args.find((argument) => argument.startsWith("--phase="));
   const phase = phaseArgument ? Number(phaseArgument.slice(8)) : undefined;
-  const knownViolations = JSON.parse(readFileSync(knownPath, "utf8"));
+  const knownViolations = readKnownViolations(readFileSync(knownPath, "utf8"));
   const result = compareReports(
     parseReport(readFileSync(files[0], "utf8")),
     parseReport(readFileSync(files[1], "utf8")),

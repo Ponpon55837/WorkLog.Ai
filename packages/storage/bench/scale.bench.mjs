@@ -12,6 +12,7 @@ import {
   STAT_STATES,
   knownCeilingProblems,
   phaseEnded,
+  readKnownViolations,
   setStatState,
   workGrowth,
 } from "./lib/work-gates.mjs";
@@ -344,7 +345,7 @@ function measureFinalize(context) {
 }
 
 function loadKnownViolations() {
-  return JSON.parse(readFileSync(knownViolationsPath, "utf8"));
+  return readKnownViolations(readFileSync(knownViolationsPath, "utf8"));
 }
 
 /** A case's work in one statistics state: the case itself without statistics, `analyzed` after ANALYZE. */

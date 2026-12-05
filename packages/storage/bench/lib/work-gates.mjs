@@ -168,82 +168,9 @@ function explains(entry) {
   );
 }
 
-/**
- * The problems of `head` against `base` (one commit's baseline against its parent's, scripts/check-work-baseline.mjs):
- * a value can only move up with a recorded reason, and no case or measure can leave the comparison unrecorded.
- *
- * - A measure whose head value is above the base value's band needs a `raised` entry the base does not have, with
- *   `from` and `to` equal to the two values, a reason and an issue. Pending does not exempt a case from this.
- * - A measure the base has must stay in the head.
- * - A case the base has must stay in the head, or be listed in the head's `retired` with a reason and an issue; a
- *   renamed case names its new name in `renamedTo`, and the new case is compared with the old one's values.
- * New cases and lowered values need nothing. Pending marks are checked on their own (`pendingProblems`): their deadline
- * depends on the version, not on the change. `later` (the other versions of the file on the branch, when a commit of
- * its history is checked) may hold the `raised` entry too: a record added after the raise explains it, so a raise
- * pushed without one is repaired by a later commit instead of failing every later check of the branch.
- */
-export function unexplainedRaises(base, head, later = []) {
-  const problems = [];
-  const key = (entry) => JSON.stringify([entry.measure, entry.from, entry.to, entry.issue, entry.reason]);
-  const headCases = head.cases ?? {};
-  const baseCases = base.cases ?? {};
-  const retiredBefore = new Set((base.retired ?? []).map((entry) => entry.name));
-  const retired = new Map();
-  for (const entry of head.retired ?? []) {
-    if (typeof entry?.name !== "string" || !explains(entry)) {
-      problems.push(`retired ${JSON.stringify(entry)}: needs { name, issue: "#n", reason } (renamedTo for a rename)`);
-      continue;
-    }
-    if (entry.name in headCases) problems.push(`${entry.name}: listed in retired but still in the baseline`);
-    if (entry.renamedTo !== undefined && !(entry.renamedTo in headCases))
-      problems.push(`${entry.name}: renamed to "${entry.renamedTo}", which is not in the baseline`);
-    retired.set(entry.name, entry);
-  }
-  const predecessor = new Map();
-  for (const [name, was] of Object.entries(baseCases)) {
-    if (name in headCases) {
-      predecessor.set(name, { from: name, was });
-      continue;
-    }
-    const entry = retired.get(name);
-    if (!entry || retiredBefore.has(name)) {
-      problems.push(
-        `${name}: in the base baseline but gone from the head; record it in retired { name, issue, reason, renamedTo? } (--retire)`,
-      );
-      continue;
-    }
-    if (entry.renamedTo !== undefined && entry.renamedTo in headCases && !(entry.renamedTo in baseCases))
-      predecessor.set(entry.renamedTo, { from: name, was });
-  }
-  for (const [name, now] of Object.entries(headCases)) {
-    const link = predecessor.get(name);
-    if (!link) continue;
-    const { from, was } = link;
-    const label = from === name ? name : `${name} (renamed from ${from})`;
-    const before = new Set((from === name ? (was.raised ?? []) : []).map(key));
-    const recorded = [now, ...later.map((version) => version.cases?.[name] ?? {})].flatMap(
-      (entry) => entry.raised ?? [],
-    );
-    const added = recorded.filter((entry) => !before.has(key(entry)));
-    for (const measure of BASELINE_MEASURES) {
-      if (was[measure] === undefined) continue;
-      if (now[measure] === undefined) {
-        problems.push(`${label}: ${measure} is in the base baseline but gone from the head`);
-        continue;
-      }
-      if (now[measure] <= toleranceBand(measure, was[measure]).high) continue;
-      const explained = added.some(
-        (entry) =>
-          entry.measure === measure && entry.from === was[measure] && entry.to === now[measure] && explains(entry),
-      );
-      if (!explained)
-        problems.push(
-          `${label}: ${measure} raised ${was[measure]} -> ${now[measure]} without a raised entry { measure, from: ${was[measure]}, to: ${now[measure]}, issue, reason } (use --update-baseline --reason --issue)`,
-        );
-    }
-  }
-  return problems;
-}
+// A record is the raise or retirement it allows; its reason and issue may be reworded later, never dropped.
+const recordKey = (entry) => JSON.stringify([entry.measure, entry.from, entry.to]);
+const retiredKey = (entry) => JSON.stringify([entry.name, entry.renamedTo ?? null]);
 
 /** A known scale violation's recorded work (`at[tier][state]`) as [report field, baseline measure]. */
 export const CEILING_FIELDS = [
@@ -254,47 +181,207 @@ export const CEILING_FIELDS = [
 ];
 
 /**
- * A known-violations file (scale-known-violations.json) as baseline cases, one per entry, tier and state, named
- * `<case> (<gate>) at <tier> (<state>)`, with the entry's `raised` records of that tier and state, so its ceilings move
- * under the same history check as work-baseline.json (`unexplainedCeilingRaises`).
+ * The entries of a known-violations file (scale-known-violations.json) listed twice under one case and gate, as
+ * problems. Every reader takes one of the two (the scale bench the first, a flattening the last), so a raised copy put
+ * first moved the ceiling the bench used while the history check saw the old one (red team round 3, H1). The file is a
+ * ledger keyed by case and gate: `readKnownViolations` refuses it, and the history check fails a head that has one.
  */
-export function ceilingCases(knownViolations) {
-  const cases = {};
-  for (const [name, entries] of Object.entries(knownViolations))
-    for (const entry of entries)
-      for (const [tier, states] of Object.entries(entry.at ?? {}))
-        for (const [state, work] of Object.entries(states)) {
-          const values = {};
-          for (const [field, measure] of CEILING_FIELDS) if (work[field] !== undefined) values[measure] = work[field];
-          const raised = (entry.raised ?? [])
-            .filter((record) => record.tier === tier && record.state === state)
-            .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason }));
-          cases[`${name} (${entry.gate}) at ${tier} (${state})`] = {
-            ...values,
-            ...(raised.length > 0 ? { raised } : {}),
-          };
-        }
-  return { cases };
+function duplicateEntries(knownViolations) {
+  const problems = [];
+  for (const [name, entries] of Object.entries(knownViolations)) {
+    const seen = new Set();
+    for (const entry of entries) {
+      if (seen.has(entry.gate)) problems.push(`${name} (${entry.gate}): listed twice; a case has one entry per gate`);
+      seen.add(entry.gate);
+    }
+  }
+  return problems;
+}
+
+/** Parses a known-violations file, refusing an entry listed twice (`duplicateEntries`). */
+export function readKnownViolations(text) {
+  const knownViolations = JSON.parse(text);
+  const problems = duplicateEntries(knownViolations);
+  if (problems.length > 0) throw new Error(`scale-known-violations.json: ${problems.join("; ")}`);
+  return knownViolations;
 }
 
 /**
- * The problems of a known-violations file against its base, by `unexplainedRaises` on `ceilingCases`: a ceiling moves
- * up only with a matching `raised` record (scale-compare.mjs --record-ceilings --reason --issue), and a tier, state or
- * measure cannot leave an entry that stays. An entry that leaves takes its ceilings with it: the gate it excused applies
- * again, which is stricter.
+ * The two record files as ledgers of keys. A key is a baseline case, or a known violation's entry, tier and state
+ * (`<case> (<gate>) at <tier> (<state>)`, statements as `executions`, the entry's `raised` of that tier and state). Its
+ * `group` is what leaves the file as a whole: a baseline case (only through `retired`), a known violation's entry (freely:
+ * the gate it excused applies again, which is stricter).
  */
-export function unexplainedCeilingRaises(base, head, later = []) {
-  const entryName = (name, entry) => `${name} (${entry.gate})`;
-  const staying = new Set(
-    Object.entries(head).flatMap(([name, entries]) => entries.map((entry) => entryName(name, entry))),
+const LEDGERS = {
+  baseline: {
+    rows: (file) =>
+      Object.entries(file.cases ?? {}).map(([name, entry]) => ({
+        name,
+        group: name,
+        values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry[m] === undefined ? [] : [[m, entry[m]]]))),
+        raised: entry.raised ?? [],
+      })),
+    groups: (file) => Object.keys(file.cases ?? {}),
+    retired: (file) => file.retired ?? [],
+    duplicates: () => [],
+  },
+  ceilings: {
+    rows: (file) =>
+      Object.entries(file).flatMap(([name, entries]) =>
+        entries.flatMap((entry) =>
+          Object.entries(entry.at ?? {}).flatMap(([tier, states]) =>
+            Object.entries(states).map(([state, work]) => ({
+              name: `${name} (${entry.gate}) at ${tier} (${state})`,
+              group: `${name} (${entry.gate})`,
+              values: Object.fromEntries(
+                CEILING_FIELDS.flatMap(([field, measure]) =>
+                  work[field] === undefined ? [] : [[measure, work[field]]],
+                ),
+              ),
+              raised: (entry.raised ?? [])
+                .filter((record) => record.tier === tier && record.state === state)
+                .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
+            })),
+          ),
+        ),
+      ),
+    groups: (file) =>
+      Object.entries(file).flatMap(([name, entries]) => entries.map((entry) => `${name} (${entry.gate})`)),
+    retired: () => [],
+    duplicates: duplicateEntries,
+  },
+};
+
+/**
+ * Whether `records` (raises of one measure) carry a value from `floor` up to `now`: each record starts at or above the
+ * floor and inside the band of what the floor and the records before it reached.
+ */
+function covers(measure, records, floor, now) {
+  let reach = toleranceBand(measure, floor).high;
+  const left = records.filter((entry) => explains(entry) && entry.to > entry.from);
+  for (let grown = true; grown && now > reach;) {
+    grown = false;
+    for (const entry of left.splice(0))
+      if (entry.from >= floor && entry.from <= reach) {
+        reach = Math.max(reach, toleranceBand(measure, entry.to).high);
+        grown = true;
+      } else left.push(entry);
+  }
+  return now <= reach;
+}
+
+/**
+ * The problems of a record file's `head` against its `history`: every version since the merge base, the merge base's
+ * own first (`[{ label, file }]`; scripts/check-work-baseline.mjs). `kind` is "baseline" (work-baseline.json) or
+ * "ceilings" (scale-known-violations.json). The file is a ledger, so the head is judged against every value a key had
+ * anywhere in the history, not against one parent: a value removed and added back, or a case retired and revived, is
+ * judged against what it was before (red team round 3, M1).
+ *
+ * - No key twice (the known violations: one entry per case and gate).
+ * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
+ *   issue) that the merge base did not have and that carry the value from that lowest value up to the head's, each
+ *   step from inside the band of the last. A pending mark does not exempt a case.
+ * - `raised` and `retired` entries are append-only: one that any version had must still be at the head (round 3, L1),
+ *   so a retired baseline case cannot come back under its name (`retired` and `cases` cannot both name it).
+ * - A key any version had must stay at the head, unless its group left: a baseline case only through a `retired` entry
+ *   (`renamedTo` names the case that takes its history: the new name is judged against both), a known violation's
+ *   entry freely. A measure any version of a staying key had must stay.
+ * New keys and lowered values need nothing. Pending marks are checked on their own (`pendingProblems`).
+ */
+export function ledgerProblems(kind, history, head) {
+  const ledger = LEDGERS[kind];
+  const problems = [...ledger.duplicates(head)];
+  const headRows = new Map(ledger.rows(head).map((row) => [row.name, row]));
+  const headGroups = new Set(ledger.groups(head));
+  const retired = new Map();
+  const retiredKeys = new Set();
+  for (const entry of ledger.retired(head)) {
+    if (typeof entry?.name !== "string" || !explains(entry)) {
+      problems.push(`retired ${JSON.stringify(entry)}: needs { name, issue: "#n", reason } (renamedTo for a rename)`);
+      continue;
+    }
+    if (headRows.has(entry.name))
+      problems.push(`${entry.name}: listed in retired but still in the baseline; a retired case cannot come back`);
+    if (entry.renamedTo !== undefined && !headRows.has(entry.renamedTo))
+      problems.push(`${entry.name}: renamed to "${entry.renamedTo}", which is not in the baseline`);
+    retired.set(entry.name, entry);
+    retiredKeys.add(retiredKey(entry));
+  }
+  // Every value and record each key had, with where it had it.
+  const seen = new Map();
+  for (const { label, file } of history) {
+    for (const entry of ledger.retired(file))
+      if (typeof entry?.name === "string" && !retiredKeys.has(retiredKey(entry))) {
+        retiredKeys.add(retiredKey(entry));
+        problems.push(
+          `retired ${entry.name}: recorded at ${label} but gone from the head; retired entries are append-only`,
+        );
+      }
+    for (const row of ledger.rows(file)) {
+      const known = seen.get(row.name) ?? { group: row.group, values: [], raised: new Map() };
+      known.values.push({ label, values: row.values });
+      for (const record of row.raised)
+        if (!known.raised.has(recordKey(record))) known.raised.set(recordKey(record), label);
+      seen.set(row.name, known);
+    }
+  }
+  for (const [name, known] of seen) {
+    if (headRows.has(name)) continue;
+    if (kind === "ceilings" ? headGroups.has(known.group) : !retired.has(name))
+      problems.push(
+        kind === "ceilings"
+          ? `${name}: gone from the head while its entry stays; a tier, state or entry stays or leaves whole`
+          : `${name}: in the history but gone from the head; record it in retired { name, issue, reason, renamedTo? } (--retire)`,
+      );
+  }
+  // A renamed case takes the history of every case renamed into it.
+  const lineage = (name, visited = new Set()) => {
+    if (visited.has(name)) return [];
+    visited.add(name);
+    const from = [...retired.values()].filter((entry) => entry.renamedTo === name).map((entry) => entry.name);
+    return [name, ...from.flatMap((old) => lineage(old, visited))];
+  };
+  const baseRecords = new Set(
+    (history.length > 0 ? ledger.rows(history[0].file) : []).flatMap((row) =>
+      row.raised.map((record) => `${row.name}|${recordKey(record)}`),
+    ),
   );
-  const kept = Object.fromEntries(
-    Object.entries(base).map(([name, entries]) => [
-      name,
-      entries.filter((entry) => staying.has(entryName(name, entry))),
-    ]),
-  );
-  return unexplainedRaises(ceilingCases(kept), ceilingCases(head), later.map(ceilingCases));
+  for (const [name, now] of headRows) {
+    const headRecords = new Set(now.raised.map(recordKey));
+    for (const [key, label] of seen.get(name)?.raised ?? [])
+      if (!headRecords.has(key))
+        problems.push(
+          `${name}: the raised entry ${key} recorded at ${label} is gone from the head; raised entries are append-only`,
+        );
+    const names = lineage(name);
+    const label = names.length > 1 ? `${name} (renamed from ${names.slice(1).join(", ")})` : name;
+    const past = names.flatMap((old) => seen.get(old)?.values ?? []);
+    const added = now.raised.filter((record) => !baseRecords.has(`${name}|${recordKey(record)}`));
+    for (const measure of BASELINE_MEASURES) {
+      const had = past.filter((version) => version.values[measure] !== undefined);
+      if (had.length === 0) continue;
+      const value = now.values[measure];
+      if (value === undefined) {
+        problems.push(`${label}: ${measure} is in the history (${had[0].label}) but gone from the head`);
+        continue;
+      }
+      const lowest = had.reduce((low, version) => (version.values[measure] < low.values[measure] ? version : low));
+      const floor = lowest.values[measure];
+      if (
+        covers(
+          measure,
+          added.filter((record) => record.measure === measure),
+          floor,
+          value,
+        )
+      )
+        continue;
+      problems.push(
+        `${label}: ${measure} raised ${floor} -> ${value} (${floor} at ${lowest.label}, its lowest value since the merge base) without raised entries { measure, from, to, issue, reason } carrying ${floor} to ${value} (use --update-baseline --reason --issue)`,
+      );
+    }
+  }
+  return problems;
 }
 
 /** The measures a known scale violation's ceiling bounds, per gate, as [report field, baseline measure]. */

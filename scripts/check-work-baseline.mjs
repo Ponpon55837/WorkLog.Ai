@@ -6,12 +6,12 @@
 // of the checked-out baseline must hold now (pendingProblems). `read-paths.bench.mjs --work --update-baseline` and
 // `scale-compare.mjs --record-ceilings` write the records; a hand edit cannot pass without them.
 //
-// Every commit after the base that changes either file is compared with each of its parents, and a side without the
-// file counts as an empty one. So the check needs no baseline at the base: a branch whose merge base predates the files
-// (the integration branch against main, its final PR, a stream branched before the gates) checks every change from the
-// commit that created them, and neither a second push nor a merge can make an unexplained raise its own base. A raise
-// is explained by a record in its own commit or in any later version of the file on the branch, so a record added later
-// repairs a raise that was pushed without one (history is never rewritten).
+// Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of every
+// commit after it that changes the file (merges that differ from any parent included), a commit without the file
+// counting as an empty one. A key's head value is compared with the lowest value it had in any of them, so neither a
+// second push, a merge, a removal and re-add nor a retire and revive can make a raise its own base; raised and retired
+// entries are append-only, so the head carries every record of its own history, and a record added later repairs a
+// raise pushed without one (history is never rewritten). The base must be in the clone: a shallow checkout fails.
 // docs/testing.md, "讀取工作量".
 // Usage: node scripts/check-work-baseline.mjs --merge-base-with <git ref> | --base <git ref>
 //          [--repo <directory>]
@@ -36,8 +36,11 @@ async function gates() {
  * defaults to this checkout's version.
  */
 export async function checkWorkBaseline(base, head, clock) {
-  const { pendingProblems, unexplainedRaises, workClock } = await gates();
-  return [...unexplainedRaises(base, head), ...pendingProblems(head, clock ?? workClock(repositoryRoot))];
+  const { ledgerProblems, pendingProblems, workClock } = await gates();
+  return [
+    ...ledgerProblems("baseline", [{ label: "base", file: base }], head),
+    ...pendingProblems(head, clock ?? workClock(repositoryRoot)),
+  ];
 }
 
 function git(repo, args) {
@@ -72,32 +75,25 @@ function changes(repo, bottom, path) {
   return listed.split("\n").filter(Boolean);
 }
 
-/** The problems of every change after `bottom`, each against each parent of its commit. */
+/** The problems of each file's head against its every version since `bottom` (lib/work-gates.mjs, ledgerProblems). */
 async function checkHistory(repo, bottom) {
-  const { unexplainedCeilingRaises, unexplainedRaises } = await gates();
+  const { ledgerProblems } = await gates();
   const files = [
-    { path: BASELINE, empty: { cases: {} }, compare: unexplainedRaises },
-    { path: CEILINGS, empty: {}, compare: unexplainedCeilingRaises },
+    { path: BASELINE, kind: "baseline", empty: { cases: {} } },
+    { path: CEILINGS, kind: "ceilings", empty: {} },
   ];
   const problems = [];
-  let checked = 0;
-  for (const { path, empty, compare } of files) {
-    const versions = changes(repo, bottom, path).map((commit) => ({ commit, file: fileAt(repo, commit, path, empty) }));
-    const later = versions.map((version) => version.file);
-    for (const { commit, file: head } of versions) {
-      const [, ...parents] = git(repo, ["rev-list", "--parents", "-n", "1", commit]).trim().split(" ");
-      const short = commit.slice(0, 10);
-      for (const parent of parents.length > 0 ? parents : [undefined]) {
-        const base = parent === undefined ? empty : fileAt(repo, parent, path, empty);
-        if (JSON.stringify(base) === JSON.stringify(head)) continue;
-        checked += 1;
-        const against = parent === undefined ? "nothing" : parent.slice(0, 10);
-        for (const problem of compare(base, head, later))
-          problems.push(`${path} at ${short} (against ${against}): ${problem}`);
-      }
-    }
+  let versions = 0;
+  for (const { path, kind, empty } of files) {
+    const history = [bottom, ...changes(repo, bottom, path)].map((commit) => ({
+      label: commit.slice(0, 10),
+      file: fileAt(repo, commit, path, empty),
+    }));
+    versions += history.length;
+    for (const problem of ledgerProblems(kind, history, fileAt(repo, "HEAD", path, empty)))
+      problems.push(`${path} at HEAD: ${problem}`);
   }
-  return { problems, checked };
+  return { problems, versions };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -125,11 +121,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     problems = await checkWorkBaseline(JSON.parse(readFileSync(baseFile, "utf8")), head, clock);
     against = baseFile;
   } else {
-    const bottom = target === undefined ? baseRef : git(repo, ["merge-base", "HEAD", target]).trim();
+    const bottom = git(
+      repo,
+      target === undefined ? ["rev-parse", "--verify", `${baseRef}^{commit}`] : ["merge-base", "HEAD", target],
+    ).trim();
     const history = await checkHistory(repo, bottom);
     const pending = pendingProblems(fileAt(repo, "HEAD", BASELINE, { cases: {} }), clock);
     problems = [...history.problems, ...pending.map((problem) => `${BASELINE} at HEAD: ${problem}`)];
-    against = `${history.checked} change(s) after ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}`;
+    against = `${history.versions} version(s) since ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}`;
   }
   for (const problem of problems) console.error(`FAIL ${problem}`);
   if (problems.length > 0) process.exitCode = 1;

@@ -150,6 +150,13 @@ describe("work baseline update", () => {
       vmSteps: 200_000,
       raised: [{ measure: "vmSteps", from: 100_000, to: 200_000, issue: "#659", reason: "reads every kind" }],
     });
+    // raised is append-only (the history check fails a deleted record), so a value going back down keeps it.
+    const lowered = updateBaseline(
+      written.baseline as typeof recorded,
+      { search: { ...recorded.cases.search, vmSteps: 90_000 } },
+      { clock },
+    );
+    expect(lowered.baseline?.cases.search).toMatchObject({ vmSteps: 90_000, raised: [{ from: 100_000 }] });
   });
 
   it("keeps a case the run did not measure, and retires it only with a record", () => {
