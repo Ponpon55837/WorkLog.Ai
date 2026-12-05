@@ -529,24 +529,15 @@ describe("the plans of a graph page in every statistics state", () => {
       /SEARCH s USING INDEX sqlite_autoindex_sessions_1 \(id=\?\)\n.*SEARCH p USING INDEX sqlite_autoindex_projects_1 \(id=\?\)/,
     );
     expect([...reference.keys()].join("\n")).not.toMatch(/json_each\(\?2\)/);
+    // The index hints alone already give that order in every statistics state below, a plain JOIN included (graph red
+    // team round 5, L2), so no plan can tell `CROSS JOIN` from `JOIN`: the statement text pins it.
+    expect([...reference.keys()].join("\n")).toMatch(/CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1/);
     const states: Array<[string, () => void]> = [
       ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
       ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [
         state,
         () => enterStats(f.db, make(fresh)),
       ]),
-      // A planner that believes projects hold one row and Sessions millions would read projects first.
-      [
-        "projects-tiny",
-        () =>
-          enterStats(f.db, [
-            ...fresh.filter((row) => row.tbl !== "projects" && row.tbl !== "sessions"),
-            { tbl: "sessions", idx: null, stat: "10000000" },
-            { tbl: "sessions", idx: "sqlite_autoindex_sessions_1", stat: "10000000 1" },
-            { tbl: "projects", idx: null, stat: "1" },
-            { tbl: "projects", idx: "sqlite_autoindex_projects_1", stat: "1 1" },
-          ]),
-      ],
     ];
     for (const [state, enter] of states) {
       enter();
@@ -751,6 +742,41 @@ describe("Knowledge that cites another project's Session (M1 of the graph red te
         ).toBe(true);
       }
     }
+  });
+
+  it("lists each item once when writes between pages reorder the tracked projects (graph red team round 5, M1)", () => {
+    const f = fixture();
+    const owners = [f.project("one"), f.project("two"), f.project("three")];
+    const elsewhere = f.project("elsewhere");
+    const elsewhereSession = f.finalize(elsewhere, "e-0", { completedAt: at(1), files: [] });
+    f.store.updateProject(elsewhere.id, { status: "paused" });
+    const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
+    for (const [project, owner] of owners.entries())
+      for (let index = 0; index < 4; index += 1) {
+        const result = f.store.recordKnowledge({
+          projectRoot: owner.root,
+          idempotencyKey: `${project}-${index}`,
+          kind: "gotcha",
+          title: `${project}-${index}`,
+          body: "Elsewhere.",
+        });
+        if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+        move.run(elsewhereSession, result.knowledge.id);
+      }
+    // The tracked list is newest-updated first, so each write between pages moves another project to its head.
+    const touch = f.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?");
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page += 1) {
+      const result = f.store.getGraph({ pageSize: 3, maxEdges: 2, ...(cursor ? { cursor } : {}) });
+      if (result.outcome !== "graph") throw new Error(`Got ${result.outcome}.`);
+      seen.push(...result.nodes.filter((node) => node.kind === "knowledge").map((node) => node.id));
+      if (!result.nextCursor) break;
+      cursor = result.nextCursor;
+      touch.run(at(5, page), owners[page % owners.length]!.id);
+    }
+    expect(seen.length).toBe(12);
+    expect(new Set(seen).size).toBe(12);
   });
 
   it("reads the scope's attached Knowledge for them only on pages of the project phase", () => {

@@ -3589,9 +3589,9 @@
     },
     "getGraph (600 Knowledge citing another project's Sessions, next page)": {
       "executions": 5,
-      "rows": 185,
-      "bytes": 23775,
-      "vmSteps": 6612,
+      "rows": 184,
+      "bytes": 23649,
+      "vmSteps": 6576,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -3605,41 +3605,89 @@
     },
     "getGraph (600 Knowledge citing another project's Sessions, next page) [analyzed]": {
       "executions": 5,
-      "rows": 185,
-      "bytes": 23775,
-      "vmSteps": 6612,
+      "rows": 184,
+      "bytes": 23649,
+      "vmSteps": 6576,
       "changes": 0,
       "appliesToUnits": 0
     },
     "getGraph (200 tracked projects, every project, first page)": {
-      "executions": 207,
-      "rows": 707,
-      "bytes": 115615,
-      "vmSteps": 40955,
+      "executions": 108,
+      "rows": 507,
+      "bytes": 89166,
+      "vmSteps": 34444,
       "changes": 0,
       "appliesToUnits": 0
     },
     "getGraph (200 tracked projects, every project, next page)": {
-      "executions": 402,
-      "rows": 701,
-      "bytes": 104046,
-      "vmSteps": 31396,
+      "executions": 323,
+      "rows": 743,
+      "bytes": 107981,
+      "vmSteps": 28256,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "rows",
+          "from": 701,
+          "to": 743,
+          "issue": "#649",
+          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
+        },
+        {
+          "measure": "bytes",
+          "from": 104046,
+          "to": 107981,
+          "issue": "#649",
+          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
+        }
+      ]
     },
     "getGraph (200 tracked projects, every project, first page) [analyzed]": {
-      "executions": 207,
-      "rows": 707,
-      "bytes": 115615,
-      "vmSteps": 40956,
+      "executions": 108,
+      "rows": 507,
+      "bytes": 89166,
+      "vmSteps": 34445,
       "changes": 0,
       "appliesToUnits": 0
     },
     "getGraph (200 tracked projects, every project, next page) [analyzed]": {
-      "executions": 402,
-      "rows": 701,
-      "bytes": 104046,
-      "vmSteps": 31396,
+      "executions": 323,
+      "rows": 743,
+      "bytes": 107981,
+      "vmSteps": 28256,
+      "changes": 0,
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "rows",
+          "from": 701,
+          "to": 743,
+          "issue": "#649",
+          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
+        },
+        {
+          "measure": "bytes",
+          "from": 104046,
+          "to": 107981,
+          "issue": "#649",
+          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
+        }
+      ]
+    },
+    "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page)": {
+      "executions": 3,
+      "rows": 185,
+      "bytes": 23066,
+      "vmSteps": 7296,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page) [analyzed]": {
+      "executions": 3,
+      "rows": 185,
+      "bytes": 23066,
+      "vmSteps": 7296,
       "changes": 0,
       "appliesToUnits": 0
     }

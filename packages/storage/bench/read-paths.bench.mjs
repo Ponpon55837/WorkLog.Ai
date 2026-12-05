@@ -786,39 +786,46 @@ function seedDistinctPathStaleness(baseRoot) {
 }
 
 /**
- * Three tracked projects for the graph's scope costs (graph red team round 3, H1): a small one (one Session, 10
- * Knowledge items) beside a large one (10,000 Sessions, 30,000 Knowledge items on them), and a third whose 600
- * Knowledge items cite the large project's Sessions, as an import of 1.4-1.6 could leave them. A page of one project
- * must cost what that project's own rows cost, whatever the other projects hold, in either statistics state.
+ * Four tracked projects for the graph's scope costs (graph red team round 3, H1): a small one (one Session, 10
+ * Knowledge items) beside a large one (10,000 Sessions, 30,000 Knowledge items on them), a third whose 600 Knowledge
+ * items cite the large project's Sessions, as an import of 1.4-1.6 could leave them, and a fourth whose 600 Knowledge
+ * items, newer than all the others, cite a Session of an untracked project. A page of one project must cost what that
+ * project's own rows cost, whatever the other projects hold, in either statistics state; an all-projects page inside
+ * the out-of-scope Knowledge must not read the large project's 30,000 items again (graph red team round 5, M1).
  */
 function seedGraphNeighbours(baseRoot) {
   const path = join(baseRoot, "graph-neighbours.sqlite");
   const seedStore = new WorkIntelligenceStore(path);
-  const [small, large, crossing] = ["graph-small", "graph-large", "graph-crossing"].map((name) => {
-    const projectRoot = join(baseRoot, name);
-    mkdirSync(projectRoot, { recursive: true });
-    const project = seedStore.addProject(name, projectRoot);
-    seedStore.updateProject(project.id, { status: "tracked" });
-    const finalized = seedStore.finalizeSession({
-      projectRoot,
-      idempotencyKey: `${name}-template`,
-      title: `Synthetic ${name} Session`,
-      summary: "Synthetic.",
-      changedFiles: ["src/x.ts"],
-      completedAt: "2026-01-02T00:00:00.000Z",
-    });
-    if (finalized.outcome !== "finalized") throw new Error(`Could not seed the ${name} Session.`);
-    const recorded = seedStore.recordKnowledge({
-      projectRoot,
-      sessionId: finalized.session.id,
-      idempotencyKey: `${name}-knowledge`,
-      kind: "gotcha",
-      title: `Synthetic ${name} rule`,
-      body: "Synthetic body.",
-    });
-    if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed the ${name} Knowledge.`);
-    return { id: project.id, sessionId: finalized.session.id };
-  });
+  const elsewhereRoot = join(baseRoot, "graph-elsewhere");
+  mkdirSync(elsewhereRoot, { recursive: true });
+  const elsewhere = seedStore.addProject("graph-elsewhere", elsewhereRoot);
+  const [small, large, crossing, foreign] = ["graph-small", "graph-large", "graph-crossing", "graph-foreign"].map(
+    (name) => {
+      const projectRoot = join(baseRoot, name);
+      mkdirSync(projectRoot, { recursive: true });
+      const project = seedStore.addProject(name, projectRoot);
+      seedStore.updateProject(project.id, { status: "tracked" });
+      const finalized = seedStore.finalizeSession({
+        projectRoot,
+        idempotencyKey: `${name}-template`,
+        title: `Synthetic ${name} Session`,
+        summary: "Synthetic.",
+        changedFiles: ["src/x.ts"],
+        completedAt: "2026-01-02T00:00:00.000Z",
+      });
+      if (finalized.outcome !== "finalized") throw new Error(`Could not seed the ${name} Session.`);
+      const recorded = seedStore.recordKnowledge({
+        projectRoot,
+        sessionId: finalized.session.id,
+        idempotencyKey: `${name}-knowledge`,
+        kind: "gotcha",
+        title: `Synthetic ${name} rule`,
+        body: "Synthetic body.",
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not seed the ${name} Knowledge.`);
+      return { id: project.id, sessionId: finalized.session.id };
+    },
+  );
   seedStore.close();
   const database = new DatabaseSync(path);
   try {
@@ -829,7 +836,7 @@ function seedGraphNeighbours(baseRoot) {
       "sessions",
       templateRow(database, "SELECT * FROM sessions WHERE id = ?", large.sessionId),
     );
-    const [addSmall, addLarge, addCrossing] = [small, large, crossing].map(knowledgeOf);
+    const [addSmall, addLarge, addCrossing, addForeign] = [small, large, crossing, foreign].map(knowledgeOf);
     const at = (base, index) => new Date(Date.parse(base) + index * 1_000).toISOString();
     database.exec("BEGIN");
     for (let index = 0; index < 9; index += 1)
@@ -856,6 +863,21 @@ function seedGraphNeighbours(baseRoot) {
         updated_at: at("2026-04-01T00:00:00.000Z", index),
       });
     }
+    addSession({
+      id: "ge-s",
+      idempotency_key: "ge-s",
+      project_id: elsewhere.id,
+      completed_at: "2026-01-05T00:00:00.000Z",
+    });
+    for (let index = 0; index < 600; index += 1) {
+      const key = `gf-k-${index}`;
+      addForeign({
+        id: key,
+        idempotency_key: key,
+        session_id: "ge-s",
+        updated_at: at("2026-05-01T00:00:00.000Z", index),
+      });
+    }
     database.exec("COMMIT");
   } finally {
     database.close();
@@ -864,7 +886,10 @@ function seedGraphNeighbours(baseRoot) {
   const first = graphStore.getGraph({ projectId: crossing.id, pageSize: 180 });
   if (first.outcome !== "graph" || !first.nextCursor || first.pageInfo.phase !== "projects")
     throw new Error("The crossing project's first graph page must end inside its project phase.");
-  return { store: graphStore, small, crossing, crossingCursor: first.nextCursor };
+  const everyFirst = graphStore.getGraph({ pageSize: 180 });
+  if (everyFirst.outcome !== "graph" || !everyFirst.nextCursor || everyFirst.pageInfo.phase !== "projects")
+    throw new Error("The all-projects first graph page must end inside its project phase.");
+  return { store: graphStore, small, crossing, crossingCursor: first.nextCursor, everyCursor: everyFirst.nextCursor };
 }
 
 /**
@@ -1935,6 +1960,16 @@ try {
       });
       if (result.outcome !== "graph" || result.pageInfo.phase !== "projects" || result.nodes.length < 180)
         throw new Error("The crossing project's next graph page must resume inside its project phase.");
+      return result;
+    },
+    "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page)": () => {
+      const result = graphNeighbours.store.getGraph({ pageSize: 180, cursor: graphNeighbours.everyCursor });
+      if (
+        result.outcome !== "graph" ||
+        result.pageInfo.phase !== "projects" ||
+        result.nodes.filter((node) => node.kind === "knowledge").length < 170
+      )
+        throw new Error("The all-projects next graph page must resume inside the out-of-scope Knowledge.");
       return result;
     },
     "getGraph (200 tracked projects, every project, first page)": () => {

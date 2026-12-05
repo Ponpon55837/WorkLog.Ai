@@ -62,9 +62,10 @@ interface PageSession {
 }
 
 /**
- * A place in the walk. `phase` 0 lists projects (`projectOffset` is the next project's place in the scope's list), then,
- * with `projectOffset` past the list, the scope's Knowledge whose Session lies outside the scope by `(at, seq)` =
- * `(updated_at, walk_seq)` descending, 1
+ * A place in the walk. `phase` 0 lists projects (`projectOffset` is the next project's place in the scope's list), then
+ * the scope's Knowledge whose Session lies outside the scope, one project at a time in project ID order:
+ * `projectOffset - FOREIGN_STEP` is that project's place in ID order and `(at, seq)` = `(updated_at, walk_seq)`
+ * descending the place inside it. 1
  * walks Sessions newest first by `(at, seq)` = `(completed_at, walk_seq)`, 2 walks Knowledge without a Session newest
  * first by `(at, seq)` = `(updated_at, walk_seq)`, 3 walks voided Sessions by `seq` = `walk_seq` descending for the
  * Knowledge still active under them. Inside a Session, `stage` names the part the next page resumes in and `(subAt,
@@ -125,6 +126,9 @@ const KNOWLEDGE = 2;
 const EVIDENCE = 3;
 const LINKS = 4;
 const DONE = 5;
+/** `projectOffset` of the first project's out-of-scope Knowledge: past any project list, and fixed, so a list that grows
+ * or shrinks between pages never moves a cursor back into project nodes. */
+const FOREIGN_STEP = 2 ** 31;
 const NEWEST = "9999-12-31T23:59:59.999Z";
 const OLDEST = "0000-01-01T00:00:00.000Z";
 const LAST = Number.MAX_SAFE_INTEGER;
@@ -211,10 +215,10 @@ const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.proj
  * Session. Deciding it needs each attached item's Session, so over a walk this read examines the scope's attached
  * Knowledge once, as the first page's totals count it (P2-6d): each row in the project's `(status, updated_at,
  * walk_seq)` range, one Session and one project primary-key lookup each, with no sort, so a page stops at its LIMIT.
- * That work falls on the project phase's pages, normally the first; when more such Knowledge than a page holds exists,
- * it is spread over those pages and the page that ends the phase reads the rest of the range. One statement per
- * project, merged in key order like the unattached read, so one project's Knowledge is never read for another's scope;
- * an all-projects page therefore also runs one statement per tracked project. The scope test reads the Session's own
+ * The walk reads the projects one after another (project-major, newest first inside a project) and the cursor keeps
+ * the project and the place in it, so a row is examined on one page only: a page costs the rows it lists plus the
+ * attached rows it passes, and no page reads again a range an earlier page passed. An all-projects page runs one
+ * statement per project it reaches, at most one per tracked project. The scope test reads the Session's own
  * project row, never a list of the scope's projects, so a statement costs the same however many projects are tracked:
  * the all-projects scope is every tracked project (`listTrackedProjects`, read in the same transaction), and a
  * one-project scope is that project. `CROSS JOIN` and both index hints keep the order Session then project in every
@@ -610,32 +614,29 @@ export class GraphBuilder {
     };
 
     if (phase === PROJECTS) {
-      const resumed = position.projectOffset >= projects.length;
-      let offset = Math.min(position.projectOffset, projects.length);
+      const resumed = position.projectOffset >= FOREIGN_STEP;
+      let offset = resumed ? projects.length : Math.min(position.projectOffset, projects.length);
       while (offset < projects.length && addNode(projectNode(projects[offset]!))) offset += 1;
       if (offset < projects.length) {
         position = { ...START, projectOffset: offset };
         cut = "page_limit";
       } else {
-        // Every row read is listed, or is the one look-ahead row.
-        const [at, seq] = resumed ? [position.at, position.seq] : [NEWEST, LAST];
-        position = { ...START, projectOffset: offset, at, seq };
+        // One project at a time in ID order, so a project's range is read on one page only and a write between pages
+        // (which reorders the tracked list) moves nothing.
+        const byId = projects.map((project) => project.id).sort();
         const scope = scopedProject?.id ?? "";
-        const room = nodeLimit - nodes.length;
-        const sources = projects.map(
-          (project) =>
-            this.db
-              .prepare(FOREIGN_KNOWLEDGE_SQL)
-              .iterate(project.id, scope, at, seq, room + 1) as Iterator<UnattachedKnowledgeRow>,
-        );
-        const rows = mergedInKeyOrder(sources, descendingKnowledge);
-        try {
-          for (let next = rows.next(); !next.done && !cut; next = rows.next()) {
-            if (addUnderProject(next.value))
-              position = { ...position, at: next.value.updated_at, seq: next.value.walk_seq };
+        let at = resumed ? position.at : NEWEST;
+        let seq = resumed ? position.seq : LAST;
+        for (let j = resumed ? position.projectOffset - FOREIGN_STEP : 0; j < byId.length && !cut; j += 1) {
+          position = { ...START, projectOffset: FOREIGN_STEP + j, at, seq };
+          const rows = this.db
+            .prepare(FOREIGN_KNOWLEDGE_SQL)
+            .iterate(byId[j]!, scope, at, seq, nodeLimit - nodes.length + 1) as Iterable<UnattachedKnowledgeRow>;
+          for (const row of rows) {
+            if (!addUnderProject(row)) break;
+            position = { ...position, at: row.updated_at, seq: row.walk_seq };
           }
-        } finally {
-          rows.return();
+          [at, seq] = [NEWEST, LAST];
         }
         if (!cut) {
           phase = SESSIONS;
