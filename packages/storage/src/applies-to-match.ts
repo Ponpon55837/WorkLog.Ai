@@ -9,7 +9,8 @@ import {
   APPLIES_TO_TOKEN_ONE,
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
-  MAX_STORED_APPLIES_TO_JSON_BYTES,
+  MAX_STORED_APPLIES_TO_ENTRIES,
+  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   tokenizeAppliesToGlobCompact,
 } from "@work-intelligence/core";
 import { normalizePath, type PathContext } from "./search-text.js";
@@ -66,6 +67,25 @@ export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
  * before each row: ordinary work uses at most a third, while a crafted entry still runs out.
  */
 export const APPLIES_TO_GRANT_FACTOR = 3;
+
+/**
+ * The load bound: the import bound with every character a six-byte JSON escape, compactly serialized. Every list an
+ * import stores fits (it checks the import bound on the stored, compact value), and so does every list a write stores
+ * (30 entries of 1,000 characters; a redaction marker of at most 37 characters replaces at least one character, so at
+ * most about 1.1 MB). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
+ * and is counted in `unloadedRows`.
+ */
+export const MAX_STORED_APPLIES_TO_JSON_BYTES =
+  MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
+
+/**
+ * The read bound of a Session's changed files: one request's limit (200 paths of 1,000 characters), every character
+ * escaped. It is not a bound on what is stored: `changedFilesMode: "merge"` adds to the stored list with no total, and
+ * one finalize stores up to 800 paths (changed files, provenance, renames and their previous paths). A read that meets
+ * a longer list does not load it and says so (the staleness check marks the project unchecked, related outstanding
+ * items return `work_budget`), and an import stores such a list as it is (compacted), never refusing it.
+ */
+export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
 
 const JSON_UNITS_PER_CHAR = 4;
 const NORMALIZE_UNITS_PER_CHAR = 4;

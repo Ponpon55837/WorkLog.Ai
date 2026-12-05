@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { KNOWLEDGE_CONVENTION_LIMIT, MAX_STORED_CHANGED_FILES_JSON_BYTES } from "@work-intelligence/core";
+import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import type {
   AgentReviewLaterSession,
@@ -35,6 +35,7 @@ import {
   classifyAppliesTo,
   createAppliesToBudget,
   hasAppliesToSql,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   normalizedAppliesTo,
   type AppliesToBudget,
 } from "./applies-to-match.js";

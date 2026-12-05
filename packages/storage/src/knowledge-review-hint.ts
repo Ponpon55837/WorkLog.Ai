@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES, type KnowledgeReviewHint } from "@work-intelligence/core";
+import type { KnowledgeReviewHint } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import {
   APPLIES_TO_GRANT_FACTOR,
@@ -13,6 +13,7 @@ import {
   createAppliesToBudget,
   grantAppliesTo,
   hasAppliesToSql,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   storedAppliesTo,
   type AppliesToBudget,
   type AppliesToMatcher,

@@ -65,7 +65,7 @@ import {
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
-import { compactStoredLists, storedListIssue } from "./project-data-stored-lists.js";
+import { importedForm, storedRowIssue } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -383,16 +383,17 @@ export class ValidatedProjectDataImport {
       throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${firstIssueMessage(parsed.error.issues)}`);
     }
     assertImportableSchemaVersion(parsed.data.bundle.schemaVersion);
-    const sanitized = redactProjectDataRows(parsed.data.bundle.tables);
+    const input = parsed.data.bundle.tables;
+    const sanitized = redactProjectDataRows(input);
     // After redaction, as the streamed import does, so both store and digest the same text.
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [
         table,
         sanitized.rows[table].map((row, index) => {
-          const compact = compactStoredLists(table, row);
-          const issue = storedListIssue(table, compact, index);
+          const stored = importedForm(table, input[table][index]!, row);
+          const issue = storedRowIssue(table, stored, index);
           if (issue) throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${issue.message}`);
-          return compact;
+          return stored!;
         }),
       ]),
     ) as unknown as typeof sanitized.rows;
@@ -971,7 +972,7 @@ function equalRows(
   }
   return (
     REDACTABLE_FIELDS[table] !== undefined &&
-    sameComparableColumns(table, compactStoredLists(table, redactRow(table, local).row), imported, ignored)
+    sameComparableColumns(table, importedForm(table, local, redactRow(table, local).row) ?? local, imported, ignored)
   );
 }
 

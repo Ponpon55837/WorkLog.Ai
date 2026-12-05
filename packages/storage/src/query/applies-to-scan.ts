@@ -1,5 +1,5 @@
-import { COMPLETE, MAX_STORED_APPLIES_TO_JSON_BYTES, type ScanCompleteness } from "@work-intelligence/core";
-import { APPLIES_TO_SCAN_LIMIT, type AppliesToBudget } from "../applies-to-match.js";
+import { COMPLETE, type ScanCompleteness } from "@work-intelligence/core";
+import { APPLIES_TO_SCAN_LIMIT, MAX_STORED_APPLIES_TO_JSON_BYTES, type AppliesToBudget } from "../applies-to-match.js";
 
 const APPLIES_TO_WINDOW_ID = "knowledge.appliesTo.scan";
 const APPLIES_TO_ROW_BYTES_WINDOW_ID = "knowledge.appliesToRowBytes";
@@ -9,8 +9,8 @@ export const APPLIES_TO_FETCH_ROWS = APPLIES_TO_SCAN_LIMIT + 1;
 
 /**
  * Counts the rows an appliesTo scan examined and whether the newest-N window left rows unread (#612). Every row a
- * write or an import can store is compared, charged to the match budget; only a hand-edited row above the load bound
- * is not, and it is named as its own window.
+ * write or an import can store is compared, charged to the match budget; only a row above the load bound (a hand edit
+ * or an older version's import) is not, and it is named as its own window.
  */
 export class AppliesToScanWindow {
   public examined = 0;
@@ -31,8 +31,8 @@ export class AppliesToScanWindow {
   }
 
   /**
-   * Partial `scan_window` when the window cut the read and `work_budget` when the match budget ran out; a hand-edited
-   * row above the load bound adds `knowledge.appliesToRowBytes` (`examined` counts such rows).
+   * Partial `scan_window` when the window cut the read and `work_budget` when the match budget ran out; a row
+   * above the load bound adds `knowledge.appliesToRowBytes` (`examined` counts such rows).
    */
   public completeness(): ScanCompleteness {
     const unloaded =

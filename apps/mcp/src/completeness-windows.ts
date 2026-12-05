@@ -25,7 +25,7 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "A record above the stored-size limits was skipped by the text search; nothing to do, the answer may miss it.",
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
   "knowledge.appliesToRowBytes":
-    "A Knowledge appliesTo above the stored-size limits (only a hand-edited database has one) was not compared; nothing to do, the answer may miss it.",
+    "A Knowledge appliesTo above the stored-size limits (only a hand-edited database or an older version's import has one) was not compared; nothing to do, the answer may miss it.",
   "search.weightedReferences":
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
   "search.weightedPaths":

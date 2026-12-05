@@ -286,5 +286,13 @@
     "regression": true,
     "file": "tests/redesign/open/issue-659-staleness-order.test.ts",
     "name": "#659 L2: 40 large appliesTo rows leave none of 40 ordinary Knowledge unchecked, in the Web list or the Agent review"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-applies-to-write-redaction.test.ts",
+    "name": "#659 V2: a 999-character credential-like appliesTo a write stores exports and imports again"
   }
 ]

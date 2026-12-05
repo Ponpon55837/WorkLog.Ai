@@ -84,12 +84,18 @@ function seeded(big: number, arrangement: Arrangement) {
   return { store, db, projectId: a.id, normals: new Set(normals), bigs: new Set(bigs) };
 }
 
-/** Runs `read` and says whether it computed anything (a remembered answer creates no budget). */
-function counted<T>(read: () => T): { value: T; computed: boolean } {
+/**
+ * Runs `read` and says whether it computed anything (a remembered answer creates no budget) and how many units it
+ * charged. Every budget stays within its limit, so the work is bounded by the budget whatever the rows; the timeout of
+ * these tests is a runner setting, not the bound.
+ */
+function counted<T>(read: () => T): { value: T; computed: boolean; units: number } {
   const budgets: AppliesToBudget[] = [];
   setAppliesToBudgetProbe(budgets);
   try {
-    return { value: read(), computed: budgets.length > 0 };
+    const value = read();
+    for (const budget of budgets) expect(budget.units).toBeLessThanOrEqual(budget.limit);
+    return { value, computed: budgets.length > 0, units: budgets.reduce((total, budget) => total + budget.units, 0) };
   } finally {
     setAppliesToBudgetProbe(undefined);
   }
@@ -138,6 +144,8 @@ function agentReview({ store, db }: Fixture, key: string) {
 }
 
 const COUNTS = [0, 5, 20, 40];
+// Measured in round 6: the units the Web list and the in-doubt list charge for the 40 ordinary rows alone.
+const NORMAL_ONLY_UNITS = 149_240;
 const ARRANGEMENTS: Arrangement[] = ["first", "last", "interleaved", "other project"];
 
 describe("the staleness check under a shared match budget (today's contract)", () => {
@@ -167,16 +175,18 @@ describe("the staleness check under a shared match budget (today's contract)", (
         expect(doubtAgain.computed).toBe(doubt.value.unchecked > 0);
 
         // Attention across projects reads one in-doubt list over every tracked project, with one budget.
-        const everywhere = inDoubt(fixture, undefined);
+        const everywhere = counted(() => inDoubt(fixture, undefined)).value;
         const everywhereNormals = everywhere.stale.filter((id) => fixture.normals.has(id)).length;
         expect(NORMAL - everywhereNormals).toBeLessThanOrEqual(everywhere.unchecked);
 
-        const review = agentReview(fixture, `${arrangement}-${big}-1`);
+        const review = counted(() => agentReview(fixture, `${arrangement}-${big}-1`)).value;
         const reviewedNormals = review.knowledge.filter((id) => fixture.normals.has(id)).length;
         expect(NORMAL - reviewedNormals).toBeLessThanOrEqual(review.unchecked);
         expect(review.unchecked).toBe(doubt.value.unchecked);
         expect(agentReview(fixture, `${arrangement}-${big}-2`)).toEqual(review);
 
+        // The 40 ordinary rows alone cost a fixed number of units (fixed root), so more work for the same answer shows.
+        if (big === 0) expect([list.units, doubt.units]).toEqual([NORMAL_ONLY_UNITS, NORMAL_ONLY_UNITS]);
         if (big === 0 || arrangement === "other project") {
           expect(listUnchecked).toBe(0);
           expect(staleNormals).toBe(NORMAL);
@@ -187,6 +197,7 @@ describe("the staleness check under a shared match budget (today's contract)", (
             JSON.stringify({
               arrangement,
               big,
+              units: { web: list.units, inDoubt: doubt.units },
               web: {
                 normalUnchecked: [...fixture.normals].filter((id) => list.value.get(id) === "unchecked").length,
                 bigUnchecked: [...fixture.bigs].filter((id) => list.value.get(id) === "unchecked").length,

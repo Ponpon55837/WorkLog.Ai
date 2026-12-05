@@ -1,12 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import {
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
-  type KnowledgeAppliesToBreadth,
-  type KnowledgeWriteBreadth,
-} from "@work-intelligence/core";
+import type { KnowledgeAppliesToBreadth, KnowledgeWriteBreadth } from "@work-intelligence/core";
 import {
   chargeAppliesTo,
   createAppliesToBudget,
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   normalizedAppliesTo,
   type AppliesToBudget,
 } from "./applies-to-match.js";

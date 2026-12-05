@@ -15,13 +15,14 @@ import {
   projectDataImportEnvelopeSchema,
   projectDataImportOptionsSchema,
   projectDataImportRowSchema,
+  projectDataValueTooLongMessage,
   validationIssueMessage,
   type ProjectDataBundleIssue,
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { compactStoredLists, storedListIssue } from "./project-data-stored-lists.js";
+import { importedForm, storedRowIssue } from "./project-data-stored-lists.js";
 import { redactRow } from "./project-data-export.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
@@ -574,7 +575,10 @@ class ProjectDataImportStreamReader {
     const parsed = projectDataImportRowSchema.safeParse(value);
     if (!parsed.success) {
       const issue = parsed.error.issues[0] as ZodIssueLike;
-      state.structuralIssue = { ...issue, path: ["bundle", "tables", frame.table, index, ...issue.path] };
+      const path = ["bundle", "tables", frame.table, index, ...issue.path];
+      // The row schema sees only the column; name the table and row as the whole-file path does.
+      const message = issue.code === "too_big" ? projectDataValueTooLongMessage(path) : issue.message;
+      state.structuralIssue = { ...issue, message, path };
       this.structuralFailure = true;
       state.rows = [];
       return;
@@ -591,9 +595,9 @@ class ProjectDataImportStreamReader {
     if (frame.table === "projects") state.ids.add(String(row.id));
     if (this.contentFailure) return;
     const redacted = redactRow(frame.table, row, redactArchitectureDiagramSource);
-    const stored = compactStoredLists(frame.table, redacted.row);
-    const listIssue = storedListIssue(frame.table, stored, index);
-    if (listIssue) {
+    const stored = importedForm(frame.table, row, redacted.row);
+    const listIssue = storedRowIssue(frame.table, stored, index);
+    if (stored === undefined || listIssue) {
       state.contentIssue ??= listIssue;
       this.contentFailure = true;
       return;

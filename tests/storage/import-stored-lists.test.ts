@@ -5,14 +5,21 @@ import { createHash } from "node:crypto";
 import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  PROJECT_DATA_TABLES,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
+import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
+import { redactRow } from "../../packages/storage/src/project-data-export.js";
+import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
+import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 // #659 mcp-a round 5 (red team a4 L1, advice-p1-closeout 1.1): an import stores each appliesTo and changed-files list in
-// one spelling, JSON.stringify of its parsed array, after redaction, and refuses a file whose list is still above the
-// byte bound the reads load under. Synthetic data only; a fixed root keeps every count the same on every machine.
+// one spelling, JSON.stringify of its parsed array, after redaction. Round 6 (red team a5): an import refuses a stored
+// value only by a bound no write of any version exceeds, so it checks appliesTo's structure after redaction and never
+// refuses changed files, which a metadata merge grows with no total. Synthetic data only; a fixed root keeps every count
+// the same on every machine.
 
 const ROOT = resolve("/wi-fixture/stored-lists");
 // Core's APPLIES_TO_BOUND and CHANGED_FILES_BOUND, written out so this file also runs
@@ -120,6 +127,148 @@ function maxStoredBytes(db: DatabaseSync): number {
       )
       .get() as { bytes: number }
   ).bytes;
+}
+
+/** 1,300 paths of about 1,000 characters: above the changed-files read bound. */
+const LONG_CHANGED_FILES = Array.from({ length: 1_300 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`);
+
+function exportAll(store: WorkIntelligenceStore): ProjectDataExport {
+  return store.exportProjectData({ type: "all" });
+}
+
+/** An export without its time, scope and project status (an import adds projects paused), to compare data. */
+function comparableBundle(bundle: ProjectDataExport): unknown {
+  const { exportedAt: _exportedAt, scope: _scope, ...rest } = structuredClone(bundle);
+  for (const project of rest.tables.projects as Array<{ status?: string }>) delete project.status;
+  return rest;
+}
+
+function comparable(store: WorkIntelligenceStore): unknown {
+  return comparableBundle(exportAll(store));
+}
+
+/**
+ * The shape of a v1.7.28 export (red team a5, S/rt5-files/v1728-merge-short.json, generated here byte for byte): one
+ * Session finalized with `src/a.ts`, then 70 metadata merges of 200 paths each, 14,001 paths and 1,495,702 bytes.
+ */
+function v1728MergeShort(): ProjectDataExport {
+  const projectId = "dcc66f25-5f79-4661-ae37-719cd1ac78da";
+  const sessionId = "d5ea9917-ab81-421f-9735-5f59a8fe8040";
+  const paths = ["src/a.ts"];
+  for (let round = 0; round < 70; round += 1)
+    for (let index = 0; index < 200; index += 1) paths.push(`src/m${round * 1_000 + index}/${"y".repeat(90)}.ts`);
+  const tables: Record<string, unknown[]> = Object.fromEntries(
+    PROJECT_DATA_TABLES.filter((table) => table !== "report_summary_replacements").map((table) => [table, []]),
+  );
+  tables.projects = [
+    {
+      id: projectId,
+      name: "rt5",
+      root_path: "/wi-fixture/rt5-changed-files",
+      status: "tracked",
+      created_at: "2026-12-05T05:01:19.882Z",
+      updated_at: "2026-12-05T05:01:23.236Z",
+      last_ingested_at: "2026-12-05T05:01:19.885Z",
+      repository_url: null,
+    },
+  ];
+  tables.sessions = [
+    {
+      id: sessionId,
+      project_id: projectId,
+      external_session_id: null,
+      idempotency_key: "s",
+      title: "t",
+      summary: "s.",
+      work_summary_json: JSON.stringify({
+        outcomes: ["o"],
+        scope: ["src"],
+        decisions: [],
+        verification: [],
+        nextSteps: [],
+      }),
+      status: "finalized",
+      execution_status: "completed",
+      completed_at: "2031-03-01T00:00:00.000Z",
+      created_at: "2026-12-05T05:01:19.885Z",
+      commit_sha: null,
+      git_branch: null,
+      changed_files_json: JSON.stringify(paths),
+      changed_files_provenance_json: JSON.stringify(paths.map((path) => ({ path, sources: ["agent"] }))),
+      changed_file_changes_json: "[]",
+      changed_files_confirmed: 1,
+      redaction_count: 0,
+      verification_json: JSON.stringify({ status: "passed" }),
+      voided_at: null,
+      void_reason: null,
+      started_at: null,
+      updated_at: "2026-12-05T05:01:23.236Z",
+      content_updated_at: "2026-12-05T05:01:23.236Z",
+      agent_client: null,
+      agent_model: null,
+    },
+  ];
+  tables.work_events = [
+    {
+      id: "1c25c7ba-d6ea-4976-9587-cfcd90b49fab",
+      session_id: sessionId,
+      type: "finalized",
+      summary: "Session finalized after closing handoff.",
+      details_json: null,
+      occurred_at: "2031-03-01T00:00:00.000Z",
+    },
+  ];
+  return {
+    format: "work-intelligence-export",
+    formatVersion: 1,
+    schemaVersion: 46,
+    exportedAt: "2026-12-05T05:01:23.281Z",
+    scope: { type: "project", projectId },
+    tables,
+  } as unknown as ProjectDataExport;
+}
+
+/**
+ * Secret-like fragments and a seeded generator joining them, from the round 6 invariants advice (S/adv-mcp6-probe/p2.mjs):
+ * token prefixes, connection-string parts, keywords, quotes, separators and existing markers.
+ */
+function fragments(seed: number) {
+  const body = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+  const pieces = [
+    ...["ghp_", "sk-ant-", "sk-", "xoxb-", "AIza", "ya29.", "GOCSPX-", "sk_live_", "glpat-", "npm_", "hf_"].map(
+      (prefix) => prefix + body,
+    ),
+    "AKIA1234567890ABCDEF",
+    "A".repeat(20) + "b".repeat(20),
+    "aws_secret_access_key",
+    "eyJ" + "a".repeat(10),
+    "." + "b".repeat(10),
+    "SK" + "0a".repeat(16),
+    "SG." + body.slice(0, 16),
+    "-----BEGIN PRIVATE KEY-----",
+    "-----END PRIVATE KEY-----",
+    "PuTTY-User-Key-File-2:",
+    "Private-MAC: 0af3",
+    "hooks.slack.com/services/T00/B00/abcdefgh12",
+    ...["://", "a://", "postgres://user:", "u:", "@host", "@h/", "abcdefgh", "abcdef", "p4ssw0rdX"],
+    ...["password", "pwd", "secret", "token", "api_key", "apikey", "accessKey", "credentials", "authorization"],
+    ...["Authorization: Bearer ", "bearer ", "cookie", "Cookie: ", "sid=abc", "AccountKey=", "?key=", "&token="],
+    ...["?access_token=", "=", ":", " = ", '"', "'", "`", "\\", " ", "\n", "\t", ",", ";", "}", "{", "]", "[", "/"],
+    ...["<private>", "</private>", "[REDACTED:", "[REDACTED:environment_secret]", "[REDACTED:private_block]"],
+    ...["${VAR}", "getToken(session)", "changeme", "12345678", "中文", "，"],
+  ];
+  let state = seed;
+  const random = () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 4_294_967_296;
+  };
+  const text = (most: number) => {
+    let value = "";
+    for (let count = 1 + Math.floor(random() * most); count > 0; count -= 1)
+      value += pieces[Math.floor(random() * pieces.length)];
+    return value;
+  };
+  return { random, text };
 }
 
 function readsFind(store: WorkIntelligenceStore, id: string) {
@@ -286,11 +435,13 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     expect(spelling((exported.tables.knowledge[0] as { applies_to_json: string }).applies_to_json)).toBe(
       spelling(huge),
     );
-    // Its own export is refused and writes nothing: here by the 2,000,000-character value limit, which no list within
-    // the structural bound can pass while above the byte bound (see storedListIssue below and in T8).
+    // Its own export is refused and writes nothing: here by the 2,000,000-character value limit. No list within the
+    // structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the only source.
     for (const path of IMPORT_PATHS) {
       const fresh = open();
-      expect(() => importThrough(path, fresh.store, exported), path).toThrow(/2000000/);
+      expect(() => importThrough(path, fresh.store, exported), path).toThrow(
+        /tables\.knowledge\[0\]\.applies_to_json 超過每個值 2,000,000 字元的大小上限/,
+      );
       expect(fresh.store.listProjects(), path).toEqual([]);
     }
     store.updateProject(project.id, { status: "tracked" });
@@ -298,24 +449,147 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     expect(JSON.stringify(history)).toContain("knowledge.appliesToRowBytes");
   });
 
-  it("T8: refuses a list above the bound after compaction, by path, and writes no row", () => {
-    // Redaction cannot get an appliesTo list that far (measured at most 1,407,901 bytes from a 100 x 4,096 list, see
-    // the round 5 report; project-data-stored-lists.test.ts checks the appliesTo bound itself), so the refusal is shown
-    // on a Session's changed files, which have no structural import bound.
+  it("T8 (round 6, H-1): imports a Session's changed files above the read bound on both paths, as the file has them", () => {
+    // The product writes such a list (a metadata merge adds with no total), so an import must never refuse it: the
+    // bound is a read bound, not a bound on what is stored.
     const { bundle } = source();
     const files = JSON.stringify(Array.from({ length: 1_300 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`));
     expect(Buffer.byteLength(files)).toBeGreaterThan(CHANGED_FILES_BOUND);
-    for (const path of IMPORT_PATHS) {
+    const file = withValue(bundle, "sessions", "changed_files_json", files);
+    const exports = IMPORT_PATHS.map((path) => {
       const { store, db } = open();
-      expect(
-        () => importThrough(path, store, withValue(bundle, "sessions", "changed_files_json", files)),
-        path,
-      ).toThrow(/tables\.sessions\[0\]\.changed_files_json/);
-      for (const table of ["projects", "sessions", "knowledge"]) {
-        expect((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n, `${path} ${table}`).toBe(0);
+      importThrough(path, store, file);
+      expect(spelling(storedText(db, "sessions", "changed_files_json")), path).toBe(spelling(files));
+      return comparable(store);
+    });
+    expect(exports[0]).toEqual(exports[1]);
+  });
+
+  it("T8 (round 6, H-1): imports a v1.7.28 export whose merged changed files are above the read bound", () => {
+    const file = v1728MergeShort();
+    const sessionRow = file.tables.sessions[0] as { changed_files_json: string; changed_files_provenance_json: string };
+    expect(Buffer.byteLength(sessionRow.changed_files_json)).toBe(1_495_702);
+    expect(Buffer.byteLength(sessionRow.changed_files_json)).toBeGreaterThan(CHANGED_FILES_BOUND);
+    const exports = IMPORT_PATHS.map((path) => {
+      const { store, db } = open();
+      const result = importThrough(path, store, file);
+      expect(result.additions.sessions, path).toBe(1);
+      expect(spelling(storedText(db, "sessions", "changed_files_json")), path).toBe(
+        spelling(sessionRow.changed_files_json),
+      );
+      expect(spelling(storedText(db, "sessions", "changed_files_provenance_json")), path).toBe(
+        spelling(sessionRow.changed_files_provenance_json),
+      );
+      return comparable(store);
+    });
+    expect(exports[0]).toEqual(exports[1]);
+  });
+
+  it("T8 (round 6, H-1): a list the product's merge wrote above the read bound exports and imports again", () => {
+    const { store } = open();
+    const project = store.addProject("Synthetic merged changes", ROOT);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalized = store.finalizeSession({
+      projectRoot: ROOT,
+      idempotencyKey: "merged",
+      title: "Synthetic merged change",
+      summary: "Synthetic.",
+      completedAt: "2031-03-01T00:00:00.000Z",
+      changedFiles: ["src/a.ts"],
+      verification: { status: "passed" },
+    });
+    if (finalized.outcome !== "finalized") throw new Error("Expected a Session.");
+    for (let round = 0; round < 7; round += 1) {
+      const updated = store.updateSessionMetadata({
+        sessionId: finalized.session.id,
+        changedFilesMode: "merge",
+        changedFiles: Array.from({ length: 200 }, (_, index) => `src/m${round * 1_000 + index}/${"y".repeat(980)}.ts`),
+      });
+      expect(updated.outcome).toBe("updated");
+    }
+    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const written = (bundle.tables.sessions[0] as { changed_files_json: string }).changed_files_json;
+    expect(Buffer.byteLength(written)).toBeGreaterThan(CHANGED_FILES_BOUND);
+    for (const path of IMPORT_PATHS) {
+      const fresh = open();
+      importThrough(path, fresh.store, bundle);
+      expect(spelling(storedText(fresh.db, "sessions", "changed_files_json")), path).toBe(spelling(written));
+      expect(comparable(fresh.store), path).toEqual(comparableBundle(bundle));
+    }
+  });
+
+  it("M-1: refuses on the first import an appliesTo entry that redaction lengthens past 4,096 characters, by row", () => {
+    // A 4,079-character entry is within the import bound, but redaction makes it 11,474 characters: the old import
+    // stored it and then refused its own export. A non-empty database stays as it was (revision, audits, rows).
+    // Red team a5 (4,079 characters, stored as 11,474), the invariants advice's probe K (4,059, stored as 5,346) and V2
+    // (999 characters a write takes, stored as 4,107).
+    const entries = [
+      "a://:abcdefgh@h ".repeat(255).slice(0, 4_079),
+      `a://SK${"0a".repeat(16)}@h/`.repeat(99),
+      'cookie:="'.repeat(111),
+    ];
+    expect(entries.map((entry) => entry.length)).toEqual([4_079, 4_059, 999]);
+    const { bundle } = source();
+    for (const [entry, table] of entries.flatMap((entry) =>
+      (["knowledge", "knowledge_candidates"] as const).map((table) => [entry, table] as const),
+    )) {
+      for (const path of IMPORT_PATHS) {
+        const { store, db } = open();
+        importThrough(path, store, bundle);
+        const revision = store.getChangeToken().dataRevision;
+        const audits = () =>
+          (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
+        const auditsBefore = audits();
+        const changed = withValue(
+          withValue(bundle, "knowledge", "title", "Synthetic changed title"),
+          table,
+          "applies_to_json",
+          JSON.stringify(["src/a.ts", entry]),
+        );
+        expect(() => importThrough(path, store, changed), `${path} ${table}`).toThrow(
+          new RegExp(`tables\\.${table}\\[0\\]\\.applies_to_json`),
+        );
+        expect(store.getChangeToken().dataRevision, `${path} ${table}`).toBe(revision);
+        expect(audits(), `${path} ${table}`).toBe(auditsBefore);
+        expect(storedText(db, "knowledge", "title"), `${path} ${table}`).toBe("Synthetic lease rule");
+        expect(storedText(db, table, "applies_to_json"), `${path} ${table}`).toBe('["src/a.ts"]');
       }
     }
   });
+
+  it("L-1: keeps a changed-files list with a non-string entry as the file has it", () => {
+    const { bundle } = source();
+    const text = '[1e2, 1.0, 12345678901234567890, "src/a.ts"]';
+    for (const path of IMPORT_PATHS) {
+      const { store, db } = open();
+      importThrough(path, store, withValue(bundle, "sessions", "changed_files_json", text));
+      expect(storedText(db, "sessions", "changed_files_json"), path).toBe(text);
+    }
+  });
+
+  it("round trip: every row an import stores exports and imports again to the same data", () => {
+    const { bundle } = source();
+    const credential = `src/${"pg://u:abcdefgh@h ".repeat(52)}`.slice(0, 1_000);
+    const files = [
+      withValue(bundle, "knowledge", "applies_to_json", padded(["src/a.ts", credential], 40_000)),
+      withValue(bundle, "knowledge_candidates", "applies_to_json", JSON.stringify(PD2_ENTRIES)),
+      withValue(bundle, "sessions", "changed_files_json", padded(LONG_CHANGED_FILES, 1_500_000)),
+      withValue(bundle, "sessions", "changed_files_json", '[1e2, 12345678901234567890, {"a": 1}]'),
+      v1728MergeShort(),
+    ];
+    for (const file of files) {
+      for (const path of IMPORT_PATHS) {
+        const first = open();
+        importThrough(path, first.store, file);
+        const exported = exportAll(first.store);
+        for (const again of IMPORT_PATHS) {
+          const second = open();
+          importThrough(again, second.store, exported);
+          expect(comparable(second.store), `${path} then ${again}`).toEqual(comparableBundle(exported));
+        }
+      }
+    }
+  }, 120_000);
 
   it("stores a Session's changed files padded past their byte bound compactly, so the staleness check reads them", () => {
     const { bundle, knowledgeId } = source();
@@ -331,6 +605,65 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       expect(item.stalenessUnchecked, path).toBeUndefined();
     }
   });
+
+  it("stores a fixed point of redaction, though redaction itself is not idempotent (round 6)", () => {
+    // Seeded lists of secret-like fragments (the round 6 invariants advice's generator): redaction sometimes changes
+    // its own output again, so the import redacts until nothing changes and stores that, and redacting it once more
+    // (as every export does) gives the same row.
+    const generate = fragments(659);
+    const lists = [
+      ...UNSETTLED,
+      ...Array.from({ length: 20_000 }, () =>
+        Array.from({ length: 1 + Math.floor(generate.random() * 3) }, () => generate.text(5)),
+      ),
+    ];
+    let settledLater = 0;
+    for (const list of lists) {
+      for (const table of ["knowledge", "knowledge_candidates"] as const) {
+        const input = { applies_to_json: JSON.stringify(list) };
+        const once = redactRow(table, input, redactArchitectureDiagramSource).row;
+        const stored = importedForm(table, input, once);
+        expect(stored, JSON.stringify(list)).toBeDefined();
+        expect(redactRow(table, stored!, redactArchitectureDiagramSource).row, JSON.stringify(list)).toBe(stored);
+        if (redactRow(table, once, redactArchitectureDiagramSource).row !== once) settledLater += 1;
+      }
+    }
+    expect(settledLater).toBeGreaterThanOrEqual(UNSETTLED.length * 2);
+  });
+
+  it("round trip: seeded secret-like appliesTo lists that import export and import again to the same data", () => {
+    const { bundle } = source();
+    const generate = fragments(7);
+    const lists = [
+      ...UNSETTLED,
+      // A GitLab-token-shaped URL (synthetic; built at run time so it is not a literal token in the source).
+      [`https://${["glpat", "a1B2c3D4e5F6g7H8i9J0"].join("-")}@gitlab.com/x.git`, "src/a.ts"],
+      ...Array.from({ length: 26 }, () =>
+        Array.from({ length: 1 + Math.floor(generate.random() * 3) }, () => generate.text(5)),
+      ),
+    ];
+    let imported = 0;
+    let refused = 0;
+    for (const [round, list] of lists.entries()) {
+      const file = withValue(bundle, "knowledge", "applies_to_json", JSON.stringify(list));
+      const path = IMPORT_PATHS[round % 2]!;
+      const first = open();
+      try {
+        importThrough(path, first.store, file);
+      } catch (error) {
+        // Only a list beyond the structural bound after redaction is refused (none of these are).
+        expect(String(error), JSON.stringify(list)).toMatch(/applies_to_json/);
+        refused += 1;
+        continue;
+      }
+      imported += 1;
+      const exported = exportAll(first.store);
+      const second = open();
+      importThrough(IMPORT_PATHS[(round + 1) % 2]!, second.store, exported);
+      expect(comparable(second.store), JSON.stringify(list)).toEqual(comparableBundle(exported));
+    }
+    expect([imported, refused]).toEqual([30, 0]);
+  }, 120_000);
 
   it("T6: every write path already stores the one spelling, so compacting changes no list a write stored", () => {
     let state = 659;

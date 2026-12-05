@@ -1,30 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { MAX_STORED_APPLIES_TO_ENTRY_LENGTH, MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/core/src/index.js";
-import { compactStoredLists, storedListIssue } from "../../packages/storage/src/project-data-stored-lists.js";
+import { MAX_STORED_APPLIES_TO_ENTRY_LENGTH } from "../../packages/core/src/index.js";
+import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
+import { redactRow } from "../../packages/storage/src/project-data-export.js";
+import { importedForm, storedRowIssue } from "../../packages/storage/src/project-data-stored-lists.js";
+import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 
-describe("stored lists an import writes (#659 mcp-a round 5)", () => {
-  it("compacts only an array, keeps the row otherwise, and leaves other tables and columns alone", () => {
+/** The row an import stores for `row`, as both import paths compute it. */
+function stored(table: Parameters<typeof importedForm>[0], row: Record<string, string>) {
+  return importedForm(table, row, redactRow(table, row, redactArchitectureDiagramSource).row);
+}
+
+describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
+  it("compacts only a list of strings, keeps the row otherwise, and leaves other tables and columns alone", () => {
     const row = { id: "k", applies_to_json: '[ "b" , "a" ]', references_json: '[ "x" ]' };
-    expect(compactStoredLists("knowledge", row)).toEqual({ ...row, applies_to_json: '["b","a"]' });
+    expect(stored("knowledge", row)).toEqual({ ...row, applies_to_json: '["b","a"]' });
     for (const kept of ['{ "a": 1 }', "not json", "[]"]) {
       const unchanged = { id: "k", applies_to_json: kept };
-      expect(compactStoredLists("knowledge", unchanged)).toBe(unchanged);
+      expect(stored("knowledge", unchanged)).toBe(unchanged);
     }
     const other = { id: "p", tags_json: '[ "a" ]' };
-    expect(compactStoredLists("knowledge_pages", other)).toBe(other);
+    expect(stored("knowledge_pages", other)).toBe(other);
   });
 
-  it("names a compact appliesTo list above the byte bound by table, row and column, and passes one at it", () => {
-    const escapes = (entries: number) =>
-      JSON.stringify(Array.from({ length: entries }, () => "\u0001".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH)));
+  it("L-1: keeps a list with any entry that is not a string as it is, so no number changes", () => {
+    for (const kept of ["[1e2, 1.0, 12345678901234567890]", '[ "a", 1 ]', '[["a"]]', "[ null ]"]) {
+      const row = { id: "s", changed_files_json: kept };
+      expect(stored("sessions", row)).toBe(row);
+    }
+    expect(stored("sessions", { changed_files_json: '[ "\\u0041\\/b" ]' })).toEqual({ changed_files_json: '["A/b"]' });
+  });
+
+  it("redacts until nothing changes, so what it stores is redacted to itself", () => {
+    // A list redaction changes again (round 6 invariants advice): the marker it leaves is masked a second time.
+    const list = JSON.stringify(UNSETTLED[0]);
+    const once = redactRow("knowledge", { applies_to_json: list }, redactArchitectureDiagramSource).row;
+    const twice = redactRow("knowledge", once, redactArchitectureDiagramSource).row;
+    expect(twice.applies_to_json).not.toBe(once.applies_to_json);
+    const result = stored("knowledge", { applies_to_json: list })!;
+    expect(result.applies_to_json).toBe(twice.applies_to_json);
+    expect(redactRow("knowledge", result, redactArchitectureDiagramSource).row).toBe(result);
+  });
+
+  it("M-1: checks appliesTo's structure on the stored value and names the row; changed files are never refused", () => {
+    const escapes = (entries: number, length = MAX_STORED_APPLIES_TO_ENTRY_LENGTH) =>
+      JSON.stringify(Array.from({ length: entries }, () => "\u0001".repeat(length)));
+    // The largest list within the structural bound is below the byte bound (2,457,901 bytes; the formula counts a
+    // 100th comma), so the structural check alone keeps every stored list loadable.
     const atBound = escapes(100);
-    // The largest compact list within the structural bound: 2,457,901 bytes (the formula counts a 100th comma).
     expect(Buffer.byteLength(atBound)).toBe(MAX_STORED_APPLIES_TO_JSON_BYTES - 1);
-    expect(storedListIssue("knowledge_candidates", { applies_to_json: atBound }, 3)).toBeUndefined();
-    const over = `${atBound.slice(0, -1)},"xx"]`;
-    expect(Buffer.byteLength(over)).toBeGreaterThan(MAX_STORED_APPLIES_TO_JSON_BYTES);
-    expect(storedListIssue("knowledge_candidates", { applies_to_json: over }, 3)).toMatchObject({
-      path: ["tables", "knowledge_candidates", 3, "applies_to_json"],
-    });
+    expect(storedRowIssue("knowledge_candidates", { applies_to_json: atBound }, 3)).toBeUndefined();
+    for (const refused of [
+      escapes(101, 1),
+      escapes(1, MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 1),
+      '["a", 1]',
+      '{"a": "b"}',
+      "not json",
+    ]) {
+      expect(storedRowIssue("knowledge_candidates", { applies_to_json: refused }, 3)).toMatchObject({
+        path: ["tables", "knowledge_candidates", 3, "applies_to_json"],
+        message: expect.stringContaining("tables.knowledge_candidates[3].applies_to_json"),
+      });
+    }
+    const huge = JSON.stringify(Array.from({ length: 14_001 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`));
+    expect(Buffer.byteLength(huge)).toBeGreaterThan(MAX_STORED_APPLIES_TO_JSON_BYTES);
+    expect(storedRowIssue("sessions", { changed_files_json: huge }, 0)).toBeUndefined();
+    expect(storedRowIssue("knowledge", undefined, 2)).toMatchObject({ path: ["tables", "knowledge", 2] });
   });
 });

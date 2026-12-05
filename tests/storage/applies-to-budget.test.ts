@@ -422,7 +422,8 @@ describe("stored appliesTo above the write-time limits", () => {
     if (!project) throw new Error("Expected the synthetic project.");
     const bundle = store.exportProjectData({ type: "project", projectId: project.id });
     const knowledge = bundle.tables.knowledge as Array<Record<string, unknown>>;
-    const reason = "knowledge.applies_to_json 必須是最多 100 筆、每筆最多 4,096 字元的文字清單。";
+    const reason =
+      "tables.knowledge[0].applies_to_json 必須是最多 100 筆、每筆最多 4,096 字元的文字清單（遮蔽憑證之後計算）。";
     for (const crafted of [
       JSON.stringify([`src/${"a".repeat(4_097)}`]),
       JSON.stringify(Array.from({ length: 101 }, (_, item) => `src/${item}`)),

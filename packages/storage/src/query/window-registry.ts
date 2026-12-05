@@ -317,7 +317,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   },
   {
     id: "knowledge.appliesToRowBytes",
-    file: "packages/core/src/applies-to.ts",
+    file: "packages/storage/src/applies-to-match.ts",
     constant: "MAX_STORED_APPLIES_TO_JSON_BYTES",
     expression: "MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2",
     limit: 2457902,
@@ -325,6 +325,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 3,
     reason:
-      "The load bound of a stored appliesTo list; a write stores a compact list within it and an import stores each list compactly and refuses one still above it, so only a hand-edited row above it is not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
+      "The load bound of a stored appliesTo list; every list a write or an import stores is within it (an import checks the import bound on the stored, compact value), so only a hand-edited row, or one an older version imported, is above it and not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
 ];
