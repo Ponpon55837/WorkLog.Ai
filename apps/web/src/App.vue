@@ -10,6 +10,7 @@ import { useApiConnection } from "./composables/useApiConnection";
 import { useAppearance } from "./composables/useAppearance";
 import { invalidateActiveQueries, startAppRefreshEvents } from "./composables/useAppRefresh";
 import { useHotkeys } from "./composables/useHotkeys";
+import { useSessionAddress } from "./composables/useSessionAddress";
 import { useAppStore } from "./stores/app";
 import { useDashboardStore } from "./stores/dashboard";
 import { useDesktopLanguageStore } from "./stores/desktop-language";
@@ -35,6 +36,8 @@ const { appHealth, appHealthError } = storeToRefs(appStore);
 const { loadHealth } = appStore;
 const { isApiOffline } = useApiConnection();
 useAppearance();
+// Owns `?session=` from the start, before the lazily loaded overlays can open a Session.
+useSessionAddress();
 // Created here so the App's language is adopted on load, before any page asks for the system status.
 const desktopLanguageStore = useDesktopLanguageStore();
 

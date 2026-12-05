@@ -59,17 +59,23 @@
     "issue": 630,
     "phase": 1,
     "kind": "e2e",
-    "status": "open",
-    "file": "tests/redesign/open/issue-630.spec.ts",
+    "file": "tests/e2e/knowledge-palette-identity.spec.ts",
     "name": "choosing a Knowledge record in the palette opens that record, not every record with the same title"
   },
   {
     "issue": 647,
     "phase": 1,
     "kind": "e2e",
-    "file": "tests/redesign/open/issue-647.spec.ts",
-    "name": "Next from a Session opened in a single-project report stays in that report after a cross-project search",
-    "status": "open"
+    "file": "tests/e2e/session-panel-sequence.spec.ts",
+    "name": "Next from a Session opened in a single-project report stays in that report after a cross-project search"
+  },
+  {
+    "issue": 647,
+    "phase": 1,
+    "kind": "e2e",
+    "regression": true,
+    "file": "tests/e2e/session-panel-sequence.spec.ts",
+    "name": "Next steps over a Session deleted elsewhere after the list was opened"
   },
   {
     "issue": 660,
