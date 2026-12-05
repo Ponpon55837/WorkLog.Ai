@@ -67,10 +67,11 @@ export const READ_BUDGETS = {
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
   // A first page of one Knowledge page's version summaries, read from the version list's covering index: no page
   // record, so no freshness derivation and no Session row. Per item one index entry (about 78 bytes). Fixed: the page's
-  // project and version, the two project-row reads of the scope check, the database id, the look-ahead row and (first
-  // page only) the exact version count. Measured 16 rows and 1,376 bytes for 10 items at 40 Sessions and 20 versions,
-  // 16 rows and 1,387 bytes at 400 Sessions and 200 versions; times 1.5. A version's sections never count here.
-  "knowledgePage.versions": { rowsPerItem: 1, rowsFixed: 9, bytesPerItem: 120, bytesFixed: 900 },
+  // project and version, the two project-row reads of the scope check, the database id and the look-ahead row; no
+  // version count (the delete confirmation reads it on its own). Measured 15 rows and 1,368 bytes for 10 items at 40
+  // Sessions and 20 versions, 15 rows and 1,379 bytes at 400 Sessions and 200 versions; times 1.5. A version's sections
+  // never count here.
+  "knowledgePage.versions": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 120, bytesFixed: 900 },
   // One version by ID. Items are the Sessions it cites (id and title each). Fixed: the page's project and version, the
   // two project-row reads of the scope check, the version row with its sections (so the fixed bytes follow the size of
   // that one version) and the ID of the version before it, one index entry. Measured 6 rows and 811 bytes for one cited

@@ -177,6 +177,7 @@ import type {
   KnowledgePageContextResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
+  KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
   MarkKnowledgePageCheckedInput,
@@ -1633,6 +1634,10 @@ export class WorkIntelligenceStore {
     options?: { cursor?: string; limit?: number },
   ): KnowledgePageVersionListResult {
     return this.knowledgePages.listVersions(pageId, options);
+  }
+
+  public countKnowledgePageVersions(pageId: string): KnowledgePageVersionCountResult {
+    return this.knowledgePages.countVersions(pageId);
   }
 
   public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {

@@ -1,28 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { StatementSync } from "node:sqlite";
-import { DatabaseSync, StatementSync as Statement } from "node:sqlite";
+import { type DatabaseSync, StatementSync as Statement } from "node:sqlite";
 import type { Completeness, KnowledgePageVersionListResult } from "../../packages/core/src/index.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { copyRows, at, fixture } from "../helpers/repro-fixture.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 type CountedStatement = StatementSync & { stat(name: "vmStep"): number; resetStats(): void };
 
 /** `StatementSync.stat` arrived in Node 26.8; older Node has no VM step counter. */
 const VM_STEPS = typeof (Statement.prototype as Partial<CountedStatement>).stat === "function";
 const LIST_STATEMENT = /SELECT v\.id, v\.version, v\.walk_seq, v\.title, v\.author, v\.created_at/;
-
-const PAGE_LIST_INDEX_MIGRATION = 58;
-const roots: string[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 
 function cursorOf(completeness: Completeness): string | undefined {
   return "nextCursor" in completeness ? completeness.nextCursor : undefined;
@@ -95,74 +83,17 @@ function listSteps(db: DatabaseSync, run: () => unknown): number {
   return found[0]![1];
 }
 
-function listPlans(db: DatabaseSync, run: (cursor?: string) => KnowledgePageVersionListResult): string[] {
-  const first = listed(run());
-  const plans: string[] = [];
-  for (const cursor of [undefined, cursorOf(first.completeness)!]) {
-    const { totals } = withReadProbe(db, () => run(cursor));
-    const [sql] = [...totals.bySql.keys()].filter((text) => LIST_STATEMENT.test(text));
-    expect(sql).not.toContain("sections_json");
-    // Unbound parameters plan as NULL; the plan does not depend on their values.
-    plans.push(
-      (db.prepare(`EXPLAIN QUERY PLAN ${sql!}`).all() as Array<{ detail: string }>).map((row) => row.detail).join("\n"),
-    );
-  }
-  return plans;
-}
-
-/**
- * An analyzed 1.7 file: many pages of one to three versions and one long page, statistics taken before migration 58
- * created the list index (Database maintenance runs ANALYZE), then the upgrade that creates it.
- */
-function upgradedAnalyzedFile(): { store: WorkIntelligenceStore; db: DatabaseSync; pageId: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-version-plan-"));
-  roots.push(root);
-  const databasePath = join(root, "work-intelligence.sqlite");
-  const options = { backup: { directory: join(root, "backups") } };
-  let pageId: string;
-  {
-    const store = new WorkIntelligenceStore(databasePath, options);
-    const db = (store as unknown as { db: DatabaseSync }).db;
-    const projectRoot = join(root, "project");
-    const project = store.addProject("Plans", projectRoot);
-    store.updateProject(project.id, { status: "tracked" });
-    store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
-    store.saveKnowledgePage({
-      projectRoot,
-      slug: "architecture",
-      idempotencyKey: "page-1",
-      sections: [{ heading: "Window", content: "x".repeat(2000), sourceSessionIds: [] }],
-    });
-    const page = db.prepare("SELECT * FROM knowledge_pages").get() as Record<string, unknown> & { id: string };
-    const version = db.prepare("SELECT * FROM knowledge_page_versions").get() as Record<string, unknown>;
-    const addPage = copyRows(db, "knowledge_pages", page);
-    const addVersion = copyRows(db, "knowledge_page_versions", version);
-    db.exec("BEGIN");
-    for (let index = 0; index < 300; index += 1) {
-      addPage({ id: `page-${index}`, slug: `topic-${index}`, version: 1 + (index % 3) });
-      for (let number = 1; number <= 1 + (index % 3); number += 1)
-        addVersion({ id: `pv-${index}-${number}`, page_id: `page-${index}`, version: number, idempotency_key: null });
-    }
-    for (let number = 2; number <= 30; number += 1)
-      addVersion({ id: `long-${number}`, page_id: page.id, version: number, idempotency_key: null });
-    db.prepare("UPDATE knowledge_pages SET version = 30 WHERE id = ?").run(page.id);
-    db.exec("COMMIT");
-    pageId = page.id;
-    store.close();
-  }
-  const raw = new DatabaseSync(databasePath);
-  undoMigrationsAfter(raw, PAGE_LIST_INDEX_MIGRATION - 1);
-  raw.exec("ANALYZE");
-  raw.close();
-  const store = new WorkIntelligenceStore(databasePath, options);
-  return { store, db: (store as unknown as { db: DatabaseSync }).db, pageId };
-}
-
 describe("page version list and by-ID read", () => {
   it("lists summaries without section text and resumes from the cursor", () => {
     const { f, pageId } = pageWithVersions(120);
     const first = listed(f.store.listKnowledgePageVersions(pageId, { limit: 50 }));
-    expect(first.versionCount).toBe(120);
+    // No total on the list: it grows with the page's history, and only the delete confirmation reads it, on its own.
+    expect(first).not.toHaveProperty("versionCount");
+    expect(f.store.countKnowledgePageVersions(pageId)).toEqual({
+      outcome: "knowledge_page_version_count",
+      pageId,
+      versionCount: 120,
+    });
     expect(first.versions).toHaveLength(50);
     expect(Object.keys(first.versions[0]!).sort()).toEqual(["author", "createdAt", "id", "title", "version"]);
     expect(first).not.toHaveProperty("page");
@@ -173,8 +104,6 @@ describe("page version list and by-ID read", () => {
     let state = first.completeness;
     for (let cursor = cursorOf(state); cursor !== undefined; cursor = cursorOf(state)) {
       const next = listed(f.store.listKnowledgePageVersions(pageId, { cursor, limit: 100 }));
-      // The count comes with the first page only.
-      expect(next).not.toHaveProperty("versionCount");
       seen.push(...next.versions);
       state = next.completeness;
     }
@@ -233,81 +162,15 @@ describe("page version list and by-ID read", () => {
     expect(budgetViolation("knowledgePage.versions", 50, totals)).toBeUndefined();
   });
 
-  it("reads the first and later pages from the covering index alone, never a version's sections", () => {
-    const { f, pageId } = pageWithVersions(200);
-    for (const plan of listPlans(f.db, (cursor) =>
-      f.store.listKnowledgePageVersions(pageId, cursor ? { limit: 10, cursor } : { limit: 10 }),
-    )) {
-      expect(plan).toMatch(/SEARCH v USING COVERING INDEX idx_knowledge_page_versions_list/);
-      expect(plan).not.toMatch(/TEMP B-TREE/);
-    }
-  });
-
-  it("keeps the covering index on a file whose statistics are older than the index (an analyzed 1.7 file)", () => {
-    const { store, db, pageId } = upgradedAnalyzedFile();
-    try {
-      for (const plan of listPlans(db, (cursor) =>
-        store.listKnowledgePageVersions(pageId, cursor ? { limit: 10, cursor } : { limit: 10 }),
-      )) {
-        expect(plan).toMatch(/SEARCH v USING COVERING INDEX idx_knowledge_page_versions_list/);
-        expect(plan).not.toMatch(/TEMP B-TREE/);
-      }
-    } finally {
-      store.close();
-    }
-  });
-
-  it("counts the versions in the same snapshot as the first page it lists", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-version-snapshot-"));
-    roots.push(root);
-    const databasePath = join(root, "work-intelligence.sqlite");
-    const projectRoot = join(root, "project");
-    const reader = new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } });
-    const writer = new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } });
-    try {
-      const project = reader.addProject("Snapshot", projectRoot);
-      reader.updateProject(project.id, { status: "tracked" });
-      const save = (key: string) => {
-        const context = writer.getKnowledgePageContext({ projectRoot, slug: "architecture" });
-        if (context.outcome !== "knowledge_page_context") throw new Error(context.outcome);
-        writer.saveKnowledgePage({
-          projectRoot,
-          slug: "architecture",
-          idempotencyKey: key,
-          reviewToken: context.reviewToken,
-          sections: [{ heading: "Window", content: key, sourceSessionIds: [] }],
-        });
-      };
-      reader.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
-      for (const key of ["v1", "v2", "v3"]) save(key);
-      const db = (reader as unknown as { db: DatabaseSync }).db;
-      const { id: pageId } = db.prepare("SELECT id FROM knowledge_pages").get() as { id: string };
-      // Another process (the MCP server) saves a version right after the list statement has read its rows.
-      const original = db.prepare.bind(db);
-      db.prepare = ((sql: string) => {
-        const statement = original(sql);
-        if (!LIST_STATEMENT.test(sql)) return statement;
-        return new Proxy(statement, {
-          get(target, property) {
-            const value: unknown = Reflect.get(target, property, target);
-            if (property !== "all") return typeof value === "function" ? value.bind(target) : value;
-            return (...args: never[]) => {
-              const rows = target.all(...args);
-              save("v4");
-              return rows;
-            };
-          },
-        });
-      }) as DatabaseSync["prepare"];
-      const first = listed(reader.listKnowledgePageVersions(pageId));
-      delete (db as { prepare?: unknown }).prepare;
-      expect(first.versions.map((v) => v.version)).toEqual([3, 2, 1]);
-      expect(first.versionCount).toBe(3);
-      expect(listed(reader.listKnowledgePageVersions(pageId)).versionCount).toBe(4);
-    } finally {
-      writer.close();
-      reader.close();
-    }
+  it("counts the page's versions only when asked, as rows, also when an import skipped numbers", () => {
+    const { f, owner, pageId } = pageWithVersions(60);
+    const { totals } = withReadProbe(f.db, () => f.store.listKnowledgePageVersions(pageId));
+    for (const sql of totals.bySql.keys()) expect(sql).not.toMatch(/COUNT\(/i);
+    f.db.prepare("DELETE FROM knowledge_page_versions WHERE id = 'rv-30'").run();
+    expect(f.store.countKnowledgePageVersions(pageId)).toMatchObject({ versionCount: 59 });
+    expect(f.store.countKnowledgePageVersions("00000000-0000-0000-0000-000000000000").outcome).toBe("not_found");
+    f.store.updateProject(owner.id, { status: "ignored" });
+    expect(f.store.countKnowledgePageVersions(pageId).outcome).toBe("skipped");
   });
 
   it("reports not_found for an unknown page and invalid_cursor for a bad cursor", () => {
@@ -351,13 +214,7 @@ describe("page version list and by-ID read", () => {
     expect(f.store.getKnowledgePageVersion({ pageId, versionId: "rv-31" })).toMatchObject({
       previousVersionId: "rv-29",
     });
-    const { totals } = withReadProbe(f.db, () => f.store.getKnowledgePageVersion({ pageId, versionId: "rv-31" }));
-    const [seek] = [...totals.bySql.keys()].filter((text) => /v\.version < \?/.test(text));
-    const plan = (f.db.prepare(`EXPLAIN QUERY PLAN ${seek!}`).all() as Array<{ detail: string }>)
-      .map((row) => row.detail)
-      .join("\n");
-    expect(plan).toMatch(/SEARCH v USING COVERING INDEX idx_knowledge_page_versions_list/);
-    expect(plan).not.toMatch(/TEMP B-TREE/);
+    // Its plan in every statistics state: knowledge-page-version-plans.test.ts.
   });
 
   it("does not find a version of another page", () => {

@@ -2903,13 +2903,17 @@ export type KnowledgePageVersionListResult =
   | {
       outcome: "knowledge_page_version_list";
       pageId: string;
-      /** First page only (a cursor call answers with the list it continues): every stored version of the page. */
-      versionCount?: number;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
+  | KnowledgePageSkippedResult;
+
+/** Every stored version of one page: what the delete confirmation names. A row count; an import may skip numbers. */
+export type KnowledgePageVersionCountResult =
+  | { outcome: "knowledge_page_version_count"; pageId: string; versionCount: number }
+  | { outcome: "not_found"; pageId: string; reason: string }
   | KnowledgePageSkippedResult;
 
 export type KnowledgePageVersionResult =

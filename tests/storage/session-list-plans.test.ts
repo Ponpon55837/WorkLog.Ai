@@ -3,7 +3,6 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 
 type Captured = { sql: string; parameters: unknown[] };
@@ -136,14 +135,19 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe("Sessions list query plans", () => {
-  it("hints only indexes that the base schema creates, so a fresh or squashed database always has them", () => {
+  it("hints only indexes that a fresh database has, so a fresh or squashed database always has them", () => {
     const hinted = sourceFiles(storageSource).flatMap((path) =>
       [...readFileSync(path, "utf8").matchAll(/INDEXED BY (\w+)/g)].map((match) => match[1] as string),
     );
     expect(hinted.length).toBeGreaterThan(0);
-    for (const name of new Set(hinted)) {
-      expect(DATABASE_SCHEMA, name).toMatch(new RegExp(`CREATE (UNIQUE )?INDEX IF NOT EXISTS ${name} ON`));
-    }
+    // A fresh database runs the base schema and every migration: what a squashed migration set must still create.
+    const { db } = fixture();
+    const indexes = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map(
+        (row) => row.name,
+      ),
+    );
+    for (const name of new Set(hinted)) expect(indexes.has(name), name).toBe(true);
   });
 
   it("reads one commit over every project through the commit index, not the completion-index hint", () => {

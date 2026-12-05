@@ -179,7 +179,7 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
       store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE, cursor: timelineCursor }),
   },
   {
-    // The first page: it also carries the exact version total.
+    // The first page.
     name: "knowledgePage.versions",
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, knowledgePageId }) =>

@@ -300,9 +300,14 @@ const knowledgeCases = [
             : rows(store.getKnowledgePageVersion({ pageId: input.pageId, versionId: version.id })).version.sections,
         );
       const digest = createHash("sha256").update(JSON.stringify(newest)).digest("hex");
+      // The base counts on the list's first page; the branch on the delete confirmation's own read.
+      const versionCount =
+        typeof store.countKnowledgePageVersions === "function"
+          ? rows(store.countKnowledgePageVersions(input.pageId)).versionCount
+          : first.versionCount;
       return {
         ids,
-        facts: { versionCount: first.versionCount, newestSections: Number.parseInt(digest.slice(0, 12), 16) },
+        facts: { versionCount, newestSections: Number.parseInt(digest.slice(0, 12), 16) },
       };
     },
   ),

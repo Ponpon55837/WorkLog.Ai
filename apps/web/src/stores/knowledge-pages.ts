@@ -68,11 +68,6 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   const newDataCount = computed(() => pages.value.filter((page) => page.status === "has_new_data").length);
   const openPage = computed(() => pages.value.find((page) => page.id === openPageId.value) ?? null);
   const versions = computed(() => [...(firstVersionPage.value?.items ?? []), ...olderVersions.more.value]);
-  const versionCount = computed(() =>
-    versionsQuery.data.value?.outcome === "knowledge_page_version_list"
-      ? (versionsQuery.data.value.versionCount ?? 0)
-      : 0,
-  );
   const currentVersionId = computed(
     () => versions.value.find((version) => version.version === openPage.value?.version)?.id,
   );
@@ -184,17 +179,29 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     return updateMutation.mutateAsync(input);
   }
 
+  /** The confirmation names how many versions go: counted when asked, as the count grows with the page's history. */
   async function deleteOpenPage(): Promise<void> {
     const page = openPage.value;
     if (!page) return;
+    const { showToast } = useToast();
+    const counted = await useApi()
+      .client.countKnowledgePageVersions(page.id)
+      .catch((error: unknown) => {
+        showToast(errorMessage(error, t("knowledge.couldNotDeleteTheKnowledgePage")), "danger");
+        return undefined;
+      });
+    if (!counted) return;
+    if (counted.outcome !== "knowledge_page_version_count") {
+      showToast(counted.reason, "danger");
+      return;
+    }
     const confirmed = await confirmAction({
       title: t("knowledge.deleteThisKnowledgePage"),
-      message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: versionCount.value }),
+      message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: counted.versionCount }),
       confirmLabel: t("knowledge.deleteKnowledgePage"),
       danger: true,
     });
     if (!confirmed) return;
-    const { showToast } = useToast();
     try {
       const result = await deleteMutation.mutateAsync(page.id);
       if (result.outcome !== "knowledge_page_deleted") {
@@ -239,7 +246,6 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     olderVersionsError: olderVersions.error,
     loadOlderVersions: olderVersions.loadMore,
     sources,
-    versionCount,
     shownVersion,
     shownVersionLoading,
     shownVersionUnavailable,

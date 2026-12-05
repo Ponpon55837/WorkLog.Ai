@@ -36,6 +36,7 @@ import {
   type KnowledgePageSkippedResult,
   type KnowledgePageVersionConflictResult,
   type KnowledgePageVersionRecord,
+  type KnowledgePageVersionCountResult,
   type KnowledgePageVersionListResult,
   type KnowledgePageVersionResult,
   type PolicyDecision,
@@ -1102,30 +1103,35 @@ export class KnowledgePageService {
 
   /**
    * One page of a Knowledge page's version summaries, newest first. The page record and its freshness are not part of
-   * it: they come from the page list. Reads only the version list's covering index, never a version's sections. One
-   * read transaction: the count describes the list it comes with, also while another process saves a version.
+   * it: they come from the page list. Reads only the version list's covering index, never a version's sections, and no
+   * total: a count walks the page's whole history, and only the delete confirmation needs it (`countVersions`).
    */
   public listVersions(
     pageId: string,
     options: { cursor?: string; limit?: number } = {},
   ): KnowledgePageVersionListResult {
-    return runReadTransaction(this.db, () => {
-      const scope = this.pageScope(pageId);
-      if (!scope) return { outcome: "not_found", pageId, reason: "Knowledge page does not exist." };
-      const decision = this.dependencies.checkProjectById(scope.project_id);
-      if (!decision.allowed) return skipped(decision);
-      const page = readVersionSummaries(this.db, pageId, options);
-      if ("outcome" in page) return page;
-      // A cursor call continues the list alone; the count belongs to the first page. It counts rows, not the page's
-      // version number: an imported history may skip numbers.
-      if (options.cursor) return { outcome: "knowledge_page_version_list", pageId, ...page };
-      const versionCount = (
-        this.db.prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?").get(pageId) as {
-          count: number;
-        }
-      ).count;
-      return { outcome: "knowledge_page_version_list", pageId, versionCount, ...page };
-    });
+    const scope = this.pageScope(pageId);
+    if (!scope) return { outcome: "not_found", pageId, reason: "Knowledge page does not exist." };
+    const decision = this.dependencies.checkProjectById(scope.project_id);
+    if (!decision.allowed) return skipped(decision);
+    const page = readVersionSummaries(this.db, pageId, options);
+    if ("outcome" in page) return page;
+    return { outcome: "knowledge_page_version_list", pageId, ...page };
+  }
+
+  /**
+   * Every stored version of one page, for the delete confirmation: its own read, because the count grows with the
+   * page's history. It counts rows, not the page's version number: an imported history may skip numbers.
+   */
+  public countVersions(pageId: string): KnowledgePageVersionCountResult {
+    const scope = this.pageScope(pageId);
+    if (!scope) return { outcome: "not_found", pageId, reason: "Knowledge page does not exist." };
+    const decision = this.dependencies.checkProjectById(scope.project_id);
+    if (!decision.allowed) return skipped(decision);
+    const { count } = this.db
+      .prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?")
+      .get(pageId) as { count: number };
+    return { outcome: "knowledge_page_version_count", pageId, versionCount: count };
   }
 
   /**

@@ -15,6 +15,15 @@ interface SummaryRow {
   walk_seq: number;
 }
 
+/**
+ * The version list and the previous-version seek read `idx_knowledge_page_versions_list` alone: every column they read
+ * is in it, so they never touch a version's row and its sections, whose overflow pages lie in front of `author`,
+ * `created_at` and `walk_seq`. The source names the index because the planner otherwise weighs it against the
+ * (page_id, version) index by statistics, and statistics of different ages on this table (an index analyzed after the
+ * pages grew, or none for the newer index) made it read the rows: about 100 times the bytes for 10% more VM steps.
+ */
+const VERSIONS_BY_LIST_INDEX = "knowledge_page_versions v INDEXED BY idx_knowledge_page_versions_list";
+
 /** One page's versions, newest first. */
 const PAGE_VERSIONS_BY_VERSION: KeysetSpec<Pick<SummaryRow, "version" | "walk_seq">> = {
   ...KEYSET_CURSOR_SHAPES.pageVersions,
@@ -36,17 +45,14 @@ export type VersionSummaryPage =
 export function readPreviousVersionId(db: DatabaseSync, pageId: string, version: number): string | undefined {
   const row = db
     .prepare(
-      `SELECT v.id FROM knowledge_page_versions v WHERE v.page_id = ? AND v.version < ?
+      `SELECT v.id FROM ${VERSIONS_BY_LIST_INDEX} WHERE v.page_id = ? AND v.version < ?
        ORDER BY v.version DESC, v.walk_seq DESC LIMIT 1`,
     )
     .get(pageId, version) as { id: string } | undefined;
   return row?.id;
 }
 
-/**
- * Every column this reads is in `idx_knowledge_page_versions_list`, so the statement never touches the table rows and
- * so never a version's sections, whose overflow pages lie in front of `author`, `created_at` and `walk_seq`.
- */
+/** One page of a page's version summaries, from the list index alone. */
 export function readVersionSummaries(
   db: DatabaseSync,
   pageId: string,
@@ -65,7 +71,7 @@ export function readVersionSummaries(
   }
   const page = runKeyset<SummaryRow>(db, PAGE_VERSIONS_BY_VERSION, { ...request, filter: { pageId } }, (plan) => ({
     sql: `SELECT v.id, v.version, v.walk_seq, v.title, v.author, v.created_at
-            FROM knowledge_page_versions v WHERE v.page_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+            FROM ${VERSIONS_BY_LIST_INDEX} WHERE v.page_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
     parameters: [pageId, ...plan.whereParameters],
   }));
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };

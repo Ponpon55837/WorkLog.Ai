@@ -69,14 +69,16 @@ async function newestPageVersion(
   request: APIRequestContext,
   pageId: string,
 ): Promise<{ versionCount: number; version: { version: number; sections: Array<{ content: string }> } }> {
-  const listed = (await (await request.get(`/api/knowledge-pages/${pageId}/versions`)).json()) as {
-    versionCount: number;
+  const listed = (await (await request.get(`/api/knowledge-pages/${pageId}/versions?limit=1`)).json()) as {
     versions: Array<{ id: string }>;
+  };
+  const counted = (await (await request.get(`/api/knowledge-pages/${pageId}/version-count`)).json()) as {
+    versionCount: number;
   };
   const read = (await (
     await request.get(`/api/knowledge-pages/${pageId}/versions/${listed.versions[0]!.id}`)
   ).json()) as { version: { version: number; sections: Array<{ content: string }> } };
-  return { versionCount: listed.versionCount, version: read.version };
+  return { versionCount: counted.versionCount, version: read.version };
 }
 
 function wholeNumber(value: number): RegExp {

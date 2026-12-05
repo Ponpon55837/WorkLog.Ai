@@ -179,6 +179,7 @@ describe("domain API factories", () => {
     await api.listKnowledgePageVersions("page/1");
     await api.listKnowledgePageVersions("page/1", { cursor: "next" });
     await api.getKnowledgePageVersion("page/1", "version/2");
+    await api.countKnowledgePageVersions("page/1");
     await api.deleteKnowledgePage("page/1");
 
     await api.listMetadataBackfillRequests();
@@ -196,7 +197,7 @@ describe("domain API factories", () => {
     await api.getSystemStatus();
     await api.pickFolder();
 
-    expect(calls).toHaveLength(63);
+    expect(calls).toHaveLength(64);
     const state = calls.find((call) => call.url.pathname === "/api/reports/synthesis-state");
     expect(state?.url.searchParams.get("timeZone")).toBeTruthy();
     expect(state?.url.searchParams.get("projectId")).toBe("project/1");
@@ -254,6 +255,11 @@ describe("domain API factories", () => {
     ).toBeDefined();
     expect(
       calls.find((call) => call.url.pathname === "/api/knowledge-pages/page%2F1/versions/version%2F2"),
+    ).toBeDefined();
+    expect(
+      calls.find(
+        (call) => call.url.pathname === "/api/knowledge-pages/page%2F1/version-count" && call.method === "GET",
+      ),
     ).toBeDefined();
     expect(
       Object.fromEntries(calls.find((call) => call.url.pathname === "/api/graph/path")?.url.searchParams ?? []),

@@ -1643,7 +1643,6 @@ describe("Work Intelligence REST API", () => {
     expect(versions.body).toEqual({
       outcome: "knowledge_page_version_list",
       pageId,
-      versionCount: 1,
       versions: [
         { id: expect.any(String), version: 1, title: expect.any(String), author: "web", createdAt: expect.any(String) },
       ],
@@ -1688,6 +1687,15 @@ describe("Work Intelligence REST API", () => {
     expect(newest.body).toMatchObject({ isCurrent: true, previousVersionId: both.body.versions[1]!.id });
     const oldest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[1]!.id}`);
     expect(oldest.body).not.toHaveProperty("previousVersionId");
+    // The delete confirmation's count is its own read; the list carries none.
+    expect(both.body).not.toHaveProperty("versionCount");
+    const counted = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/version-count`);
+    expect(counted).toMatchObject({
+      status: 200,
+      body: { outcome: "knowledge_page_version_count", pageId, versionCount: 2 },
+    });
+    const uncounted = await requestJson(baseUrl, "/api/knowledge-pages/no-such-page/version-count");
+    expect(uncounted.body).toMatchObject({ outcome: "not_found" });
   });
 
   it("does not expose the internal section baseline in Knowledge page responses after a section update", async () => {

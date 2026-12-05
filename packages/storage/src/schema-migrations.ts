@@ -1953,7 +1953,6 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
   )`);
   const applied = new Set(getAppliedSchemaVersions(db));
   const record = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)");
-  const unanalyzed = hasStatistics(db) ? indexesWithoutStatistics(db) : undefined;
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) {
       continue;
@@ -1968,36 +1967,6 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
         migration.version,
       );
     }
-  }
-  if (unanalyzed) analyzeNewIndexes(db, unanalyzed);
-}
-
-/** Whether the file holds planner statistics: Database maintenance runs ANALYZE, a new file has none. */
-function hasStatistics(db: DatabaseSync): boolean {
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'").get() !== undefined;
-}
-
-function indexesWithoutStatistics(db: DatabaseSync): Set<string> {
-  const rows = db
-    .prepare(
-      `SELECT name FROM sqlite_master WHERE type = 'index'
-       AND name NOT IN (SELECT idx FROM sqlite_stat1 WHERE idx IS NOT NULL)`,
-    )
-    .all() as Array<{ name: string }>;
-  return new Set(rows.map((row) => row.name));
-}
-
-/**
- * Analyzes each index the migrations created or rebuilt (dropping an index or its table drops its statistics). Without
- * this, an index added to a file that has statistics has none until the next maintenance, and the planner weighs it
- * against indexes that do: a covering index can lose to a narrower one that reads the table rows. An index already
- * without statistics before the upgrade (its table was empty at the last ANALYZE) is left as maintenance left it. Each
- * ANALYZE reads that one index, not the table. A file without statistics gets none: the planner's defaults apply to
- * every index alike there.
- */
-function analyzeNewIndexes(db: DatabaseSync, before: ReadonlySet<string>): void {
-  for (const name of indexesWithoutStatistics(db)) {
-    if (!before.has(name)) db.exec(`ANALYZE "${name.replaceAll('"', '""')}"`);
   }
 }
 

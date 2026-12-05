@@ -51,10 +51,13 @@ function responder({ url, method }: StoreRequest): unknown {
       : {
           outcome: "knowledge_page_version_list",
           pageId: "page-1",
-          versionCount: 2,
           versions: [summary(2)],
           completeness: { state: "partial", reason: "page_limit", nextCursor: "older" },
         };
+  }
+  if (url.pathname === "/api/knowledge-pages/page-1/version-count") {
+    // More than the list shows: the count is the page's whole history, read for the delete confirmation alone.
+    return { outcome: "knowledge_page_version_count", pageId: "page-1", versionCount: 7 };
   }
   const versionRead = /^\/api\/knowledge-pages\/page-1\/versions\/(v\d)$/.exec(url.pathname);
   if (versionRead) {
@@ -197,10 +200,13 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versionCount).toBe(2));
+    await vi.waitFor(() => expect(store.versions.map((version) => version.version)).toEqual([2]));
+    // Opening the page and its history does not count the versions; the confirmation does, each time it asks.
+    expect(harness.count("/api/knowledge-pages/page-1/version-count")).toBe(0);
     mocks.confirmAction.mockResolvedValueOnce(false);
 
     await store.deleteOpenPage();
+    expect(harness.count("/api/knowledge-pages/page-1/version-count")).toBe(1);
     expect(harness.count("/api/knowledge-pages/page-1", "DELETE")).toBe(0);
     expect(store.openPage?.id).toBe("page-1");
 
@@ -210,13 +216,31 @@ describe("Knowledge pages store", () => {
     expect(mocks.confirmAction).toHaveBeenLastCalledWith(
       expect.objectContaining({
         danger: true,
-        message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 2 }),
+        message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 7 }),
       }),
     );
     expect(harness.calls.find((call) => call.method === "DELETE")).toMatchObject({ body: { confirm: true } });
     expect(store.openPageId).toBeNull();
     expect(mocks.showToast).toHaveBeenCalledWith(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+  });
+
+  it("asks nothing and deletes nothing when the version count cannot be read", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    harness.setResponder((request) =>
+      request.url.pathname.endsWith("/version-count")
+        ? { outcome: "not_found", pageId: "page-1", reason: "Knowledge page does not exist." }
+        : responder(request),
+    );
+
+    await store.deleteOpenPage();
+
+    expect(mocks.confirmAction).not.toHaveBeenCalled();
+    expect(harness.count("/api/knowledge-pages/page-1", "DELETE")).toBe(0);
+    expect(mocks.showToast).toHaveBeenCalledWith("Knowledge page does not exist.", "danger");
   });
 
   it("keeps the page open and explains a refused deletion", async () => {

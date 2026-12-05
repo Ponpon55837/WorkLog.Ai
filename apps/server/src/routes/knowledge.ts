@@ -230,6 +230,11 @@ export const knowledgeRoutes: Route[] = [
   },
   {
     method: "GET",
+    pattern: "/api/knowledge-pages/:pageId/version-count",
+    handler: ({ store, response, params }) => sendJson(response, 200, store.countKnowledgePageVersions(params.pageId!)),
+  },
+  {
+    method: "GET",
     pattern: "/api/knowledge-pages/:pageId/versions/:versionId",
     handler: ({ store, response, params }) =>
       sendJson(response, 200, store.getKnowledgePageVersion({ pageId: params.pageId!, versionId: params.versionId! })),

@@ -1,6 +1,7 @@
 import type {
   DeleteKnowledgePageResult,
   KnowledgePageListResult,
+  KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
   RequestKnowledgePageUpdateInput,
@@ -23,6 +24,7 @@ export interface KnowledgePagesApi {
     signal?: AbortSignal,
   ): Promise<KnowledgePageVersionListResult>;
   getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal): Promise<KnowledgePageVersionResult>;
+  countKnowledgePageVersions(pageId: string, signal?: AbortSignal): Promise<KnowledgePageVersionCountResult>;
   deleteKnowledgePage(pageId: string, signal?: AbortSignal): Promise<DeleteKnowledgePageResult>;
 }
 
@@ -64,6 +66,13 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
     getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal) {
       return client.request<KnowledgePageVersionResult>(
         `/api/knowledge-pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}`,
+        { signal },
+      );
+    },
+
+    countKnowledgePageVersions(pageId: string, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionCountResult>(
+        `/api/knowledge-pages/${encodeURIComponent(pageId)}/version-count`,
         { signal },
       );
     },
