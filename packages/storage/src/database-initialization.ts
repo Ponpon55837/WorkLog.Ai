@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
@@ -48,6 +49,8 @@ import {
   upgradeVolumes,
 } from "./upgrade-space.js";
 
+/** Whatever stopped the open before the upgrade's write lock: nothing was written and no backup was made. */
+const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
 const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
@@ -489,6 +492,11 @@ function knownInitializationError(error: unknown): DatabaseInitializationError |
   return unavailableError(error);
 }
 
+/** The facts are decided where the upgrade entry gives up, from what it saw of the file, and carried by every error. */
+function stopped(error: DatabaseInitializationError, upgrade: UpgradeStop): DatabaseInitializationError {
+  return new DatabaseInitializationError(error.code, error.message, { cause: error.cause, upgrade });
+}
+
 /**
  * How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. The stored hashes
  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
@@ -588,7 +596,9 @@ function upgradeDiskFull(
   disk: UpgradeDisk | undefined,
   error: unknown,
 ): DatabaseInitializationError {
-  const { backup, unchanged, discarded } = settled;
+  const upgrade = upgradeStopOf(settled);
+  const { backup, discarded } = settled;
+  const unchanged = upgrade.database === "unchanged";
   // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
   // connection may be in SQLite's error state, where reading the journal mode fails too.
   const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
@@ -599,12 +609,13 @@ function upgradeDiskFull(
       : []),
     ...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : []),
   ];
+  const keptBytes = backup && upgrade.backup === "kept" ? gibibytes(backup.bytes) : undefined;
   const state = unchanged
     ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
-        backup && !discarded ? `這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）沒能刪除，已保留。` : ""
+        keptBytes ? `這次寫出的更新前備份（約 ${keptBytes} GiB）沒能刪除，已保留。` : ""
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
-        backup ? `；這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）已保留` : ""
+        keptBytes ? `；這次寫出的更新前備份（約 ${keptBytes} GiB）已保留` : ""
       }。SQLite 開啟時會先還原沒有完成的變更；仍然無法開啟時，請從備份還原。`;
   const kept =
     written > 0 && !emptied
@@ -616,7 +627,7 @@ function upgradeDiskFull(
     `磁碟空間不足，資料庫更新沒有完成：${short}。${state}${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
     }${kept}${free}`,
-    { cause: error },
+    { cause: error, upgrade },
   );
 }
 
@@ -657,16 +668,17 @@ function filledVolume(
  * writes. The file holds the new version and the backup from before it is kept, so the message says so; the next open
  * finds the schema current and only switches.
  */
-function failedAfterCommit(error: unknown): DatabaseInitializationError {
+function failedAfterCommit(error: unknown, backup: PendingMigrationBackup | undefined): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
+  const upgrade: UpgradeStop = { database: "upgraded", backup: backup ? "kept" : "none" };
   return new DatabaseInitializationError(
     diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
-    `資料庫已更新到新版本，更新前的備份已保留。更新完成後切換到 WAL 寫入模式時${
+    `資料庫已更新到新版本${upgrade.backup === "kept" ? "，更新前的備份已保留" : ""}。更新完成後切換到 WAL 寫入模式時${
       diskFull
         ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
         : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
     }`,
-    { cause: error },
+    { cause: error, upgrade },
   );
 }
 
@@ -724,15 +736,25 @@ function settleBackup(
   return { backup, unchanged, discarded };
 }
 
+/** A backup removed because it copied the file as it still is counts as none: nothing of this attempt is left. */
+function upgradeStopOf(settled: SettledBackup): UpgradeStop {
+  return {
+    database: settled.unchanged ? "unchanged" : "unconfirmed",
+    backup: settled.backup && !settled.discarded ? "kept" : "none",
+  };
+}
+
 /** An upgrade that ended before it committed, for a reason other than space; the message follows `settleBackup`. */
 function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
-  const { backup, unchanged, discarded } = settled;
+  const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
-  if (known) return known;
+  if (known) return stopped(known, upgrade);
+  const { discarded } = settled;
+  const unchanged = upgrade.database === "unchanged";
   const disk = isDiskIoError(error)
     ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
     : undefined;
-  const kept = backup && !discarded ? "這次寫出的更新前備份已保留" : "";
+  const kept = upgrade.backup === "kept" ? "這次寫出的更新前備份已保留" : "";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
         discarded
@@ -746,7 +768,7 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
           ? `${disk}；SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，請從備份還原。`
           : "請從備份還原或更新 Work Intelligence。"
       }`;
-  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error });
+  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error, upgrade });
 }
 
 function readMaxPageCount(db: DatabaseSync): number {
@@ -799,7 +821,8 @@ export function initializeWorkIntelligenceDatabase(
       maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk);
     }
   } catch (error) {
-    throw knownInitializationError(error) ?? error;
+    const known = knownInitializationError(error);
+    throw known ? stopped(known, BEFORE_LOCK) : error;
   }
   if (storedTimePreflight && !exclusiveLocking) {
     throw new Error("A stored-time preflight can be reused only on the connection that holds the exclusive lock.");
@@ -848,7 +871,7 @@ export function initializeWorkIntelligenceDatabase(
     }
     if (committed) {
       keepBackup(backup);
-      throw failedAfterCommit(error);
+      throw failedAfterCommit(error, backup);
     }
     const settled = settleBackup(db, backup, before, reachedCommit);
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {

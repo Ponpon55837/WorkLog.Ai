@@ -1,0 +1,270 @@
+import { parseDesktopChildMessage, type UpgradeStop } from "@work-intelligence/schema";
+import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
+import { describe, expect, it } from "vitest";
+import { DesktopChild, type DesktopChildHost } from "../../apps/server/src/desktop-child.js";
+import { StartApiError } from "../../apps/server/src/start-api.js";
+import { errorMessageFor, shellMessages, type FailureOffer } from "../../packages/desktop-core/src/shell/i18n.js";
+import type { ShellFailure } from "../../packages/desktop-core/src/shell/recent-errors.js";
+import {
+  buildRepairState,
+  databaseStatusFor,
+  type RepairDatabaseStatus,
+} from "../../packages/desktop-core/src/shell/repair-state.js";
+
+/*
+ * #677: one table from what storage reported to what the App shows. Each row is a state a user can reach (the issue's
+ * table, rows A to J): the storage error with its facts (or, for A, the supervisor's own refusal), the `failed` message
+ * the child sends, and the title, hint, database status and offered actions the App derives from it.
+ */
+
+const IDENTITY = { realPath: "/synthetic/work.sqlite", fileId: { device: "1", inode: "2" }, lineageId: "b".repeat(64) };
+const START = {
+  type: "start",
+  runId: "synthetic-run-id-0123456789abcdef-child",
+  port: 43_210,
+  database: { path: "/synthetic/work.sqlite", identity: IDENTITY },
+};
+
+const UNCHANGED: UpgradeStop = { database: "unchanged", backup: "none" };
+const UNCHANGED_KEPT: UpgradeStop = { database: "unchanged", backup: "kept" };
+const UNCONFIRMED: UpgradeStop = { database: "unconfirmed", backup: "kept" };
+const UPGRADED: UpgradeStop = { database: "upgraded", backup: "kept" };
+
+interface Row {
+  readonly row: string;
+  /** The storage error; absent for A, which the supervisor refuses before any child opens the file. */
+  readonly storage?: { readonly code: DatabaseInitializationErrorCode; readonly upgrade: UpgradeStop };
+  readonly desktop: { readonly code: string; readonly upgrade?: UpgradeStop };
+  readonly zhTitle: string;
+  readonly offer: FailureOffer;
+  readonly status: RepairDatabaseStatus;
+  /** False where the hint is the code's own and adds no sentence about the database (not an upgrade stop). */
+  readonly factsShown?: false;
+}
+
+const ROWS: readonly Row[] = [
+  {
+    row: "A not approved",
+    desktop: { code: "SCHEMA_UPDATE_NOT_APPROVED", upgrade: UNCHANGED },
+    zhTitle: "資料庫需要更新",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "B backup not written",
+    storage: { code: "DATABASE_MIGRATION_BACKUP_FAILED", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_MIGRATION_BACKUP_FAILED", upgrade: UNCHANGED },
+    zhTitle: "更新前的備份沒有寫成",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "C1 failed, rolled back",
+    storage: { code: "DATABASE_MIGRATION_FAILED", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: UNCHANGED },
+    zhTitle: "資料庫更新失敗，已整個取消",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "C2 failed, rollback not shown",
+    storage: { code: "DATABASE_MIGRATION_FAILED", upgrade: UNCONFIRMED },
+    desktop: { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: UNCONFIRMED },
+    zhTitle: "資料庫更新失敗，無法確認是否已還原",
+    offer: "retry",
+    status: "update-unfinished",
+  },
+  {
+    row: "C3 committed, WAL switch failed",
+    storage: { code: "DATABASE_MIGRATION_FAILED", upgrade: UPGRADED },
+    desktop: { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: UPGRADED },
+    zhTitle: "資料庫已更新，還沒完成最後一步",
+    offer: "retry",
+    status: "update-unfinished",
+  },
+  {
+    row: "D unreadable times",
+    storage: { code: "DATABASE_UNREADABLE_TIMES", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_TIMES_UNREADABLE", upgrade: UNCHANGED },
+    zhTitle: "資料庫裡有這個版本讀不懂的時間",
+    offer: "none",
+    status: "unsupported-schema",
+  },
+  {
+    row: "E text not UTF-8",
+    storage: { code: "DATABASE_TEXT_ENCODING_UNSUPPORTED", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_TEXT_ENCODING_UNSUPPORTED", upgrade: UNCHANGED },
+    zhTitle: "這個版本不支援這份資料庫的文字編碼",
+    offer: "none",
+    status: "unsupported-schema",
+  },
+  {
+    row: "F revoked by start-up recovery",
+    storage: { code: "DATABASE_UPGRADE_REVOKED", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_UPGRADE_REVOKED", upgrade: UNCHANGED },
+    zhTitle: "這次更新沒有開始",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "G journal unreadable",
+    storage: { code: "DATABASE_UPGRADE_UNCONFIRMED", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_UPGRADE_UNCONFIRMED", upgrade: UNCHANGED },
+    zhTitle: "這次更新沒有開始",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "H1 no space, refused before writing",
+    storage: { code: "DATABASE_DISK_FULL", upgrade: UNCHANGED },
+    desktop: { code: "DB_DISK_FULL", upgrade: UNCHANGED },
+    zhTitle: "磁碟空間不夠，資料庫更新已整個取消",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "H2 no space mid-upgrade, rolled back, backup not removable",
+    storage: { code: "DATABASE_DISK_FULL", upgrade: UNCHANGED_KEPT },
+    desktop: { code: "DB_DISK_FULL", upgrade: UNCHANGED_KEPT },
+    zhTitle: "磁碟空間不夠，資料庫更新已整個取消",
+    offer: "update",
+    status: "needs-migration",
+  },
+  {
+    row: "H3 no space at COMMIT, rollback not shown",
+    storage: { code: "DATABASE_DISK_FULL", upgrade: UNCONFIRMED },
+    desktop: { code: "DB_DISK_FULL", upgrade: UNCONFIRMED },
+    zhTitle: "磁碟空間不夠，無法確認資料庫更新是否已還原",
+    offer: "retry",
+    status: "update-unfinished",
+  },
+  {
+    row: "H4 no space at the WAL switch",
+    storage: { code: "DATABASE_DISK_FULL", upgrade: UPGRADED },
+    desktop: { code: "DB_DISK_FULL", upgrade: UPGRADED },
+    zhTitle: "磁碟空間不夠，資料庫已更新但還沒完成最後一步",
+    offer: "retry",
+    status: "update-unfinished",
+  },
+  {
+    row: "I write lock not granted",
+    storage: { code: "DATABASE_BUSY", upgrade: UNCHANGED },
+    desktop: { code: "DB_BUSY", upgrade: UNCHANGED },
+    zhTitle: "另一個程式正在使用資料庫",
+    offer: "none",
+    status: "busy",
+    factsShown: false,
+  },
+  {
+    row: "J newer schema",
+    storage: { code: "DATABASE_SCHEMA_VERSION_TOO_NEW", upgrade: UNCHANGED },
+    desktop: { code: "SCHEMA_TOO_NEW", upgrade: UNCHANGED },
+    zhTitle: "資料庫比這個版本新",
+    offer: "none",
+    status: "unsupported-schema",
+    factsShown: false,
+  },
+];
+
+const NOT_CHANGED = [/沒有被改動/, /not changed/i];
+
+async function childFailure(storage: NonNullable<Row["storage"]>): Promise<ShellFailure> {
+  const sent: unknown[] = [];
+  const host: DesktopChildHost = {
+    pid: 777,
+    execPath: "/synthetic/node",
+    send: (message, done) => {
+      sent.push(message);
+      done();
+    },
+    onMessage: () => undefined,
+    onDisconnect: () => undefined,
+    onSignal: () => undefined,
+    exit: () => undefined,
+    log: () => undefined,
+  };
+  // The storage message names sizes and could name a path: it must not reach the App.
+  const storeError = new DatabaseInitializationError(storage.code, "/synthetic/private/work.sqlite 12.00 GiB", {
+    upgrade: storage.upgrade,
+  });
+  const listening = Promise.reject(new StartApiError("store-open", "d", { storeError }));
+  listening.catch(() => undefined);
+  const child = new DesktopChild(host, {
+    preflight: async () => ({ status: "ok", identity: IDENTITY, schemaVersion: 33 }),
+    probePort: async () => ({ free: true }),
+    startApi: () => ({ listening, shutdown: async () => undefined, activity: () => [], hasPendingImport: () => false }),
+  });
+  child.begin();
+  await child.handle(START);
+  const parsed = parseDesktopChildMessage(sent.at(-1));
+  if (!parsed.ok || parsed.message.type !== "failed") throw new Error(`no failed message: ${JSON.stringify(sent)}`);
+  expect(JSON.stringify(parsed.message)).not.toContain("/synthetic/private");
+  return { code: parsed.message.code, ...(parsed.message.upgrade ? { upgrade: parsed.message.upgrade } : {}) };
+}
+
+function offersUpdate(failure: ShellFailure): boolean {
+  const state = buildRepairState({
+    platform: "linux",
+    homeDirectory: "/synthetic/home",
+    locale: "en",
+    owner: "NEEDS_REPAIR",
+    backend: "stopped",
+    databasePath: "/synthetic/work.sqlite",
+    databaseStatus: databaseStatusFor(false, failure),
+    candidates: [],
+    recentErrors: [{ ...failure, at: "2026-01-01T00:00:00.000Z" }],
+    lastBackup: { status: "none" },
+    retryOperationId: "00000000-0000-4000-8000-000000000000",
+    busy: false,
+  });
+  return state.actions.some((action) => action.id === "approve-migration");
+}
+
+describe("an upgrade stop, from storage to the App window (#677)", () => {
+  it.each(ROWS)("$row", async (row) => {
+    const failure = row.storage ? await childFailure(row.storage) : row.desktop;
+    expect(failure).toEqual(row.desktop);
+
+    const zh = errorMessageFor(shellMessages("zh-TW"), failure);
+    const en = errorMessageFor(shellMessages("en"), failure);
+    expect(zh.title).toBe(row.zhTitle);
+    expect(en.title.length).toBeGreaterThan(0);
+    expect(zh.offer).toBe(row.offer);
+    expect(en.offer).toBe(row.offer);
+    expect(databaseStatusFor(false, failure)).toBe(row.status);
+    expect(offersUpdate(failure)).toBe(row.offer === "update");
+
+    const unchanged = failure.upgrade?.database === "unchanged";
+    for (const pattern of NOT_CHANGED) {
+      if (!unchanged) expect(`${zh.hint} ${en.hint}`).not.toMatch(pattern);
+      else if (row.factsShown !== false) expect(`${zh.hint} ${en.hint}`).toMatch(pattern);
+    }
+    const button = [shellMessages("zh-TW").actionApproveMigration, shellMessages("en").actionApproveMigration];
+    if (row.offer !== "update") {
+      expect(zh.hint).not.toContain(`按「${button[0]}」`);
+      expect(en.hint).not.toContain(`Choose “${button[1]}”`);
+    }
+  });
+
+  it.each(["zh-TW", "en"] as const)(
+    "gives rows that leave the database in different states different titles (%s)",
+    (locale) => {
+      const messages = shellMessages(locale);
+      for (const one of ROWS) {
+        for (const other of ROWS) {
+          if (one.desktop.upgrade?.database === other.desktop.upgrade?.database) continue;
+          expect(errorMessageFor(messages, one.desktop).title).not.toBe(errorMessageFor(messages, other.desktop).title);
+        }
+      }
+    },
+  );
+
+  it("reads a stop without facts as unconfirmed: no update offered, no claim that nothing changed", () => {
+    for (const code of ["SCHEMA_MIGRATION_BLOCKED", "DB_DISK_FULL"]) {
+      const message = errorMessageFor(shellMessages("zh-TW"), { code });
+      expect(message.offer).toBe("retry");
+      expect(message.hint).not.toMatch(/沒有被改動/);
+      expect(offersUpdate({ code })).toBe(false);
+    }
+  });
+});

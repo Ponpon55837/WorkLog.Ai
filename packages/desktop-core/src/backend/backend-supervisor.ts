@@ -12,6 +12,7 @@ import {
   type DesktopRestoreResultMessage,
   type DesktopPreflightResultMessage,
   type DesktopReadyMessage,
+  type UpgradeStop,
 } from "@work-intelligence/schema";
 import { normalizePathForCompare } from "@work-intelligence/shared/file-identity";
 import { portFailureCode } from "@work-intelligence/shared/port-failure";
@@ -94,6 +95,7 @@ export type BackendStartResult =
       readonly status: "failed";
       readonly code: BackendErrorCode;
       readonly detail: string;
+      readonly upgrade?: UpgradeStop;
       readonly stopped: BackendStopReport;
       readonly recentOutput: readonly string[];
     };
@@ -744,6 +746,7 @@ export class BackendSupervisor {
         status: "failed",
         code: failure.code,
         detail: failure.detail,
+        ...(failure.upgrade ? { upgrade: failure.upgrade } : {}),
         stopped,
         recentOutput: this.recentOutput,
       };
@@ -963,7 +966,13 @@ export class BackendSupervisor {
   ): Promise<boolean> {
     const migrates = willMigrate(result);
     if (migrates && !request.allowSchemaMigration) {
-      throw new BackendFailure("SCHEMA_MIGRATION_BLOCKED", "the database needs a schema update that was not approved");
+      throw new BackendFailure(
+        "SCHEMA_UPDATE_NOT_APPROVED",
+        "the database needs a schema update that was not approved",
+        {
+          upgrade: { database: "unchanged", backup: "none" },
+        },
+      );
     }
     try {
       await request.beforeStart?.({

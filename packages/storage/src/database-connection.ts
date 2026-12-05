@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
@@ -26,13 +27,17 @@ export type DatabaseInitializationErrorCode =
   | "NODE_SQLITE_UNSUPPORTED";
 
 export class DatabaseInitializationError extends Error {
+  /** Set on every error of the upgrade entry (`initializeWorkIntelligenceDatabase`): what became of the file. */
+  public readonly upgrade?: UpgradeStop;
+
   public constructor(
     public readonly code: DatabaseInitializationErrorCode,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { upgrade?: UpgradeStop },
   ) {
     super(message, options);
     this.name = "DatabaseInitializationError";
+    if (options?.upgrade) this.upgrade = options.upgrade;
   }
 }
 

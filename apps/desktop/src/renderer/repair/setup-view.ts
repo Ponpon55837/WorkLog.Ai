@@ -64,7 +64,8 @@ export function mountSetup(
         say(
           result.message ??
             (result.errorCode
-              ? errorMessageFor(shellMessages(current.locale), result.errorCode).title
+              ? errorMessageFor(shellMessages(current.locale), { code: result.errorCode, upgrade: result.upgrade })
+                  .title
               : text.setupFailed),
         );
       }
@@ -237,7 +238,10 @@ export function mountSetup(
     const main: Node[] = [element("p", { className: "intro", text: intro })];
 
     if (state.errorCode) {
-      const message = errorMessageFor(shellMessages(state.locale), state.errorCode);
+      const message = errorMessageFor(shellMessages(state.locale), {
+        code: state.errorCode,
+        upgrade: state.errorUpgrade,
+      });
       const failed = section(text.setupFailed, element("strong", { text: message.title }), hint(message.hint));
       failed.classList.add("card--danger");
       blocks.push(failed);

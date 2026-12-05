@@ -721,7 +721,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
           if (outcome !== undefined) {
             if (!outcome.ok && !outcome.busy) {
               await app.whenReady();
-              backend.recovery.handleFailure(outcome.code);
+              backend.recovery.handleFailure(outcome);
             }
             return;
           }
@@ -803,7 +803,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
       window.open("status", { remember: false });
     }
     if (loaded === "repair") {
-      backend.recovery.handleFailure("REPAIR_REQUIRED");
+      backend.recovery.handleFailure({ code: "REPAIR_REQUIRED" });
       return;
     }
     if (loaded === "new-install") {
@@ -823,7 +823,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     } else if (outcome.busy) {
       log("[shell] the first start found another operation running");
     } else {
-      backend.recovery.handleFailure(outcome.code);
+      backend.recovery.handleFailure(outcome);
     }
   }
 

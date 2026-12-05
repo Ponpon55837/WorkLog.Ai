@@ -87,7 +87,7 @@ export function createBackupDirectory(options: BackupDirectoryOptions): BackupDi
       log("[shell] backup folder not restored");
       if (restarted.busy)
         return { ok: false, reason: "not-restored", backendRunning: supervisor.running !== undefined };
-      backend.recovery.handleFailure(restarted.code);
+      backend.recovery.handleFailure(restarted);
       return { ok: false, reason: "not-restored", backendRunning: false };
     }
     if (restarted.busy) return { ok: false, reason: "busy", busy: { source: "unknown" } };
@@ -97,7 +97,7 @@ export function createBackupDirectory(options: BackupDirectoryOptions): BackupDi
       backend.presenter().clear();
       return { ok: false, reason: "failed", backendRunning: true };
     }
-    if (!again.busy) backend.recovery.handleFailure(again.code);
+    if (!again.busy) backend.recovery.handleFailure(again);
     return { ok: false, reason: "start-failed", backendRunning: false };
   }
 

@@ -25,12 +25,20 @@
 - **開啟 App 時工作列選單第一行寫「另一個程式正在寫入資料庫（可能是上次被中斷的更新，或其他工具），App 正在等它結束…」**：App 要先確認上次的更新有沒有完成，但有程式正在寫入資料庫。可能是上次結束 App 時還沒停下的更新，也可能是 Agent 等其他工具。等待沒有時間上限，那個程式寫完 App 就會繼續。想停止等待可以結束 App，下次開啟會再等一次。上次被中斷的更新如果還沒開始寫入，App 已經先取消它，它不會再改動資料庫。
 - **下次開啟時顯示「舊的登入服務仍在執行並使用這個資料庫，所以 App 沒有接手服務」**：上次的資料庫更新沒有完成，資料庫仍是更新前的版本。舊的登入服務還在用這個資料庫，所以 App 沒有自動啟動服務。想改由 App 執行服務並更新，先在「狀態」分頁按「停用舊的登入服務…」，再按「重試啟動」。
 - **顯示「另一個程式正在使用資料庫」**：資料庫沒有問題，也沒有被改動。另一個程式（例如 Agent 的 MCP）在 App 讀取時鎖住了資料庫超過 5 秒。App 會自動再試；也可以稍後在「狀態」分頁重試。
-- **顯示「磁碟空間不夠更新資料庫」**：你的資料沒有遺失。更新是一次存入的，空間不夠時會整個取消。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在系統暫存資料夾的暫存檔（後兩者在更新完成或取消後歸還）。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本，更新前的備份同樣保留；釋放空間後再開啟，App 只做這個切換。
+- **標題以「磁碟空間不夠」開頭**：標題同時寫出資料庫的狀態。「磁碟空間不夠，資料庫更新已整個取消」表示 App 確認資料庫仍是更新前的版本，你的資料沒有被改動；「磁碟空間不夠，無法確認資料庫更新是否已還原」表示 App 無法確認，請按「重試啟動」，SQLite 會先還原沒有完成的變更；「磁碟空間不夠，資料庫已更新但還沒完成最後一步」表示資料庫已經是新版本（見本段最後）。只有第一種會提供「先備份再更新資料庫」。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在系統暫存資料夾的暫存檔（後兩者在更新完成或取消後歸還）。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本，更新前的備份同樣保留；釋放空間後再開啟，App 只做這個切換。
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
 
 - **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
-- **顯示「資料庫需要更新但沒有完成」**：沒有任何資料被改動。再按一次「先備份再更新資料庫」。
+- **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
+  - 「資料庫需要更新」：更新還沒有開始，資料沒有被改動。按「先備份再更新資料庫」。
+  - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
+  - 「資料庫更新失敗，已整個取消」：更新出錯並已整個取消，資料沒有被改動。確認磁碟正常、檔案沒有被防毒軟體等程式鎖住，再按「先備份再更新資料庫」。
+  - 「資料庫更新失敗，無法確認是否已還原」：App 無法確認資料庫是否仍是更新前的版本，所以不提供更新。按「重試啟動」：SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，到「資料」分頁按「從備份還原」。
+  - 「資料庫已更新，還沒完成最後一步」：資料庫已經是新版本，只差切換寫入模式。按「重試啟動」，App 會接著完成，不會再更新一次。這次的更新前備份會留在備份資料夾。
+  - 「這次更新沒有開始」：App 啟動時的復原撤回了這次更新，或讀不到自己的操作紀錄，所以在改動任何資料之前停下。按「先備份再更新資料庫」。
+  - 「資料庫裡有這個版本讀不懂的時間」：更新在改動任何資料之前停下。App 內沒有可以修正的操作，再按一次更新也會停在同一處，所以 App 不提供更新。修正方式見[升級停在「The database upgrade stopped before changing anything or writing a backup」](#升級停在the-database-upgrade-stopped-before-changing-anything-or-writing-a-backup)，需要開發者工具。
+  - 「這個版本不支援這份資料庫的文字編碼」：資料庫的文字不是以 UTF-8 儲存，這個版本無法更新它，資料沒有被改動。App 不提供更新；請在「資料」分頁選擇其他資料庫，或在「診斷」分頁匯出診斷資訊回報。
 - **想回到舊版 App**：到「資料」分頁按「從備份還原」，選更新前備份。
 - **顯示「版本不支援」**：資料庫是較新版本的 App 建立的，請先把 App 更新到最新版。
 - 若要改用其他資料庫檔案，仍可按「選擇資料庫…」，再選「同意更新資料庫結構，使用這個資料庫並重試」。
@@ -38,7 +46,11 @@
 **English summary.** After upgrading the desktop App (for example 1.6.63 to 1.6.64, schema 34 to 35), the Status tab and the Data tab show "Needs update": "The database needs an update before this version can use it. It is backed up automatically before the update." Press "Back up and update database". The App checks the file again, saves a pre-migration backup in the backups folder, updates the database and starts. "Retry start" is secondary because retrying alone cannot update.
 
 - If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
-- If the card says the update did not finish, nothing was changed. Press "Back up and update database" again.
+- When an update stops, the title says what state the database is in, and the text says whether this attempt's backup was kept and which button to press. The App offers "Back up and update database" only when it has confirmed the database is still at its earlier version; when that is not known, or the database was already updated, it offers "Retry start" only.
+  - "The database needs an update", "The pre-update backup could not be written", "The database update failed and was cancelled whole", "This update did not start", and "Not enough disk space; the database update was cancelled whole": your data was not changed. Fix the cause the text names, then press "Back up and update database".
+  - "The database update failed, and it is not known whether it was rolled back" and "Not enough disk space; it is not known whether the database update was rolled back": press "Retry start". SQLite rolls back the unfinished change when it opens the file. If it still cannot be opened, use the Data tab, "Restore from backup".
+  - "The database was updated, but the last step did not finish" and "Not enough disk space; the database was updated, but the last step did not finish": the database already has the new version. Press "Retry start"; the App finishes the write-mode switch without updating again.
+  - "The database holds times this version cannot read" and "This version does not support the database's text encoding": the update stopped before changing anything, and updating again would stop at the same place, so the App does not offer it.
 - While the update runs, the App window says "Backing up and updating the database". With a lot of data this can take several minutes, and the App waits until it finishes. Quitting the App stops the update and leaves the database as it was; the next start says the update did not finish and offers it again. If the App was ended after the update finished but before the service started, the next start says so and opens the updated database without updating again.
 - Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
@@ -254,7 +266,7 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 3. 為每段原文指定它代表的時間，一次給完：`pnpm db:repair-instants "--read=<原文>" "--as=<時間>" "--read=<原文>" "--as=<時間>" …`，每個 `--read` 後面緊接它自己的 `--as`。最方便的做法是複製第 2 步列出的命令再填入時間。時間要帶時區，例如 `2026-01-31T09:30:00+08:00`，且必須在 UTC 0000 到 9999 年內。同一段原文在每個欄位都會存成同一個時間，所以 Session 與它的事件、搜尋資料保持一致。空白的原文寫成 `"--read="`。同一段原文給了兩個不同的時間時，命令拒絕（`TIME_READING_CONFLICT`），不改動檔案；重複給同一個時間沒有影響。
 4. 每段原文都有時間時，命令直接完成升級（升級前照常建立備份）；還有沒給的原文時，命令列出它們，不改動檔案。只接受清單中的原文。指定的時間讓某個 Session 的開始晚於完成、或完成早於建立時，升級照樣完成，並以「警告：」逐行列出這些 Session，方便確認時間是否填錯；填錯時可從升級前的備份還原後重做。
 
-桌面 App 會顯示「資料庫需要更新但沒有完成」；在命令列完成上面的步驟後再開啟 App。從 1.7 匯出的檔案若含這兩種值，匯入會拒絕並列出同樣的行；請先在原本的資料庫升級並補上時間，再重新匯出。
+桌面 App 會顯示「資料庫裡有這個版本讀不懂的時間」，不提供「先備份再更新資料庫」，因為再更新一次也會停在同一處；在命令列完成上面的步驟後再開啟 App。從 1.7 匯出的檔案若含這兩種值，匯入會拒絕並列出同樣的行；請先在原本的資料庫升級並補上時間，再重新匯出。
 
 ### `pnpm db:restore` 顯示 `RESTORE_VERIFY_FAILED`
 

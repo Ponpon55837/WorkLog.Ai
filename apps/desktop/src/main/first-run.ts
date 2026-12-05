@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
 import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import {
   buildSetupState,
   canCreateNewDatabase,
@@ -145,6 +146,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   let sources: SourceEntry[] = [];
   let chosen = false;
   let errorCode: string | undefined;
+  let errorUpgrade: UpgradeStop | undefined;
   /** Why the last browsed file was refused, in the page's language. */
   let pathProblem: string | undefined;
   let busy = false;
@@ -242,6 +244,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       },
       legacy: legacy.latest(),
       ...(errorCode ? { errorCode } : {}),
+      ...(errorUpgrade ? { errorUpgrade } : {}),
       ...(pathProblem ? { pathProblem } : {}),
       busy,
       chosen,
@@ -282,6 +285,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   ): Promise<SetupActionResult> {
     phase = "starting";
     errorCode = undefined;
+    errorUpgrade = undefined;
     state.touch();
     const result = await runSetupStart(
       { databasePath, override, createNew, startAnyway },
@@ -326,7 +330,8 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
     if (result.kind === "busy") return { ok: false, reason: "busy", state: snapshot() };
     if (result.kind === "held-back") return { ok: false, reason: "legacy-service", state: snapshot() };
     errorCode = result.errorCode;
-    return { ok: false, reason: "failed", errorCode: result.errorCode, state: snapshot() };
+    errorUpgrade = result.upgrade;
+    return { ok: false, reason: "failed", errorCode: result.errorCode, upgrade: result.upgrade, state: snapshot() };
   }
 
   return {

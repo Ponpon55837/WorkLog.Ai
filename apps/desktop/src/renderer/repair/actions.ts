@@ -1,4 +1,5 @@
 import type { RepairActionId, RepairApi, RepairBusyReason, RepairState } from "@work-intelligence/desktop-core";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import {
   busyReasonText,
   errorMessageFor,
@@ -29,17 +30,19 @@ export interface Actions {
   copyToLocal(candidateId: string | undefined, migrates?: boolean): Promise<void>;
 }
 
-function failureText(messages: ShellMessages, errorCode: string | undefined): string {
-  return errorCode ? errorMessageFor(messages, errorCode).title : messages.repairFailedGeneric;
-}
-
 function failedAnswer(
   messages: ShellMessages,
-  result: { readonly reason: string; readonly errorCode?: string; readonly busyReason?: RepairBusyReason },
+  result: {
+    readonly reason: string;
+    readonly errorCode?: string;
+    readonly upgrade?: UpgradeStop;
+    readonly busyReason?: RepairBusyReason;
+  },
 ): string {
-  return result.reason === "busy"
-    ? busyReasonText(messages, result.busyReason)
-    : failureText(messages, result.errorCode);
+  if (result.reason === "busy") return busyReasonText(messages, result.busyReason);
+  return result.errorCode
+    ? errorMessageFor(messages, { code: result.errorCode, upgrade: result.upgrade }).title
+    : messages.repairFailedGeneric;
 }
 
 export function createActions(host: ActionHost): Actions {

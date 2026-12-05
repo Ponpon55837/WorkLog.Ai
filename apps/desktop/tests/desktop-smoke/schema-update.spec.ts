@@ -97,7 +97,7 @@ test("a database of the last release's schema is updated by one press of 先備�
 
   const window = await app.firstWindow({ timeout: 45_000 });
   const refused = await waitForSnapshot(app, (state) => state.owner === "NEEDS_REPAIR" && state.repairWindowOpen);
-  expect(refused.recentErrors).toContain("SCHEMA_MIGRATION_BLOCKED");
+  expect(refused.recentErrors).toContain("SCHEMA_UPDATE_NOT_APPROVED");
   await expectTabShown(window, "status");
   const text = await shellText(window);
   await expect(window.locator("#panel-status")).toContainText(text.databaseStatuses["needs-migration"] as string);
@@ -145,7 +145,7 @@ test("on a sync folder the update is not offered in place: 複製到本機資料
   const window = await app.firstWindow({ timeout: 45_000 });
   await waitForSnapshot(
     app,
-    (state) => state.owner === "NEEDS_REPAIR" && state.recentErrors.includes("SCHEMA_MIGRATION_BLOCKED"),
+    (state) => state.owner === "NEEDS_REPAIR" && state.recentErrors.includes("SCHEMA_UPDATE_NOT_APPROVED"),
     60_000,
   );
   const text = await shellText(window);
@@ -187,7 +187,7 @@ for (const fixture of ["schema-34.sqlite", "schema-31.sqlite"]) {
     const window = await app.firstWindow({ timeout: 45_000 });
     await waitForSnapshot(
       app,
-      (state) => state.owner === "NEEDS_REPAIR" && state.recentErrors.includes("SCHEMA_MIGRATION_BLOCKED"),
+      (state) => state.owner === "NEEDS_REPAIR" && state.recentErrors.includes("SCHEMA_UPDATE_NOT_APPROVED"),
       60_000,
     );
     await expectTabShown(window, "status");

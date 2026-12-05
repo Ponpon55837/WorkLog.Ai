@@ -140,8 +140,14 @@ function setup(options: Setup = {}) {
         if (outcome.ok) running = { port: 43_100 };
         return outcome;
       },
-      presenter: () => ({ clear: () => (cleared += 1), present: (code: string) => failures.push(`present:${code}`) }),
-      recovery: { cancel: () => events.push("cancel-recovery"), handleFailure: (code: string) => failures.push(code) },
+      presenter: () => ({
+        clear: () => (cleared += 1),
+        present: ({ code }: { code: string }) => failures.push(`present:${code}`),
+      }),
+      recovery: {
+        cancel: () => events.push("cancel-recovery"),
+        handleFailure: ({ code }: { code: string }) => failures.push(code),
+      },
     },
     fingerprint: () => {
       const [before, after] = options.fingerprints ?? [null, null];

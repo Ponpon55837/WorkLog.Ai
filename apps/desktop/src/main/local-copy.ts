@@ -243,7 +243,7 @@ export function createLocalCopy(
       log("[shell] copy to local disk: the previous database is serving again");
       return { ok: false, reason: "failed", errorCode: result.backendCode, message };
     }
-    backend.presenter().present(result.backendCode);
+    backend.presenter().present({ code: result.backendCode });
     return { ok: false, reason: "failed", errorCode: result.backendCode, message };
   };
 }

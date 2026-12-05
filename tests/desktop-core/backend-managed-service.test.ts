@@ -222,7 +222,10 @@ describe("schema migration", () => {
     const { service, journal } = setup([{ preflight: { compatibility: "older-needs-migration" } }]);
     const result = await service.start(request());
 
-    expect(result).toMatchObject({ errorCode: "SCHEMA_MIGRATION_BLOCKED" });
+    expect(result).toMatchObject({
+      errorCode: "SCHEMA_UPDATE_NOT_APPROVED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect(await journal.get("op-start-1")).toMatchObject({ migrationStarted: false, phase: "NEEDS_REPAIR" });
   });
 });

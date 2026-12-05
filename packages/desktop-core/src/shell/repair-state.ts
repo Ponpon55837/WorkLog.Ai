@@ -2,9 +2,9 @@ import type { DbProbeStatus } from "../db-source/types.js";
 import { buildAppShellState, tabForOperation, type AppShellState, type AppTab } from "./app-tabs.js";
 import type { OperationKind, RecoveryNotice } from "../operations/journal-record.js";
 import type { ServiceOwnerState } from "../operations/service-owner-state.js";
-import type { ShellLocale } from "./i18n.js";
+import { failureOffer, type FailureOffer, type ShellLocale } from "./i18n.js";
 import type { LastBackupInfo } from "./last-backup.js";
-import type { RecordedError } from "./recent-errors.js";
+import type { RecordedError, ShellFailure } from "./recent-errors.js";
 import type { StorageRiskView } from "./storage-risk-view.js";
 import type { RepairUpdateSection } from "../update-check/result.js";
 import type { RepairLoginItemSection } from "./login-item-status.js";
@@ -18,7 +18,7 @@ import type { LegacyServiceDetection } from "../legacy-service/types.js";
 
 export type BackendRunState = "running" | "starting" | "stopped" | "crashed";
 
-export type RepairDatabaseStatus = DbProbeStatus | "unknown" | "needs-migration";
+export type RepairDatabaseStatus = DbProbeStatus | "unknown" | "needs-migration" | "update-unfinished";
 
 export type RepairActionId =
   | "retry-start"
@@ -138,14 +138,24 @@ export interface RepairStateInputs {
   readonly operation?: OperationKind | null;
 }
 
-export function databaseStatusFor(running: boolean, latestErrorCode: string | undefined): RepairDatabaseStatus {
+const OFFER_STATUSES: Readonly<Record<FailureOffer, RepairDatabaseStatus>> = {
+  update: "needs-migration",
+  retry: "update-unfinished",
+  none: "unsupported-schema",
+};
+
+/** The status of the database the newest failure leaves; an upgrade stop's comes from the one failure table (i18n). */
+export function databaseStatusFor(running: boolean, latest: ShellFailure | undefined): RepairDatabaseStatus {
   if (running) return "ok";
-  if (latestErrorCode === "DB_MISSING") return "missing";
-  if (latestErrorCode === "DB_OFFLINE") return "offline";
-  if (latestErrorCode === "DB_BUSY") return "busy";
-  if (latestErrorCode === "DB_PERMISSION") return "denied";
-  if (latestErrorCode === "SCHEMA_MIGRATION_BLOCKED") return "needs-migration";
-  if (latestErrorCode?.startsWith("SCHEMA_")) return "unsupported-schema";
+  if (!latest) return "unknown";
+  const offer = failureOffer(latest);
+  if (offer) return OFFER_STATUSES[offer];
+  const { code } = latest;
+  if (code === "DB_MISSING") return "missing";
+  if (code === "DB_OFFLINE") return "offline";
+  if (code === "DB_BUSY") return "busy";
+  if (code === "DB_PERMISSION") return "denied";
+  if (code.startsWith("SCHEMA_")) return "unsupported-schema";
   return "unknown";
 }
 

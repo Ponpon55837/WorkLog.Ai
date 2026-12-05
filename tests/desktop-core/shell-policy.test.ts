@@ -214,7 +214,7 @@ describe("repair state", () => {
     [false, "CHILD_EXITED", "unknown"],
     [false, undefined, "unknown"],
   ])("derives the database status (running %s, latest error %s)", (running, code, expected) => {
-    expect(databaseStatusFor(running, code)).toBe(expected);
+    expect(databaseStatusFor(running, code === undefined ? undefined : { code })).toBe(expected);
   });
 
   it("enables retry unless a managed service already runs, and disables everything while busy", () => {
@@ -241,7 +241,7 @@ describe("repair state", () => {
 describe("RecentErrors", () => {
   it("keeps only the newest entries", () => {
     const errors = new RecentErrors(2);
-    for (const code of ["A", "B", "C"]) errors.record(code, new Date(Date.UTC(2026, 0, 1)));
+    for (const code of ["A", "B", "C"]) errors.record({ code }, new Date(Date.UTC(2026, 0, 1)));
     expect(errors.list().map((entry) => entry.code)).toEqual(["B", "C"]);
     expect(errors.latest()?.code).toBe("C");
     expect(new RecentErrors().latest()).toBeUndefined();
@@ -572,7 +572,7 @@ describe("BackendRecovery", () => {
     const presenter = new ErrorPresenter(mode, {
       openRepairWindow: () => calls.push("window"),
       setTrayAttention: (code) => calls.push(`tray:${code}`),
-      notify: (code) => calls.push(`notify:${code}`),
+      notify: (failure) => calls.push(`notify:${failure.code}`),
     });
     const queue = [...outcomes];
     const deps: BackendRecoveryDeps = {
@@ -595,7 +595,7 @@ describe("BackendRecovery", () => {
 
   it("records the code, goes to NEEDS_REPAIR, retries after the delay and recovers", async () => {
     const { recovery, calls, errors } = setup([{ ok: true }]);
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     expect(errors.latest()?.code).toBe("CHILD_EXITED");
     expect(calls).toEqual(["owner:NEEDS_REPAIR"]);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -605,7 +605,7 @@ describe("BackendRecovery", () => {
 
   it("opens the repair window at once for an error a retry cannot fix, and never retries", async () => {
     const { recovery, calls } = setup([]);
-    recovery.handleFailure("DB_MISSING");
+    recovery.handleFailure({ code: "DB_MISSING" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toEqual(["owner:NEEDS_REPAIR", "tray:DB_MISSING", "window"]);
     vi.useRealTimers();
@@ -614,7 +614,7 @@ describe("BackendRecovery", () => {
   it("keeps retrying a failing start up to the budget, then presents the error", async () => {
     const failing: RestartOutcome = { ok: false, code: "CHILD_EXITED" };
     const { recovery, calls } = setup([failing, failing, failing, failing]);
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls.filter((call) => call === "restart")).toHaveLength(3);
     expect(calls.at(-2)).toBe("tray:CHILD_EXITED");
@@ -624,8 +624,8 @@ describe("BackendRecovery", () => {
 
   it("in background mode shows the error in the tray and notifies once, never a window", async () => {
     const { recovery, calls } = setup([], "background");
-    recovery.handleFailure("DB_MISSING");
-    recovery.handleFailure("DB_MISSING");
+    recovery.handleFailure({ code: "DB_MISSING" });
+    recovery.handleFailure({ code: "DB_MISSING" });
     expect(calls).not.toContain("window");
     expect(calls.filter((call) => call === "notify:DB_MISSING")).toHaveLength(1);
     vi.useRealTimers();
@@ -633,7 +633,7 @@ describe("BackendRecovery", () => {
 
   it("lets the user retry now: it cancels the wait and starts a fresh budget", async () => {
     const { recovery, calls } = setup([{ ok: true }]);
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     expect(await recovery.retryNow()).toEqual({ ok: true });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls.filter((call) => call === "restart")).toHaveLength(1);

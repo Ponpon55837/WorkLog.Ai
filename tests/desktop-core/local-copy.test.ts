@@ -141,7 +141,7 @@ function copyHarness(options: { running: boolean; switchOutcome: { ok: false; co
       },
       presenter: () => ({
         clear: () => events.push("clear"),
-        present: (code: string) => events.push(`present ${code}`),
+        present: ({ code }: { code: string }) => events.push(`present ${code}`),
       }),
     } as never,
     supervisor: {

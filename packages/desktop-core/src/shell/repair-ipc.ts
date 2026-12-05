@@ -9,7 +9,7 @@ import { SYSTEM_SETTINGS_TARGETS, type SystemSettingsTarget } from "../legacy-se
 import { isRepairPageUrl } from "./navigation-policy.js";
 import type { PortProblem } from "./port-policy.js";
 import type { RepairLoginItemSection } from "./login-item-status.js";
-import { SHELL_LANGUAGE_PREFERENCES, type ShellLanguagePreference } from "@work-intelligence/schema";
+import { SHELL_LANGUAGE_PREFERENCES, type ShellLanguagePreference, type UpgradeStop } from "@work-intelligence/schema";
 import {
   UPDATE_LINK_TARGETS,
   type UpdateCheckResult,
@@ -166,6 +166,7 @@ export type LegacyDisableStartResult =
       readonly ok: false;
       readonly reason: "invalid" | "busy" | "failed";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly busyReason?: RepairBusyReason;
     };
 
@@ -212,6 +213,7 @@ export type SetupActionResult =
       readonly ok: false;
       readonly reason: "busy" | "invalid" | "cancelled" | "failed" | "legacy-service";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly message?: string;
       readonly state?: SetupState;
     };
@@ -222,6 +224,7 @@ export type RepairActionResult =
       readonly ok: false;
       readonly reason: "busy" | "invalid" | "cancelled" | "failed";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly busyReason?: RepairBusyReason;
       readonly message?: string;
     };

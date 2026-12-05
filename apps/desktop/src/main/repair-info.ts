@@ -60,7 +60,7 @@ export function createRepairInfo(options: RepairInfoOptions): RepairInfo {
   const { state, paths, supervisor, lastBackup, legacy, storage } = options;
 
   function databaseStatus(): RepairState["database"]["status"] {
-    return databaseStatusFor(supervisor.running !== undefined, state.recentErrors.latest()?.code);
+    return databaseStatusFor(supervisor.running !== undefined, state.recentErrors.latest());
   }
 
   function legacyHeld(): boolean {
@@ -93,7 +93,7 @@ export function createRepairInfo(options: RepairInfoOptions): RepairInfo {
             risk: ownStorage,
             locale: state.locale,
             chosenByUser: true,
-            needsMigration: latestCode === "SCHEMA_MIGRATION_BLOCKED",
+            needsMigration: databaseStatus() === "needs-migration",
           });
     const pending = await options.journal.pendingNotices().catch(() => []);
     return buildRepairState({

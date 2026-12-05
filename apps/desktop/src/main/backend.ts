@@ -23,6 +23,7 @@ import {
   type OperationCoordinator,
   type OperationStepContext,
   type RestartOutcome,
+  type ShellFailure,
 } from "@work-intelligence/desktop-core";
 import type { DesktopFacts } from "@work-intelligence/schema";
 import type { DesktopPaths } from "./config.js";
@@ -72,7 +73,7 @@ export interface BackendControllerOptions {
   readonly openRepairWindow: () => void;
   readonly prepareRuntime: (verifyInstalled: boolean) => Promise<BundledRuntimeStatus | undefined>;
   readonly reinstallOnRefusal: boolean;
-  readonly notifyError: (code: string) => void;
+  readonly notifyError: (failure: ShellFailure) => void;
   /** The backend starts before Electron is ready, so an early exit waits for it before recovery may show a window or notification. */
   readonly whenReady: () => Promise<void>;
   readonly legacyBlocks?: (databasePath: string) => Promise<boolean>;
@@ -312,7 +313,8 @@ export function createBackendController(options: BackendControllerOptions): Back
     }
     state.backend = "stopped";
     state.setOwner("NEEDS_REPAIR");
-    return { ok: false, code: outcome.kind === "failed" ? outcome.code : "REPAIR_REQUIRED" };
+    if (outcome.kind !== "failed") return { ok: false, code: "REPAIR_REQUIRED" };
+    return { ok: false, code: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
   }
 
   const recovery = new BackendRecovery({
@@ -353,7 +355,7 @@ export function createBackendController(options: BackendControllerOptions): Back
         state.backend = "crashed";
         void options
           .whenReady()
-          .then(() => recovery.handleFailure(event.code))
+          .then(() => recovery.handleFailure({ code: event.code }))
           .catch((error: unknown) => {
             log(`[shell] recovery failed: ${error instanceof Error ? error.message : "unknown error"}`);
           });

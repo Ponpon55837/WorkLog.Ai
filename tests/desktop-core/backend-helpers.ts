@@ -36,7 +36,7 @@ export interface ChildScript {
   onShutdown?: { exit: number } | "ignore";
   onSigterm?: { exit: number | null } | "ignore";
   onSigkill?: "exit" | "ignore";
-  afterReady?: { exit: number; failed?: { code: string; detail: string } };
+  afterReady?: { exit: number; failed?: { code: string; detail: string; upgrade?: unknown } };
   copy?: Record<string, unknown> | false;
   inspect?: Record<string, unknown> | false;
   restore?: Record<string, unknown> | false | "exit";

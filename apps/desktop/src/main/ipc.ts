@@ -192,7 +192,7 @@ export function registerRepairIpc(options: IpcOptions): void {
       if (outcome.ok) return { ok: true, state: await info.snapshot() };
       // A restart already running is not an error: the page shows "restarting" and polls.
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }),
   );
 
@@ -266,8 +266,8 @@ export function registerRepairIpc(options: IpcOptions): void {
         if (!outcome.ok) {
           if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
           success.finish(outcome, opensAtStart);
-          backend.presenter().present(outcome.code);
-          return { ok: false, reason: "failed", errorCode: outcome.code };
+          backend.presenter().present(outcome);
+          return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
         }
         state.candidates.remove(candidateId);
         await state.updateSettings(paths.settingsFile, (current) => current);
@@ -351,7 +351,7 @@ export function registerRepairIpc(options: IpcOptions): void {
       success.finish(outcome, opensAtStart);
       if (outcome.ok) return { ok: true, state: await info.snapshot() };
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }),
   );
 

@@ -69,8 +69,8 @@ export function createApproveMigration(options: ApproveMigrationOptions): () => 
     if (!outcome.ok) {
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: options.busyReason() };
       success.finish(outcome, opensAtStart);
-      backend.presenter().present(outcome.code);
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      backend.presenter().present(outcome);
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }
     log(
       preview.needsMigration

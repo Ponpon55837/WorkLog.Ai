@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import type { DbGroupStatus, DbSourceDecision, DbSourceGroup, DbSourceKind } from "../db-source/types.js";
 import { canonicalInstallationPath } from "../integration/record.js";
 import { canDisableLegacyService } from "../legacy-service/disable.js";
@@ -57,6 +58,7 @@ export interface SetupState {
   readonly canUseDefaults: boolean;
   readonly pathProblem?: string;
   readonly errorCode?: string;
+  readonly errorUpgrade?: UpgradeStop;
   readonly busy: boolean;
 }
 
@@ -84,6 +86,7 @@ export interface SetupStateInputs {
   };
   readonly legacy: LegacyServiceDetection | null;
   readonly errorCode?: string;
+  readonly errorUpgrade?: UpgradeStop;
   readonly pathProblem?: string;
   readonly busy: boolean;
   readonly chosen?: boolean;
@@ -262,6 +265,7 @@ export function buildSetupState(inputs: SetupStateInputs): SetupState {
     canUseDefaults: canCreateNewDatabase(inputs.phase),
     ...(inputs.pathProblem ? { pathProblem: inputs.pathProblem } : {}),
     ...(inputs.errorCode ? { errorCode: inputs.errorCode } : {}),
+    ...(inputs.errorCode && inputs.errorUpgrade ? { errorUpgrade: inputs.errorUpgrade } : {}),
     busy: inputs.busy,
   };
 }

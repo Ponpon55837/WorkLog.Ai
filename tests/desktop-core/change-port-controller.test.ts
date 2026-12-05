@@ -70,7 +70,7 @@ function setup(options: Setup = {}) {
         return restored;
       },
       presenter: () => ({ clear: () => (cleared += 1) }),
-      recovery: { handleFailure: (code: string) => failures.push(code) },
+      recovery: { handleFailure: ({ code }: { code: string }) => failures.push(code) },
     },
     probePort: async () => options.probe ?? { free: true as const },
     confirmDialog: async (from: number, to: number, pendingImport: boolean) => {

@@ -131,11 +131,11 @@ function errorsCard(ctx: ViewContext): HTMLElement {
   if (state.recentErrors.length === 0) errors.append(hint(messages.repairNoErrors, "li"));
   const startAnywayAvailable = state.actions.some((action) => action.id === "start-anyway");
   for (const entry of [...state.recentErrors].reverse()) {
-    const message = errorMessageFor(messages, entry.code);
+    const message = errorMessageFor(messages, entry);
     errors.append(
       element("li", { className: "error-item" }, [
         element("strong", { text: message.title }),
-        hint(errorHintFor(messages, entry.code, startAnywayAvailable), "div"),
+        hint(errorHintFor(messages, entry, startAnywayAvailable), "div"),
         element("div", { className: "error-code", text: entry.code }),
       ]),
     );

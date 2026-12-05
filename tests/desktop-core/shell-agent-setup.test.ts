@@ -194,8 +194,8 @@ describe("legacy service messages", () => {
   it.each(["zh-TW", "en"] as const)("defines a LEGACY_SERVICE_ACTIVE error message in %s", (locale) => {
     const messages = shellMessages(locale);
     const message = errorMessageFor(messages, "LEGACY_SERVICE_ACTIVE");
-    expect(message).toBe(messages.errors.LEGACY_SERVICE_ACTIVE);
-    expect(message).not.toBe(messages.errors.REPAIR_REQUIRED);
+    expect(message).toEqual({ ...messages.errors.LEGACY_SERVICE_ACTIVE, offer: "none" });
+    expect(message.title).not.toBe(messages.errors.REPAIR_REQUIRED.title);
     expect(message.title.length).toBeGreaterThan(0);
     expect(message.hint.length).toBeGreaterThan(0);
   });

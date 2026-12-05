@@ -40,15 +40,15 @@ function ownRisk(risk: StorageRisk) {
 
 describe("the database status after an upgrade", () => {
   it.each([
-    ["SCHEMA_MIGRATION_BLOCKED", "needs-migration"],
+    ["SCHEMA_UPDATE_NOT_APPROVED", "needs-migration"],
     ["SCHEMA_TOO_NEW", "unsupported-schema"],
     ["SCHEMA_SOMETHING_ELSE", "unsupported-schema"],
   ])("maps %s to %s", (code, expected) => {
-    expect(databaseStatusFor(false, code)).toBe(expected);
+    expect(databaseStatusFor(false, { code, upgrade: { database: "unchanged", backup: "none" } })).toBe(expected);
   });
 
   it("is ok once the backend runs, whatever the last error was", () => {
-    expect(databaseStatusFor(true, "SCHEMA_MIGRATION_BLOCKED")).toBe("ok");
+    expect(databaseStatusFor(true, { code: "SCHEMA_MIGRATION_BLOCKED" })).toBe("ok");
   });
 
   it("is labelled 需要更新資料庫 / Needs update, while a newer schema stays 版本不支援 / Unsupported version", () => {

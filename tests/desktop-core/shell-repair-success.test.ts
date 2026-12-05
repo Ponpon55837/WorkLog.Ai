@@ -16,8 +16,8 @@ const NOW = new Date("2026-01-01T00:00:00.000Z");
 
 function makeDeps(overrides: Partial<RepairSuccessDeps> = {}) {
   const errors = new RecentErrors();
-  errors.record("DB_MISSING", NOW);
-  errors.record("PORT_OCCUPIED_BY_OTHER", NOW);
+  errors.record({ code: "DB_MISSING" }, NOW);
+  errors.record({ code: "PORT_OCCUPIED_BY_OTHER" }, NOW);
   const calls: string[] = [];
   const scheduled: { callback: () => void; ms: number }[] = [];
   let opens = 0;
@@ -114,10 +114,10 @@ describe("the dashboard open counter", () => {
 describe("recordRepairFailure", () => {
   it("replaces the stale errors with the current one", () => {
     const errors = new RecentErrors();
-    errors.record("DB_MISSING", NOW);
-    errors.record("PORT_OCCUPIED_BY_OTHER", NOW);
+    errors.record({ code: "DB_MISSING" }, NOW);
+    errors.record({ code: "PORT_OCCUPIED_BY_OTHER" }, NOW);
 
-    recordRepairFailure(errors, "DB_PERMISSION", NOW);
+    recordRepairFailure(errors, { code: "DB_PERMISSION" }, NOW);
 
     expect(errors.list().map((entry) => entry.code)).toEqual(["DB_PERMISSION"]);
   });

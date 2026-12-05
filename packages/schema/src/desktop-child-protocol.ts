@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_HANDOFF_ROUTE_LENGTH } from "./port-handoff.js";
 import { upgradeRunIdSchema } from "./upgrade-fence.js";
+import { upgradeStopSchema } from "./upgrade-stop.js";
 
 /** Version of the private parent/child control protocol; a different version is a repair case, never a fallback. */
 export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
@@ -14,7 +15,15 @@ export const DESKTOP_BACKEND_ERROR_CODES = [
   "DB_DISK_FULL",
   "DB_IDENTITY_CHANGED",
   "SCHEMA_TOO_NEW",
+  // The database needs an update the user has not approved yet; nothing was started.
+  "SCHEMA_UPDATE_NOT_APPROVED",
+  // An approved update stopped; which way the file went is in the failure's `upgrade`.
   "SCHEMA_MIGRATION_BLOCKED",
+  "SCHEMA_MIGRATION_BACKUP_FAILED",
+  "SCHEMA_TIMES_UNREADABLE",
+  "SCHEMA_TEXT_ENCODING_UNSUPPORTED",
+  "SCHEMA_UPGRADE_REVOKED",
+  "SCHEMA_UPGRADE_UNCONFIRMED",
   "PORT_OCCUPIED_BY_OTHER",
   "PORT_NOT_PERMITTED",
   "PORT_NOT_RELEASED",
@@ -205,6 +214,8 @@ const failedSchema = z.strictObject({
   type: z.literal("failed"),
   code: z.enum(DESKTOP_BACKEND_ERROR_CODES),
   detail: z.string().max(MAX_DETAIL_LENGTH),
+  /** Sent when storage stopped a database upgrade (or the open before it). */
+  upgrade: upgradeStopSchema.optional(),
 });
 
 const stoppedSchema = z.strictObject({ type: z.literal("stopped") });

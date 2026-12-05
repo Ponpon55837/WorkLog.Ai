@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseInitializationError } from "@work-intelligence/storage";
+import { parseDesktopChildMessage } from "@work-intelligence/schema";
+import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DesktopChild,
@@ -34,6 +35,26 @@ interface Harness {
   shutdown: ReturnType<typeof vi.fn>;
   handlers: { message?: (raw: unknown) => void; disconnect?: () => void; signal?: () => void };
 }
+
+// One desktop code per storage code (#677). The check below fails to compile when a storage code is not listed.
+const STORE_CODE_ROWS = [
+  ["DATABASE_SCHEMA_VERSION_TOO_NEW", "SCHEMA_TOO_NEW"],
+  ["DATABASE_SCHEMA_VERSION_INVALID", "REPAIR_REQUIRED"],
+  ["DATABASE_SCHEMA_VERSION_MISMATCH", "REPAIR_REQUIRED"],
+  ["DATABASE_MIGRATION_BACKUP_FAILED", "SCHEMA_MIGRATION_BACKUP_FAILED"],
+  ["DATABASE_MIGRATION_FAILED", "SCHEMA_MIGRATION_BLOCKED"],
+  ["DATABASE_UNREADABLE_TIMES", "SCHEMA_TIMES_UNREADABLE"],
+  ["DATABASE_TEXT_ENCODING_UNSUPPORTED", "SCHEMA_TEXT_ENCODING_UNSUPPORTED"],
+  ["DATABASE_FILE_MISSING", "DB_MISSING"],
+  ["DATABASE_READ_ONLY", "DB_PERMISSION"],
+  ["DATABASE_DISK_FULL", "DB_DISK_FULL"],
+  ["DATABASE_BUSY", "DB_BUSY"],
+  ["DATABASE_UPGRADE_REVOKED", "SCHEMA_UPGRADE_REVOKED"],
+  ["DATABASE_UPGRADE_UNCONFIRMED", "SCHEMA_UPGRADE_UNCONFIRMED"],
+  ["NODE_SQLITE_UNSUPPORTED", "REPAIR_REQUIRED"],
+] as const;
+type UnlistedStoreCode = Exclude<DatabaseInitializationErrorCode, (typeof STORE_CODE_ROWS)[number][0]>;
+const EVERY_STORE_CODE_LISTED: [UnlistedStoreCode] extends [never] ? true : false = true;
 
 let activityNow: Array<"import" | "backup" | "export" | "restore"> = [];
 let pendingImportNow = false;
@@ -453,25 +474,37 @@ describe("DesktopChild", () => {
     expect(exits).toEqual([1]);
   });
 
-  it.each([
-    ["DATABASE_SCHEMA_VERSION_TOO_NEW", "SCHEMA_TOO_NEW"],
-    ["DATABASE_MIGRATION_BACKUP_FAILED", "SCHEMA_MIGRATION_BLOCKED"],
-    ["DATABASE_MIGRATION_FAILED", "SCHEMA_MIGRATION_BLOCKED"],
-    ["DATABASE_UNREADABLE_TIMES", "SCHEMA_MIGRATION_BLOCKED"],
-    ["DATABASE_TEXT_ENCODING_UNSUPPORTED", "SCHEMA_MIGRATION_BLOCKED"],
-    ["DATABASE_FILE_MISSING", "DB_MISSING"],
-    ["DATABASE_READ_ONLY", "DB_PERMISSION"],
-    ["DATABASE_DISK_FULL", "DB_DISK_FULL"],
-    ["DATABASE_BUSY", "REPAIR_REQUIRED"],
-    ["DATABASE_UPGRADE_REVOKED", "SCHEMA_MIGRATION_BLOCKED"],
-    ["DATABASE_UPGRADE_UNCONFIRMED", "SCHEMA_MIGRATION_BLOCKED"],
-  ] as const)("maps the store error %s to %s", async (storeCode, code) => {
+  it("lists every storage code in the mapping table (a missing one fails to compile)", () => {
+    expect(EVERY_STORE_CODE_LISTED).toBe(true);
+  });
+
+  it.each(STORE_CODE_ROWS)("maps the store error %s to %s", async (storeCode, code) => {
     const storeError = new DatabaseInitializationError(storeCode, "synthetic");
     const { child, sent } = setup(failing(new StartApiError("store-open", "d", { storeError })));
 
     await child.handle(START);
 
     expect(sent[1]).toMatchObject({ type: "failed", code });
+    expect(sent[1]).not.toHaveProperty("upgrade");
+  });
+
+  it.each([
+    { database: "unchanged", backup: "none" },
+    { database: "unconfirmed", backup: "kept" },
+    { database: "upgraded", backup: "kept" },
+  ] as const)("passes on what the stopped upgrade left (%o), enum values only", async (upgrade) => {
+    const storeError = new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", "C:\\synthetic\\path", { upgrade });
+    const { child, sent } = setup(failing(new StartApiError("store-open", "d", { storeError })));
+
+    await child.handle(START);
+
+    expect(sent[1]).toEqual({
+      type: "failed",
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      detail: "the schema migration failed",
+      upgrade,
+    });
+    expect(parseDesktopChildMessage(sent[1]).ok).toBe(true);
   });
 
   it("names stopped stored times without saying who wrote them (r7n C6)", async () => {

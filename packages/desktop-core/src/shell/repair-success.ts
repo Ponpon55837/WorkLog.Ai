@@ -1,5 +1,5 @@
 import type { BackendRunState, RepairRecovered } from "./repair-state.js";
-import type { RecentErrors } from "./recent-errors.js";
+import type { RecentErrors, ShellFailure } from "./recent-errors.js";
 import type { ServiceOwnerState } from "../operations/service-owner-state.js";
 
 export type RepairSource = "user" | "automatic" | "startup";
@@ -43,8 +43,8 @@ export function shouldOpenDashboardAfterRepair(opensAtStart: number, opensNow: n
   return opensNow <= opensAtStart;
 }
 
-export function recordRepairFailure(errors: RecentErrors, code: string, at: Date): void {
-  errors.replaceWith(code, at);
+export function recordRepairFailure(errors: RecentErrors, failure: ShellFailure, at: Date): void {
+  errors.replaceWith(failure, at);
 }
 
 export function celebrateRepair(deps: RepairSuccessDeps, recovered: RepairRecovered, opensAtStart: number): void {

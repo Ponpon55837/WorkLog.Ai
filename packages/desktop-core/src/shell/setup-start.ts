@@ -1,3 +1,4 @@
+import type { UpgradeStop } from "@work-intelligence/schema";
 import type { DatabasePreviewResult } from "../backend/backend-supervisor.js";
 import type { DatabaseIdentity } from "../db-source/types.js";
 import { previewToCandidate } from "./candidates.js";
@@ -17,7 +18,7 @@ export type SetupStartResult =
   | { readonly kind: "started" }
   | { readonly kind: "held-back" }
   | { readonly kind: "busy" }
-  | { readonly kind: "failed"; readonly errorCode: string };
+  | { readonly kind: "failed"; readonly errorCode: string; readonly upgrade?: UpgradeStop };
 
 export interface SetupStartInput {
   readonly databasePath: string;
@@ -97,7 +98,7 @@ export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps
       if (outcome.busy) return { kind: "busy" };
       if (outcome.code === "LEGACY_SERVICE_ACTIVE") return { kind: "held-back" };
       deps.log(`[shell] first-run start failed: ${outcome.code}`);
-      return { kind: "failed", errorCode: outcome.code };
+      return { kind: "failed", errorCode: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
     }
     backendStarted = true;
     await deps.commit();

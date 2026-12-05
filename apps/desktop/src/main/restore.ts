@@ -225,7 +225,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       backend.presenter().clear();
       return true;
     }
-    if (!restored.busy) backend.recovery.handleFailure(restored.code);
+    if (!restored.busy) backend.recovery.handleFailure(restored);
     return false;
   }
 
@@ -360,7 +360,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
     if (child?.outcome === "checked" && child.result.status === "ok") {
       // The database was replaced but the service did not start on it. The data from before is in the safety backup.
       log(`[shell] restored database did not start (${outcome.code})`);
-      backend.presenter().present(outcome.code);
+      backend.presenter().present(outcome);
       return failure("start-failed", {
         dataIntact: false,
         backendRunning: false,

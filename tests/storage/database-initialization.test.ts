@@ -299,7 +299,10 @@ describe("database initialization", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(DatabaseInitializationError);
-    expect(caught).toMatchObject({ code: "DATABASE_SCHEMA_VERSION_TOO_NEW" });
+    expect(caught).toMatchObject({
+      code: "DATABASE_SCHEMA_VERSION_TOO_NEW",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect(caught).toHaveProperty("message", expect.stringContaining("請更新 Work Intelligence"));
     expect(existsSync(paths.backupDirectory)).toBe(false);
 
@@ -339,7 +342,10 @@ describe("database initialization", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(DatabaseInitializationError);
-    expect(caught).toMatchObject({ code: "DATABASE_MIGRATION_BACKUP_FAILED" });
+    expect(caught).toMatchObject({
+      code: "DATABASE_MIGRATION_BACKUP_FAILED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect((caught as Error).message).not.toContain("ENOTDIR");
 
     const unchanged = new DatabaseSync(paths.databasePath, { readOnly: true });
@@ -748,7 +754,10 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unconfirmed", backup: "kept" },
+    });
     expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
   });
@@ -810,10 +819,35 @@ describe("database initialization", () => {
     const open = db.isTransaction;
     db.close();
     expect(open).toBe(true);
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unconfirmed", backup: "kept" },
+    });
     expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
     expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
+  });
+
+  // #677: a stop decided under the write lock (here the App's fence) carries what was seen of the file, like any other.
+  it("carries the facts of a stop under the lock: a revoked upgrade left the file and wrote no backup", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removePendingMigration(paths.databasePath);
+    const db = new DatabaseSync(paths.databasePath);
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(
+        db,
+        paths.databasePath,
+        { directory: paths.backupDirectory },
+        { upgradeFence: () => "revoked" },
+      ),
+    );
+    db.close();
+    expect(failure).toMatchObject({
+      code: "DATABASE_UPGRADE_REVOKED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
   });
 
   // External red team on B32 round 9: a full disk went straight to removing the backup. It follows the same decision
@@ -879,7 +913,7 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "none" } });
     expect((failure as Error).message).toContain("沒有任何變更");
     expect((failure as Error).message).toContain("刪除了這次寫出的更新前備份");
     expect(migrationBackups(paths.backupDirectory)).toEqual([]);
@@ -936,7 +970,10 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect((failure as Error).message).toContain("已刪除");
     expect((failure as Error).message).toContain(advice);
     expect(migrationBackups(paths.backupDirectory)).toEqual([]);
