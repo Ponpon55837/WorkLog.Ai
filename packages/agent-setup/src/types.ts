@@ -36,8 +36,6 @@ export type AgentSetupTarget =
 export interface AgentSetupAdoptOptions {
   // Compared case-insensitively on Windows, `\` and `/` alike.
   repositoryRoots: string[];
-  // Adopting an entry of a checkout on another database would split one Agent across two databases.
-  databasePath?: string;
 }
 
 export interface AgentSetupPlanOptions {
@@ -45,6 +43,11 @@ export interface AgentSetupPlanOptions {
   repositoryRoot: string;
   target?: AgentSetupTarget;
   adopt?: AgentSetupAdoptOptions;
+  /**
+   * The App's own database, compared by file identity. Adoption takes over only entries on it (another database would
+   * split one Agent across two), and a `WORK_INTELLIGENCE_DB` naming it is the App's value, not the user's.
+   */
+  appDatabasePath?: string;
   codexHomeDirectory?: string;
   claudeConfigDirectory?: string;
   agents?: readonly ("codex" | "claude-code")[];

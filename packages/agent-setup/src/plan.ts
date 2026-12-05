@@ -287,7 +287,9 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       (server) => registrationKind(server, options),
       repositoryRoot,
       // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
-      launcherTarget !== undefined && (!options.adopt || options.adopt.databasePath !== undefined),
+      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
+        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
+        : undefined,
     );
     if (step.kind === "conflict") addConflict(plan, step.message);
     if (step.kind === "write") {
@@ -302,7 +304,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       );
     }
     if (step.kind !== "conflict") {
-      if (step.action) plan.actions.push(step.action);
+      plan.actions.push(...step.actions);
       if (step.owned && !equalValue(recorded, desired)) {
         setEntry(components, { id: "codexMcp", kind: "toml-keys", expected: desired });
       }

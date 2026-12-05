@@ -38,6 +38,8 @@ Codex 的 MCP 註冊寫在 `~/.codex/config.toml` 的 `[mcp_servers.work-intelli
 - `command` 或 `args` 被改成 App 沒有寫過的值時，App 不會覆蓋，衝突訊息會指出是哪一個值。
 - 沒有安裝紀錄時，App 只在這個伺服器不存在，或底下只有 Codex 的工具核准（`[mcp_servers.work-intelligence.tools.…]`）時補上這兩個值。伺服器表裡有其他設定（例如 `enabled`、`env`）卻沒有 `command`，是你或其他工具寫的，App 不會接手，衝突訊息會寫「缺少 command」。有 `url` 時也是衝突，App 不會在旁邊再加 `command`。
 - `env` 裡的 `WORK_INTELLIGENCE_DB`、`WORK_INTELLIGENCE_HOME` 或 `WORK_INTELLIGENCE_CONFIG_DIR` 會讓 MCP 不使用 App 的資料庫，而 hook 仍然使用 App 的資料庫。這個伺服器由 App 管理時，這三個變數不能有值；有值時是衝突，訊息會指出是哪一個。
+- 例外是 `WORK_INTELLIGENCE_DB` 指向的就是 App 目前的資料庫（以檔案本身比對，不比路徑字串）。1.6.54 到 1.6.60 的「改由桌面 App 管理…」會寫入這一行。它是 App 寫的值，所以 App 只刪掉這一行，`env` 被清空時一起刪掉，其他內容不動；預覽會列出這項變更。不刪的話，App 之後換資料庫時 MCP 會留在舊檔案。
+- 「移除 Agent 設定」或「復原上次變更」拿掉這個伺服器時，前後的空行保留原狀，例如 Codex 在自己的表格前加的空行。檔案在套用後被改過時，復原不會補回套用前就落單的舊註解標記行；那一行沒有作用。
 - 「移除 Agent 設定」與「復原上次變更」用同一條規則：還在的值都是 App 寫入的值時（被刪掉的值不算被改過），移除整個 `[mcp_servers.work-intelligence]`，包含它底下的工具核准與 Codex 之後加的設定。只拿掉這兩個值會留下沒有 `command` 的伺服器表，Codex 可能無法載入。這兩個值被改過，或 App 無法確認已經移除乾淨時，保留不動並回報。
 - 1.7.29 以前的版本在這段設定前後加了 `# >>> Work Intelligence setup:agents >>>` 與 `# <<< … <<<` 兩行註解。1.7.30 起不再寫入，也不再用來判斷；App 改寫這個檔案時會順手刪掉這兩行，不需要改寫時就留著，沒有影響。
 

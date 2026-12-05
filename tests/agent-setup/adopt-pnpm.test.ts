@@ -96,7 +96,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     ]);
 
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts).toEqual([]);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
@@ -144,7 +144,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     writeJson(fixture.paths.claudeJson, { mcpServers: { "work-intelligence": entry }, other: 1 });
 
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts, name).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
@@ -176,7 +176,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     });
     seed(fixture, root, database, `cwd = ${JSON.stringify(elsewhere)}\n`);
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
@@ -194,7 +194,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     const database = touch(join(root, "data", "work-intelligence.sqlite"));
     const before = seed(fixture, root, database, `cwd = ${JSON.stringify(root)}\n`);
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts).toEqual([]);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
@@ -212,7 +212,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
     const checkoutDatabase = touch(join(root, "data", "work-intelligence.sqlite"));
     const appDatabase = touch(join(fixture.temporaryRoot, "app", "work-intelligence.sqlite"));
     const before = seed(fixture, root, checkoutDatabase);
-    const options = launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: appDatabase } });
+    const options = launcher(fixture, { appDatabasePath: appDatabase, adopt: { repositoryRoots: [root] } });
 
     const [item] = findCheckoutRegistrations(fixture.options, { appDatabase });
     expect(item).toMatchObject({ recognised: true, sameAsAppDatabase: false, effectiveDatabase: checkoutDatabase });
@@ -230,7 +230,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
       mcpServers: { "work-intelligence": { command: "pnpm", args: ["--dir", root, "start:mcp"] } },
     });
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
@@ -273,7 +273,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
       writeJson(fixture.paths.claudeJson, { mcpServers: { "work-intelligence": entry(scripts, { ...env }) } });
       const before = readFileSync(fixture.paths.claudeJson);
       const plan = createAgentSetupPlan(
-        launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+        launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
       );
       expect(plan.conflicts).toEqual([]);
       expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
@@ -327,7 +327,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
       : `[mcp_servers.work-intelligence]\n${body}${env(database)}\n[other]\nx = 1\n`;
     writeFileSync(fixture.paths.codexConfig, text);
     const plan = createAgentSetupPlan(
-      launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: database } }),
+      launcher(fixture, { appDatabasePath: database, adopt: { repositoryRoots: [root] } }),
     );
     expect(plan.conflicts).toEqual([]);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
@@ -358,7 +358,7 @@ describe("adopting a hand-written pnpm start:mcp registration", () => {
       writeJson(fixture.paths.claudeJson, { mcpServers: { "work-intelligence": entry } });
       const bytes = readFileSync(fixture.paths.claudeJson);
       const plan = createAgentSetupPlan(
-        launcher(fixture, { adopt: { repositoryRoots: [root], databasePath: join(root, "data", "x.sqlite") } }),
+        launcher(fixture, { appDatabasePath: join(root, "data", "x.sqlite"), adopt: { repositoryRoots: [root] } }),
       );
       expect(plan.conflicts.join("\n")).toContain("無法安全改寫");
       expect(plan.adopted).toEqual([]);

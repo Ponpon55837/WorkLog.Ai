@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { databaseSelectorsIn, isAppDatabaseFile, removeCodexDatabaseEnv } from "./adopt.js";
 import { upgradeDirectMcpRegistration } from "./commands.js";
 import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
@@ -15,8 +16,8 @@ import type { AgentSetupPlanOptions, CodexOwnedValues } from "./types.js";
 
 export type CodexMcpInstallStep =
   | { kind: "conflict"; message: string }
-  | { kind: "keep"; owned: boolean; action?: string }
-  | { kind: "write"; next: string; owned: boolean; action?: string };
+  | { kind: "keep"; owned: boolean; actions: string[] }
+  | { kind: "write"; next: string; owned: boolean; actions: string[] };
 
 export type CodexMcpRemovalStep =
   { kind: "gone" } | { kind: "remove"; next: string } | { kind: "keep"; message: string };
@@ -26,9 +27,7 @@ type OwnedKey = keyof CodexOwnedValues;
 type KeyVerdict = "absent" | "desired" | "recorded" | "changed";
 
 const OWNED_KEYS: readonly OwnedKey[] = ["command", "args"];
-// The App's launcher uses the App's database only while none of these is set (desktop-core launcher-main.ts), and the
-// hooks never see the MCP server's env: any of them under the App's server splits MCP from the hooks.
-const DATABASE_SELECTORS = ["WORK_INTELLIGENCE_DB", "WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_CONFIG_DIR"] as const;
+const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
 const SERVER_LABEL = CODEX_SERVER_PATH.join(".");
 const UNPARSEABLE = `Codex config.toml 無法解析，無法確認 ${SERVER_LABEL}；保留且拒絕修改。`;
 const NOT_A_TABLE = `Codex config.toml 的 ${SERVER_LABEL} 不是表格；保留且拒絕修改。`;
@@ -37,6 +36,8 @@ const UNSAFE_REMOVE = `Codex config.toml 的 ${SERVER_LABEL} 寫法無法安全�
 const URL_TRANSPORT = `Codex config.toml 的 ${SERVER_LABEL} 用 url 連線，不是 App 設定的 command 與 args；保留且拒絕覆寫。`;
 const KEEP_LAUNCHER = "保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。";
 const UPGRADED_DIRECT = "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。";
+const DROPPED_APP_DATABASE = `移除 Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV}：值就是 App 的資料庫（舊版 App 接手時寫入），之後跟隨 App 的資料庫。`;
+const UNSAFE_DATABASE_REMOVE = `Codex config.toml 的 ${SERVER_LABEL}.env.${DATABASE_ENV} 是 App 的資料庫，但寫法無法安全移除；保留且拒絕修改。`;
 const KEEP_DIRECT =
   "保留既有 Codex MCP 註冊：直接執行 server，無法安全改寫；建置更新後需重新連線，可手動把 args 改成 apps/mcp/dist/launcher.js。";
 
@@ -61,15 +62,6 @@ function verdictOf(
   if (current === undefined) return "absent";
   if (equalValue(current, desired)) return "desired";
   return recorded && equalValue(current, recorded[key]) ? "recorded" : "changed";
-}
-
-function databaseSelectorsIn(server: Record<string, unknown>): string[] {
-  const env = server.env;
-  if (!JSON_OBJECT(env)) return [];
-  return DATABASE_SELECTORS.filter((name) => {
-    const value = env[name];
-    return typeof value === "string" ? value.trim() !== "" : value !== undefined;
-  });
 }
 
 function otherDatabaseConflict(names: readonly string[]): string {
@@ -97,15 +89,15 @@ function handWrittenStep(
   repositoryRoot: string,
 ): CodexMcpInstallStep {
   const differs = OWNED_KEYS.filter((key) => !equalValue(server[key], desired[key]));
-  if (!differs.length || registration === "launcher") return { kind: "keep", owned: false, action: KEEP_LAUNCHER };
+  if (!differs.length || registration === "launcher") return { kind: "keep", owned: false, actions: [KEEP_LAUNCHER] };
   if (registration === "direct") {
     const upgraded = upgradeDirectMcpRegistration(server, repositoryRoot);
     const next = JSON_OBJECT(upgraded)
       ? setTomlValues(text, config, CODEX_SERVER_PATH, { args: upgraded.args })
       : undefined;
     return next === undefined
-      ? { kind: "keep", owned: false, action: KEEP_DIRECT }
-      : { kind: "write", next, owned: false, action: UPGRADED_DIRECT };
+      ? { kind: "keep", owned: false, actions: [KEEP_DIRECT] }
+      : { kind: "write", next, owned: false, actions: [UPGRADED_DIRECT] };
   }
   return { kind: "conflict", message: handWrittenConflict(server, differs) };
 }
@@ -139,14 +131,16 @@ function ownedKeysStep(
     };
   }
   const pending = verdicts.filter(([, verdict]) => verdict !== "desired").map(([key]) => key);
-  if (!pending.length) return { kind: "keep", owned: recorded !== undefined };
+  if (!pending.length) return { kind: "keep", owned: recorded !== undefined, actions: [] };
   const next = setTomlValues(
     text,
     config,
     CODEX_SERVER_PATH,
     Object.fromEntries(pending.map((key) => [key, desired[key]])),
   );
-  return next === undefined ? { kind: "conflict", message: UNSAFE_WRITE } : { kind: "write", next, owned: true };
+  return next === undefined
+    ? { kind: "conflict", message: UNSAFE_WRITE }
+    : { kind: "write", next, owned: true, actions: [] };
 }
 
 /**
@@ -155,7 +149,8 @@ function ownedKeysStep(
  * Without a record, only a missing server or one holding nothing but Codex's `tools` approvals may be filled: any
  * other key is something the user wrote, and a table without `command` is reported as missing it, never claimed.
  * When setup follows the App's database, a server it would keep or write as the App's must not select another
- * database through env, with or without a record.
+ * database through env. A `WORK_INTELLIGENCE_DB` that is the App's own database file is the App's value, as older
+ * adoptions wrote it, so it is taken out (only that key) rather than reported; any other selector is a conflict.
  */
 export function planCodexMcpInstall(
   text: string,
@@ -163,17 +158,35 @@ export function planCodexMcpInstall(
   desired: CodexOwnedValues,
   registrationOf: (server: unknown) => "launcher" | "direct" | "other",
   repositoryRoot: string,
-  followsAppDatabase: boolean,
+  followsApp: { appDatabase?: string } | undefined,
 ): CodexMcpInstallStep {
   const read = readServer(text);
   if (typeof read === "string") return { kind: "conflict", message: read };
   const { config, server } = read;
   if (server.url !== undefined) return { kind: "conflict", message: URL_TRANSPORT };
   const step = ownedKeysStep(text, config, server, recorded, desired, registrationOf, repositoryRoot);
-  const selectors = followsAppDatabase ? databaseSelectorsIn(server) : [];
-  return step.kind === "conflict" || !selectors.length
-    ? step
-    : { kind: "conflict", message: otherDatabaseConflict(selectors) };
+  if (step.kind === "conflict" || !followsApp) return step;
+  const appDatabase = followsApp.appDatabase;
+  const appsOwn = (name: string): boolean =>
+    name === DATABASE_ENV &&
+    appDatabase !== undefined &&
+    JSON_OBJECT(server.env) &&
+    isAppDatabaseFile(server.env[name], appDatabase);
+  const selectors = databaseSelectorsIn(server);
+  const others = selectors.filter((name) => !appsOwn(name));
+  if (others.length) return { kind: "conflict", message: otherDatabaseConflict(others) };
+  if (!selectors.length) return step;
+  const base = step.kind === "write" ? step.next : text;
+  const reparsed = parseTomlDocument(base);
+  const next = reparsed ? removeCodexDatabaseEnv(base, reparsed) : undefined;
+  if (next === undefined) return { kind: "conflict", message: UNSAFE_DATABASE_REMOVE };
+  // Nothing setup keeps stays "unchanged" once the variable is gone, so only that removal is announced for a kept one.
+  return {
+    kind: "write",
+    next,
+    owned: step.owned,
+    actions: [...(step.kind === "write" ? step.actions : []), DROPPED_APP_DATABASE],
+  };
 }
 
 /**

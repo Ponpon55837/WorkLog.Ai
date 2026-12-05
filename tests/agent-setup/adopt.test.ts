@@ -761,7 +761,7 @@ describe("adopt option", () => {
 
     function withApp(fixture: SetupFixture, databasePath: string): AgentSetupPlanOptions {
       const root = fixture.options.repositoryRoot;
-      return launcherOptions(fixture, undefined, { adopt: { repositoryRoots: [root], databasePath } });
+      return launcherOptions(fixture, undefined, { appDatabasePath: databasePath, adopt: { repositoryRoots: [root] } });
     }
 
     it("adopts MCP and hooks when the checkout uses the App's database", () => {

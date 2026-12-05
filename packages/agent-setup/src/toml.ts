@@ -158,6 +158,18 @@ export function withMarkerRemoval(text: string, edits: readonly TomlEdit[]): Tom
   return all;
 }
 
+/** True at the start of the text or after a blank line; a retired marker line between does not count. */
+function followsBlankLine(text: string, position: number): boolean {
+  let end = position;
+  while (end > textStart(text)) {
+    const start = text.lastIndexOf("\n", end - 2) + 1;
+    const line = text.slice(Math.max(start, textStart(text)), end).trim();
+    if (line !== TOML_BLOCK_START && line !== TOML_BLOCK_END) return line === "";
+    end = start;
+  }
+  return true;
+}
+
 export function startsWithPath(path: readonly string[], prefix: readonly string[]): boolean {
   return prefix.length <= path.length && prefix.every((key, index) => path[index] === key);
 }
@@ -431,6 +443,8 @@ export function removeTomlPaths(
   const parentOfRemoved = (path: readonly string[]): boolean =>
     paths.some((prefix) => samePath(path, prefix.slice(0, -1)));
   const edits: TomlEdit[] = [];
+  // For a run of removed sections, whether a blank line stays before the run.
+  let runAfterBlank: boolean | undefined;
   let index = 0;
   while (index < statements.length) {
     const header = statements[index]?.kind === "header" ? statements[index] : undefined;
@@ -439,13 +453,19 @@ export function removeTomlPaths(
     const pairs = statements.slice(header ? index + 1 : index, end);
     if (header && under(header.path ?? [])) {
       let stop = (pairs.at(-1) ?? header).eolEnd;
-      const limit = statements[end]?.start ?? text.length;
+      // Blank lines after the section separate what was around it. They go when the next section goes too, or when a
+      // blank line already stays before the run, so a section added straight after other content comes out exactly.
+      runAfterBlank ??= followsBlankLine(text, header.start);
+      const next = statements[end];
+      const absorbs = (next?.kind === "header" && under(next.path ?? [])) || runAfterBlank;
+      const limit = absorbs ? (next?.start ?? text.length) : stop;
       for (let blank = /^[ \t]*\r?\n/.exec(text.slice(stop)); blank; blank = /^[ \t]*\r?\n/.exec(text.slice(stop))) {
         if (stop + blank[0].length > limit) break;
         stop += blank[0].length;
       }
       edits.push({ start: header.start, end: stop, text: "" });
     } else {
+      runAfterBlank = undefined;
       const removed = pairs.filter((pair) => under(pair.fullPath ?? []));
       for (const pair of removed) edits.push({ start: pair.start, end: pair.eolEnd, text: "" });
       if (

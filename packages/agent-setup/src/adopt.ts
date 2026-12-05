@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { isAbsolute, posix, win32 } from "node:path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import {
   commandForLauncherHook,
@@ -87,14 +87,6 @@ function checkoutDefaultDatabase(root: string, platform: NodeJS.Platform): strin
   return flavorOf(platform).join(root, "data", "work-intelligence.sqlite");
 }
 
-// Exact file identity, never a string compare.
-function compareWithApp(info: CheckoutRegistration, appDatabase: string | undefined): CheckoutRegistration {
-  if (appDatabase === undefined) return info;
-  info.sameAsAppDatabase =
-    info.effectiveDatabase !== undefined && pathsReferToSameFile(info.effectiveDatabase, appDatabase);
-  return info;
-}
-
 interface McpAnalysis {
   recognised: boolean;
   reason?: string;
@@ -136,6 +128,7 @@ interface TomlHit {
 
 const SERVER_NAME = "work-intelligence";
 const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
+const DATABASE_SELECTORS = [DATABASE_ENV, "WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_CONFIG_DIR"] as const;
 const FINALIZE_REMINDER_MARKER = "finalize-reminder";
 const MAIN_TABLE = ["mcp_servers", SERVER_NAME];
 
@@ -162,6 +155,30 @@ const HOOK_ACTIONS: Record<CheckoutAgent, string> = {
   "claude-code": CLAUDE_HOOK_ACTION,
   codex: CODEX_HOOK_ACTION,
 };
+
+/** Exact file identity, never a string compare; a relative path names no file until something resolves it. */
+export function isAppDatabaseFile(path: unknown, appDatabase: string): boolean {
+  return typeof path === "string" && isAbsolute(path) && pathsReferToSameFile(path, appDatabase);
+}
+
+/**
+ * The env names under an MCP server that choose its database. The App's launcher uses the App's database only while
+ * none of them is set (desktop-core launcher-main.ts), and hooks never see the server's env.
+ */
+export function databaseSelectorsIn(server: unknown): string[] {
+  const env = JSON_OBJECT(server) ? server.env : undefined;
+  if (!JSON_OBJECT(env)) return [];
+  return DATABASE_SELECTORS.filter((name) => {
+    const value = env[name];
+    return typeof value === "string" ? value.trim() !== "" : value !== undefined;
+  });
+}
+
+function compareWithApp(info: CheckoutRegistration, appDatabase: string | undefined): CheckoutRegistration {
+  if (appDatabase === undefined) return info;
+  info.sameAsAppDatabase = isAppDatabaseFile(info.effectiveDatabase, appDatabase);
+  return info;
+}
 
 function flavorOf(platform: NodeJS.Platform): typeof posix {
   return platform === "win32" ? win32 : posix;
@@ -289,6 +306,9 @@ function analyseMcpServer(server: unknown, platform: NodeJS.Platform): McpAnalys
   const flavor = flavorOf(platform);
   const env = server.env;
   if (env !== undefined && !JSON_OBJECT(env)) return fail("env 結構不受支援");
+  // Adopted, these would keep the launcher off the App's database, so the next setup would refuse what adoption wrote.
+  const location = databaseSelectorsIn(server).filter((name) => name !== DATABASE_ENV);
+  if (location.length) return fail(`env 設定了 ${location.join("、")}，資料庫位置不由 App 決定`);
   const traits = {
     ...(pnpm ? { pnpm: true as const } : {}),
     ...(pnpmRoot && "cwdIsRoot" in pnpmRoot && pnpmRoot.cwdIsRoot ? { cwdIsRoot: true as const } : {}),
@@ -557,6 +577,25 @@ function databaseRemoval(text: string, layout: TomlServerLayout): TomlEdit | und
   return { start, end: start + match[0].length, text: "" };
 }
 
+/**
+ * Takes only `env.WORK_INTELLIGENCE_DB` (and an `env` it leaves empty) out of the Codex server, with the same removal
+ * adoption uses, then proves by re-parsing that nothing else changed. Undefined when that cannot be proven.
+ */
+export function removeCodexDatabaseEnv(text: string, config: Record<string, unknown>): string | undefined {
+  const statements = scanTomlStatements(text);
+  const layout = statements ? layoutTomlServer(statements) : undefined;
+  const removal = layout ? databaseRemoval(text, layout) : undefined;
+  if (!removal) return undefined;
+  const next = applyTomlEdits(text, withMarkerRemoval(text, [removal]));
+  const expected = structuredClone(config);
+  const server = JSON_OBJECT(expected.mcp_servers) ? expected.mcp_servers[SERVER_NAME] : undefined;
+  if (!JSON_OBJECT(server) || !JSON_OBJECT(server.env)) return undefined;
+  delete server.env[DATABASE_ENV];
+  if (Object.keys(server.env).length === 0) delete server.env;
+  const reparsed = parseTomlDocument(next);
+  return reparsed && stableJson(reparsed) === stableJson(expected) ? next : undefined;
+}
+
 function databaseInsertion(text: string, layout: TomlServerLayout, database: string): TomlEdit | undefined {
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const line = (key: string) => `${key} = ${JSON.stringify(database)}`;
@@ -756,7 +795,7 @@ export function createAdoptContext(input: {
 }): AdoptContext {
   const roots = (input.options.adopt?.repositoryRoots ?? []).filter((root): root is string => typeof root === "string");
   const comparableRoots = new Set(roots.map((root) => comparableRoot(root, input.platform)));
-  const appDatabase = input.options.adopt?.databasePath;
+  const appDatabase = input.options.appDatabasePath;
   return {
     plan: input.plan,
     components: input.components,

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -6,6 +6,7 @@ import {
   createAgentSetupPlan,
   undoAgentSetupOperation,
   type AgentSetupPlan,
+  type AgentSetupPlanOptions,
 } from "@work-intelligence/agent-setup";
 import {
   planCodexMcpInstall,
@@ -58,7 +59,7 @@ const conflictNames =
 const other = (): "other" => "other";
 
 function install(text: string, recorded: CodexOwnedValues | undefined, desired = D): CodexMcpInstallStep {
-  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout", true);
+  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout", {});
 }
 
 function withOwned(text: string, values: CodexOwnedValues): unknown {
@@ -435,15 +436,16 @@ describe("Codex MCP ownership by key path: install corpus", () => {
   it("names a database variable on a hand-written launcher registration, and only under the App's database", () => {
     const text = `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`;
     const launcher = (): "launcher" => "launcher";
-    const step = planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", true);
+    const step = planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", {});
     expect(step.kind === "conflict" && step.message).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
-    expect(planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", false)).toMatchObject({
+    expect(planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", undefined)).toMatchObject({
       kind: "keep",
       owned: false,
     });
-    expect(planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", false)).toEqual({
+    expect(planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", undefined)).toEqual({
       kind: "keep",
       owned: true,
+      actions: [],
     });
   });
 
@@ -454,7 +456,7 @@ describe("Codex MCP ownership by key path: install corpus", () => {
     if (step.kind !== "write") return;
     // Only the owned keys changed, and a second run changes nothing.
     expect(parseTomlDocument(step.next)).toEqual(withOwned(text, D));
-    expect(install(step.next, D)).toEqual({ kind: "keep", owned: true });
+    expect(install(step.next, D)).toEqual({ kind: "keep", owned: true, actions: [] });
   });
 });
 
@@ -522,7 +524,7 @@ describe("Codex MCP ownership by key path: random re-serialisations", () => {
     const rnd = random(20261205);
     for (let index = 0; index < N; index += 1) {
       const text = variant(rnd, SHIM, ["mcp"]);
-      expect(install(text, D), text).toEqual({ kind: "keep", owned: true });
+      expect(install(text, D), text).toEqual({ kind: "keep", owned: true, actions: [] });
       expect(install(text, undefined).kind, text).toBe("keep");
     }
   });
@@ -534,7 +536,7 @@ describe("Codex MCP ownership by key path: random re-serialisations", () => {
       const step = install(text, R_OLD);
       expect(step.kind, text).toBe("write");
       expect(parseTomlDocument(written(step)), text).toEqual(withOwned(text, D));
-      expect(install(written(step), D), text).toEqual({ kind: "keep", owned: true });
+      expect(install(written(step), D), text).toEqual({ kind: "keep", owned: true, actions: [] });
     }
   });
 
@@ -661,7 +663,8 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
     commit(fixture, "uninstall");
 
-    expect(config(fixture)).toBe(`# prefs\nmodel = "fixture-model"\n${MARKET.trimStart()}`);
+    // The blank line Codex put before its own table stays (round-3 red team L2).
+    expect(config(fixture)).toBe(`# prefs\nmodel = "fixture-model"\n${MARKET}`);
 
     const changed = createFixture();
     commit(changed);
@@ -690,6 +693,21 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
     expect(result.status).toBe("undone");
     expect(config(fixture)).toBe(before);
+  });
+
+  it("keeps the blank line Codex put before its own table when undo takes out a fresh registration (round-3 red team L2)", () => {
+    for (const newline of ["\n", "\r\n"]) {
+      const fixture = createFixture();
+      const before = `model = "m"${newline}`;
+      writeFileSync(fixture.paths.codexConfig, before);
+      commit(fixture);
+      writeFileSync(fixture.paths.codexConfig, config(fixture) + MARKET.replaceAll("\n", newline));
+
+      expect(
+        undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
+      ).toBe("undone");
+      expect(config(fixture)).toBe(before + MARKET.replaceAll("\n", newline));
+    }
   });
 
   it("never leaves a server with no command: Codex disables it, undo, then setting up again works", () => {
@@ -829,6 +847,169 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
     ]);
     expect(config(fixture)).toBe(text);
     expect(codexRecord(fixture)).toMatchObject({ id: "codexMcp", kind: "toml-keys" });
+  });
+});
+
+describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 red team H1)", () => {
+  afterEach(removeFixtures);
+
+  function appFixture(): { fixture: SetupFixture; database: string; options: AgentSetupPlanOptions } {
+    const fixture = createFixture();
+    const database = join(fixture.options.repositoryRoot, "data", "work-intelligence.sqlite");
+    mkdirSync(join(fixture.options.repositoryRoot, "data"), { recursive: true });
+    writeFileSync(database, "");
+    const windows = process.platform === "win32";
+    const options: AgentSetupPlanOptions = {
+      ...fixture.options,
+      platform: windows ? "win32" : "linux",
+      target: { kind: "launcher", shimPath: windows ? WIN : SHIM, skillSourcePath: fixture.paths.skillSource },
+      appDatabasePath: database,
+    };
+    return { fixture, database, options };
+  }
+
+  function launcherBlock(shim: string, env: string): string {
+    return [
+      START,
+      "[mcp_servers.work-intelligence]",
+      `command = ${JSON.stringify(shim)}`,
+      'args = ["mcp"]',
+      env,
+      END,
+      "",
+    ].join("\n");
+  }
+
+  /**
+   * Captured from the real code: App 1.6.54–1.6.60 (36e298f3) adopting a checkout registration with the App's
+   * database wrote this block and record, and a 1.7.29 (90530c5f) setup afterwards left both byte for byte.
+   */
+  function seedOldAdoption(fixture: SetupFixture, shim: string, database: string): string {
+    const block = launcherBlock(shim, `env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(database)} }`);
+    const text = `model = "m"\n\n${block}`;
+    writeFileSync(fixture.paths.codexConfig, text);
+    const manifest = readJson(fixture.paths.manifest) as { components: Array<Record<string, unknown>> };
+    const entry = manifest.components.find((item) => item.id === "codexMcp")!;
+    Object.assign(entry, { kind: "toml-block", expected: block, adopted: true });
+    writeJson(fixture.paths.manifest, manifest);
+    return text;
+  }
+
+  const dropped =
+    "移除 Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB：值就是 App 的資料庫（舊版 App 接手時寫入），之後跟隨 App 的資料庫。";
+
+  it.each([
+    ["as the old App left it", (text: string) => text],
+    [
+      "after Codex dropped END and appended a table (acceptance 1)",
+      (text: string) => `${text.replace(`${END}\n`, "")}${MARKET}`,
+    ],
+  ])("removes only that variable from an old adoption %s", (_name, edit) => {
+    const { fixture, database, options } = appFixture();
+    const shim = options.target?.kind === "launcher" ? options.target.shimPath : SHIM;
+    expect(
+      applyAgentSetupTransaction(createAgentSetupPlan(options), { journalPath: fixture.paths.journal }).outcome,
+    ).toBe("committed");
+    const text = edit(seedOldAdoption(fixture, shim, database));
+    writeFileSync(fixture.paths.codexConfig, text);
+    writeFileSync(fixture.paths.skillSource, "# Work Intelligence\n\nFixture skill v2.\n");
+
+    const plan = createAgentSetupPlan(options);
+
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.actions).toContain(dropped);
+    expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
+    const withoutVariable = text
+      .replace(`env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(database)} }\n`, "")
+      .replace(`${START}\n`, "")
+      .replace(`${END}\n`, "");
+    expect(config(fixture)).toBe(withoutVariable);
+    expect(readFileSync(fixture.paths.codexSkill, "utf8")).toContain("Fixture skill v2.");
+    expect(codexRecord(fixture)).toEqual({
+      id: "codexMcp",
+      kind: "toml-keys",
+      expected: { command: shim, args: ["mcp"] },
+      adopted: true,
+    });
+    expect(createAgentSetupPlan(options).mutations).toEqual([]);
+    expect(
+      undoAgentSetupOperation(fixture.paths.journal, { homeDirectory: fixture.options.homeDirectory }).status,
+    ).toBe("undone");
+    expect(config(fixture)).toBe(text);
+  });
+
+  it.each([
+    [
+      "an env table holding only it",
+      (db: string) => `[mcp_servers.work-intelligence.env]\nWORK_INTELLIGENCE_DB = ${JSON.stringify(db)}\n`,
+      "",
+    ],
+    [
+      "an inline env with another variable",
+      (db: string) => `env = { FOO = "bar", WORK_INTELLIGENCE_DB = ${JSON.stringify(db)} }\n`,
+      'env = { FOO = "bar" }\n',
+    ],
+    ["a dotted key", (db: string) => `env.WORK_INTELLIGENCE_DB = ${JSON.stringify(db)}\n`, ""],
+  ])("takes only the variable out of %s and keeps everything else", (_name, env, rest) => {
+    const { database } = appFixture();
+    const head = `model = "m"\n[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nargs = ["mcp"]\n`;
+    const step = planCodexMcpInstall(`${head}${env(database)}${MARKET}`, D, D, other, "/synthetic/checkout", {
+      appDatabase: database,
+    });
+
+    expect(step).toEqual({ kind: "write", next: `${head}${rest}${MARKET}`, owned: true, actions: [dropped] });
+  });
+
+  it.each([
+    [
+      "another database file",
+      (other: string) => `WORK_INTELLIGENCE_DB = ${JSON.stringify(other)}`,
+      "env.WORK_INTELLIGENCE_DB",
+    ],
+    ["a relative path", () => 'WORK_INTELLIGENCE_DB = "data/work-intelligence.sqlite"', "env.WORK_INTELLIGENCE_DB"],
+    [
+      "the App's database next to WORK_INTELLIGENCE_HOME",
+      (_other: string, database: string) =>
+        `WORK_INTELLIGENCE_DB = ${JSON.stringify(database)}, WORK_INTELLIGENCE_HOME = "/synthetic/home"`,
+      "env.WORK_INTELLIGENCE_HOME 讓",
+    ],
+  ])("still refuses %s", (_name, env, named) => {
+    const { database } = appFixture();
+    const elsewhere = `${database}.other`;
+    writeFileSync(elsewhere, "");
+    const text = `${block(SHIM)}env = { ${env(elsewhere, database)} }\n`;
+    const step = planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", { appDatabase: database });
+
+    expect(step.kind === "conflict" && step.message).toContain(named);
+    expect(step.kind === "conflict" && step.message).not.toContain("env.WORK_INTELLIGENCE_DB、");
+  });
+
+  it("does not adopt a checkout registration whose env selects a database through WORK_INTELLIGENCE_HOME (round-3 red team L1)", () => {
+    const { fixture, options } = appFixture();
+    const text = `model = "m"\n[mcp_servers.work-intelligence]\ncommand = "node"\nargs = [${JSON.stringify(join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "index.js"))}]\nenv = { WORK_INTELLIGENCE_HOME = "/synthetic/other-home" }\n`;
+    writeFileSync(fixture.paths.codexConfig, text);
+
+    const plan = createAgentSetupPlan({ ...options, adopt: { repositoryRoots: [fixture.options.repositoryRoot] } });
+
+    expect(plan.adopted ?? []).toEqual([]);
+    expect(plan.conflicts.join("\n")).toContain("（env 設定了 WORK_INTELLIGENCE_HOME，資料庫位置不由 App 決定）");
+    expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
+  });
+
+  it("does not adopt a Claude registration whose env selects a database through WORK_INTELLIGENCE_CONFIG_DIR (round-3 red team L1)", () => {
+    const { fixture, options } = appFixture();
+    const entry = {
+      command: "node",
+      args: [join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "index.js")],
+      env: { WORK_INTELLIGENCE_CONFIG_DIR: "/synthetic/config" },
+    };
+    writeJson(fixture.paths.claudeJson, { mcpServers: { "work-intelligence": entry } });
+
+    const plan = createAgentSetupPlan({ ...options, adopt: { repositoryRoots: [fixture.options.repositoryRoot] } });
+
+    expect(plan.adopted ?? []).toEqual([]);
+    expect(plan.conflicts.join("\n")).toContain("（env 設定了 WORK_INTELLIGENCE_CONFIG_DIR，資料庫位置不由 App 決定）");
+    expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.claudeJson)).toBe(false);
   });
 });
 
