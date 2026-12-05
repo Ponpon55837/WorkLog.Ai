@@ -20,13 +20,18 @@ pnpm service:install
 
 安裝時會保存當下找到的 Node.js 與 pnpm 絕對路徑。若搬移 repo、更新 Node.js／pnpm 安裝位置，或更改資料庫環境變數，請重新執行 `pnpm service:install` 並確認新的預覽。
 
+Linux 有兩點要注意：
+
+- 1.7.30 以前產生的 systemd 設定檔無法載入（`WorkingDirectory=` 的路徑被加上引號，systemd 判定不是絕對路徑），設定檔寫入了，服務卻無法啟動。更新到 1.7.31 以上後，請重新執行 `pnpm service:install`。`service:status` 與 `pnpm bootstrap` 會把這種設定檔顯示成「已安裝，但服務設定無法載入」，並提示重新安裝；`service:restart` 不會改寫設定，遇到這個狀態會拒絕並提示改用 `service:install`。
+- systemd 有些路徑無法寫進設定檔，`service:install` 會在寫入任何檔案前拒絕並說明原因：Node.js 的路徑含引號（`"`、`'`）、反斜線或控制字元；repo 路徑含換行、開頭或結尾有空白，或以反斜線結尾；資料庫、備份或日誌路徑含換行。請改用一般路徑下的 Node.js 或搬移 repo 後再安裝。路徑含空白、`$` 或 `%` 可以正常安裝。開頭或結尾的空白只看半形空白與 tab，和 systemd 的判斷一致。`service:uninstall` 與 `service:restart` 不需要重新產生設定檔，所以路徑被拒絕時仍能移除或重新啟動已存在的服務。
+
 ## 更新後重啟
 
 ```sh
 pnpm service:restart
 ```
 
-`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。
+`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。
 
 Windows 的工作排程器「結束」只會停止工作本身的 conhost，底下的 service runner、pnpm 與 server 仍會占用連接埠，新版因此無法啟動、舊版繼續服務。`service:restart`、`service:install` 與 `service:uninstall` 停止工作後，會另外結束這個 repo 的 `scripts/service-runner.mjs` 程序樹，只比對這個 repo 的 runner 路徑，不會動到手動執行的 `pnpm start`。
 
@@ -80,7 +85,8 @@ pnpm service:uninstall
 
 - **狀態是「無法判定」**：確認目前使用者的服務管理器可用，再執行 `pnpm service:status` 和 `pnpm check`。Linux 請在已登入的使用者 session 中執行 `systemctl --user status work-intelligence.service`；macOS 可用 `launchctl print gui/$(id -u)/ai.workintelligence.server`；Windows 可在工作排程器查看 `Work Intelligence`。
 - **已安裝但沒有執行**：查看上表的服務日誌。也可檢查預設連接埠 `3210` 是否被另一個 Work Intelligence 或其他程式占用；先停止衝突的程序，再執行 `pnpm service:restart`。
+- **Linux 的設定檔已寫入，但服務無法啟動**：1.7.30 以前寫入的設定檔無法載入，`systemctl --user status work-intelligence.service` 會顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute`，`pnpm service:status` 顯示「已安裝，但服務設定無法載入」。更新後重新執行 `pnpm service:install`；`service:restart` 不改寫設定，修不好這個狀態。
 - **找不到 pnpm 或執行檔**：在安裝 pnpm 的終端機重新執行 `pnpm build` 與 `pnpm service:install`，並確認預覽列出的 Node.js、pnpm 與 repo 路徑存在。
 - **不支援的作業系統**：登入自動啟動目前支援 macOS、Windows 與 Linux；其他平台仍可從終端機執行 `pnpm start`。
 
-CI 只在暫存目錄產生設定檔並以假服務管理器驗證；不會安裝或啟動任何 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。
+CI 只在暫存目錄產生設定檔並以假服務管理器驗證；Linux 另用 `systemd-analyze verify` 檢查設定檔能被 systemd 載入。CI 不會安裝或啟動任何 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。

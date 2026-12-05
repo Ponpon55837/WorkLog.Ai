@@ -3876,7 +3876,8 @@ export interface SystemAgentConnections {
   };
 }
 
-export type UserServiceState = "running" | "stopped" | "not_installed" | "unavailable" | "unsupported";
+/** `invalid`: a config file exists but the service manager cannot load it; only rewriting it (service:install) helps. */
+export type UserServiceState = "running" | "stopped" | "invalid" | "not_installed" | "unavailable" | "unsupported";
 export type UserServiceManager = "LaunchAgent" | "Task Scheduler" | "systemd --user";
 
 export interface UserServiceStatus {

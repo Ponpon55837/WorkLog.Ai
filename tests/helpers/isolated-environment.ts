@@ -1,5 +1,6 @@
-/** Vitest setup shared by every suite: repoints HOME, config dirs and ports into a temp root so no test touches real user data or port 3210.
- * Strict snapshot comparison runs only in CI or with WORK_INTELLIGENCE_ISOLATION_STRICT=1; locally a real Agent session may rewrite those paths. */
+/** Vitest setup shared by every suite: repoints HOME, config dirs, the database and ports into a temp root so no test touches real user data, the checkout's
+ * data/ folder or port 3210. Strict snapshot comparison runs only in CI or with WORK_INTELLIGENCE_ISOLATION_STRICT=1; locally a real Agent session may
+ * rewrite those paths (an MCP server on this checkout writes data/). */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -14,16 +15,21 @@ export interface IsolatedEnvironment {
   readonly realHome: string;
   readonly root: string;
   readonly home: string;
+  /** WORK_INTELLIGENCE_DB for every test: without it a checkout resolves the database to its own data/ folder. */
+  readonly databasePath: string;
 }
 
 // From the passwd entry, which HOME/USERPROFILE do not influence.
 const REAL_HOME = os.userInfo().homedir;
 const REAL_APPDATA = process.env.APPDATA;
+// import.meta.dirname, not a URL from import.meta.url, which the web suite's browser-like environment rewrites.
+const CHECKOUT_DATA = join(import.meta.dirname, "..", "..", "data");
 
 const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
 const home = join(root, "home");
+const databasePath = join(root, "data", "work-intelligence.sqlite");
 
-export const isolatedEnvironment: IsolatedEnvironment = { realHome: REAL_HOME, root, home };
+export const isolatedEnvironment: IsolatedEnvironment = { realHome: REAL_HOME, root, home, databasePath };
 
 function sensitivePaths(): string[] {
   const paths = [
@@ -33,6 +39,7 @@ function sensitivePaths(): string[] {
     join(REAL_HOME, ".claude.json"),
     join(REAL_HOME, "Library", "Application Support", "Claude"),
     join(REAL_HOME, ".config", "Claude"),
+    CHECKOUT_DATA,
   ];
   if (REAL_APPDATA) {
     paths.push(join(REAL_APPDATA, "Claude"));
@@ -40,7 +47,12 @@ function sensitivePaths(): string[] {
   return paths;
 }
 
-function fingerprint(path: string): string {
+/**
+ * Names, sizes and mtimes. One level for the home paths (~/.claude is large); `recursive` for the checkout's data/, where a
+ * test writing into an existing backups/ or transfer folder would not change the top level.
+ * @internal test-only
+ */
+export function fingerprint(path: string, recursive = false): string {
   if (!existsSync(path)) {
     return "absent";
   }
@@ -51,7 +63,7 @@ function fingerprint(path: string): string {
   const entries = readdirSync(path, { withFileTypes: true })
     .map((entry) => {
       if (entry.isDirectory()) {
-        return `${entry.name}/`;
+        return recursive ? `${entry.name}/{${fingerprint(join(path, entry.name), true)}}` : `${entry.name}/`;
       }
       try {
         const child = statSync(join(path, entry.name));
@@ -65,7 +77,7 @@ function fingerprint(path: string): string {
 }
 
 function snapshotRealHome(): Map<string, string> {
-  return new Map(sensitivePaths().map((path) => [path, fingerprint(path)]));
+  return new Map(sensitivePaths().map((path) => [path, fingerprint(path, path === CHECKOUT_DATA)]));
 }
 
 function isolatedValues(): Record<string, string> {
@@ -80,6 +92,7 @@ function isolatedValues(): Record<string, string> {
     CODEX_HOME: join(home, ".codex"),
     CLAUDE_CONFIG_DIR: join(home, ".claude"),
     WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
+    WORK_INTELLIGENCE_DB: databasePath,
     WORK_INTELLIGENCE_PORT: SENTINEL_PORT,
   };
 }
@@ -144,7 +157,8 @@ function applyIsolation(): void {
     mkdirSync(directory, { recursive: true });
   }
   Object.assign(process.env, isolatedValues());
-  for (const name of ["WORK_INTELLIGENCE_DB", "WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_BACKUP_DIR"]) {
+  // The backup folder then follows the database into the temp root; WORK_INTELLIGENCE_HOME would link another checkout.
+  for (const name of ["WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_BACKUP_DIR"]) {
     delete process.env[name];
   }
   guardForbiddenPort();
@@ -161,7 +175,7 @@ afterAll(() => {
     );
   }
   for (const [path, previous] of before) {
-    if (fingerprint(path) !== previous) {
+    if (fingerprint(path, path === CHECKOUT_DATA) !== previous) {
       violations.push(`${path} changed while the tests ran.`);
     }
   }
@@ -176,5 +190,11 @@ afterAll(() => {
   // Locally a real Agent session may legitimately touch these paths; only report homedir problems as errors.
   if (violations.some((violation) => violation.startsWith("os.homedir()"))) {
     throw new Error(message);
+  }
+  // Home paths stay silent: a local Agent rewrites them all the time, so every test file would warn.
+  if (violations.some((violation) => violation.startsWith(CHECKOUT_DATA))) {
+    console.warn(
+      `Test isolation: ${CHECKOUT_DATA} changed while the tests ran. Unless a Work Intelligence server or MCP on this checkout was running, a test wrote there.`,
+    );
   }
 });

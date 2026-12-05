@@ -6,6 +6,10 @@
 
 - 最後更新：2026-12-05
 
+## 1.7.31（Linux 登入服務可以載入；測試不再寫入 checkout 的 data/）
+
+- Linux 的 `pnpm service:install` 產生的 systemd 設定檔可以載入了：`WorkingDirectory=` 不再加引號，`ExecStart` 依欄位跳脫 `$` 與 `%`，systemd 無法表示的路徑在寫入前拒絕（#691）。1.7.30 以前的 Linux 使用者請重新執行 `pnpm service:install`；systemd 無法載入的設定檔現在顯示為「已安裝，但服務設定無法載入」，`pnpm bootstrap` 與 `service:restart` 會改引導到 `service:install`。測試的隔離設定把資料庫指到暫存目錄，checkout 的 `data/` 有任何變動時 CI 會失敗（#690）。資料庫維持 schema 46。詳見 [1.7.31 更新說明](releases/1.7.31.md)。
+
 ## 1.7.30（Codex 改寫 config.toml 不再被當成衝突）
 
 - 「設定 Agent」改以 `mcp_servers.work-intelligence` 的 `command` 與 `args` 兩個值判斷 App 寫入的 Codex 註冊，不再看註解標記與逐字比對；Codex 換引號、排版、加上工具核准或 `marketplaces` 表都不會再造成衝突，其他鍵一律保留，需要更新時只替換值並以重新解析確認（#681）。標記不再寫入。安裝紀錄改成新格式，舊紀錄可以讀取並在下次寫入時轉換；1.7.29 以前的 App 讀到新格式會拒絕修改，設定後請勿降版。資料庫維持 schema 46。詳見 [1.7.30 更新說明](releases/1.7.30.md)。

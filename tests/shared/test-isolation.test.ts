@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
+import { fingerprint, FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -55,12 +55,22 @@ describe("test isolation guard (runtime)", () => {
     }
   });
 
-  it("drops database and checkout overrides from the developer shell and pins the port to a sentinel", () => {
-    expect(process.env.WORK_INTELLIGENCE_DB).toBeUndefined();
+  it("puts the database in the temp root, drops checkout overrides from the developer shell and pins the port", () => {
+    // Unset, a checkout resolves the database to its own data/ folder.
+    expect(process.env.WORK_INTELLIGENCE_DB).toBe(isolatedEnvironment.databasePath);
+    expect(isInside(isolatedEnvironment.root, isolatedEnvironment.databasePath)).toBe(true);
     expect(process.env.WORK_INTELLIGENCE_HOME).toBeUndefined();
     expect(process.env.WORK_INTELLIGENCE_BACKUP_DIR).toBeUndefined();
     expect(process.env.WORK_INTELLIGENCE_PORT).toBe(SENTINEL_PORT);
     expect(Number(SENTINEL_PORT)).not.toBe(FORBIDDEN_PORT);
+  });
+
+  it("notices a file written into an existing subfolder of the checkout's data/ (recursive fingerprint)", () => {
+    const data = mkdtempSync(join(isolatedEnvironment.root, "checkout-data-"));
+    mkdirSync(join(data, "backups"));
+    const before = fingerprint(data, true);
+    writeFileSync(join(data, "backups", "snapshot.sqlite"), "synthetic");
+    expect(fingerprint(data, true)).not.toBe(before);
   });
 
   it("lets child processes inherit the isolated home", () => {
