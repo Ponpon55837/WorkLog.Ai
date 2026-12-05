@@ -136,14 +136,24 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe("Sessions list query plans", () => {
-  it("hints only indexes that the base schema creates, so a fresh or squashed database always has them", () => {
+  // A hint names the one index a read must use (docs/architecture.md, "查詢計畫不依賴統計"); a database without it fails
+  // the statement loudly. Every database the store opens is migrated to the current schema first, so the index must be
+  // there: in the base schema, or created by a migration and still present after the last one (a squash folds those
+  // into the base schema).
+  it("hints only indexes that a database at the current schema has", () => {
     const hinted = sourceFiles(storageSource).flatMap((path) =>
       [...readFileSync(path, "utf8").matchAll(/INDEXED BY (\w+)/g)].map((match) => match[1] as string),
     );
     expect(hinted.length).toBeGreaterThan(0);
-    for (const name of new Set(hinted)) {
-      expect(DATABASE_SCHEMA, name).toMatch(new RegExp(`CREATE (UNIQUE )?INDEX IF NOT EXISTS ${name} ON`));
-    }
+    const f = fixture();
+    const indexes = new Set(
+      (f.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'index'").all() as Array<{ name: string }>).map(
+        (row) => row.name,
+      ),
+    );
+    for (const name of new Set(hinted)) expect(indexes.has(name), name).toBe(true);
+    // The base schema's own hinted index is still created there, so a database before its first migration has it too.
+    expect(DATABASE_SCHEMA).toMatch(/CREATE INDEX IF NOT EXISTS idx_sessions_completed ON/);
   });
 
   it("reads one commit over every project through the commit index, not the completion-index hint", () => {

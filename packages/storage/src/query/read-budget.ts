@@ -64,7 +64,9 @@ export const READ_BUDGETS = {
   // the project list, the database id, the cursor's Session, the look-ahead rows and, as the candidates come from one
   // anchored read of four ranges, at most one head row in each of the three ranges past the last decided candidate.
   // Measured 22 rows and 3,374 bytes for 10 items and 20 partitions at 40 and 400 Sessions with no links, before and
-  // after the anchored read (57 rows with a page per partition); the three heads fit the fixed part.
+  // after the anchored read (57 rows with a page per partition); the three heads fit the fixed part. Each anchor list
+  // adds three executions that return no rows (create the connection's table if absent, clear it, fill it): 31 -> 37
+  // executions on this cursor page, which reads two lists.
   // `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
   "session.detail": { rowsPerItem: 1, rowsFixed: 19, bytesPerItem: 4900, bytesFixed: 500 },

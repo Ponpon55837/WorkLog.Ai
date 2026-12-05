@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionLinkRelation } from "@work-intelligence/core";
 import { mergedInKeyOrder } from "./keyset.js";
+import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
 import { LIVE_LINK_SQL } from "./validity.js";
 
 /**
@@ -39,11 +40,10 @@ export interface AnchoredLinkCandidate {
   project_id: string | null;
 }
 
-/** The anchored links still to be read: the next one without taking it, taking it, and closing the statements. */
+/** The anchored links still to be read: the next one without taking it, and taking it. Their scope closes them. */
 export interface AnchoredLinks {
   peek(): AnchoredLinkCandidate | undefined;
   take(): void;
-  close(): void;
 }
 
 /** The raw rows a request may still read. Created by the request and passed to every read it opens. */
@@ -64,11 +64,9 @@ export type BoundedRead<Row, Item> =
 type LinkRange = readonly [direction: 0 | 1, relation: SessionLinkRelation];
 
 const SIDES = [
-  { side: "session_id", other: "related_session_id", index: "idx_session_links_from_walk" },
-  { side: "related_session_id", other: "session_id", index: "idx_session_links_to_walk" },
+  { side: "session_id", other: "related_session_id" },
+  { side: "related_session_id", other: "session_id" },
 ] as const;
-
-const NO_ANCHORED_LINKS: AnchoredLinks = { peek: () => undefined, take: () => undefined, close: () => undefined };
 
 function range([index, relation]: LinkRange): string {
   const { side, other } = SIDES[index];
@@ -82,46 +80,21 @@ function range([index, relation]: LinkRange): string {
 }
 
 /**
- * One range for a list of anchor Sessions, in (list place, `walk_seq`) order through the range's own index. Only
- * `ORDER BY a.rowid` (the list order) is declared: adding `l.walk_seq` costs a temporary B-tree over every anchor's
- * links, so the order within an anchor comes from the index range (`INDEXED BY` makes a changed plan fail to compile)
- * and `inAnchorOrder` checks it. Parameters: the anchor IDs as a JSON array, after, the row limit.
+ * One range for the page's anchor list, in (list place, `walk_seq`) order, declared in full: the outer loop is the
+ * list's table (one row per place, its primary key), so SQLite joins each anchor's index range in `walk_seq` order
+ * without a temporary B-tree, and the order holds whatever plan it picks. The other end is read through
+ * `idx_sessions_id_project`: `sessions` has two unique indexes led by `id`, and the statistics would pick between them.
+ * Parameter: the row limit.
  */
 function anchoredRange([index, relation]: LinkRange): string {
-  const { side, other, index: name } = SIDES[index];
-  return `SELECT a.key AS anchor, l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id,
+  const { side, other } = SIDES[index];
+  return `SELECT a.pos AS anchor, l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id,
        s.walk_seq AS other_walk_seq, s.started_at, s.completed_at, s.voided_at, s.project_id
-  FROM json_each(?1) a
-  CROSS JOIN session_links l INDEXED BY ${name}
-  LEFT JOIN sessions s ON s.id = l.${other}
- WHERE l.${side} = a.value AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?2
- ORDER BY a.rowid LIMIT ?3`;
-}
-
-/**
- * Throws when a range's rows leave (anchor, `walk_seq`) order. SQL does not promise the order within an anchor without
- * an ORDER BY on it, and the merge would silently build a wrong page from unordered input: this makes it loud.
- */
-function inAnchorOrder(stream: Iterator<AnchoredLinkCandidate>): Iterator<AnchoredLinkCandidate> {
-  let previous: AnchoredLinkCandidate | undefined;
-  return {
-    next() {
-      const result = stream.next();
-      if (!result.done) {
-        const row = result.value;
-        if (
-          previous !== undefined &&
-          (row.anchor < previous.anchor || (row.anchor === previous.anchor && row.walk_seq <= previous.walk_seq))
-        )
-          throw new Error("An anchored link range left its key order.");
-        previous = row;
-      }
-      return result;
-    },
-    return() {
-      return stream.return?.() ?? { done: true, value: undefined };
-    },
-  };
+  FROM ${PAGE_ANCHORS} a
+  CROSS JOIN session_links l
+  LEFT JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = l.${other}
+ WHERE l.${side} = a.id AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > a.after
+ ORDER BY a.pos, l.walk_seq LIMIT ?`;
 }
 
 function rangesSql(ranges: readonly LinkRange[]): string {
@@ -165,10 +138,7 @@ export const LINK_READS: Readonly<Record<LinkRead, string>> = {
   related: rangesSql(LINK_RANGES.related),
 };
 
-/**
- * The ranges of the `all` read for a list of anchor Sessions, one statement each. @internal test-only: exported for the
- * plan test and the VM-step bench.
- */
+/** The ranges of the `all` read for a page's anchor list, one statement each (`anchoredLinkCandidates`). */
 export const ANCHORED_LINK_READS: readonly string[] = LINK_RANGES.all.map(anchoredRange);
 
 /**
@@ -194,23 +164,15 @@ export function linkCandidates(
 }
 
 /**
- * The live links of the Sessions `anchorIds` after position `after`, in (list place, `walk_seq`) order, pulled one row
- * at a time across the four ranges of `all` (four statements, however many anchors). Preconditions: `after` applies to
- * every anchor, so a caller passes a non-zero `after` only with one anchor; `limit` is the rows the caller can still
- * decide plus one, which tells "ended" from "more"; the list holds only Sessions the page can list. A range stops at
- * `limit` rows, so a consumer that stops has pulled its rows and at most one head per range.
+ * The live links of the page's anchors, each after its own `after`, in (list place, `walk_seq`) order, pulled one row
+ * at a time across the four ranges of `all`: four statements however many anchors, none for an empty list.
+ * `limit` is the rows the caller can still decide plus one. Each range's rows come out as the caller takes them, and
+ * every row taken is one the caller decides and charges to its meter, so a range has pulled at most the rows taken
+ * from it plus one head: at most `meter + 1`. With `meter` rows there would be no telling a range that ended from one
+ * with more.
  */
-export function anchoredLinkCandidates(
-  db: DatabaseSync,
-  anchorIds: readonly string[],
-  after: number,
-  limit: number,
-): AnchoredLinks {
-  if (anchorIds.length === 0) return NO_ANCHORED_LINKS;
-  const anchors = JSON.stringify(anchorIds);
-  const ranges = ANCHORED_LINK_READS.map((sql) =>
-    inAnchorOrder(db.prepare(sql).iterate(anchors, after, limit) as Iterator<AnchoredLinkCandidate>),
-  );
+export function anchoredLinkCandidates(anchors: PageAnchors, limit: number): AnchoredLinks {
+  const ranges = ANCHORED_LINK_READS.map((sql) => anchors.iterate<AnchoredLinkCandidate>(sql, limit));
   const merged = mergedInKeyOrder(ranges, (a, b) => a.anchor - b.anchor || a.walk_seq - b.walk_seq);
   let head: AnchoredLinkCandidate | undefined;
   let ended = false;
@@ -225,11 +187,6 @@ export function anchoredLinkCandidates(
     },
     take() {
       head = undefined;
-    },
-    close() {
-      merged.return();
-      // A merge that never started runs no `finally`.
-      for (const range of ranges) range.return?.();
     },
   };
 }
