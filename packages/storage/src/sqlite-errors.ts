@@ -83,26 +83,6 @@ function someInErrorChain(error: unknown, classifier: ErrorClassifier): boolean 
   return false;
 }
 
-const SQLITE_ERROR = 1;
-const MISSING_SCHEMA = /^no such (?:table|column): /;
-
-/**
- * Whether `error` is SQLite saying, while it prepared a statement, that a table or column it names is not in this file's
- * schema: the one error a reader of an older or partial schema may expect and step past. It never aborts a transaction.
- * Any other error, above all one that ended the transaction (SQLITE_FULL, IOERR, NOMEM roll back a whole transaction
- * when the failing statement has no statement journal, as no read has), has to reach the caller (B32 round 6, S-g).
- */
-export function isMissingSchemaError(error: unknown): boolean {
-  const candidate = error as SqliteError | null;
-  return (
-    typeof candidate === "object" &&
-    candidate !== null &&
-    candidate.errcode === SQLITE_ERROR &&
-    typeof candidate.message === "string" &&
-    MISSING_SCHEMA.test(candidate.message)
-  );
-}
-
 /** SQLite result codes first, messages only as a fallback; busy wins because waiting alone recovers from it. */
 export function databaseUnavailableReason(error: unknown): DatabaseUnavailableReason | undefined {
   return CLASSIFIERS.find(([, classifier]) => someInErrorChain(error, classifier))?.[0];
