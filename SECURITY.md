@@ -12,11 +12,11 @@ Web UI 與本機 API 會使用你明確註冊的專案根目錄，以便顯示�
 
 ## 敏感資料遮蔽
 
-寫入 Session、Evidence、Knowledge 候選／Knowledge、Agent 報告摘要及可攜式 JSON 匯入時，Work Intelligence 會用固定規則遮蔽 GitHub、OpenAI、Anthropic、Slack、Google、AWS 憑證、PEM 私鑰、JWT、連線字串密碼，以及 `API_KEY`／`SECRET`／`TOKEN`／`PASSWORD` 等常見指定值；使用者不希望保存的文字可用 `<private>…</private>` 包住，整段會在保存前換成 `[REDACTED:private_block]`（區塊必須有結尾標籤，沒有結尾的 `<private>` 會照原文保存；程式碼區塊內的區塊也會移除；讀取 handoff 檔案時會在截斷長度前先移除區塊）。遮蔽不呼叫 LLM；寫入工具回應只會列出各類型的數量，不會回傳憑證片段。Session 面板會顯示該筆記錄累積的遮蔽數量。
+寫入 Session、Evidence、Knowledge 候選／Knowledge、Agent 報告摘要及可攜式 JSON 匯入時，Work Intelligence 會用固定規則遮蔽 GitHub、OpenAI、Anthropic、Slack、Google、AWS 憑證、PEM 私鑰、JWT、連線字串密碼，以及 `API_KEY`／`SECRET`／`TOKEN`／`PASSWORD` 等常見指定值；使用者不希望保存的文字可用 `<private>…</private>` 包住，整段會在保存前換成 `[REDACTED:private_block]`（區塊必須有結尾標籤，沒有結尾的 `<private>` 會照原文保存；程式碼區塊內的區塊也會移除；讀取 handoff 檔案時會在截斷長度前先移除區塊）。遮蔽不呼叫 LLM；寫入工具回應只會列出各類型的數量，不會回傳憑證片段。Session 面板會顯示該筆記錄累積的遮蔽數量。JSON 欄位只改寫被遮到的文字值，其餘字元（數字、重複的鍵、空白）照原文保留；鍵名是 `password`、`token`、`access_key`、`authorization`、`cookie` 這類憑證名稱時（鍵名中間夾 `_`、`.`、`-` 也算），寫入當下就把整個值遮蔽，值跨多行或很長也一樣；一個儲存欄位（一段文字，或一個 JSON 欄位裡的所有字串）當成一份文件遮蔽：私鑰的開頭與結尾、連線字串的密碼與 `@` 分在同一欄位的不同字串時，被蓋到的每個字串各換成一個標記，鍵名與項目數量不變；遮蔽不會跨到另一個欄位。`[REDACTED:…]` 標記不會被後續規則切開，遮蔽結果再遮一次不會改變，寫入、匯出、匯入與 `db:redact` 對同一個欄位的結果相同，`redactions.total` 等於新增的標記數。1.7.28 匯出時就會遮的跨字串內容（包括誤遮，例如 `http://localhost:5173` 後面的值有 `@`，或私鑰標頭與標尾分在 workSummary 不同段落時中間的條目），現在寫入當下就遮，資料庫不保留原文。下列情況不會遮蔽，請用 `<private>…</private>` 包在同一段文字裡：`<private>` 的開頭與結尾分在不同的字串、鍵名與值分在不同字串（例如 `{"name":"password","value":"…"}`、`["PASSWORD=", "…"]`）。`SG.` 金鑰或 JWT 後面直接接 `-xoxb-`、`-GOCSPX-` 開頭的 token 時，只會遮蔽後面的 token。
 
 每條規則與 `<private>` 掃描都在輸入長度的線性時間內完成，異常或惡意構造的長文字不會讓遮蔽卡住 API／MCP。規則依格式、邊界與長度篩選，避免把常見 UUID、commit SHA 與明確佔位字串當成憑證；但規則不是完整的秘密掃描器，未知格式、二進位資料或沒有被列出的憑證可能不會被發現。若需要其他格式，請先在本機確認，不要把真實憑證放進 issue 或測試原始碼；測試假憑證必須在執行期組合。
 
-`pnpm db:redact` 以唯讀模式掃描既有資料，只輸出各類型數量與受影響 Session 數，不輸出文字。先停止 Work Intelligence server 並關閉會啟動 MCP 的 Agent 對話，再執行 `pnpm db:redact --apply`；命令會取得獨佔鎖、先建立人工保留備份，再以單一交易改寫資料並清除舊搜尋片段、標記索引重建。資料庫以外的既有備份、先前匯出的 SQLite／JSON，以及這次遮蔽前建立的安全備份仍含原始文字；請到「專案 → 資料備份」檢視並自行處理不再需要的備份，也重新匯出需要分享的可攜式 JSON。請參閱[使用者指南的備份、匯出與匯入說明](docs/user-guide.md#備份匯出與匯入)。
+`pnpm db:redact` 以唯讀模式掃描既有資料，只輸出各類型數量與受影響 Session 數，不輸出文字。先停止 Work Intelligence server 並關閉會啟動 MCP 的 Agent 對話，再執行 `pnpm db:redact --apply`；命令會取得獨佔鎖、先建立人工保留備份，再以單一交易改寫資料並清除舊搜尋片段、標記索引重建。資料庫以外的既有備份、先前匯出的 SQLite／JSON，以及這次遮蔽前建立的安全備份仍含原始文字；請到「專案 → 資料備份」檢視並自行處理不再需要的備份，也重新匯出需要分享的可攜式 JSON。1.7.29 之前，匯出、匯入與 `db:redact` 可能把 JSON 欄位裡跨兩個值的內容（例如分在不同項目的私鑰頭尾）連同中間的欄位一起換成一個標記，造成段落遺失；這類已遺失的段落無法自動復原，請從來源資料庫重新匯出，或從 `db:redact --apply` 之前的備份取回。1.7.29 之前寫入的事件明細在憑證鍵名下仍是明文，分成多個字串的私鑰與連線字串也是；升級後請執行 `pnpm db:redact` 檢視並用 `--apply` 遮蔽。請參閱[使用者指南的備份、匯出與匯入說明](docs/user-guide.md#備份匯出與匯入)。
 
 ## 回報安全問題
 
