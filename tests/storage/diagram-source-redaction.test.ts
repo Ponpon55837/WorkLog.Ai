@@ -110,4 +110,22 @@ describe("redactArchitectureDiagramSource", () => {
     expect(parsed.nodes[0]!.source).toBeUndefined();
     expect(parsed.nodes[1]!.source).toEqual({ path: "src/honey.ts", line: 9 });
   });
+
+  it("turns a field that masking makes longer than its limit into its marker, which a second pass keeps", () => {
+    const label = `${"x".repeat(179)} password=Hunter2abcd`;
+    const description = `${"y".repeat(979)} password=Hunter2abcd`;
+    const source = diagram({
+      nodes: [
+        { id: "hive", label, description },
+        { id: "honey", label: "Honey" },
+      ],
+    });
+    const once = redactArchitectureDiagramSource(source);
+    const node = parseArchitectureDiagram(once.value)!.nodes[0]!;
+    expect(node.label).toBe("[REDACTED:environment_secret]");
+    expect(node.description).toBe("[REDACTED:environment_secret]");
+    const twice = redactArchitectureDiagramSource(once.value);
+    expect(twice.value).toBe(once.value);
+    expect(twice.redactions.total).toBe(0);
+  });
 });

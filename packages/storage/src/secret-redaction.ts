@@ -22,16 +22,13 @@ type Detector = {
   scan?: (text: string) => SecretRange[];
   masksGroup?: boolean;
   accept?: (groups: ReadonlyArray<string | undefined>, next: string) => boolean;
-  mayMatch: (text: string) => boolean;
+  /** Text the detector cannot match without: it gates the detector, and all of them together gate a value or a document. */
+  literal: RegExp;
 };
 
 const PRIVATE_TAG = /<(\/?)private>/gi;
 const PRIVATE_TAG_TEST = /<\/?private>/i;
 const PRIVATE_BLOCK_MARKER = "[REDACTED:private_block]";
-const ENVIRONMENT_SECRET_KEYWORD = /api[_-]?key|secret|token|password/i;
-const ANY_DETECTOR_LITERAL =
-  /-----BEGIN |PuTTY-User-Key-File|github_pat_|gh[pousr]_|sk-|sk_live_|sk_test_|rk_live_|rk_test_|xox|xapp-|hooks\.slack\.com|AIza|ya29\.|GOCSPX-|AKIA|ASIA|aws_secret_access_key|:\/\/|eyJ|[?&]key=|api[_-]?key|secret|token|passw|pwd|passphrase|credential|authorization|cookie|accountkey|sharedaccess|signature/i;
-const ANY_CASE_SENSITIVE_LITERAL = /glpat-|npm_|SG\.|hf_|SK[0-9a-f]{32}/;
 const SECRET_VALUE_TERMINATOR = /["'\s,;}]/;
 
 const GENERIC_PLACEHOLDERS = new Set([
@@ -102,6 +99,7 @@ interface KeyedRule {
 }
 
 const KEYED_MAX_KEY_LENGTH = 64;
+/** Only bounds the text scanner's search for a closing quote; a JSON value's end is known. */
 const KEYED_MAX_QUOTED_LENGTH = 1024;
 const KEYED_MIN_UNQUOTED_LENGTH = 8;
 const KEYED_MIN_QUOTED_LENGTH = 6;
@@ -121,6 +119,14 @@ const KEYED_RULES: readonly KeyedRule[] = [
   { keyword: "credentials", separatedOnly: true },
   { keyword: "credential", separatedOnly: true },
 ];
+/** Every key `keyedRuleFor` accepts contains its keyword, with `_ . -` allowed between the letters. */
+const KEYED_KEY_LITERAL = new RegExp(
+  KEYED_RULES.map((rule) => rule.keyword)
+    .filter((keyword, _, all) => !all.some((other) => other !== keyword && keyword.includes(other)))
+    .map((keyword) => [...keyword].join("[_.-]*"))
+    .join("|"),
+  "i",
+);
 const KEYED_PLACEHOLDERS = new Set([
   ...GENERIC_PLACEHOLDERS,
   "include",
@@ -224,7 +230,11 @@ function looksLikeCredential(value: string): boolean {
   );
 }
 
+const LEADING_MARKERS = /^(?:\[REDACTED:[a-z_]+\])+/;
 function isLiteralSecretValue(value: string, minLength: number): boolean {
+  // A value led by a marker is judged by what follows it: the marker is masked already, the rest is not.
+  const rest = value.replace(LEADING_MARKERS, "");
+  if (rest !== value) return isLiteralSecretValue(rest, minLength);
   if (value.length < minLength) return false;
   if (value.startsWith("[REDACTED") || value.startsWith("[[")) return false;
   if (value.startsWith("${") || value.startsWith("{{") || value.startsWith("$(") || value.startsWith("<")) return false;
@@ -377,77 +387,79 @@ const DETECTORS: readonly Detector[] = [
     pattern:
       /-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----(?=([\s\S]+?-----END (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----)|([\s\S]*))\1\2/gi,
     accept: (groups) => groups[0] !== undefined,
-    mayMatch: (text) => /-----BEGIN /i.test(text),
+    literal: /-----BEGIN /i,
   },
   {
     kind: "private_key",
     pattern: /PuTTY-User-Key-File-[23]:(?=([\s\S]+?Private-MAC:[ \t]*[0-9A-Fa-f]*)|([\s\S]*))\1\2/g,
     accept: (groups) => groups[0] !== undefined,
-    mayMatch: (text) => text.includes("PuTTY-User-Key-File-"),
+    literal: /PuTTY-User-Key-File-/,
   },
   {
     kind: "github_token",
     pattern: /(?<![A-Za-z0-9_])(?:github_pat_[A-Za-z0-9_]{50,255}|gh[pousr]_[A-Za-z0-9]{36,255})(?![A-Za-z0-9_])/g,
-    mayMatch: (text) => text.includes("github_pat_") || /gh[pousr]_/.test(text),
+    literal: /github_pat_|gh[pousr]_/,
   },
   {
     kind: "anthropic_token",
     pattern: /(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,255}(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("sk-ant-"),
+    literal: /sk-ant-/,
   },
   {
     kind: "openai_token",
     pattern: /(?<![A-Za-z0-9_-])sk-(?!ant-)[A-Za-z0-9_-]{20,255}(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("sk-"),
+    literal: /sk-/,
   },
   {
     kind: "slack_token",
-    // `-` may precede the prefix and is part of the body, so `xoxb-xoxb-…` starts a candidate at every prefix; the
-    // atomic body scans each one at most 255 characters once instead of also backtracking through it.
-    pattern: /(?<![A-Za-z0-9_])xox[abprs]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("xox"),
+    // A token is a whole run of token characters at both ends: its end already runs to the run's end, and a prefix
+    // after `-` takes the run from its start. A match from the middle of a run would leave the shorter run before its
+    // marker to match on the next pass, one pass per 255 characters of `-xoxb-` repeated. The body is atomic, so
+    // the scan stays linear.
+    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?xox[abprs]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
+    literal: /xox/,
   },
   {
     kind: "slack_token",
-    pattern: /(?<![A-Za-z0-9_])xapp-[0-9]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("xapp-"),
+    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?xapp-[0-9]-(?=([A-Za-z0-9-]{20,255}))\1(?![A-Za-z0-9_-])/g,
+    literal: /xapp-/,
   },
   {
     kind: "slack_token",
     pattern: /(hooks\.slack\.com\/services\/)(T[A-Z0-9]{2,32}\/B[A-Z0-9]{2,32}\/[A-Za-z0-9]{8,64})(?![A-Za-z0-9])/g,
     masksGroup: true,
-    mayMatch: (text) => text.includes("hooks.slack.com"),
+    literal: /hooks\.slack\.com/,
   },
   {
     kind: "google_api_key",
-    // `-AIza-AIza…` starts a candidate at every prefix, so the body is taken atomically.
-    pattern: /(?<![A-Za-z0-9_])AIza(?=([A-Za-z0-9_-]{30,100}))\1(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("AIza"),
+    // A whole run of token characters, as above.
+    pattern: /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?AIza(?=([A-Za-z0-9_-]{30,100}))\1(?![A-Za-z0-9_-])/g,
+    literal: /AIza/,
   },
   {
     kind: "google_api_key",
     pattern:
-      /(?<![A-Za-z0-9_])(?:ya29\.(?=([A-Za-z0-9_-]{20,500}))\1|GOCSPX-(?=([A-Za-z0-9_-]{20,100}))\2)(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("ya29.") || text.includes("GOCSPX-"),
+      /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?(?:ya29\.(?=([A-Za-z0-9_-]{20,500}))\1|GOCSPX-(?=([A-Za-z0-9_-]{20,100}))\2)(?![A-Za-z0-9_-])/g,
+    literal: /ya29\.|GOCSPX-/,
   },
   {
     kind: "aws_access_key",
     // `_` may touch the id: an underscore is a separator in names, not part of the key.
     pattern: /(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])/g,
-    mayMatch: (text) => text.includes("AKIA") || text.includes("ASIA"),
+    literal: /AKIA|ASIA/,
   },
   {
     kind: "aws_secret_key",
     pattern: /((?<![A-Za-z0-9])aws_secret_access_key["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})(?=["'\s,;}]|$)/gi,
     masksGroup: true,
-    mayMatch: (text) => /aws_secret_access_key/i.test(text),
+    literal: /aws_secret_access_key/i,
   },
   {
     kind: "aws_secret_key",
     // Only this position makes a bare 40-character string an AWS secret; a lone one is often a git SHA.
     pattern: /(\[REDACTED:aws_access_key\]["']?[ \t\r\n"',:;=]{1,8})([A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])/g,
     masksGroup: true,
-    mayMatch: (text) => text.includes("[REDACTED:aws_access_key]"),
+    literal: /\[REDACTED:aws_access_key\]/,
   },
   {
     kind: "connection_string_password",
@@ -456,24 +468,24 @@ const DETECTORS: readonly Detector[] = [
     masksGroup: true,
     // `http://localhost:3000/user@example.com` is a port and a path, not a password.
     accept: (groups) => !/^[0-9]{1,5}\//.test(groups[1] ?? ""),
-    mayMatch: (text) => text.includes("://"),
+    literal: /:\/\//,
   },
   {
     kind: "connection_string_password",
     pattern: /(?<![A-Za-z0-9+.-])([0-9+.-]*[A-Za-z][A-Za-z0-9+.-]*:\/\/[^:\s/@]+:)([^\s/@]{8,})(@[^\s/]+)/g,
     masksGroup: true,
-    mayMatch: (text) => text.includes("://"),
+    literal: /:\/\//,
   },
   {
     kind: "jwt",
     pattern: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => text.includes("eyJ"),
+    literal: /eyJ/,
   },
   {
     kind: "environment_secret",
     pattern:
-      /(?<![A-Za-z0-9_])(?:(?:sk|rk)_(?:live|test)_(?=([A-Za-z0-9]{16,255}))\1|glpat-(?=([A-Za-z0-9_-]{20,255}))\2|npm_[A-Za-z0-9]{36}|SG\.(?=([A-Za-z0-9_-]{16,255}))\3\.(?=([A-Za-z0-9_-]{16,255}))\4|hf_(?=([A-Za-z0-9]{30,255}))\5|SK[0-9a-f]{32})(?![A-Za-z0-9_-])/g,
-    mayMatch: (text) => /sk_live_|sk_test_|rk_live_|rk_test_|glpat-|npm_|SG\.|hf_|SK[0-9a-f]{32}/.test(text),
+      /(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*-)?(?:(?:sk|rk)_(?:live|test)_(?=([A-Za-z0-9]{16,255}))\1|glpat-(?=([A-Za-z0-9_-]{20,255}))\2|npm_[A-Za-z0-9]{36}|SG\.(?=([A-Za-z0-9_-]{16,255}))\3\.(?=([A-Za-z0-9_-]{16,255}))\4|hf_(?=([A-Za-z0-9]{30,255}))\5|SK[0-9a-f]{32})(?![A-Za-z0-9_-])/g,
+    literal: /sk_live_|sk_test_|rk_live_|rk_test_|glpat-|npm_|SG\.|hf_|SK[0-9a-f]{32}/,
   },
   {
     kind: "environment_secret",
@@ -481,7 +493,7 @@ const DETECTORS: readonly Detector[] = [
       /((?<![A-Za-z0-9])authorization["']?[ \t]{0,3}[:=][ \t]{0,3}["']?(?:bearer|basic|token|digest|negotiate)[ \t]{1,4})([^\s"'\\]+)/gi,
     masksGroup: true,
     accept: (groups) => isLiteralSecretValue(groups[1] ?? "", 8) && !(groups[1] ?? "").startsWith("$"),
-    mayMatch: (text) => /authorization/i.test(text),
+    literal: /authorization/i,
   },
   {
     kind: "environment_secret",
@@ -491,7 +503,7 @@ const DETECTORS: readonly Detector[] = [
       const value = groups[1] ?? "";
       return value.includes("=") && !value.startsWith("$");
     },
-    mayMatch: (text) => /cookie/i.test(text),
+    literal: /cookie/i,
   },
   {
     kind: "environment_secret",
@@ -499,7 +511,7 @@ const DETECTORS: readonly Detector[] = [
     pattern: /(\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*["']?)(?=([A-Za-z0-9_./+=:-]*))\2/gi,
     masksGroup: true,
     accept: isAssignedSecretValue,
-    mayMatch: (text) => ENVIRONMENT_SECRET_KEYWORD.test(text),
+    literal: /api[_-]?key|secret|token|password/i,
   },
   {
     kind: "environment_secret",
@@ -507,7 +519,8 @@ const DETECTORS: readonly Detector[] = [
       /([?&](?:access_token|refresh_token|id_token|api[_-]?key|key|token|secret|client_secret|password|x-amz-signature|x-amz-security-token|signature)=)([^&\s"'#<>]{8,})/gi,
     accept: (groups) => isLiteralSecretValue(groups[1] ?? "", 8),
     masksGroup: true,
-    mayMatch: (text) => text.includes("?") || text.includes("&"),
+    literal:
+      /[?&](?:access_token|refresh_token|id_token|api[_-]?key|key|token|secret|client_secret|password|x-amz-signature|x-amz-security-token|signature)=/i,
   },
   {
     kind: "environment_secret",
@@ -515,14 +528,31 @@ const DETECTORS: readonly Detector[] = [
       /((?<![A-Za-z0-9])(?:AccountKey|SharedAccessKey|SharedAccessSignature|PrimaryKey|SecondaryKey)[ \t]?=[ \t]?)([^;\s"'<>]{8,})/gi,
     accept: (groups) => isLiteralSecretValue(groups[1] ?? "", 8),
     masksGroup: true,
-    mayMatch: (text) => /accountkey|sharedaccess|primarykey|secondarykey/i.test(text),
+    literal: /accountkey|sharedaccess|primarykey|secondarykey/i,
   },
   {
     kind: "environment_secret",
     scan: scanKeyedSecrets,
-    mayMatch: (text) => /passw|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|credential/i.test(text),
+    literal: KEYED_KEY_LITERAL,
   },
 ];
+
+function unionOf(literals: readonly RegExp[], flags: string): RegExp {
+  return new RegExp([...new Set(literals.map((literal) => literal.source))].join("|"), flags);
+}
+const DETECTOR_LITERALS = DETECTORS.map((detector) => detector.literal);
+const ANY_LITERAL_IGNORING_CASE = unionOf(
+  DETECTOR_LITERALS.filter((literal) => literal.flags.includes("i")),
+  "i",
+);
+const ANY_LITERAL_MATCHING_CASE = unionOf(
+  DETECTOR_LITERALS.filter((literal) => !literal.flags.includes("i")),
+  "",
+);
+/** False only when no detector can match; built from the detectors' own literals so the two never disagree. */
+function mayContainSecret(text: string): boolean {
+  return ANY_LITERAL_IGNORING_CASE.test(text) || ANY_LITERAL_MATCHING_CASE.test(text);
+}
 
 function emptyRedactions(): RedactionSummary {
   return { total: 0, byKind: {} };
@@ -614,84 +644,133 @@ function snapToMarkers(spans: readonly SecretRange[], range: SecretRange): Secre
   }
   return end - start > covered ? { start, end } : undefined;
 }
-function redactSecrets(input: string, redactions: RedactionSummary): string {
-  let value = input;
-  if (!ANY_DETECTOR_LITERAL.test(value) && !ANY_CASE_SENSITIVE_LITERAL.test(value)) {
-    return value;
-  }
 
-  for (const detector of DETECTORS) {
-    if (!detector.mayMatch(value)) continue;
-    const marker = `[REDACTED:${detector.kind}]`;
-    const spans = markerSpans(value);
-    let found: SecretRange[];
-    if (detector.scan) {
-      found = detector.scan(value);
-    } else {
-      found = [];
-      const source = value;
-      for (const match of source.matchAll(detector.pattern!)) {
-        const groups = match.slice(1) as Array<string | undefined>;
-        if (detector.accept && !detector.accept(groups, source.charAt(match.index + match[0].length))) continue;
-        if (!detector.masksGroup) {
-          found.push({ start: match.index, end: match.index + match[0].length });
-        } else {
-          const from = match.index + (groups[0] ?? "").length;
-          found.push({ start: from, end: from + (groups[1] ?? "").length });
-        }
+/** What one detector masks in `value`: its matches widened to whole markers, merged, and in order. */
+function detectorRanges(detector: Detector, value: string, spans: readonly SecretRange[]): SecretRange[] {
+  let found: SecretRange[];
+  if (detector.scan) {
+    found = detector.scan(value);
+  } else {
+    found = [];
+    for (const match of value.matchAll(detector.pattern!)) {
+      const groups = match.slice(1) as Array<string | undefined>;
+      if (detector.accept && !detector.accept(groups, value.charAt(match.index + match[0].length))) continue;
+      if (!detector.masksGroup) {
+        found.push({ start: match.index, end: match.index + match[0].length });
+      } else {
+        const from = match.index + (groups[0] ?? "").length;
+        found.push({ start: from, end: from + (groups[1] ?? "").length });
       }
     }
-    const ranges: SecretRange[] = [];
-    let first = 0;
-    for (const candidate of found) {
-      while (first < spans.length && spans[first]!.end <= candidate.start) first += 1;
-      let stop = first;
-      while (stop < spans.length && spans[stop]!.start < candidate.end) stop += 1;
-      const range = snapToMarkers(first === stop ? [] : spans.slice(first, stop), candidate);
-      if (!range) continue;
-      addRedaction(redactions, detector.kind);
-      const last = ranges[ranges.length - 1];
-      if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
-      else ranges.push(range);
-    }
-    if (ranges.length === 0) continue;
-    let masked = "";
-    let cursor = 0;
-    for (const range of ranges) {
-      masked += value.slice(cursor, range.start) + marker;
-      cursor = range.end;
-    }
-    value = masked + value.slice(cursor);
   }
+  const ranges: SecretRange[] = [];
+  let first = 0;
+  for (const candidate of found) {
+    while (first < spans.length && spans[first]!.end <= candidate.start) first += 1;
+    let stop = first;
+    while (stop < spans.length && spans[stop]!.start < candidate.end) stop += 1;
+    const range = snapToMarkers(first === stop ? [] : spans.slice(first, stop), candidate);
+    if (!range) continue;
+    const last = ranges[ranges.length - 1];
+    if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
+    else ranges.push(range);
+  }
+  return ranges;
+}
 
+function uncountRedaction(summary: RedactionSummary, kind: SensitiveDataKind): void {
+  const count = summary.byKind[kind];
+  if (!count) return;
+  summary.total -= 1;
+  if (count === 1) delete summary.byKind[kind];
+  else summary.byKind[kind] = count - 1;
+}
+
+/**
+ * Each range becomes one marker and counts once. A marker it swallows hides nothing on its own any more, so it stops
+ * counting; one that came with the input was never counted.
+ */
+function maskRanges(
+  value: string,
+  ranges: readonly SecretRange[],
+  kind: SensitiveDataKind,
+  spans: readonly SecretRange[],
+  redactions: RedactionSummary,
+): string {
+  let masked = "";
+  let cursor = 0;
+  let span = 0;
+  for (const range of ranges) {
+    for (; span < spans.length && spans[span]!.start < range.end; span += 1) {
+      const { start, end } = spans[span]!;
+      if (start >= range.start)
+        uncountRedaction(redactions, value.slice(start + REDACTED_MARKER_PREFIX.length, end - 1) as SensitiveDataKind);
+    }
+    addRedaction(redactions, kind);
+    masked += value.slice(cursor, range.start) + `[REDACTED:${kind}]`;
+    cursor = range.end;
+  }
+  return masked + value.slice(cursor);
+}
+
+function redactSecrets(input: string, redactions: RedactionSummary): string {
+  if (!mayContainSecret(input)) return input;
+  let value = input;
+  for (const detector of DETECTORS) {
+    if (!detector.literal.test(value)) continue;
+    const spans = markerSpans(value);
+    const ranges = detectorRanges(detector, value, spans);
+    if (ranges.length > 0) value = maskRanges(value, ranges, detector.kind, spans, redactions);
+  }
   return value;
 }
 
+/**
+ * Tokens are whole runs and markers are units, so a second pass finds nothing new on every input measured; the cap is
+ * a guarantee of termination, not a step the detectors are expected to reach.
+ */
 const MAX_ROUNDS = 4;
-export function redactText(input: string, key?: string): RedactedText {
+function redactContent(input: string): RedactedText {
   const redactions = emptyRedactions();
   let value = input;
-  let lastKind: SensitiveDataKind = "environment_secret";
   for (let round = 1; ; round += 1) {
-    let next = value;
-    if (key !== undefined) {
-      const keyed = keyedLeafRange(key, next);
-      const range = keyed && snapToMarkers(markerSpans(next), keyed.range);
-      if (keyed && range) {
-        addRedaction(redactions, keyed.kind);
-        next = next.slice(0, range.start) + `[REDACTED:${keyed.kind}]` + next.slice(range.end);
-      }
-    }
     // Private blocks go first so a credential inside one is counted once, as private_block.
-    next = redactSecrets(redactPrivateBlocks(next, redactions), redactions);
+    const next = redactSecrets(redactPrivateBlocks(value, redactions), redactions);
     if (next === value) return { value, redactions };
     value = next;
     if (round === MAX_ROUNDS) {
-      // Still changing: a whole-value marker is the one result that is certain to be stable and to hide everything.
-      for (const kind of Object.keys(redactions.byKind) as SensitiveDataKind[]) lastKind = kind;
-      return { value: `[REDACTED:${lastKind}]`, redactions };
+      // Still changing: one marker for the whole value is certain to be stable and to hide everything. It is one
+      // marker, so it counts once, as the kind found most often.
+      let kind: SensitiveDataKind = "environment_secret";
+      for (const [found, count] of Object.entries(redactions.byKind) as Array<[SensitiveDataKind, number]>) {
+        if (count > (redactions.byKind[kind] ?? 0)) kind = found;
+      }
+      return { value: `[REDACTED:${kind}]`, redactions: { total: 1, byKind: { [kind]: 1 } } };
     }
   }
+}
+
+/**
+ * `key` is the JSON key the string sits under. The content rules run first, so a value that is one known secret
+ * keeps that secret's kind; the key's rule then judges what is left.
+ */
+export function redactText(input: string, key?: string): RedactedText {
+  const content = redactContent(input);
+  if (key === undefined) return content;
+  // A value the key's rule takes as written stays masked whole, even when what the content rules leave of it would
+  // not pass on its own; the content output is judged too, so a second pass finds nothing new.
+  const asWritten = content.value === input ? undefined : keyedLeafRange(key, input);
+  const keyed =
+    keyedLeafRange(key, content.value) ??
+    (asWritten && asWritten.range.start === 0 && asWritten.range.end === input.length
+      ? { kind: asWritten.kind, range: { start: 0, end: content.value.length } }
+      : undefined);
+  if (!keyed) return content;
+  const spans = markerSpans(content.value);
+  const range = snapToMarkers(spans, keyed.range);
+  if (!range) return content;
+  const redactions = content.redactions;
+  return { value: maskRanges(content.value, [range], keyed.kind, spans, redactions), redactions };
 }
 
 /** Own data property: a JSON key such as "__proto__" must not change the prototype. */
@@ -701,7 +780,7 @@ function assignChild(target: unknown, key: string | number, value: unknown): voi
 
 const AUTH_VALUE = /^((?:bearer|basic|token|digest|negotiate)[ \t]{1,4})([^\s"'\\]+)/i;
 const AWS_VALUE = /^[A-Za-z0-9/+=]{40}(?=["'\s,;}]|$)/;
-/** The JSON key is the context a `key: value` rule reads from text; here it is known exactly. */
+/** The JSON key is the context a `key: value` rule reads from text; here it is known exactly, and so is the value's end. */
 function keyedLeafRange(key: string, value: string): { kind: SensitiveDataKind; range: SecretRange } | undefined {
   let start = key.length;
   while (start > 0 && key.length - start < KEYED_MAX_KEY_LENGTH && isKeyCharCode(key.charCodeAt(start - 1))) start -= 1;
@@ -710,6 +789,7 @@ function keyedLeafRange(key: string, value: string): { kind: SensitiveDataKind; 
   const word = (name: string) =>
     run.endsWith(name) &&
     (run.length === name.length || !isAlphanumericCode(run.charCodeAt(run.length - name.length - 1)));
+  const whole = { kind: "environment_secret" as const, range: { start: 0, end: value.length } };
   if (word("aws_secret_access_key")) {
     const m = AWS_VALUE.exec(value);
     if (m) return { kind: "aws_secret_key", range: { start: 0, end: 40 } };
@@ -719,33 +799,125 @@ function keyedLeafRange(key: string, value: string): { kind: SensitiveDataKind; 
     if (m && isLiteralSecretValue(m[2]!, 8) && !m[2]!.startsWith("$"))
       return { kind: "environment_secret", range: { start: m[1]!.length, end: m[0].length } };
   }
-  if (word("cookie")) {
-    const m = /^[^\r\n"']+/.exec(value);
-    if (m && m[0].includes("=") && !m[0].startsWith("$"))
-      return { kind: "environment_secret", range: { start: 0, end: m[0].length } };
-  }
+  // A cookie header holds every cookie it sends, on one line or several.
+  if (word("cookie") && value.includes("=") && !value.startsWith("$")) return whole;
   const rule = keyedRuleFor(key, start, key.length);
   if (!rule) return undefined;
   const bare = key.length - start === BARE_TOKEN_KEY_LENGTH && rule.keyword === "token";
-  if (value.length > KEYED_MAX_QUOTED_LENGTH || /[\r\n]/.test(value)) return undefined;
-  return isAcceptedKeyedValue(value, rule, true, bare)
-    ? { kind: "environment_secret", range: { start: 0, end: value.length } }
+  // Judged as written, as the text scanner judges `"key":"value"`, and without the newline a value read from a file
+  // often ends with, which would otherwise make a token look like prose.
+  const trimmed = value.trimEnd();
+  return isAcceptedKeyedValue(value, rule, true, bare) ||
+    (trimmed !== value && isAcceptedKeyedValue(trimmed, rule, true, bare))
+    ? whole
     : undefined;
+}
+
+const PRIVATE_KEY_DETECTORS = DETECTORS.filter((detector) => detector.kind === "private_key");
+/**
+ * A key printed line by line sits in several list entries or sibling fields. It is found in the container's strings
+ * joined by newlines and masked piece by piece, so every entry stays and keeps its place. A key inside one string is
+ * left to that string's own pass. Counts once per key.
+ */
+function maskPrivateKeysAcross(values: readonly unknown[], redactions: RedactionSummary): readonly unknown[] {
+  const indexes: number[] = [];
+  let opens = false;
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index];
+    if (typeof value !== "string") continue;
+    indexes.push(index);
+    if (!opens) opens = PRIVATE_KEY_DETECTORS.some((detector) => detector.literal.test(value));
+  }
+  if (!opens || indexes.length < 2) return values;
+  const strings = indexes.map((index) => values[index] as string);
+  const starts: number[] = [];
+  let length = 0;
+  for (const text of strings) {
+    starts.push(length);
+    length += text.length + 1;
+  }
+  const joined = strings.join("\n");
+  const spans = markerSpans(joined);
+  const cuts: SecretRange[][] = strings.map(() => []);
+  for (const detector of PRIVATE_KEY_DETECTORS) {
+    if (!detector.literal.test(joined)) continue;
+    let entry = 0;
+    for (const range of detectorRanges(detector, joined, spans)) {
+      while (entry + 1 < starts.length && starts[entry + 1]! <= range.start) entry += 1;
+      let last = entry;
+      while (last + 1 < starts.length && starts[last + 1]! < range.end) last += 1;
+      if (last === entry) continue;
+      addRedaction(redactions, "private_key");
+      for (let piece = entry; piece <= last; piece += 1) {
+        const from = Math.max(range.start - starts[piece]!, 0);
+        const to = Math.min(range.end - starts[piece]!, strings[piece]!.length);
+        if (to > from) cuts[piece]!.push({ start: from, end: to });
+      }
+    }
+  }
+  if (cuts.every((pieces) => pieces.length === 0)) return values;
+  const result = values.slice();
+  cuts.forEach((pieces, piece) => {
+    if (pieces.length === 0) return;
+    pieces.sort((a, b) => a.start - b.start);
+    let text = "";
+    let cursor = 0;
+    for (const { start, end } of pieces) {
+      if (end <= cursor) continue;
+      text +=
+        strings[piece]!.slice(cursor, Math.max(start, cursor)) + (start >= cursor ? "[REDACTED:private_key]" : "");
+      cursor = end;
+    }
+    result[indexes[piece]!] = text + strings[piece]!.slice(cursor);
+  });
+  return result;
+}
+
+interface StringLeaf {
+  /** The object key it sits under; none in a list. */
+  key?: string;
+  value: string;
+}
+
+/**
+ * The one place a container's strings are masked, for a value being written and for stored JSON text alike: a private
+ * key split across them first, then each string with its key as context.
+ */
+function redactContainerStrings(leaves: readonly StringLeaf[], redactions: RedactionSummary): string[] {
+  const each = (values: readonly string[]): string[] =>
+    values.map((value, index) => {
+      const result = redactText(value, leaves[index]!.key);
+      combineRedactions(redactions, result.redactions);
+      return result.value;
+    });
+  let values = each(
+    maskPrivateKeysAcross(
+      leaves.map((leaf) => leaf.value),
+      redactions,
+    ) as string[],
+  );
+  // Each string is now a fixed point by itself. Masking them can pair a header with a different footer across
+  // strings, so the group is a fixed point only when no key spans it any more; same cap and fallback as one string.
+  for (let round = 2; ; round += 1) {
+    const across = maskPrivateKeysAcross(values, redactions) as string[];
+    if (across === values) return values;
+    if (round === MAX_ROUNDS) {
+      return across.map((value) =>
+        PRIVATE_KEY_DETECTORS.some((detector) => detector.literal.test(value)) ? "[REDACTED:private_key]" : value,
+      );
+    }
+    values = each(across);
+  }
 }
 
 /** Walks with an explicit stack, so a deeply nested value cannot overflow the call stack. */
 export function redactValue<T>(input: T): RedactedValue<T> {
   const redactions = emptyRedactions();
-  const redactLeaf = (value: unknown, key?: string | number): unknown => {
-    if (typeof value !== "string") return value;
-    const result = redactText(value, typeof key === "string" ? key : undefined);
-    combineRedactions(redactions, result.redactions);
-    return result.value;
-  };
   const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
   const createContainer = (value: object): unknown => (Array.isArray(value) ? new Array(value.length) : {});
   if (!isContainer(input)) {
-    return { value: redactLeaf(input) as T, redactions };
+    if (typeof input !== "string") return { value: input, redactions };
+    return { value: redactContainerStrings([{ value: input }], redactions)[0] as T, redactions };
   }
 
   const root = createContainer(input);
@@ -763,49 +935,115 @@ export function redactValue<T>(input: T): RedactedValue<T> {
     }
     ancestors.add(source);
     work.push({ exit: source });
-    const place = (key: string | number, child: unknown): void => {
-      if (isContainer(child)) {
+    const isArray = Array.isArray(source);
+    const keys: ReadonlyArray<string | number> = isArray ? Array.from(source.keys()) : Object.keys(source);
+    const leaves: StringLeaf[] = [];
+    for (const key of keys) {
+      const child = (source as Record<string | number, unknown>)[key];
+      if (typeof child === "string") leaves.push(isArray ? { value: child } : { key: key as string, value: child });
+    }
+    const masked = leaves.length === 0 ? [] : redactContainerStrings(leaves, redactions);
+    let next = 0;
+    for (const key of keys) {
+      const child = (source as Record<string | number, unknown>)[key];
+      if (typeof child === "string") {
+        assignChild(target, key, masked[next]);
+        next += 1;
+      } else if (isContainer(child)) {
         const created = createContainer(child);
         work.push({ source: child, target: created });
         assignChild(target, key, created);
       } else {
-        assignChild(target, key, redactLeaf(child, Array.isArray(source) ? undefined : key));
+        assignChild(target, key, child);
       }
-    };
-    if (Array.isArray(source)) {
-      for (let index = 0; index < source.length; index += 1) place(index, source[index]);
-    } else {
-      for (const [key, child] of Object.entries(source)) place(key, child);
     }
   }
 
   return { value: root as T, redactions };
 }
 
-/** Stored JSON is masked value by value, so a match can never span two values or break the JSON syntax. */
+interface JsonFrame {
+  object: boolean;
+  expectsKey: boolean;
+  key?: string;
+  leaves: Array<StringLeaf & { start: number; end: number }>;
+}
+
+/**
+ * Masks the string values of valid JSON text where they stand. Only a string that changes is rewritten; every other
+ * character (numbers beyond double precision, a repeated key, spacing) is copied as written, which parsing and
+ * serializing the document would not do.
+ */
+function maskJsonStrings(input: string, redactions: RedactionSummary): string {
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const close = (frame: JsonFrame) => {
+    if (frame.leaves.length === 0) return;
+    const masked = redactContainerStrings(frame.leaves, redactions);
+    frame.leaves.forEach((leaf, index) => {
+      if (masked[index] !== leaf.value)
+        edits.push({ start: leaf.start, end: leaf.end, text: JSON.stringify(masked[index]) });
+    });
+  };
+  const frames: JsonFrame[] = [{ object: false, expectsKey: false, leaves: [] }];
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    if (code === 34) {
+      let end = input.indexOf('"', index + 1);
+      for (;;) {
+        let slashes = 0;
+        while (input.charCodeAt(end - 1 - slashes) === 92) slashes += 1;
+        if (slashes % 2 === 0) break;
+        end = input.indexOf('"', end + 1);
+      }
+      const raw = input.slice(index + 1, end);
+      const value = raw.includes("\\") ? (JSON.parse(input.slice(index, end + 1)) as string) : raw;
+      const frame = frames[frames.length - 1]!;
+      if (frame.expectsKey) {
+        frame.key = value;
+        frame.expectsKey = false;
+      } else {
+        frame.leaves.push(
+          frame.object ? { key: frame.key, value, start: index, end: end + 1 } : { value, start: index, end: end + 1 },
+        );
+      }
+      index = end;
+    } else if (code === 123 || code === 91) {
+      frames.push({ object: code === 123, expectsKey: code === 123, leaves: [] });
+    } else if (code === 125 || code === 93) {
+      close(frames.pop()!);
+    } else if (code === 44) {
+      const frame = frames[frames.length - 1]!;
+      if (frame.object) frame.expectsKey = true;
+    }
+  }
+  close(frames.pop()!);
+  if (edits.length === 0) return input;
+  edits.sort((a, b) => a.start - b.start);
+  let output = "";
+  let cursor = 0;
+  for (const edit of edits) {
+    output += input.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  return output + input.slice(cursor);
+}
+
+/**
+ * Stored JSON is masked string value by string value with the same function that masks a value when it is written,
+ * so a match never spans two values and nothing but a masked string changes. A document none of the detectors'
+ * literals appear in is returned as is; a key sits in the text too, and an escape could hide a literal.
+ */
 export function redactJsonText(input: string): RedactedText {
-  // Keys sit in the text, so the same literals that gate a value gate the whole document; an escape can hide one.
-  if (
-    !input.includes("\\") &&
-    !PRIVATE_TAG_TEST.test(input) &&
-    !ANY_DETECTOR_LITERAL.test(input) &&
-    !ANY_CASE_SENSITIVE_LITERAL.test(input)
-  ) {
+  if (!input.includes("\\") && !PRIVATE_TAG_TEST.test(input) && !mayContainSecret(input)) {
     return { value: input, redactions: emptyRedactions() };
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(input);
+    JSON.parse(input);
   } catch {
     return redactText(input);
   }
-  const structured = redactValue(parsed);
-  if (structured.redactions.total === 0) return { value: input, redactions: structured.redactions };
-  try {
-    return { value: JSON.stringify(structured.value), redactions: structured.redactions };
-  } catch {
-    return redactText(input);
-  }
+  const redactions = emptyRedactions();
+  return { value: maskJsonStrings(input, redactions), redactions };
 }
 
 export function combineRedactionSummaries(...summaries: readonly RedactionSummary[]): RedactionSummary {

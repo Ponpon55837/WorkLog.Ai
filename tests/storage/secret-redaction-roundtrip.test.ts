@@ -1,9 +1,11 @@
+import { Buffer } from "node:buffer";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
+import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Fictional data only. A Session whose private-key header and footer sit in different list entries, and an event
@@ -122,5 +124,83 @@ describe("redaction across write, export, import and db:redact", () => {
       read.close();
     }
     expect(redactDatabase({ databasePath }).redactions.total).toBe(0);
+  });
+
+  it("imports details written by hand or by another tool with only the masked string changed, on both import paths", () => {
+    const { store, projectId, root } = createSource();
+    const bundle = store.exportProjectData({ type: "project", projectId });
+    const event = bundle.tables.work_events.find((row) => String(row.details_json ?? "").includes("password"))!;
+    const foreign =
+      '{ "n": 9007199254740993, "f": 1e400, "a": 1.10, "d":"x", "d":"y",\n  "password":"Hunter2abcd", "password":"z", "\\u0041":"keep" }';
+    event.details_json = foreign;
+    const expected = foreign.replace('"Hunter2abcd"', '"[REDACTED:environment_secret]"');
+
+    const whole = new WorkIntelligenceStore(":memory:");
+    stores.push(whole);
+    whole.importProjectData({ bundle });
+    expect(detailsRow((whole as unknown as { db: DatabaseSync }).db)).toBe(expected);
+
+    const streamed = new WorkIntelligenceStore(":memory:");
+    stores.push(streamed);
+    const validated = readProjectDataImportBytes(Buffer.from(JSON.stringify({ bundle })), {
+      envelope: "request",
+      spillPath: join(root, "import.spill"),
+    });
+    try {
+      streamed.importProjectData(validated);
+    } finally {
+      validated.dispose();
+    }
+    expect(detailsRow((streamed as unknown as { db: DatabaseSync }).db)).toBe(expected);
+  });
+
+  it("keeps the redaction count and the diagram through repeated export and import round trips", () => {
+    const { store, projectId, databasePath } = createSource();
+    const sessionId = (store as unknown as { db: DatabaseSync }).db.prepare("SELECT id FROM sessions").get() as {
+      id: string;
+    };
+    const attached = store.attachDiagram({
+      sessionId: sessionId.id,
+      idempotencyKey: "diagram",
+      title: "Flow",
+      kind: "architecture",
+      formatVersion: 1,
+      source: JSON.stringify({ version: 1, nodes: [{ id: "entry", label: "Entry" }] }),
+    });
+    if (attached.outcome !== "diagram_attached") throw new Error("Expected a diagram.");
+    store.close();
+    stores.splice(0);
+    // A label written before masking: 200 characters, at its limit, holding a value shorter than its marker.
+    const seed = new DatabaseSync(databasePath);
+    seed.prepare("UPDATE session_diagrams SET source = ?").run(
+      JSON.stringify({
+        version: 1,
+        nodes: [{ id: "entry", label: `${"x".repeat(179)} password=Hunter2abcd` }],
+        edges: [],
+        groups: [],
+        paths: [],
+      }),
+    );
+    seed.close();
+    const source = new WorkIntelligenceStore(databasePath);
+    stores.push(source);
+
+    let bundle = source.exportProjectData({ type: "project", projectId });
+    const seen: Array<{ count: number; diagram: string }> = [];
+    for (let trip = 0; trip < 3; trip += 1) {
+      const copy = new WorkIntelligenceStore(":memory:");
+      stores.push(copy);
+      copy.importProjectData({ bundle });
+      const db = (copy as unknown as { db: DatabaseSync }).db;
+      seen.push({
+        count: (db.prepare("SELECT redaction_count AS n FROM sessions").get() as { n: number }).n,
+        diagram: (db.prepare("SELECT source AS v FROM session_diagrams").get() as { v: string }).v,
+      });
+      bundle = copy.exportProjectData({ type: "project", projectId });
+    }
+    expect(seen[0]!.diagram).not.toContain("Hunter2abcd");
+    expect(seen[0]!.diagram).toContain('"label":"[REDACTED:environment_secret]"');
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
   });
 });
