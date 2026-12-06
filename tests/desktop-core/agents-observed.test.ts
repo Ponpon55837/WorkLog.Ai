@@ -169,3 +169,41 @@ describe("readHostObservations and readCurrentContractFingerprint", () => {
     expect(readCurrentContractFingerprint(runtimeRoot)).toBe(CURRENT);
   });
 });
+
+describe("Agent setup preview and the App's database", () => {
+  async function previewWith(databasePath: string | null) {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore());
+    const skill = join(root, "SKILL.md");
+    writeFileSync(skill, "# skill\n");
+    const page = createAgentsPage({
+      state: { databasePath: () => databasePath } as never,
+      coordinator: new OperationCoordinator(journal),
+      paths: { runtimeRoot },
+      skillSourcePath: skill,
+      log: () => undefined,
+      offerDatabase: async () => undefined,
+    });
+    const result = await page.preview(false);
+    return { ok: result.ok, preview: page.snapshot().preview };
+  }
+
+  // Round-4 red team L5: without the App's database in every setup plan, this registration is a conflict again.
+  it("passes the App's database to every setup run, so an env naming it is taken out instead of refused", async () => {
+    const database = join(root, "work-intelligence.sqlite");
+    writeFileSync(database, "");
+    const shim = launcherShimPath(runtimeRoot, process.platform);
+    writeFileSync(
+      join(home, ".codex", "config.toml"),
+      `[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(shim)}\nargs = ["mcp"]\nenv = { WORK_INTELLIGENCE_DB = ${JSON.stringify(database)} }\n`,
+    );
+
+    const { ok, preview } = await previewWith(database);
+
+    expect(ok).toBe(true);
+    expect(preview?.conflicts).toEqual([]);
+    expect(preview?.actions.join("\n")).toContain("env.WORK_INTELLIGENCE_DB：值就是 App 目前的資料庫");
+
+    const unset = (await previewWith(null)).preview;
+    expect(unset?.conflicts.join("\n")).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
+  });
+});

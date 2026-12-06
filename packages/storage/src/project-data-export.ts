@@ -13,6 +13,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { sameReportGroupSql } from "./report-versions.js";
 import { combineRedactionSummaries, redactJsonText, redactText } from "./secret-redaction.js";
+import { storedShape } from "./stored-json-shapes.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): the backup worker loads this module on its own.
 export type ArchitectureDiagramRedactor = (source: string) => ReturnType<typeof redactText>;
@@ -104,7 +105,7 @@ export function redactRow(
           ? redactArchitectureDiagram(value)
           : redactText(value)
         : field.endsWith("_json")
-          ? redactJsonText(value)
+          ? redactJsonText(value, storedShape(table, field))
           : redactText(value);
     if (result.value !== value) {
       output ??= { ...row } as Record<string, ProjectDataValue>;

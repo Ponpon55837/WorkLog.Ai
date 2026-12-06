@@ -120,6 +120,9 @@ describe("launcher target safety", () => {
     ["win32", 'C:\\a"b\\work-intelligence-launcher.cmd', "launcher-shim-unsafe-characters"],
     ["win32", "C:\\a^b\\work-intelligence-launcher.cmd", "launcher-shim-unsafe-characters"],
     ["win32", "C:\\a!b\\work-intelligence-launcher.cmd", "launcher-shim-unsafe-characters"],
+    ["win32", "C:\\a\u201db\\work-intelligence-launcher.cmd", "launcher-shim-unsafe-characters"],
+    ["win32", "C:\\a\u201cb\\work-intelligence-launcher.cmd", "launcher-shim-unsafe-characters"],
+    ["win32", "C:\\a\u201eb\\work-intelligence-launcher.cmd", "launcher-shim-unsafe-characters"],
     ["linux", "/home/$HOME/bin/work-intelligence-launcher", "launcher-shim-unsafe-characters"],
     ["linux", "/home/`id`/bin/work-intelligence-launcher", "launcher-shim-unsafe-characters"],
     ["linux", "/home/a\nb/bin/work-intelligence-launcher", "launcher-shim-unsafe-characters"],
@@ -130,6 +133,12 @@ describe("launcher target safety", () => {
     expect(plan.conflicts.join(" ")).toContain(code);
     expect(applyAgentSetupPlan(plan).applied).toBe(false);
     expect(existsSync(fixture.paths.claudeJson + ".work-intelligence.tmp")).toBe(false);
+  });
+
+  it("accepts typographic double quotes in a POSIX shim path, which the hook command single-quotes", () => {
+    const fixture = createFixture();
+    const shim = "/home/a \u201cb\u201d \u201ec/bin/work-intelligence-launcher";
+    expect(createAgentSetupPlan(launcherOptions(fixture, "linux", shim)).conflicts).toEqual([]);
   });
 
   it("accepts a Windows drive path with a case-insensitive shim name", () => {

@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { databasePath } from "../../apps/server/src/config.js";
+import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import {
   DatabaseInitializationError,
@@ -12,6 +14,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
+import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -68,6 +71,15 @@ function createPortableProject(store: WorkIntelligenceStore, root: string) {
   }
   return { project, finalized };
 }
+
+describe("database CLI test isolation", () => {
+  it("stages imports under the isolated temp root, never under the checkout's data/", () => {
+    // The import path the CLI uses (cli.ts createTransferDirectory(transferRoot(databasePath))) without any injection.
+    const root = transferRoot(databasePath);
+    const inside = relative(isolatedEnvironment.root, root);
+    expect(inside === "" || inside.startsWith("..") || isAbsolute(inside)).toBe(false);
+  });
+});
 
 describe("database maintenance CLI", () => {
   it("prints the completed maintenance backup and rebuilt index counts", async () => {

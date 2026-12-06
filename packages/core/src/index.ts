@@ -17,6 +17,7 @@ export * from "./project-data-columns.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
 export * from "./usage.js";
 
@@ -852,7 +853,8 @@ export const KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS = [
   "import_changed",
 ] as const;
 export type KnowledgeConventionWithdrawalReason = (typeof KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS)[number];
-export type KnowledgeConventionActor = "user" | "agent" | "system";
+export const KNOWLEDGE_CONVENTION_ACTORS = ["user", "agent", "system"] as const;
+export type KnowledgeConventionActor = (typeof KNOWLEDGE_CONVENTION_ACTORS)[number];
 
 export interface KnowledgeConventionWithdrawal {
   at: string;
@@ -4186,7 +4188,8 @@ export interface SystemAgentConnections {
   };
 }
 
-export type UserServiceState = "running" | "stopped" | "not_installed" | "unavailable" | "unsupported";
+/** `invalid`: a config file exists but the service manager cannot load it; only rewriting it (service:install) helps. */
+export type UserServiceState = "running" | "stopped" | "invalid" | "not_installed" | "unavailable" | "unsupported";
 export type UserServiceManager = "LaunchAgent" | "Task Scheduler" | "systemd --user";
 
 export interface UserServiceStatus {

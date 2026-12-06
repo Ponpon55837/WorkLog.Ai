@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse as parseToml } from "smol-toml";
 import { JSON_OBJECT, readRegularFile } from "./files.js";
 import {
   classifyHookCommand,
@@ -12,7 +11,7 @@ import {
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { inspectCodexHooksFeature } from "./plan.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./plugins.js";
-import { codexWorkIntelligenceServer } from "./toml.js";
+import { codexServer, parseTomlDocument } from "./toml.js";
 import type { AgentSetupPlanOptions } from "./types.js";
 
 export type AgentId = "codex" | "claude-code" | "claude-desktop";
@@ -138,19 +137,15 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   const codexConfigPath = targetPath("codexMcp", normalized);
   const codexConfig = readRegularFile(codexConfigPath);
   if (codexConfig.conflict) unreadable.push(codexConfigPath);
-  if (codexConfig.bytes) {
-    try {
-      const text = codexConfig.bytes.toString("utf8");
-      const config = parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw" });
-      if (codexPluginEnabled(config)) {
-        add("codex", "mcp", "plugin", codexConfigPath);
-        add("codex", "hook", "plugin", codexConfigPath);
-      }
-      const server = codexWorkIntelligenceServer(text);
-      if (server !== undefined) add("codex", "mcp", classifyMcpEntry(server, options), codexConfigPath);
-    } catch {
-      unreadable.push(codexConfigPath);
+  const codexToml = codexConfig.bytes ? parseTomlDocument(codexConfig.bytes.toString("utf8")) : undefined;
+  if (codexConfig.bytes && !codexToml) unreadable.push(codexConfigPath);
+  if (codexToml) {
+    if (codexPluginEnabled(codexToml)) {
+      add("codex", "mcp", "plugin", codexConfigPath);
+      add("codex", "hook", "plugin", codexConfigPath);
     }
+    const server = codexServer(codexToml);
+    if (server !== undefined) add("codex", "mcp", classifyMcpEntry(server, options), codexConfigPath);
   }
   const codexHooksPath = targetPath("codexStopHook", normalized);
   addHooks("codex", codexHooksPath, readJsonObject(codexHooksPath));
@@ -205,9 +200,7 @@ export function inspectAgentHooks(options: AgentHookInspectOptions): Record<"cla
   let codexPlugin = false;
   if (codexConfig.bytes) {
     try {
-      codexPlugin = codexPluginEnabled(
-        parseToml(codexConfig.bytes.toString("utf8"), { maxDepth: 128, unsafeKeyBehaviour: "throw" }),
-      );
+      codexPlugin = codexPluginEnabled(parseTomlDocument(codexConfig.bytes.toString("utf8")));
     } catch {
       // An unreadable config.toml says nothing about the plugin; the hooks file is judged on its own.
     }

@@ -8,6 +8,7 @@ import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactText } from "./secret-redaction.js";
+import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -168,7 +169,7 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
           table === "session_diagrams" && field === "source"
             ? redactDiagramSource(value, String(row.kind))
             : field.endsWith("_json")
-              ? redactJsonText(value)
+              ? redactJsonText(value, storedShape(table, field))
               : redactText(value);
         values.push(sanitized.value);
         rowRedactions += sanitized.redactions.total;

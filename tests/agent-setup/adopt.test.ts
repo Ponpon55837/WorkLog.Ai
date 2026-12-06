@@ -331,7 +331,7 @@ describe("adopt option", () => {
     ).toEqual([]);
   });
 
-  it("rewrites a Codex TOML table without markers in place, wrapping it and keeping everything else", () => {
+  it("rewrites a Codex TOML table in place without adding setup markers, keeping everything else", () => {
     const fixture = hostFixture();
     const root = fixture.options.repositoryRoot;
     const original = [
@@ -369,7 +369,6 @@ describe("adopt option", () => {
         'command = "other"',
         "",
         "# my notes about the server",
-        TOML_START,
         "[mcp_servers.work-intelligence]",
         `command = ${JSON.stringify(HOST_SHIM)}   # the runtime`,
         'args = ["mcp"]',
@@ -378,7 +377,6 @@ describe("adopt option", () => {
         "[mcp_servers.work-intelligence.env]",
         `WORK_INTELLIGENCE_DB = ${JSON.stringify(join(root, "data", "mine.sqlite"))}`,
         'EXTRA = "x"',
-        TOML_END,
         "",
         "[features]",
         "foo = true",
@@ -403,7 +401,7 @@ describe("adopt option", () => {
     });
   });
 
-  it("keeps the manifest entry of an adopted block that covers its env sub-table", () => {
+  it("records only the owned command and args of an adopted table, never the hand-written keys", () => {
     const fixture = hostFixture();
     const root = fixture.options.repositoryRoot;
     seedToml(
@@ -419,16 +417,19 @@ describe("adopt option", () => {
     );
     const options = launcherOptions(fixture, [root]);
     adoptAndApply(options);
-    const owned = (
-      readJson(fixture.paths.manifest).components as { id: string; expected: string; adopted?: boolean }[]
-    ).find((entry) => entry.id === "codexMcp");
-    expect(owned).toMatchObject({ id: "codexMcp", adopted: true });
-    expect(owned?.expected.startsWith(TOML_START)).toBe(true);
-    expect(owned?.expected.trimEnd().endsWith(TOML_END)).toBe(true);
-    expect(owned?.expected).toContain("[mcp_servers.work-intelligence.env]");
+    const owned = (readJson(fixture.paths.manifest).components as { id: string }[]).find(
+      (entry) => entry.id === "codexMcp",
+    );
+    expect(owned).toEqual({
+      id: "codexMcp",
+      kind: "toml-keys",
+      expected: { command: HOST_SHIM, args: ["mcp"] },
+      adopted: true,
+    });
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toContain("[mcp_servers.work-intelligence.env]");
   });
 
-  it("keeps CRLF line endings and extra keys when the table already carries the setup block markers", () => {
+  it("keeps CRLF line endings and extra keys, and drops the retired setup markers it finds", () => {
     const fixture = hostFixture();
     const root = join(fixture.temporaryRoot, "plain root");
     const original = [
@@ -453,13 +454,11 @@ describe("adopt option", () => {
     expect(text).toBe(
       [
         "# prefs",
-        TOML_START,
         "[mcp_servers.work-intelligence]",
         `command = ${JSON.stringify(HOST_SHIM)}`,
         'args = ["mcp"]',
         `env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(join(root, "rel/db.sqlite"))}, KEEP = "1" }`,
         "# custom comment",
-        TOML_END,
         "[features]",
         "foo = true",
         "",
@@ -469,7 +468,7 @@ describe("adopt option", () => {
     expectSettled(options);
   });
 
-  it("wraps a table at the end of a file without a trailing newline using the file's line endings", () => {
+  it("adds the database to a table at the end of a file without a trailing newline using the file's line endings", () => {
     const fixture = hostFixture();
     const root = fixture.options.repositoryRoot;
     seedToml(
@@ -478,7 +477,7 @@ describe("adopt option", () => {
     );
     adoptAndApply(launcherOptions(fixture, [root]));
     expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(
-      `${TOML_START}\r\n[mcp_servers.work-intelligence]\r\ncommand = ${JSON.stringify(HOST_SHIM)}\r\nargs = ["mcp"]\r\nenv = { WORK_INTELLIGENCE_DB = ${JSON.stringify(join(root, "data", "work-intelligence.sqlite"))} }\r\n${TOML_END}\r\n`,
+      `[mcp_servers.work-intelligence]\r\ncommand = ${JSON.stringify(HOST_SHIM)}\r\nargs = ["mcp"]\r\nenv = { WORK_INTELLIGENCE_DB = ${JSON.stringify(join(root, "data", "work-intelligence.sqlite"))} }`,
     );
   });
 
@@ -762,7 +761,7 @@ describe("adopt option", () => {
 
     function withApp(fixture: SetupFixture, databasePath: string): AgentSetupPlanOptions {
       const root = fixture.options.repositoryRoot;
-      return launcherOptions(fixture, undefined, { adopt: { repositoryRoots: [root], databasePath } });
+      return launcherOptions(fixture, undefined, { appDatabasePath: databasePath, adopt: { repositoryRoots: [root] } });
     }
 
     it("adopts MCP and hooks when the checkout uses the App's database", () => {

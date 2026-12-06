@@ -86,11 +86,9 @@
 === .codex/config.toml
 # prefs
 model = "fixture-model"
-# >>> Work Intelligence setup:agents >>>
 [mcp_servers.work-intelligence]
 command = "node"
 args = ["<TMP>/repo with space's name/apps/mcp/dist/launcher.js"]
-# <<< Work Intelligence setup:agents <<<
 
 === .codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>
 # prefs
@@ -181,8 +179,13 @@ model = "fixture-model"
     },
     {
       "id": "codexMcp",
-      "kind": "toml-block",
-      "expected": "# >>> Work Intelligence setup:agents >>>\n[mcp_servers.work-intelligence]\ncommand = \"node\"\nargs = [\"<TMP>/repo with space's name/apps/mcp/dist/launcher.js\"]\n# <<< Work Intelligence setup:agents <<<\n"
+      "kind": "toml-keys",
+      "expected": {
+        "command": "node",
+        "args": [
+          "<TMP>/repo with space's name/apps/mcp/dist/launcher.js"
+        ]
+      }
     },
     {
       "id": "claudeMcp",

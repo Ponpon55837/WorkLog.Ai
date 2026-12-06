@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
@@ -10,10 +10,12 @@ import {
   configuredNodeExecutable,
   createUserServicePlan,
   formatUserServicePreview,
+  formatUserServiceStatus,
   getUserServiceStatus,
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
   readUserServiceNode,
+  resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
   userServiceNodeProblem,
@@ -115,7 +117,8 @@ describe("user-level login service definitions", () => {
     expect(plan.logPath).toMatch(/server\.log$/);
     expect(contents).toContain(plan.databasePath);
     expect(contents).toContain(plan.backupDirectory);
-    expect(preview).toContain("執行命令：pnpm start（正式模式）");
+    expect(preview).toContain("執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）");
+    expect(preview).not.toContain("pnpm start");
     expect(preview).toContain(plan.logPath);
 
     if (platform === "darwin") {
@@ -245,7 +248,239 @@ describe("user-level login service definitions", () => {
   });
 });
 
+describe("systemd unit quoting", () => {
+  function linuxPlan(repositoryRoot: string, nodeExecutable: string, homeDirectory = "/home/tester") {
+    return createUserServicePlan({
+      platform: "linux",
+      homeDirectory,
+      repositoryRoot,
+      environment: { HOME: homeDirectory, WORK_INTELLIGENCE_DB: `${repositoryRoot}/data $HOME/db 100%.sqlite` },
+      nodeExecutable,
+      packageManagerExecutable: "/usr/bin/pnpm",
+    });
+  }
+
+  function unitLine(contents: string, key: string): string {
+    return contents.split("\n").find((line) => line.startsWith(`${key}=`)) ?? "";
+  }
+
+  it("writes WorkingDirectory unquoted, keeps $ in the executable and doubles $ only in the later arguments", () => {
+    const contents = linuxPlan("/srv/work $HOME 100%/repo", "/opt/node $HOME 100%/bin/node").files[0]?.contents ?? "";
+
+    // A quoted WorkingDirectory is read as a relative path and the unit fails to load.
+    expect(unitLine(contents, "WorkingDirectory")).toBe("WorkingDirectory=/srv/work $HOME 100%%/repo");
+    expect(unitLine(contents, "ExecStart")).toBe(
+      [
+        'ExecStart="/opt/node $HOME 100%%/bin/node"',
+        '"/srv/work $$HOME 100%%/repo/scripts/service-runner.mjs"',
+        '"/srv/work $$HOME 100%%/repo"',
+        '"/srv/work $$HOME 100%%/repo/data $$HOME/db 100%%.sqlite"',
+        '"/srv/work $$HOME 100%%/repo/data $$HOME/backups"',
+        '"/usr/bin/pnpm"',
+        '"/home/tester/.local/state/work-intelligence/logs/server.log"',
+      ].join(" "),
+    );
+  });
+
+  it("escapes backslashes and double quotes in the later arguments", () => {
+    const contents = linuxPlan('/srv/say "hi" \\ there', "/usr/bin/node").files[0]?.contents ?? "";
+    expect(unitLine(contents, "WorkingDirectory")).toBe('WorkingDirectory=/srv/say "hi" \\ there');
+    expect(unitLine(contents, "ExecStart")).toContain('"/srv/say \\"hi\\" \\\\ there"');
+  });
+
+  it.each([
+    ["a working directory ending in a backslash", "/srv/repo\\", "/usr/bin/node", "工作目錄"],
+    ["a working directory with trailing whitespace", "/srv/repo ", "/usr/bin/node", "工作目錄"],
+    ["a working directory with a leading tab", "\t/srv/repo", "/usr/bin/node", "工作目錄"],
+    ["a working directory with a line break", "/srv/re\npo", "/usr/bin/node", "工作目錄"],
+    ["a Node path with a double quote", "/srv/repo", '/opt/node "24"/bin/node', "Node 路徑"],
+    ["a Node path with a single quote", "/srv/repo", "/opt/node '24'/bin/node", "Node 路徑"],
+    ["a Node path with a backslash", "/srv/repo", "/opt/node\\24/bin/node", "Node 路徑"],
+    ["a Node path with a control character", "/srv/repo", "/opt/node\t24/bin/node", "Node 路徑"],
+  ])("refuses %s before writing any file", (_case, repositoryRoot, nodeExecutable, message) => {
+    const homeDirectory = temporaryDirectory();
+    expect(() => linuxPlan(repositoryRoot, nodeExecutable, homeDirectory)).toThrow(message);
+    expect(existsSync(join(homeDirectory, ".config"))).toBe(false);
+  });
+
+  it("keeps non-ASCII spaces at either end of the working directory, which systemd does not trim", () => {
+    const contents = linuxPlan("/srv/repo\u00a0", "/usr/bin/node").files[0]?.contents ?? "";
+    expect(unitLine(contents, "WorkingDirectory")).toBe("WorkingDirectory=/srv/repo\u00a0");
+    expect(unitLine(linuxPlan("/srv/repo\u3000", "/usr/bin/node").files[0]?.contents ?? "", "WorkingDirectory")).toBe(
+      "WorkingDirectory=/srv/repo\u3000",
+    );
+  });
+
+  it("refuses an argument with a line break", () => {
+    const homeDirectory = temporaryDirectory();
+    expect(() =>
+      createUserServicePlan({
+        platform: "linux",
+        homeDirectory,
+        repositoryRoot: "/srv/repo",
+        environment: { HOME: homeDirectory, WORK_INTELLIGENCE_DB: "/srv/data\n/db.sqlite" },
+        nodeExecutable: "/usr/bin/node",
+        packageManagerExecutable: "/usr/bin/pnpm",
+      }),
+    ).toThrow("換行");
+    expect(existsSync(join(homeDirectory, ".config"))).toBe(false);
+  });
+
+  // Required on Linux CI so the real parser keeps checking the unit; other platforms have no systemd.
+  const analyze =
+    process.platform === "linux" ? spawnSync("systemd-analyze", ["--version"], { encoding: "utf8" }) : null;
+  const analyzeAvailable = analyze !== null && analyze.status === 0;
+  it.runIf(process.platform === "linux" && (analyzeAvailable || Boolean(process.env.CI)))(
+    "passes systemd-analyze verify with spaces, $ and % in every path",
+    () => {
+      expect(analyzeAvailable, "systemd-analyze is required on Linux CI").toBe(true);
+      const root = join(temporaryDirectory(), "work $HOME 100%");
+      const repositoryRoot = join(root, "repository with spaces");
+      const nodeExecutable = join(root, "node $USER 100%", "node");
+      mkdirSync(repositoryRoot, { recursive: true });
+      mkdirSync(dirname(nodeExecutable), { recursive: true });
+      writeFileSync(nodeExecutable, "#!/bin/sh\nexit 0\n");
+      chmodSync(nodeExecutable, 0o755);
+      const plan = linuxPlan(repositoryRoot, nodeExecutable, join(root, "home"));
+      const unitPath = join(root, "work-intelligence.service");
+      writeFileSync(unitPath, plan.files[0]?.contents ?? "");
+
+      const result = spawnSync("systemd-analyze", ["verify", unitPath], { encoding: "utf8" });
+      const output = `${result.stdout}\n${result.stderr}`;
+      const unitErrors = output.split("\n").filter((line) => line.includes("work-intelligence.service"));
+      expect(unitErrors, output).toEqual([]);
+      expect(result.status, output).toBe(0);
+    },
+  );
+});
+
+describe("Task Scheduler paths", () => {
+  function windowsPlan(repositoryRoot: string, databasePath = "D:\\data\\work-intelligence.sqlite") {
+    const homeDirectory = "C:\\Users\\tester";
+    return createUserServicePlan({
+      platform: "win32",
+      homeDirectory,
+      repositoryRoot,
+      environment: {
+        USERPROFILE: homeDirectory,
+        LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local",
+        WORK_INTELLIGENCE_DB: databasePath,
+      },
+      nodeExecutable: "C:\\Program Files\\nodejs\\node.exe",
+      packageManagerExecutable: "C:\\Program Files\\pnpm\\pnpm.cmd",
+      userId: "S-1-5-21-1000",
+    });
+  }
+
+  function taskElement(contents: string, name: string): string {
+    const value = new RegExp(`<${name}>(.*)</${name}>`).exec(contents)?.[1] ?? "";
+    return value
+      .replaceAll("&quot;", '"')
+      .replaceAll("&apos;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+  }
+
+  it.each([
+    ["a %NAME% pair in the repository path", "D:\\work\\%OS%\\repo", undefined, ["repo 路徑", "%OS%"]],
+    ["a %NAME% pair in the database path", "D:\\repo", "D:\\data\\db %TEMP%.sqlite", ["資料庫路徑", "%TEMP%"]],
+    ["an empty %% pair", "D:\\work\\a%%b\\repo", undefined, ["repo 路徑", "%%"]],
+    [
+      "$(Arg0) in the repository path",
+      "D:\\work\\$(Arg0)\\repo",
+      undefined,
+      ["repo 路徑", "$(Arg0) 在工作以參數啟動時會被工作排程器替換"],
+    ],
+    [
+      "$(Arg1) in the database path",
+      "D:\\repo",
+      "D:\\data\\db $(Arg1).sqlite",
+      ["資料庫路徑", "$(Arg1) 在工作以參數啟動時"],
+    ],
+    [
+      "$(ARG12) in another letter case",
+      "D:\\work\\$(ARG12)\\repo",
+      undefined,
+      ["repo 路徑", "$(ARG12) 可能被工作排程器當成參數變數"],
+    ],
+    ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "U+0009"]],
+    ["$( Arg0 ) with spaces inside", "D:\\work\\$( Arg0 )\\repo", undefined, ["repo 路徑", "$( Arg0 ) 可能被"]],
+    [
+      "$(  arg 1) with spaces and lower case",
+      "D:\\work\\$(  arg 1)\\repo",
+      undefined,
+      ["repo 路徑", "$(  arg 1) 可能被"],
+    ],
+    ["U+FFFE, which XML cannot hold", "D:\\work\\a\ufffeb\\repo", undefined, ["repo 路徑", "U+FFFE"]],
+    ["U+FFFF, which XML cannot hold", "D:\\work\\a\uffffb\\repo", undefined, ["repo 路徑", "U+FFFF"]],
+    ["a lone high surrogate", "D:\\work\\a\ud800b\\repo", undefined, ["repo 路徑", "U+D800"]],
+    ["a lone low surrogate", "D:\\work\\a\udc00b\\repo", undefined, ["repo 路徑", "U+DC00"]],
+  ])("refuses %s before writing anything", (_case, repositoryRoot, databasePath, messages) => {
+    const attempt = () => windowsPlan(repositoryRoot, databasePath);
+    expect(attempt).toThrow("無法為 Windows 工作排程器寫入服務設定");
+    for (const message of messages) expect(attempt).toThrow(message);
+  });
+
+  it("writes spaces, &, ^, !, parentheses, a lone %, $ and a paired surrogate unchanged", () => {
+    const repositoryRoot = "D:\\a 100%\\R&D (x) ^y !z 'q \u2019s $(x) \u{1f600}";
+    const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain(`"${repositoryRoot}"`);
+    expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+  });
+
+  it("writes a $( with no closing parenthesis or with other words unchanged", () => {
+    for (const repositoryRoot of ["D:\\$(argentina\\repo", "D:\\$(arguments)\\repo"]) {
+      const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+      expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+    }
+  });
+
+  it("allows one % in each of two paths when a path separator lies between them", () => {
+    const contents = windowsPlan("D:\\repo 50%", "D:\\data 100%\\work-intelligence.sqlite").files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain('"D:\\data 100%\\work-intelligence.sqlite"');
+  });
+});
+
 describe("login service restart", () => {
+  // Writes the unit at its real POSIX path under the temporary home, so it runs where that path is a POSIX path.
+  it.skipIf(process.platform === "win32").each([
+    ["a working directory with trailing whitespace", "/srv/repo ", "/usr/bin/node"],
+    ["a Node path with a single quote", "/srv/repo", "/home/u/O'Neil/node/bin/node"],
+  ])(
+    "restarts and uninstalls a Linux unit even with %s, without generating unit contents",
+    (_case, repositoryRoot, nodeExecutable) => {
+      const homeDirectory = temporaryDirectory();
+      const options = {
+        platform: "linux" as const,
+        homeDirectory,
+        repositoryRoot,
+        environment: { HOME: homeDirectory },
+        nodeExecutable,
+        packageManagerExecutable: "/usr/bin/pnpm",
+      };
+      expect(() => createUserServicePlan(options)).toThrow("無法為 systemd 寫入");
+      const target = resolveUserServiceTarget(options);
+      mkdirSync(dirname(target.configPath), { recursive: true });
+      writeFileSync(target.configPath, '[Service]\nWorkingDirectory="/srv/repo"\n');
+      const commands: string[] = [];
+      const runCommand = (command: string, args: string[]) => {
+        commands.push(`${command} ${args.join(" ")}`);
+        return "";
+      };
+
+      restartUserService(target, runCommand);
+      uninstallUserService(target, runCommand);
+
+      expect(existsSync(target.configPath)).toBe(false);
+      expect(commands).toEqual([
+        "systemctl --user restart work-intelligence.service",
+        "systemctl --user disable --now work-intelligence.service",
+        "systemctl --user daemon-reload",
+      ]);
+    },
+  );
+
   it.each([
     ["darwin", ["launchctl kickstart -k"]],
     ["linux", ["systemctl --user restart work-intelligence.service"]],
@@ -344,6 +579,20 @@ describe("read-only login service status", () => {
     if (platform === "win32") expect(commands[0]).toContain(String.raw`-TaskPath '\'`);
   });
 
+  it.each(["bad-setting", "error"])(
+    "reports a Linux unit systemd cannot load (LoadState=%s) as invalid, not as a stopped service",
+    (loadState) => {
+      const options = makeStatusOptions("linux", temporaryDirectory());
+      const status = getUserServiceStatus({
+        ...options,
+        configFileExists: () => true,
+        runCommand: () => `LoadState=${loadState}\nActiveState=inactive\nUnitFileState=bad\n`,
+      });
+      expect(status).toMatchObject({ state: "invalid", running: false, enabled: false });
+      expect(formatUserServiceStatus(status)).toContain("pnpm service:install");
+    },
+  );
+
   it("reports an absent macOS or Linux config as not installed without calling the manager", () => {
     for (const platform of ["darwin", "linux"] as const) {
       const root = temporaryDirectory();
@@ -385,7 +634,7 @@ describe("read-only login service status", () => {
 describe("the Node.js a login service runs on", () => {
   it.each([
     ["darwin", "/opt/R&D <node>/bin/node"],
-    ["linux", '/opt/node "24" $HOME 100%/bin/node'],
+    ["linux", "/opt/node 24 $HOME $$ 100%/bin/node"],
     ["win32", "C:\\Program Files\\node js\\node.exe"],
     ["win32", "C:\\nodejs\\node.exe"],
   ] as const)(
@@ -453,11 +702,11 @@ describe("the Node.js a login service runs on", () => {
     },
   );
 
-  it("stops the runner before pnpm start on a Node.js below the minimum, with the status no manager restarts", () => {
+  it("stops the runner before the server starts on a Node.js below the minimum, with the status no manager restarts", () => {
     const root = temporaryDirectory();
     const logPath = join(root, "logs", "server.log");
     mkdirSync(dirname(logPath));
-    // process.execPath stands in for pnpm: `node start` fails, so a started child shows up as exit code 1.
+    // The fixture root has no scripts/start.mjs, so a started server shows up as exit code 1.
     const run = (preload: string[]) =>
       spawnSync(
         process.execPath,
@@ -471,11 +720,11 @@ describe("the Node.js a login service runs on", () => {
     expect(refused.stderr).toContain(`needs Node.js ${MINIMUM_NODE_VERSION} or later`);
     const log = readFileSync(logPath, "utf8");
     expect(log).toContain("24.22.2");
-    expect(log).not.toContain("Starting pnpm start");
+    expect(log).not.toContain("Starting the server");
     expect(existsSync(join(root, "backups"))).toBe(false);
 
     const started = run([]);
     expect(started.status).toBe(1);
-    expect(readFileSync(logPath, "utf8")).toContain("Starting pnpm start");
+    expect(readFileSync(logPath, "utf8")).toContain("Starting the server");
   });
 });

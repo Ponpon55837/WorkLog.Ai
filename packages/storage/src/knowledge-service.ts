@@ -65,7 +65,8 @@ import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowle
 import { readDatabaseId } from "./query/keyset.js";
 import { cleanList, parseJson, toKnowledge } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
-import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 
@@ -413,8 +414,10 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     knowledgeId: audit.knowledgeId,
     projectId: audit.projectId,
     action: audit.action,
-    before: audit.before ? JSON.stringify(audit.before) : null,
-    after: JSON.stringify(audit.after),
+    // Each snapshot of the record is one stored field, so it is masked as one document, as export reads it; its parts
+    // were masked field by field already.
+    before: audit.before ? JSON.stringify(redactStored("knowledge_audit", "before_json", audit.before).value) : null,
+    after: JSON.stringify(redactStored("knowledge_audit", "after_json", audit.after).value),
     changedFields: JSON.stringify(audit.changedFields),
     occurredAt: audit.occurredAt,
   });
@@ -960,7 +963,7 @@ export class KnowledgeService {
     }
 
     const project = decision.project;
-    const sanitizedContent = redactValue({
+    const sanitizedContent = redactFields({
       title: input.title.trim(),
       body: input.body.trim(),
       tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
@@ -1153,14 +1156,14 @@ export class KnowledgeService {
       }
 
       const current = toKnowledge(row);
-      const currentSanitized = redactValue({
+      const currentSanitized = redactFields({
         title: current.title,
         body: current.body,
         tags: current.tags,
         references: current.references,
         appliesTo: current.appliesTo,
       });
-      const inputSanitized = redactValue({
+      const inputSanitized = redactFields({
         title: input.title?.trim(),
         body: input.body?.trim(),
         tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
