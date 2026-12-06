@@ -16,7 +16,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type {
   DatabaseBackup,
   DatabaseBackupCreated,
@@ -31,9 +31,11 @@ import {
   toLocalCalendarDate,
 } from "@work-intelligence/shared";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { openDatabaseConnection } from "./database-connection.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
@@ -127,7 +129,7 @@ export function listDatabaseBackups(
 }
 
 function assertHealthy(path: string, label: string): void {
-  const check = new DatabaseSync(path, { readOnly: true });
+  const check = openDatabaseConnection(path, { readOnly: true });
   try {
     const result = check.prepare("PRAGMA quick_check").get() as { quick_check?: string } | undefined;
     if (result?.quick_check !== "ok") {
@@ -623,7 +625,7 @@ export function inspectDatabaseBackup(
 ): BackupInspection {
   let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(source, { readOnly: true });
+    db = openDatabaseConnection(source, { readOnly: true });
     const tables = new Set(
       (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
         (row) => row.name,
@@ -674,15 +676,22 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
   );
 }
 
+/**
+ * Only a lock means another process is using the file. Any other failure (a file with an unfinished change, once #677
+ * joins; a file that is not a database) is its own answer and goes up unchanged, never "stop the API server".
+ */
 function isInUse(databasePath: string): boolean {
-  const probe = new DatabaseSync(databasePath);
+  // No wait: a busy lock is the answer, whether the open's settings or the lock itself meets it.
+  let probe: DatabaseSync | undefined;
   try {
+    probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
-  } catch {
-    return true;
+  } catch (error) {
+    if (isDatabaseBusyError(error)) return true;
+    throw error;
   } finally {
-    probe.close();
+    probe?.close();
   }
 }
 
@@ -760,7 +769,8 @@ export function restoreDatabase(options: {
   let safetyBackup: string | undefined;
   let previousRevisions = { dataRevision: 0, auditRevision: 0 };
   if (existsSync(databasePath)) {
-    const current = new DatabaseSync(databasePath);
+    // No wait: a reader that keeps the checkpoint from finishing means the database is in use.
+    const current = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     try {
       previousRevisions = readChangeRevisions(current);
       safetyBackup = backupDatabase(current, databasePath, { directory: options.backupDirectory }).created.fileName;
@@ -782,14 +792,14 @@ export function restoreDatabase(options: {
   rmSync(`${staging}-wal`, { force: true });
   rmSync(`${staging}-shm`, { force: true });
   // Copying through SQLite, not the file system, includes writes still in the source's WAL.
-  const reader = new DatabaseSync(source, { readOnly: true });
+  const reader = openDatabaseConnection(source, { readOnly: true });
   try {
     writeSnapshot(reader, staging);
   } finally {
     reader.close();
   }
   const remapped = { projects: 0, handoffSnapshots: 0 };
-  const db = new DatabaseSync(staging);
+  const db = openDatabaseConnection(staging);
   let restoreFailed = false;
   let restoreError: unknown;
   try {

@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { writeSnapshot } from "@work-intelligence/storage";
+import type { DatabaseSync } from "node:sqlite";
+import { openDatabaseConnection, writeSnapshot } from "@work-intelligence/storage";
 import { preflightDatabase, type DatabaseIdentity } from "./database-preflight.js";
 
 export type DatabaseCopyStatus = "ok" | "no-space" | "target-exists" | "integrity-failed" | "failed";
@@ -64,7 +64,7 @@ export async function copyDatabaseConsistently(
   let database: DatabaseSync | undefined;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    database = new DatabaseSync(source, { readOnly: true });
+    database = openDatabaseConnection(source, { readOnly: true });
     writeSnapshot(database, target, options.verifySnapshot);
   } catch (error) {
     return describeFailure(error);

@@ -1912,6 +1912,21 @@ const MIGRATIONS: SchemaMigration[] = [
     sql: `CREATE INDEX idx_knowledge_page_versions_list
       ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at);`,
   },
+  {
+    version: 60,
+    name: "related-work-project-inputs",
+    // A project's related-work postings are derived from its Sessions' paths normalized by the project's root path and
+    // name (`normalizePath` strips the root and a leading `<name>/`), so only a change of either value can change them.
+    // The trigger from version 28 fired on every UPDATE that set root_path, name or status, and `updateProject` sets name
+    // and status on every call, so saving a repository URL or the same status marked every Session of the project for
+    // rebuilding: one transaction the size of the project (#672 N2). Status is not an input: postings are rebuilt and
+    // read only for tracked projects, and a paused project's postings stay valid until it is tracked again.
+    sql: `DROP TRIGGER trg_related_work_project_update;
+      CREATE TRIGGER trg_related_work_project_update AFTER UPDATE OF root_path,name ON projects
+      WHEN OLD.name IS NOT NEW.name OR OLD.root_path IS NOT NEW.root_path BEGIN
+        INSERT OR IGNORE INTO related_work_dirty SELECT id,project_id FROM sessions WHERE project_id=NEW.id;
+      END;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
