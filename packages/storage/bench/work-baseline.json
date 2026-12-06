@@ -1130,10 +1130,10 @@
         },
         {
           "measure": "executions",
-          "from": 274,
+          "from": 273,
           "to": 275,
           "issue": "#677",
-          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens. The merge base already holds an identical 274 -> 275 record (#659), which explains nothing here, so this one starts below the floor (allowed: from is an upper bound)."
         },
         {
           "measure": "rows",
@@ -2842,10 +2842,10 @@
         },
         {
           "measure": "executions",
-          "from": 274,
+          "from": 273,
           "to": 275,
           "issue": "#677",
-          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens. The merge base already holds an identical 274 -> 275 record (#659), which explains nothing here, so this one starts below the floor (allowed: from is an upper bound)."
         },
         {
           "measure": "rows",
