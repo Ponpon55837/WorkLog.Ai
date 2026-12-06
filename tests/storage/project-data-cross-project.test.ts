@@ -9,7 +9,9 @@ import {
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -156,36 +158,99 @@ describe("importing project data with cross-project references", () => {
     expect(preview.conflictDetails.map((detail) => detail.reason)).toContain("上層資料屬於另一個專案。");
   });
 
-  it("refuses Knowledge whose Session belongs to another project (the graph walk lists Knowledge under its Session)", () => {
+  /**
+   * A 1.4-1.7.x database: Alpha's replaced Knowledge cites Beta's Session (the shape imports of 1.4-1.6 left) and Beta's
+   * Knowledge cites a Session that does not exist (left with foreign keys off). Migration 61 is undone so the rows can be
+   * written; the export of this database is the file 1.7.x writes, and finishing the migrations is the upgrade in place.
+   */
+  function legacyWorld() {
+    const world = seedWorld();
+    const { store, sessionIds } = world;
+    const db = store.databaseHandle;
+    const knowledge = store.exportProjectData({ type: "all" }).tables.knowledge;
+    const replaced = knowledge.find((item) => knowledge.some((other) => other.supersedes_id === item.id));
+    const beta = knowledge.find((item) => item.session_id === sessionIds[1][0]);
+    if (!replaced || !beta) throw new Error("The fixture has replaced Alpha Knowledge and cited Beta Knowledge.");
+    undoMigrationsAfter(db, 59);
+    db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(sessionIds[1][0], String(replaced.id));
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.prepare("UPDATE knowledge SET session_id = 'no-such-session' WHERE id = ?").run(String(beta.id));
+    db.exec("PRAGMA foreign_keys = ON");
+    const file = store.exportProjectData({ type: "all" });
+    const upgrade = () => {
+      db.exec("BEGIN IMMEDIATE");
+      applySchemaMigrations(db, { timeHashes: null });
+      db.exec("COMMIT");
+      const row = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
+      return { bundle: store.exportProjectData({ type: "all" }), report: JSON.parse(row.report) as unknown };
+    };
+    return { ...world, file, upgrade, cleared: [String(replaced.id), String(beta.id)] };
+  }
+
+  const citations = (bundle: ProjectDataExport) =>
+    Object.fromEntries(bundle.tables.knowledge.map((item) => [String(item.id), item.session_id ?? null]));
+
+  it("imports a 1.4-1.7.x file as the upgrade in place keeps it: the citation goes, the Knowledge stays (migration 61)", () => {
+    const { file, upgrade, cleared } = legacyWorld();
+    expect(cleared.map((id) => citations(file)[id])).not.toContain(null);
+    const destination = openStore(":memory:");
+    const preview = destination.previewProjectDataImport({ bundle: file });
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.knowledgeSessionCleared).toBe(2);
+    const result = destination.importProjectData({ bundle: file, expectedPlanDigest: preview.planDigest });
+    expect(result.knowledgeSessionCleared).toBe(2);
+    const imported = destination.exportProjectData({ type: "all" });
+    const { bundle: upgraded, report } = upgrade();
+    expect(report).toEqual({ knowledgeSessionCleared: 2 });
+    // The same Knowledge, the same citations, the same replacement chain and audit on both paths.
+    expect(citations(imported)).toEqual(citations(upgraded));
+    for (const id of cleared) expect(citations(imported)[id]).toBeNull();
+    for (const table of ["knowledge", "knowledge_audit", "knowledge_feedback", "session_decisions"] as const) {
+      expect(imported.tables[table].map((row) => row.id).sort(), table).toEqual(
+        upgraded.tables[table].map((row) => row.id).sort(),
+      );
+    }
+    expect(imported.tables.knowledge.filter((item) => item.supersedes_id !== null)).toHaveLength(
+      upgraded.tables.knowledge.filter((item) => item.supersedes_id !== null).length,
+    );
+    // Importing the file again changes nothing.
+    const again = destination.previewProjectDataImport({ bundle: file });
+    expect(total(again.conflicts)).toBe(0);
+    expect(again.writesData).toBe(false);
+  });
+
+  it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {
+    const { store, projectIds, cleared } = legacyWorld();
+    const file = store.exportProjectData({ type: "project", projectId: projectIds[0] });
+    const destination = openStore(":memory:");
+    const preview = destination.previewProjectDataImport({ bundle: file });
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.knowledgeSessionCleared).toBe(1);
+    destination.importProjectData({ bundle: file });
+    expect(citations(destination.exportProjectData({ type: "all" }))[cleared[0]!]).toBeNull();
+  });
+
+  it("still refuses Knowledge whose Session this database holds under another project (an ID clash, not old data)", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
-    const alphaKnowledge = bundle.tables.knowledge.find((item) => item.session_id === sessionIds[0][0]);
-    if (!alphaKnowledge) throw new Error("The fixture has Knowledge cited from an Alpha Session.");
-    alphaKnowledge.session_id = sessionIds[1][0];
-    const preview = openStore(":memory:").previewProjectDataImport({ bundle });
-    expect(preview.conflicts.knowledge).toBeGreaterThan(0);
+    const file = store.exportProjectData({ type: "all" });
+    const destination = openStore(":memory:");
+    destination.importProjectData({ bundle: file });
+    // The same Session ID now belongs to Beta here: the file's Alpha Knowledge citing it is consistent in the file.
+    const db = destination.databaseHandle;
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.prepare("UPDATE sessions SET project_id = (SELECT project_id FROM sessions WHERE id = ?) WHERE id = ?").run(
+      sessionIds[1][0],
+      sessionIds[0][0],
+    );
+    db.prepare("DELETE FROM knowledge WHERE session_id = ?").run(sessionIds[0][0]);
+    db.exec("PRAGMA foreign_keys = ON");
+    const preview = destination.previewProjectDataImport({ bundle: file });
+    expect(preview.knowledgeSessionCleared).toBeUndefined();
     expect(
       preview.conflictDetails.some(
         (detail) => detail.table === "knowledge" && detail.reason === "上層資料屬於另一個專案。",
       ),
     ).toBe(true);
-  });
-
-  it("imports a file of 1.4-1.6 shape without the Knowledge that cites another project's Session (migration 61)", () => {
-    const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
-    const crossing = bundle.tables.knowledge.find((item) => item.session_id === sessionIds[0][0]);
-    if (!crossing) throw new Error("The fixture has Knowledge cited from an Alpha Session.");
-    crossing.session_id = sessionIds[1][0];
-    const destination = openStore(":memory:");
-    destination.importProjectData({ bundle });
-    const imported = destination.exportProjectData({ type: "all" }).tables;
-    // The row is refused, never written with the citation (the database refuses that too) or without it.
-    expect(imported.knowledge.map((item) => item.id)).not.toContain(crossing.id);
-    expect(imported.knowledge).toHaveLength(
-      bundle.tables.knowledge.filter((item) => item.id !== crossing.id && item.supersedes_id !== crossing.id).length,
-    );
-    expect(imported.sessions).toHaveLength(bundle.tables.sessions.length);
   });
 
   it("does not let a same-ID link move to another owning Session", () => {

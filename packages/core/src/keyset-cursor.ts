@@ -33,7 +33,7 @@ export const KEYSET_CURSOR_SHAPES = {
   fileHistory: { name: "fileHistory.sessions", version: 1, kinds: ["timestamp", "integer"] },
   graph: {
     name: "graph.walk",
-    version: 3,
+    version: 4,
     kinds: ["integer", "integer", "timestamp", "integer", "integer", "timestamp", "integer"],
   },
 } as const satisfies Record<string, KeysetCursorShape>;

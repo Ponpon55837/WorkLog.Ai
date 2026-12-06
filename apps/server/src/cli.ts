@@ -326,6 +326,11 @@ function printImportPreview(
       `專案慣例：${preview.conventionsWithdrawn} 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。`,
     );
   }
+  if (preview.knowledgeSessionCleared) {
+    log(
+      `Knowledge 的 Session 引用：${preview.knowledgeSessionCleared} 筆引用其他專案或不存在的 Session，只移除引用，Knowledge 照常匯入（與升級到 1.8 相同）。`,
+    );
+  }
   for (const remap of preview.autoRemaps) {
     log(`自動沿用本機路徑：${remap.from} → ${remap.to}（handoff 路徑 ${remap.snapshots} 筆）`);
   }

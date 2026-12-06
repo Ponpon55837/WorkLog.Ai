@@ -605,6 +605,9 @@ onBeforeUnmount(() => {
         <p v-if="importPreview.conventionsWithdrawn" class="backup-section__hint">
           {{ t("projects.conventionsWithdrawnOnImport", { count: importPreview.conventionsWithdrawn }) }}
         </p>
+        <p v-if="importPreview.knowledgeSessionCleared" class="backup-section__hint">
+          {{ t("projects.knowledgeSessionClearedOnImport", { count: importPreview.knowledgeSessionCleared }) }}
+        </p>
         <VirtualList
           v-if="importPreview.conflictGroups.length > 0"
           :items="importPreview.conflictGroups"

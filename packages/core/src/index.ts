@@ -4412,6 +4412,11 @@ export interface ProjectDataImportPreview {
   conventionsWithdrawn?: number;
   /** Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form. */
   instantsRewritten?: number;
+  /**
+   * Knowledge whose Session citation is removed because the Session is another project's or does not exist in the file
+   * (a file of 1.4 through 1.7.x; migration 61 removes the same citations on upgrade). The item itself is imported.
+   */
+  knowledgeSessionCleared?: number;
 }
 
 export interface ProjectDataImportStagedHeader {
