@@ -190,12 +190,15 @@ function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
   };
 }
 
-function itemColumns(projectName: string): string {
-  return `i.*, ${projectName} AS project_name, s.title AS source_session_title,
+function itemColumns(projectName: string, sessionTitle = "s.title"): string {
+  return `i.*, ${projectName} AS project_name, ${sessionTitle} AS source_session_title,
                  s.completed_at AS source_session_completed_at, ${CLOSED_BY_SQL} AS closed_by`;
 }
 
 const ITEM_COLUMNS = itemColumns("p.name");
+
+/** The title of a Session the `sessions` walk passed, read by key for the rows it returns, not carried by every Session. */
+const WALKED_SESSION_TITLE_SQL = `(SELECT t.title FROM ${throughIndex("sqlite_autoindex_sessions_1", "t")} WHERE t.id = s.id)`;
 
 /** An index of one project's items of one status: by Session for a count, by walk order for the ID walk. */
 type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_items_project_status_walk";
@@ -205,12 +208,19 @@ type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_i
  * status through that index, for a list in item order or a count without a completion range, and checks each item's
  * Session by its key in a scalar subquery of its own (`sessionWhere` holds the Session conditions): joined, or as an
  * `EXISTS` that SQLite turns into a join, the statistics could make SQLite build a Bloom filter over every Session first.
- * `sessions` pins the source Sessions as the outer loop, in the order of one project's live-Session index, so a list in
+ * `sessions` walks the source Sessions as the outer loop, in the order of one project's live-Session index, so a list in
  * Session order stops at its LIMIT instead of sorting every matching item; its cost is the Sessions walked, so a status
- * that few items have walks more of them. Its first parameter is the project id, matched by each side on its own:
- * with `i.project_id = s.project_id` the planner statistics chose which side of that equality seeks the item index and
- * which one is checked per item. Without the pin, after ANALYZE of a small database the planner scans the
- * projects first and sorts every match. A read of one project its caller already found tracked (`projectChecked`) joins
+ * that few items have walks more of them. The walk is a subquery of its own, with the Session conditions
+ * (`sessionWhere`) and the project id as its first parameter; each side matches the project on its own: with
+ * `i.project_id = s.project_id` the planner statistics chose which side of that equality seeks the item index and
+ * which one is checked per item. Its `LIMIT -1` keeps SQLite from flattening it into the join, so it runs as a
+ * co-routine whose rows carry no statistics, and SQLite puts a Bloom filter on a join's table only when every table
+ * before it has statistics: joined directly, a fresh count of Sessions beside an old one of items made SQLite walk
+ * every item of the project and status into a Bloom filter before the first Session. Handing each Session over costs
+ * a few VM steps more per Session walked, so the walk carries only the key and order columns, and a returned row
+ * reads its Session's title by key (`WALKED_SESSION_TITLE_SQL`). Without the pin, after ANALYZE of a small database
+ * the planner scans the projects first and sorts every match. A read of one project its caller already found tracked
+ * (`projectChecked`) joins
  * no project: the project is not a third table whose place in the join the planner statistics decide
  * (docs/architecture.md, "查詢計畫不依賴統計").
  */
@@ -228,7 +238,11 @@ function baseSelect(
           ${project}
           JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id`
       : walk === "sessions"
-        ? `FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+        ? `FROM (SELECT s.id, s.completed_at, s.walk_seq
+              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+              WHERE s.project_id = ? AND s.voided_at IS NULL ${sessionWhere}
+              ORDER BY s.completed_at DESC, s.walk_seq DESC
+              LIMIT -1) s
           CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = s.id
           ${project && `CROSS ${project}`}`
         : `FROM ${throughIndex(walk, "i")}
@@ -240,9 +254,14 @@ function baseSelect(
             AND (SELECT 1 FROM ${throughIndex("idx_sessions_id_project", "s")}
               WHERE s.id = i.source_session_id AND s.project_id = i.project_id AND s.voided_at IS NULL ${sessionWhere}) = 1`;
   }
+  if (walk === "sessions") {
+    return `SELECT ${columns}
+          ${from}
+          WHERE ${projectChecked ? "1" : "p.status = 'tracked'"} ${where}`;
+  }
   return `SELECT ${columns}
           ${from}
-          WHERE ${walk === "sessions" ? "s.project_id = ? AND" : ""} ${projectChecked ? "" : "p.status = 'tracked' AND"} s.voided_at IS NULL ${where} ${sessionWhere}`;
+          WHERE ${projectChecked ? "" : "p.status = 'tracked' AND"} s.voided_at IS NULL ${where} ${sessionWhere}`;
 }
 
 function appendEvent(
@@ -275,6 +294,8 @@ export class OutstandingItemService {
         itemWhere: string;
         sessionWhere: string;
         params: Array<string | number>;
+        itemParams: Array<string | number>;
+        sessionParams: Array<string | number>;
         projectId?: string;
         range?: CalendarRange;
       }
@@ -322,17 +343,18 @@ export class OutstandingItemService {
     const itemWhere = `${projectId ? "AND i.project_id = ?" : ""} AND i.status = ?
       ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}`;
     const sessionWhere = completed.clauses.map((clause) => `AND ${clause}`).join(" ");
-    const params = [
+    const itemParams = [
       ...(projectId ? [projectId] : []),
       status,
       ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
-      ...completed.parameters,
     ];
     return {
       where: `${itemWhere} ${sessionWhere}`,
       itemWhere,
       sessionWhere,
-      params,
+      params: [...itemParams, ...completed.parameters],
+      itemParams,
+      sessionParams: completed.parameters,
       ...(projectId ? { projectId } : {}),
       ...(range ? { range } : {}),
     };
@@ -346,14 +368,15 @@ export class OutstandingItemService {
     // One project's count walks what its filter bounds: the Sessions of a completion range, or else the project's items
     // of the status (one index range each); the planner statistics chose between the two.
     const countWalk = !checked ? "planner" : scope.range ? "sessions" : "idx_outstanding_items_project_status";
-    // The Sessions walk binds the project id first, for its Sessions side (`baseSelect`).
-    const sessionsParams = scope.projectId === undefined ? params : [scope.projectId, ...params];
+    // The Sessions walk binds its own conditions first, the project id leading them (`baseSelect`).
+    const sessionsParams =
+      scope.projectId === undefined ? [] : [scope.projectId, ...scope.sessionParams, ...scope.itemParams];
     const total = (
       this.db
         .prepare(
-          countWalk === "idx_outstanding_items_project_status"
-            ? baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, checked, scope.sessionWhere)
-            : baseSelect(where, "COUNT(*) AS count", countWalk, checked),
+          countWalk === "planner"
+            ? baseSelect(where, "COUNT(*) AS count", countWalk, checked)
+            : baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, checked, scope.sessionWhere),
         )
         .get(...(countWalk === "sessions" ? sessionsParams : params)) as { count: number }
     ).count;
@@ -364,7 +387,17 @@ export class OutstandingItemService {
     const walk = scope.projectId ? "sessions" : "planner";
     const rows = this.db
       .prepare(
-        `${baseSelect(where, checked ? itemColumns(PROJECT_NAME_SQL("i")) : ITEM_COLUMNS, walk, checked)} ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
+        `${
+          walk === "sessions"
+            ? baseSelect(
+                scope.itemWhere,
+                itemColumns(PROJECT_NAME_SQL("i"), WALKED_SESSION_TITLE_SQL),
+                walk,
+                checked,
+                scope.sessionWhere,
+              )
+            : baseSelect(where, ITEM_COLUMNS, walk, checked)
+        } ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC LIMIT ? OFFSET ?`,
       )
       .all(
         ...(walk === "sessions" ? sessionsParams : params),

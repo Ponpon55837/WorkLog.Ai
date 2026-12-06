@@ -943,32 +943,44 @@ export class KnowledgeService {
     return evidence;
   }
 
-  /** Read one row at a time: one .all() of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB. */
+  /**
+   * The project's live Sessions completed after `since`, and its newest `BREADTH_SCAN_LIMIT` focused ones, oldest first.
+   * Both sets lie at or after the older of `since` and the oldest of those focused Sessions (`floor`), so the walk is one
+   * range of the project's live-Session index from there: its cost is the Sessions after that bound, not the project's
+   * history. The two conditions only filter that range (the hint leaves the walk one index): as an `OR` of two ranges,
+   * the planner statistics chose between reading every live Session of the project and a `MULTI-INDEX OR` that sorted
+   * every match with its changed files (docs/architecture.md, "查詢計畫不依賴統計"). Read one row at a time: one .all()
+   * of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB.
+   */
   private loadLaterSessions(
     projectId: string,
     since: string,
     contexts: PathContext[],
     history: AppliesToBudget,
   ): LaterChangeIndex | undefined {
+    const live = throughIndex("idx_sessions_project_voided_completed", "s");
     const floor = this.db
       .prepare(
-        `SELECT completed_at, walk_seq FROM sessions
-         WHERE project_id = ? AND voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-         ORDER BY completed_at DESC, walk_seq DESC
+        `SELECT s.completed_at, s.walk_seq FROM ${live}
+         WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
+         ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT 1 OFFSET ?`,
       )
       .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; walk_seq: number } | undefined;
+    // With fewer focused Sessions than the limit, every focused one is read: the floor is the start of the index.
+    const floorKey = floor ?? { completed_at: "", walk_seq: 0 };
+    const lower = floorKey.completed_at < since ? floorKey.completed_at : since;
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at,
-                CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                     THEN changed_files_json END AS changed_files_json
-         FROM sessions
-         WHERE project_id = ? AND voided_at IS NULL
-           AND (completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (completed_at, walk_seq) >= (?, ?)))
-         ORDER BY completed_at ASC, walk_seq ASC`,
+        `SELECT s.id, s.title, s.completed_at,
+                CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+                     THEN s.changed_files_json END AS changed_files_json
+         FROM ${live}
+         WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
+           AND (s.completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (s.completed_at, s.walk_seq) >= (?, ?)))
+         ORDER BY s.completed_at ASC, s.walk_seq ASC`,
       )
-      .iterate(projectId, since, floor?.completed_at ?? "", floor?.walk_seq ?? 0) as Iterable<{
+      .iterate(projectId, lower, since, floorKey.completed_at, floorKey.walk_seq) as Iterable<{
       id: string;
       title: string;
       completed_at: string;

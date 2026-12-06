@@ -228,12 +228,12 @@
       ]
     },
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
-      "executions": 10,
-      "rows": 6207,
-      "bytes": 1999943,
-      "vmSteps": 117837,
+      "executions": 11,
+      "rows": 6208,
+      "bytes": 1999962,
+      "vmSteps": 108199,
       "changes": 0,
-      "appliesToUnits": 84821997,
+      "appliesToUnits": 84821999,
       "raised": [
         {
           "measure": "bytes",
@@ -283,6 +283,34 @@
           "to": 84762950,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 10,
+          "to": 11,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "rows",
+          "from": 6207,
+          "to": 6208,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1999943,
+          "to": 1999962,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84821997,
+          "to": 84821999,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. +2 units, the same in both states: the page the contracts bench case getKnowledgePageContext (review, cursor near newest) seeds makes the cache-miss write land on different data; measured by the contracts red team round 2 on its merge preview (84,821,997 on the integration line, 84,821,999 merged), not traced per glob here."
         }
       ]
     },
@@ -839,10 +867,10 @@
       ]
     },
     "getContext with knowledge backlog (cold token)": {
-      "executions": 50,
-      "rows": 7595,
-      "bytes": 1011852,
-      "vmSteps": 902572,
+      "executions": 51,
+      "rows": 7596,
+      "bytes": 1011804,
+      "vmSteps": 891540,
       "changes": 0,
       "appliesToUnits": 6467648,
       "raised": [
@@ -873,6 +901,20 @@
           "to": 7596,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 50,
+          "to": 51,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 7595,
+          "to": 7596,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
@@ -880,7 +922,7 @@
       "executions": 43,
       "rows": 2573,
       "bytes": 336159,
-      "vmSteps": 183198,
+      "vmSteps": 187080,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -904,6 +946,13 @@
           "to": 2573,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 183198,
+          "to": 187080,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: the one-project outstanding list inside getContext walks the Sessions in a co-routine subquery (contracts red team round 2, M2): 6,349 -> 10,231 steps without statistics (after ANALYZE it was 12,407 with a Bloom filter and is now 10,231)."
         }
       ]
     },
@@ -939,10 +988,10 @@
       ]
     },
     "getContext (related pending items)": {
-      "executions": 129,
-      "rows": 22850,
-      "bytes": 1392847,
-      "vmSteps": 715005,
+      "executions": 130,
+      "rows": 22851,
+      "bytes": 1392799,
+      "vmSteps": 703941,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -973,6 +1022,20 @@
           "to": 22851,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 129,
+          "to": 130,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 22850,
+          "to": 22851,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
@@ -1053,10 +1116,10 @@
       ]
     },
     "getContext (task only, no inference)": {
-      "executions": 116,
-      "rows": 19801,
-      "bytes": 1373803,
-      "vmSteps": 530493,
+      "executions": 117,
+      "rows": 19802,
+      "bytes": 1373755,
+      "vmSteps": 519434,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1080,14 +1143,28 @@
           "to": 19802,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 116,
+          "to": 117,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 19801,
+          "to": 19802,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
     "getContext (task only, inferred-path Knowledge)": {
-      "executions": 123,
-      "rows": 19853,
-      "bytes": 1383688,
-      "vmSteps": 532144,
+      "executions": 124,
+      "rows": 19854,
+      "bytes": 1383640,
+      "vmSteps": 521085,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1118,6 +1195,20 @@
           "to": 19854,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 123,
+          "to": 124,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 19853,
+          "to": 19854,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
@@ -1326,7 +1417,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5725,
-      "vmSteps": 15701,
+      "vmSteps": 20470,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1343,6 +1434,13 @@
           "to": 15701,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 15701,
+          "to": 20470,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: one project's outstanding list walks the project's live Sessions in a subquery (LIMIT -1 keeps SQLite from flattening it, so it runs as a co-routine with no statistics and SQLite cannot build a Bloom filter on the item index: contracts red team round 2, M2, 6.6 times under seed-mixed). List statement 8,390 -> 13,159 steps without statistics; after ANALYZE the join had a Bloom filter and took 14,664, now 13,303, so the [analyzed] case went down (21,975 -> 20,614)."
         }
       ]
     },
@@ -1350,7 +1448,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5727,
-      "vmSteps": 4739,
+      "vmSteps": 7071,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1360,6 +1458,13 @@
           "to": 5727,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "vmSteps",
+          "from": 4739,
+          "to": 7071,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: one project's outstanding count over a completion range and its list walk the project's live Sessions in a subquery (LIMIT -1 keeps SQLite from flattening it, so it runs as a co-routine with no statistics and SQLite cannot build a Bloom filter on the item index: contracts red team round 2, M2). Handing each Session over costs a few VM steps per Session walked: count 2,487 -> 3,984, list 2,214 -> 3,049 (it reads the title by key for the 20 returned rows), the same in both states."
         }
       ]
     },
@@ -1538,10 +1643,10 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 274,
-      "rows": 32732,
-      "bytes": 2437802,
-      "vmSteps": 3461387,
+      "executions": 275,
+      "rows": 32733,
+      "bytes": 2438983,
+      "vmSteps": 3453530,
       "changes": 10039,
       "appliesToUnits": 12996569,
       "raised": [
@@ -1719,6 +1824,27 @@
           "to": 2438024,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 275,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps. (Recorded from 273: the base already holds a record keyed executions 274 -> 275, from the B32 gate, and the ledger keys records by measure, from and to, so a second 274 -> 275 would read as the base's own and explain nothing.)"
+        },
+        {
+          "measure": "rows",
+          "from": 32732,
+          "to": 32733,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "bytes",
+          "from": 2437802,
+          "to": 2438983,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Bytes +1,181: the named-index check on open returns every name in NAMED_READ_INDEXES with its form, and contracts adds 13 names (8,750 -> 9,979 bytes, +1,229), less 60 bytes of project names the round-2 one-project Sessions list no longer returns with each of its rows, plus the 12-byte SELECT name, status read that replaces them."
         }
       ]
     },
@@ -2097,10 +2223,10 @@
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
-      "executions": 252,
-      "rows": 1460,
-      "bytes": 198623,
-      "vmSteps": 152460,
+      "executions": 253,
+      "rows": 1461,
+      "bytes": 198639,
+      "vmSteps": 148027,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -2139,6 +2265,27 @@
           "to": 198639,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 252,
+          "to": 253,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "rows",
+          "from": 1460,
+          "to": 1461,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "bytes",
+          "from": 198623,
+          "to": 198639,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
         }
       ]
     },
@@ -2296,7 +2443,7 @@
       "executions": 12,
       "rows": 211,
       "bytes": 426348,
-      "vmSteps": 155411,
+      "vmSteps": 25706,
       "changes": 0,
       "appliesToUnits": 11953258,
       "raised": [
@@ -2362,7 +2509,7 @@
       "executions": 43,
       "rows": 2581,
       "bytes": 339432,
-      "vmSteps": 198097,
+      "vmSteps": 196509,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2585,12 +2732,12 @@
       ]
     },
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
-      "executions": 10,
-      "rows": 6207,
-      "bytes": 1999943,
-      "vmSteps": 110642,
+      "executions": 11,
+      "rows": 6208,
+      "bytes": 1999962,
+      "vmSteps": 108199,
       "changes": 0,
-      "appliesToUnits": 84821997,
+      "appliesToUnits": 84821999,
       "raised": [
         {
           "measure": "bytes",
@@ -2640,6 +2787,34 @@
           "to": 84727768,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 10,
+          "to": 11,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "rows",
+          "from": 6207,
+          "to": 6208,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1999943,
+          "to": 1999962,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project). Bytes +19: that row (19 bytes, the project's name)."
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84821997,
+          "to": 84821999,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. +2 units, the same in both states: the page the contracts bench case getKnowledgePageContext (review, cursor near newest) seeds makes the cache-miss write land on different data; measured by the contracts red team round 2 on its merge preview (84,821,997 on the integration line, 84,821,999 merged), not traced per glob here."
         }
       ]
     },
@@ -3196,10 +3371,10 @@
       ]
     },
     "getContext with knowledge backlog (cold token) [analyzed]": {
-      "executions": 50,
-      "rows": 7595,
-      "bytes": 1011852,
-      "vmSteps": 895015,
+      "executions": 51,
+      "rows": 7596,
+      "bytes": 1011804,
+      "vmSteps": 879300,
       "changes": 0,
       "appliesToUnits": 6467648,
       "raised": [
@@ -3230,6 +3405,20 @@
           "to": 7596,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 50,
+          "to": 51,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 7595,
+          "to": 7596,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
@@ -3237,7 +3426,7 @@
       "executions": 43,
       "rows": 2573,
       "bytes": 336159,
-      "vmSteps": 191382,
+      "vmSteps": 189738,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3268,7 +3457,7 @@
       "executions": 43,
       "rows": 2581,
       "bytes": 339432,
-      "vmSteps": 198097,
+      "vmSteps": 196509,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3296,10 +3485,10 @@
       ]
     },
     "getContext (related pending items) [analyzed]": {
-      "executions": 129,
-      "rows": 22894,
-      "bytes": 1399278,
-      "vmSteps": 746706,
+      "executions": 130,
+      "rows": 22895,
+      "bytes": 1399230,
+      "vmSteps": 730985,
       "changes": 0,
       "appliesToUnits": 31606,
       "raised": [
@@ -3330,14 +3519,28 @@
           "to": 22895,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 129,
+          "to": 130,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 22894,
+          "to": 22895,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge) [analyzed]": {
-      "executions": 121,
-      "rows": 10992,
-      "bytes": 1621692,
-      "vmSteps": 878495,
+      "executions": 122,
+      "rows": 10993,
+      "bytes": 1621644,
+      "vmSteps": 862858,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -3368,14 +3571,28 @@
           "to": 10993,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 121,
+          "to": 122,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 10992,
+          "to": 10993,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write) [analyzed]": {
-      "executions": 129,
-      "rows": 16039,
-      "bytes": 2301705,
-      "vmSteps": 1568737,
+      "executions": 130,
+      "rows": 16040,
+      "bytes": 2301657,
+      "vmSteps": 1552926,
       "changes": 0,
       "appliesToUnits": 6750805,
       "raised": [
@@ -3406,14 +3623,28 @@
           "to": 16040,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 129,
+          "to": 130,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 16039,
+          "to": 16040,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
     "getContext (task only, no inference) [analyzed]": {
-      "executions": 116,
-      "rows": 19821,
-      "bytes": 1377982,
-      "vmSteps": 565818,
+      "executions": 117,
+      "rows": 19822,
+      "bytes": 1377934,
+      "vmSteps": 550102,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3437,14 +3668,28 @@
           "to": 19822,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 116,
+          "to": 117,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 19821,
+          "to": 19822,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
     "getContext (task only, inferred-path Knowledge) [analyzed]": {
-      "executions": 123,
-      "rows": 19875,
-      "bytes": 1388267,
-      "vmSteps": 602031,
+      "executions": 124,
+      "rows": 19876,
+      "bytes": 1388219,
+      "vmSteps": 586315,
       "changes": 0,
       "appliesToUnits": 34660,
       "raised": [
@@ -3475,6 +3720,20 @@
           "to": 19876,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 123,
+          "to": 124,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "rows",
+          "from": 19875,
+          "to": 19876,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         }
       ]
     },
@@ -3683,7 +3942,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5725,
-      "vmSteps": 21975,
+      "vmSteps": 20614,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3714,7 +3973,7 @@
       "executions": 4,
       "rows": 23,
       "bytes": 5727,
-      "vmSteps": 4739,
+      "vmSteps": 7071,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3731,6 +3990,13 @@
           "to": 4739,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659), follow-up: one project's outstanding list walks its live Sessions and seeks each Session's items with the project id bound on each side on its own (s.project_id = ? and i.project_id = ?), not through i.project_id = s.project_id, whose equivalence let the planner statistics choose which value seeks the item index and which one is checked per item (2,964 vs 3,061 VM steps for the same plan in the plan test). Same rows; measured on Node 26.14.0."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 4739,
+          "to": 7071,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: one project's outstanding count over a completion range and its list walk the project's live Sessions in a subquery (LIMIT -1 keeps SQLite from flattening it, so it runs as a co-routine with no statistics and SQLite cannot build a Bloom filter on the item index: contracts red team round 2, M2). Handing each Session over costs a few VM steps per Session walked: count 2,487 -> 3,984, list 2,214 -> 3,049 (it reads the title by key for the 20 returned rows), the same in both states."
         }
       ]
     },
@@ -3909,10 +4175,10 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 274,
-      "rows": 32767,
-      "bytes": 2444144,
-      "vmSteps": 3515620,
+      "executions": 275,
+      "rows": 32768,
+      "bytes": 2445325,
+      "vmSteps": 3502849,
       "changes": 10039,
       "appliesToUnits": 13059001,
       "raised": [
@@ -4090,6 +4356,27 @@
           "to": 2444366,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 275,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps. (Recorded from 273: the base already holds a record keyed executions 274 -> 275, from the B32 gate, and the ledger keys records by measure, from and to, so a second 274 -> 275 would read as the base's own and explain nothing.)"
+        },
+        {
+          "measure": "rows",
+          "from": 32767,
+          "to": 32768,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444144,
+          "to": 2445325,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Bytes +1,181: the named-index check on open returns every name in NAMED_READ_INDEXES with its form, and contracts adds 13 names (8,750 -> 9,979 bytes, +1,229), less 60 bytes of project names the round-2 one-project Sessions list no longer returns with each of its rows, plus the 12-byte SELECT name, status read that replaces them."
         }
       ]
     },
@@ -4429,9 +4716,9 @@
       "appliesToUnits": 0
     },
     "agentReview (500 pending decisions: snapshot, first context page) [analyzed]": {
-      "executions": 543,
-      "rows": 561,
-      "bytes": 103732,
+      "executions": 544,
+      "rows": 562,
+      "bytes": 103738,
       "vmSteps": 325192,
       "changes": 1506,
       "appliesToUnits": 0,
@@ -4464,14 +4751,35 @@
           "to": 103738,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 543,
+          "to": 544,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "rows",
+          "from": 561,
+          "to": 562,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "bytes",
+          "from": 103732,
+          "to": 103738,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
         }
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page) [analyzed]": {
-      "executions": 252,
-      "rows": 1460,
-      "bytes": 198623,
-      "vmSteps": 150883,
+      "executions": 253,
+      "rows": 1461,
+      "bytes": 198639,
+      "vmSteps": 150043,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -4510,6 +4818,27 @@
           "to": 198639,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"查詢計畫不依賴統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork [analyzed] 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 252,
+          "to": 253,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "rows",
+          "from": 1460,
+          "to": 1461,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "bytes",
+          "from": 198623,
+          "to": 198639,
+          "issue": "#659",
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
         }
       ]
     },
@@ -4674,7 +5003,7 @@
       "executions": 12,
       "rows": 211,
       "bytes": 426348,
-      "vmSteps": 155420,
+      "vmSteps": 25715,
       "changes": 0,
       "appliesToUnits": 11953258,
       "raised": [
@@ -4818,7 +5147,7 @@
       "executions": 614,
       "rows": 706,
       "bytes": 108475,
-      "vmSteps": 28434,
+      "vmSteps": 28379,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -4834,7 +5163,7 @@
       "executions": 614,
       "rows": 706,
       "bytes": 108475,
-      "vmSteps": 25647,
+      "vmSteps": 25592,
       "changes": 0,
       "appliesToUnits": 0
     },

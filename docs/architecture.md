@@ -150,20 +150,23 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 
 ### 查詢計畫不依賴統計
 
-`pnpm db:maintain` 會執行 `ANALYZE`，升級則不會，所以同一個版本的資料庫可能沒有 `sqlite_stat1`、有最新的統計、有表還小時留下的舊統計、同一張表裡有些索引的統計比其他索引舊，或是舊版分析過、升級後只有舊索引有統計。下列讀取在這些狀態下，以及在 `ANALYZE` 不會寫出、但檔案可能有的統計下（每張表只有 1 列、無法解讀的數字、每個前綴都唯一、沒有前綴有用、只有一張表有統計等），計畫（`EXPLAIN QUERY PLAN`）、回傳列與工作量都必須相同。統計只能讓 SQLite 在多個候選裡選，不能決定一條讀取讀多少。做法只有兩種，依讀取選擇：
+`pnpm db:maintain` 會執行 `ANALYZE`，升級則不會，所以同一個版本的資料庫可能沒有 `sqlite_stat1`、有最新的統計、有表還小時留下的舊統計、同一張表裡有些索引的統計比其他索引舊，或是舊版分析過、升級後只有舊索引有統計；後兩者也會疊在表還小時的統計上（小庫時分析過再升級，或同一張表裡舊的那一半是小庫時的統計）。`tests/storage/stat-independent-plans.test.ts` 列出的讀取，在這些狀態下，以及在 `ANALYZE` 不會寫出、但檔案可能有的統計下（每張表只有 1 列、無法解讀的數字、每個前綴都唯一、沒有前綴有用、只有一張表有統計等），計畫（`EXPLAIN QUERY PLAN`）、回傳列與工作量都必須相同。保證只及於測試列出的讀取與狀態，不是「任何統計」；其他讀取仍可能隨統計改變（見下）。統計只能讓 SQLite 在多個候選裡選，不能決定一條讀取讀多少。做法只有兩種，依讀取選擇：
 
 - **指名索引**：只有一個索引對的讀取，用 `throughIndex(index, alias)`（`database-schema.ts`）指名它，名稱必須在 `NAMED_READ_INDEXES` 裡，否則無法編譯。開啟資料庫時會檢查每個被指名的索引；一般索引缺少或形式不同時會補回，主鍵或 `UNIQUE` 約束的索引無法補回，缺少時拒絕升級。部分索引（`idx_sessions_project_receipt`，`WHERE receipt_revision > 0`）的條件必須在語句裡寫成字面值；綁定參數時準備語句就會失敗（`no query solution`）。`tests/storage/session-list-plans.test.ts` 逐一刪除每個建立的索引，重新開啟後確認它已補回，而且指名它的讀取確實準備了這條語句。
 - **改寫成只有一個候選**（`query/single-candidate.ts`）：
-  - id 清單當驅動表，經過指名的索引：`FROM ${byIdList(index, "t")} ON t.id = ids.value`。索引是必要參數，因為只有清單還不夠：統計說表只有幾列時，規劃器會對每個 id 掃一次整張表（contracts 第二輪紅隊 H1：小庫時 `ANALYZE`、之後資料長大，工作量是基底的 23 倍）。
+  - id 清單當驅動表，經過指名的索引：`FROM ${byIdList(index, "t")} ON t.id = ids.value`。索引是必要參數，因為只有清單還不夠：統計說表只有幾列時，規劃器會對每個 id 掃一次整張表（contracts 第一輪紅隊 H1：小庫時 `ANALYZE`、之後資料長大，工作量是基底的 23 倍）。
   - 以唯一鍵讀單一表的純量子查詢（`(SELECT ... FROM t WHERE id = x.id)`）：專案名稱、Agent 審查的「另一端是否屬於這個專案」、未結項依項目順序走訪時「來源 Session 是否有效」。寫成 join 或 `EXISTS`（SQLite 會把它轉成 join）時，統計可能讓 SQLite 先掃過整張 `sessions` 建 Bloom filter。
   - 列表不 join `projects`：有統計時 SQLite 認為 `projects` 很小，改成每列掃一次 `projects`，或先讀 `projects`。一頁裡各專案的名稱以一條語句、由 `byIdList("sqlite_autoindex_projects_1", ...)` 依主鍵讀出，每個專案一列；單一專案的列表改為一條 `SELECT name, status FROM projects WHERE id = ?`，同時是追蹤檢查與名稱來源；「專案為追蹤中」寫成 `project_id IN (追蹤中的專案 id)`，專案 id 經 `idx_projects_status_id` 讀出，放在條件最後，只在走法已由其他條件固定時當過濾。跨專案的計數改成 `projects p CROSS JOIN t ON t.project_id = p.id`，每個專案一次索引查找。
   - commit 前綴：每個前綴是 `idx_sessions_commit_sha` 的一段範圍，讀出 id，再以主鍵索引讀 Session。`s.rowid IN (...)` 有統計時曾變成整表掃描；以 rowid join 時，統計說只有 1 列就變成每個命中掃一次 `sessions`。
   - 一個專案的未結項計數，走它的條件能界定的那一側：有完成日期範圍時走範圍內的 Session，沒有時走該狀態的項目。
+  - 兩段範圍的聯集寫成一段範圍加過濾：Knowledge「之後的 Session」要的是「`since` 之後的 Session」與「最新 200 個聚焦 Session」，兩者都在兩個下界中較早的那個之後，所以讀取是 live-Session 索引從那裡開始的一段範圍，兩個條件只當過濾（索引已由提示指定，欄位不必加 `+`）。寫成兩段範圍的 `OR` 時，統計決定讀完專案所有有效 Session，或 `MULTI-INDEX OR` 後把每一列連同 changed files 排序（contracts 第二輪紅隊 M1：小庫時分析過再升級，2.3 倍 VM steps）。
+  - 外層走訪寫成子查詢：一個專案的未結項列表依 Session 順序走，每個 Session 查一次項目索引。直接 join 時，Session 的統計新、項目的統計舊，SQLite 會先把該專案該狀態的所有項目讀進 Bloom filter（contracts 第二輪紅隊 M2，6.6 倍）。SQLite 只在 join 前面每張表都有統計時才建 Bloom filter，所以 Session 走訪寫成帶 `LIMIT -1` 的子查詢：`LIMIT` 讓它不會被攤平進 join，以 co-routine 執行，沒有統計。id 清單驅動的讀取（`byIdList`）不會有 Bloom filter，也是同一個原因。
+  - 計數走的索引與列表相同：Session 計數經 live-Session 索引（`idx_sessions_project_voided_completed`）讀，以專案開頭的索引有好幾個，統計會在其中選，或掃整張表。依 Agent 篩選的計數仍交給規劃器（它會走 Agent 索引），不在保證範圍內。
   - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，傳不傳由統計決定，計畫文字相同但工作量不同。
 
-判斷用計畫比對，不只用 VM steps：一條契約是「不讀列本體」的讀取，換到非覆蓋索引時 VM steps 只多約 10%，但讀入的位元組多約 100 倍（溢位頁不計入 VM steps）。`tests/storage/stat-independent-plans.test.ts` 在 17 種統計狀態下逐條比對 19 條讀取的每一條語句的計畫與回傳列，Node 有 `StatementSync.stat` 時也比對 VM steps（`tests/helpers/stat-states.ts`；狀態見 docs/testing.md）。手寫游標裡的 `x < ? OR (x = ? ...)` 由 `tests/storage/query-contract-inventory.test.ts` 計數；改成 `x <= ? AND (x < ? OR ...)` 不會消除 OR 帶來的計畫選擇，所以這類讀取靠指名索引固定，不靠寫法。
+判斷用計畫比對，不只用 VM steps：一條契約是「不讀列本體」的讀取，換到非覆蓋索引時 VM steps 只多約 10%，但讀入的位元組多約 100 倍（溢位頁不計入 VM steps）。`tests/storage/stat-independent-plans.test.ts` 在 19 種統計狀態下逐條比對 19 條讀取的每一條語句的計畫與回傳列，Node 有 `StatementSync.stat` 時也比對 VM steps（`tests/helpers/stat-states.ts`；狀態見 docs/testing.md）。手寫游標裡的 `x < ? OR (x = ? ...)` 由 `tests/storage/query-contract-inventory.test.ts` 計數；改成 `x <= ? AND (x < ? OR ...)` 不會消除 OR 帶來的計畫選擇，所以這類讀取靠指名索引固定，不靠寫法。
 
-`ANALYZE` 仍留在 `db:maintain`，也沒有清除統計的 migration。仍會因統計而改變計畫的讀取：加權 `appliesTo` 掃描與兩個 recall 路徑查詢（`search-repository.ts`，P2-8）、`matchingProjects`（19 步）、`previewMetadataBackfill`（未分頁讀取），以及只在有統計時才更好或更差、未修正的幾條（Knowledge page 新鮮度的 `void_audit` 掃描等，見 1.8.0 發行說明）。
+`ANALYZE` 仍留在 `db:maintain`，也沒有清除統計的 migration。仍會因統計而改變計畫的讀取：加權 `appliesTo` 掃描與兩個 recall 路徑查詢（`search-repository.ts`，P2-8）、`matchingProjects`（19 步）、`previewMetadataBackfill`（未分頁讀取），以及只在有統計時才更好或更差、未修正的幾條（Knowledge page 新鮮度的 `void_audit` 掃描、只看作廢 Session 的單一專案列表、Session 文字查詢頁的事件位元組子查詢、`getAttention` 不指定種類時的讀取等，見 1.8.0 發行說明）。
 
 ### 游標分頁：範圍與游標是同一個界線（1.8.0，#659 查詢契約第 1 點）
 

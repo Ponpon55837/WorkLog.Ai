@@ -162,16 +162,23 @@ function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSh
 /**
  * What a count or a distinct read walks, and how it checks the project is tracked. A commit prefix names a few rows,
  * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across projects, the
- * projects come first and each one's Sessions are a seek, where walking the Sessions scanned every index entry. Each
- * shape is one plan whatever the planner statistics say (docs/architecture.md, "查詢計畫不依賴統計").
+ * projects come first and each one's Sessions are a seek, where walking the Sessions scanned every index entry. Live
+ * Sessions are read through the live-Session index, as the list reads them: several indexes start with the project,
+ * and the planner statistics chose among them or a scan. Those shapes are one plan whatever the planner statistics say
+ * (docs/architecture.md, "查詢計畫不依賴統計"). A count by Agent is left to the planner, which seeks the Agent index
+ * (agent, project, voided); it is not one of the reads that section lists.
  */
-function countSource(options: Pick<SessionListOptions, "projectId" | "commitSha">): {
+function countSource(options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided" | "agentClient">): {
   from: string;
   tracked: TrackedCheck;
 } {
   if (options.commitSha) return { from: commitSource(options.commitSha).from, tracked: "row" };
-  if (options.projectId) return { from: "sessions s", tracked: "row" };
-  return { from: "projects p CROSS JOIN sessions s ON s.project_id = p.id", tracked: "projects-join" };
+  const sessions =
+    (options.voided ?? "exclude") === "exclude" && !options.agentClient
+      ? throughIndex("idx_sessions_project_voided_completed", "s")
+      : "sessions s";
+  if (options.projectId) return { from: sessions, tracked: "row" };
+  return { from: `projects p CROSS JOIN ${sessions} ON s.project_id = p.id`, tracked: "projects-join" };
 }
 
 /**

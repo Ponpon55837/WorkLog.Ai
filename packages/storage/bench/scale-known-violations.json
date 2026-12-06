@@ -192,12 +192,12 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 25,
-            "vmSteps": 707998
+            "statements": 24,
+            "vmSteps": 692592
           },
           "analyzed": {
-            "statements": 25,
-            "vmSteps": 659237
+            "statements": 24,
+            "vmSteps": 643831
           }
         },
         "L": {
@@ -914,12 +914,12 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 202,
-            "vmSteps": 5294845
+            "statements": 203,
+            "vmSteps": 4659802
           },
           "analyzed": {
-            "statements": 202,
-            "vmSteps": 7128709
+            "statements": 203,
+            "vmSteps": 6504897
           }
         },
         "L": {

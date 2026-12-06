@@ -11,6 +11,7 @@ import {
   enterStats,
   enterStatState,
   HOSTILE_STAT_STATES,
+  mixedStats,
   observeReads,
   STAT_STATES,
   takeStats,
@@ -22,7 +23,9 @@ import {
 // (docs/architecture.md, "查詢計畫不依賴統計"): the shared states (`STAT_STATES`: none, a fresh ANALYZE, statistics from
 // when the tables were small, statistics of different ages on one table); statistics taken right after setup, when
 // every table held a handful of rows, kept while the data grew (`seed-only`); an analyzed 1.7 file, upgraded, whose old
-// indexes keep their statistics while the indexes 1.8 created or changed have none (`upgraded`); and statistics no
+// indexes keep their statistics while the indexes 1.8 created or changed have none (`upgraded`); the two combined, a
+// file analyzed while small and then upgraded (`seed-upgraded`); statistics of different ages on one table where the
+// old ones are those of the small file (`seed-mixed`); and statistics no
 // ANALYZE of the data writes (`HOSTILE_STAT_STATES`). Each read runs on a store opened afresh in each state, so no
 // result cache answers it; its statements, their plans, the rows they returned and the VM steps (where Node counts
 // them) must match.
@@ -113,7 +116,8 @@ function grow(db: DatabaseSync, projects: Project[], from: number, count: number
       created_at: stamp(index),
       updated_at: stamp(index),
       commit_sha: index % 97 === 0 ? `abc${String(index).padStart(4, "0")}` : null,
-      voided_at: index % 10 === 7 ? stamp(index) : null,
+      // Voided on an even index, so some voided Sessions carry an item and the live-Session checks drop rows.
+      voided_at: index % 10 === 6 ? stamp(index) : null,
       changed_files_json: JSON.stringify([`src/area-${index % 40}.ts`, "src/shared.ts"]),
     });
     if (index % 2 === 0) {
@@ -226,17 +230,20 @@ function keptThroughUpgrade(): Set<string> {
   }
 }
 
+/** The rows of `stats` an upgrade keeps (`keptThroughUpgrade`). */
+function keptStats(stats: StatRow[]): StatRow[] {
+  return stats.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`));
+}
+
 /** Every statistics state, by name, and how it fills `sqlite_stat1`. */
 const STATES: Record<string, (db: DatabaseSync) => void> = {
   ...Object.fromEntries(
     STAT_STATES.map((state) => [state, (db: DatabaseSync) => enterStatState(db, state, old, fresh)] as const),
   ),
   "seed-only": (db) => enterStats(db, seedOnly),
-  upgraded: (db) =>
-    enterStats(
-      db,
-      fresh.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`)),
-    ),
+  upgraded: (db) => enterStats(db, keptStats(fresh)),
+  "seed-upgraded": (db) => enterStats(db, keptStats(seedOnly)),
+  "seed-mixed": (db) => enterStats(db, mixedStats(seedOnly, fresh, false)),
   ...Object.fromEntries(
     Object.entries(HOSTILE_STAT_STATES).map(
       ([state, make]) => [state, (db: DatabaseSync) => enterStats(db, make(fresh))] as const,
@@ -320,7 +327,7 @@ describe("reads whose plan does not depend on the planner statistics", () => {
     expect(fresh.map((row) => row.stat)).not.toEqual(old.map((row) => row.stat));
     expect(seedOnly.length).toBeGreaterThan(0);
     // The upgrade keeps some statistics and drops others, or the state would equal "analyzed" or "none".
-    const kept = fresh.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`));
+    const kept = keptStats(fresh);
     expect(kept.length).toBeGreaterThan(0);
     expect(kept.length).toBeLessThan(fresh.length);
   });
