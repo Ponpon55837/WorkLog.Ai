@@ -8,7 +8,7 @@
 
 ## 1.7.32（Windows 服務與 hook 指令不再改寫路徑）
 
-- Windows 的 `pnpm service:install` 在寫入前拒絕工作排程器會改寫或無法表示的路徑（成對的 `%名稱%`、`$(ArgN)`、XML 無法表示的字元）；service runner 在三個平台都直接用 Node.js 執行 `scripts/start.mjs`，不再經過 PowerShell 與 `pnpm.cmd`，舊的服務設定不用重裝；PowerShell 單引號字串把 `‘ ’ ‚ ‛` 也寫成兩個；Windows 上從 checkout 安裝的 hook 指令稿路徑含 `$`、反引號、`%`、雙引號（含 `“ ” „`）或不是磁碟路徑時列為衝突（#693）。Windows CI 實際登錄並執行暫時的排程工作：`%OS%` 被展開、單獨的 `%` 與不存在的變數保留、`$(Arg0)` 只在帶參數啟動時被替換。Windows CI 也把 launcher hook 指令交給 cmd、Git Bash、PowerShell 實際執行：路徑同時含空白與 `( ) @` 時 Git Bash 與 `cmd /c` 會斷開路徑，PowerShell 要加 `&`，都是既有問題，另外處理；`Run` 機碼無法在 CI 驗證，列為已知缺口。資料庫維持 schema 46。詳見 [1.7.32 更新說明](releases/1.7.32.md)。
+- Windows 的 `pnpm service:install` 在寫入前拒絕工作排程器會改寫或無法表示的路徑（成對的 `%名稱%`、`$(ArgN)`、XML 無法表示的字元）；service runner 在三個平台都直接用 Node.js 執行 `scripts/start.mjs`，不再經過 PowerShell 與 `pnpm.cmd`，舊的服務設定不用重裝；PowerShell 單引號字串把 `‘ ’ ‚ ‛` 也寫成兩個；Windows 上從 checkout 安裝的 hook 指令稿路徑含 `$`、反引號、`%`、雙引號（含 `“ ” „`）或不是磁碟路徑時列為衝突（#693）。Windows CI 實際登錄並執行暫時的排程工作：`%OS%` 被展開、單獨的 `%` 與不存在的變數保留、`$(Arg0)` 只在帶參數啟動時被替換。Windows CI 也把 launcher hook 指令交給 cmd、Git Bash、PowerShell 實際執行：路徑同時含空白與 `( ) @` 時 Git Bash 與 `cmd /c` 會斷開路徑，PowerShell 要加 `&`，都是既有問題，由 #695 處理；`Run` 機碼無法在 CI 驗證，列為已知缺口。資料庫維持 schema 46。詳見 [1.7.32 更新說明](releases/1.7.32.md)。
 
 ## 1.7.31（Linux 登入服務可以載入；測試不再寫入 checkout 的 data/）
 

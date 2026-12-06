@@ -85,7 +85,7 @@ Web 介面的「系統狀態」頁會顯示 MCP 連線數，並在數字是 0 �
 hook 指令是一行文字，在 Windows 上可能由 Git Bash、PowerShell 或 cmd.exe 執行，三者會改寫不同的字元，沒有共通的跳脫方式。所以路徑含有會被改寫的字元時，App 不寫入設定，卡片顯示「設定衝突」：
 
 - App 管理的 launcher 位於使用者資料夾底下。Windows 使用者名稱或資料夾名稱含 `$`、`` ` ``、`%`、雙引號（`"` 或排版用的 `“ ” „`）、`!`、`^`、`&` 時（例如 `Tom & Ann`），App 無法設定 Agent，衝突代碼是 `launcher-shim-unsafe-characters`。目前沒有替代做法。
-- 已知問題，尚未修正：launcher 的路徑同時含空白與 `(`、`)` 或 `@` 時（例如使用者資料夾 `John Smith (Contoso)`），Git Bash 與不加 `/s` 的 `cmd /c` 會在第一個空白把路徑斷開，hook 不會執行，App 目前不會把這種路徑列為衝突。PowerShell 要在指令前加上 `& ` 才能執行 launcher hook。
+- 已知問題，尚未修正：launcher 的路徑同時含空白與 `(`、`)` 或 `@` 時（例如使用者資料夾 `John Smith (Contoso)`），Git Bash 與不加 `/s` 的 `cmd /c` 會在第一個空白把路徑斷開，hook 不會執行，App 目前不會把這種路徑列為衝突。PowerShell 要在指令前加上 `& ` 才能執行 launcher hook。兩者由 #695 處理。
 - 從 checkout 安裝（`pnpm setup:agents`）時，Windows 上 hook 指令稿的路徑含 `$`、`` ` ``、`%`、雙引號（`"` 或 `“ ” „`，PowerShell 把後三個也當成雙引號）或控制字元，或不是 `X:\` 開頭的磁碟路徑（例如 `\\server\share` 這類網路路徑），預覽會列出衝突 `hook-script-unsafe-characters` 或 `hook-script-not-drive-path`，不寫入任何檔案。請把 checkout 搬到名稱不含這些字元的資料夾。路徑含空白、`&`、括號或撇號可以安裝。macOS 與 Linux 的 hook 指令用單引號包住路徑，不受影響。
 
 已經寫入的舊設定仍然可以移除。

@@ -241,7 +241,7 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 ### Windows 登入服務已安裝，但沒有執行
 
-**症狀**：`pnpm service:install` 成功，`pnpm service:status` 卻一直顯示已安裝、未執行，服務日誌也沒有新內容；或服務用了另一個 checkout 或資料庫。
+**症狀**：`pnpm service:install` 成功，`pnpm service:status` 卻一直顯示已安裝、未執行；或服務用了另一個 checkout 或資料庫。路徑含成對 `%` 時服務日誌通常沒有新內容；pnpm 路徑含 `&` 時日誌有「Starting pnpm start」與「stopped (code=…)」，但 server 沒有起來。
 
 **原因**：1.7.31 以前有兩種情況會這樣。一是 repo、資料庫或其他路徑含有成對的 `%名稱%`（例如資料夾叫 `%OS%` 或 `%APPDATA%`），工作排程器在啟動時把它展開成另一個路徑，設定檔看不出來。二是 pnpm 裝在名稱含 `&` 的使用者資料夾（例如 `Tom & Ann`），舊的 runner 經由 PowerShell 與 cmd.exe 執行 `pnpm.cmd`，在 `&` 處斷開。
 
