@@ -4,7 +4,11 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-05
+- 最後更新：2026-12-06
+
+## 1.7.32（Windows 服務與 hook 指令不再改寫路徑）
+
+- Windows 的 `pnpm service:install` 在寫入前拒絕工作排程器會展開的路徑（成對的 `%名稱%`、`$(ArgN)`、控制字元）；service runner 在三個平台都直接用 Node.js 執行 `scripts/start.mjs`，不再經過 PowerShell 與 `pnpm.cmd`，舊的服務設定不用重裝；PowerShell 單引號字串把 `‘ ’ ‚ ‛` 也寫成兩個；Windows 上從 checkout 安裝的 hook 指令稿路徑含 `$`、反引號、`%`、`"` 或不是磁碟路徑時列為衝突（#693）。Windows CI 實際登錄並執行一個暫時的排程工作驗證這些規則。資料庫維持 schema 46。詳見 [1.7.32 更新說明](releases/1.7.32.md)。
 
 ## 1.7.31（Linux 登入服務可以載入；測試不再寫入 checkout 的 data/）
 

@@ -25,6 +25,12 @@ Linux 有兩點要注意：
 - 1.7.30 以前產生的 systemd 設定檔無法載入（`WorkingDirectory=` 的路徑被加上引號，systemd 判定不是絕對路徑），設定檔寫入了，服務卻無法啟動。更新到 1.7.31 以上後，請重新執行 `pnpm service:install`。`service:status` 與 `pnpm bootstrap` 會把這種設定檔顯示成「已安裝，但服務設定無法載入」，並提示重新安裝；`service:restart` 不會改寫設定，遇到這個狀態會拒絕並提示改用 `service:install`。
 - systemd 有些路徑無法寫進設定檔，`service:install` 會在寫入任何檔案前拒絕並說明原因：Node.js 的路徑含引號（`"`、`'`）、反斜線或控制字元；repo 路徑含換行、開頭或結尾有空白，或以反斜線結尾；資料庫、備份或日誌路徑含換行。請改用一般路徑下的 Node.js 或搬移 repo 後再安裝。路徑含空白、`$` 或 `%` 可以正常安裝。開頭或結尾的空白只看半形空白與 tab，和 systemd 的判斷一致。`service:uninstall` 與 `service:restart` 不需要重新產生設定檔，所以路徑被拒絕時仍能移除或重新啟動已存在的服務。
 
+Windows 有三點要注意：
+
+- 工作排程器在啟動服務時會展開路徑裡成對的 `%名稱%`（例如 `D:\work\%OS%\repo` 會變成 `D:\work\Windows_NT\repo`），也會替換 `$(Arg0)`…`$(Arg32)`，兩者都沒有跳脫寫法。設定檔裡看起來是原本的路徑，實際執行的卻是另一個路徑。所以 Node.js、repo、資料庫、備份、pnpm 或日誌路徑含有兩個 `%` 且中間沒有 `\` 或 `/`、含有 `$(Arg` 加數字加 `)`，或含有控制字元時，`service:install` 會在寫入任何檔案、呼叫 `schtasks` 之前拒絕，並指出是哪一個路徑、哪一段文字。請把 repo 或資料搬到名稱不含這些文字的資料夾後再安裝。路徑含空白、`&`、`^`、`!`、括號、撇號（`'`、`’`）或單獨一個 `%`（例如 `D:\100%\repo`）可以正常安裝。
+- service runner 直接用 Node.js 執行 `scripts/start.mjs`，不經過 PowerShell 或 `pnpm.cmd`。1.7.31 以前的 runner 經由 PowerShell 執行 `pnpm.cmd`，pnpm 路徑含 `&`（例如使用者資料夾 `Tom & Ann`）時服務啟動不了。更新 repo 並執行 `pnpm build` 後即可啟動，不需要重新安裝；設定檔仍會記錄 pnpm 路徑，讓舊的設定檔與桌面 App 的舊服務偵測照常運作。
+- `service:restart` 等指令會用 PowerShell 尋找這個 repo 的 runner 程序。路徑寫進 PowerShell 字串時，`'` 與排版用的 `‘ ’ ‚ ‛` 都會寫成兩個，路徑含 `John’s` 這類撇號也找得到程序。
+
 ## 更新後重啟
 
 ```sh
@@ -33,7 +39,7 @@ pnpm service:restart
 
 `git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。
 
-Windows 的工作排程器「結束」只會停止工作本身的 conhost，底下的 service runner、pnpm 與 server 仍會占用連接埠，新版因此無法啟動、舊版繼續服務。`service:restart`、`service:install` 與 `service:uninstall` 停止工作後，會另外結束這個 repo 的 `scripts/service-runner.mjs` 程序樹，只比對這個 repo 的 runner 路徑，不會動到手動執行的 `pnpm start`。
+Windows 的工作排程器「結束」只會停止工作本身的 conhost，底下的 service runner 與 server 仍會占用連接埠，新版因此無法啟動、舊版繼續服務。`service:restart`、`service:install` 與 `service:uninstall` 停止工作後，會另外結束這個 repo 的 `scripts/service-runner.mjs` 程序樹，只比對這個 repo 的 runner 路徑，不會動到手動執行的 `pnpm start`。
 
 ## 查看狀態
 
@@ -86,7 +92,8 @@ pnpm service:uninstall
 - **狀態是「無法判定」**：確認目前使用者的服務管理器可用，再執行 `pnpm service:status` 和 `pnpm check`。Linux 請在已登入的使用者 session 中執行 `systemctl --user status work-intelligence.service`；macOS 可用 `launchctl print gui/$(id -u)/ai.workintelligence.server`；Windows 可在工作排程器查看 `Work Intelligence`。
 - **已安裝但沒有執行**：查看上表的服務日誌。也可檢查預設連接埠 `3210` 是否被另一個 Work Intelligence 或其他程式占用；先停止衝突的程序，再執行 `pnpm service:restart`。
 - **Linux 的設定檔已寫入，但服務無法啟動**：1.7.30 以前寫入的設定檔無法載入，`systemctl --user status work-intelligence.service` 會顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute`，`pnpm service:status` 顯示「已安裝，但服務設定無法載入」。更新後重新執行 `pnpm service:install`；`service:restart` 不改寫設定，修不好這個狀態。
+- **Windows 服務已安裝但沒有執行，日誌也沒有新內容**：1.7.31 以前安裝時，路徑若含成對的 `%名稱%`，工作排程器執行的是展開後的路徑；pnpm 路徑含 `&` 時 runner 無法啟動 server。更新 repo、執行 `pnpm build` 後重新執行 `pnpm service:install`；路徑被拒絕時，依訊息把 repo 或資料搬到其他資料夾。
 - **找不到 pnpm 或執行檔**：在安裝 pnpm 的終端機重新執行 `pnpm build` 與 `pnpm service:install`，並確認預覽列出的 Node.js、pnpm 與 repo 路徑存在。
 - **不支援的作業系統**：登入自動啟動目前支援 macOS、Windows 與 Linux；其他平台仍可從終端機執行 `pnpm start`。
 
-CI 只在暫存目錄產生設定檔並以假服務管理器驗證；Linux 另用 `systemd-analyze verify` 檢查設定檔能被 systemd 載入。CI 不會安裝或啟動任何 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。
+CI 只在暫存目錄產生設定檔並以假服務管理器驗證；Linux 另用 `systemd-analyze verify` 檢查設定檔能被 systemd 載入；Windows 另把產生的工作排程器設定登錄成一個暫時的工作並實際執行一次（只換掉觸發條件與執行身分，換成假的 runner），確認路徑原樣傳到程序，以及 `%OS%`、`$(Arg0)` 確實會被改寫，測試結束後刪除這個工作。CI 不會安裝或啟動 Work Intelligence 的 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。

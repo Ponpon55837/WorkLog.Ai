@@ -6,7 +6,11 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { databasePathFor } from "@work-intelligence/shared/database-location";
-import { windowsPowerShell, windowsSystemTool } from "@work-intelligence/shared/windows-system-tool";
+import {
+  powerShellSingleQuoted,
+  windowsPowerShell,
+  windowsSystemTool,
+} from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
 
 /** @internal test-only */
@@ -353,19 +357,71 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
   ].join("\n");
 }
 
+/**
+ * Task Scheduler expands `%NAME%` and `$(Arg0)`…`$(Arg32)` in an Exec action's Arguments and WorkingDirectory when the
+ * task starts, and has no escape for either, so a path it would rewrite is refused before any file is written. The
+ * final strings are checked because a `%` pair can span two arguments. Two `%` with a `\` or `/` between them are
+ * allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working.
+ */
+function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string }>, text: string): void {
+  const refuse = (label: string, value: string, reason: string, advice: string): never => {
+    throw new Error(`無法為 Windows 工作排程器寫入服務設定：${label}${reason}（${JSON.stringify(value)}）。${advice}`);
+  };
+  // The shortest path holding the text names its source: the runner path also holds the repository path.
+  const fieldOf = (segment: string) =>
+    fields
+      .filter((field) => field.value.includes(segment))
+      .reduce<{ label: string; value: string } | undefined>(
+        (shortest, field) => (shortest && shortest.value.length <= field.value.length ? shortest : field),
+        undefined,
+      ) ?? { label: "相鄰兩個路徑", value: segment };
+  const control = [...text].find((char) => char <= "\u001f");
+  if (control !== undefined) {
+    const field = fieldOf(control);
+    refuse(field.label, field.value, "含有控制字元，工作排程器的設定檔無法表示", "請改用名稱不含控制字元的資料夾。");
+  }
+  const argument = /\$\(arg\d+\)/i.exec(text);
+  if (argument) {
+    const field = fieldOf(argument[0]);
+    refuse(
+      field.label,
+      field.value,
+      `中的 ${argument[0]} 會被工作排程器替換成工作的引數，沒有跳脫寫法`,
+      "請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。",
+    );
+  }
+  let previous = text.indexOf("%");
+  while (previous !== -1) {
+    const next = text.indexOf("%", previous + 1);
+    if (next === -1) break;
+    const segment = text.slice(previous, next + 1);
+    if (!/[\\/]/.test(segment)) {
+      const field = fieldOf(segment);
+      refuse(
+        field.label,
+        field.value,
+        `中的 ${segment} 會被當成環境變數展開，沒有跳脫寫法`,
+        "請把 repo 或資料搬到名稱不含成對 % 的資料夾後再安裝。",
+      );
+    }
+    previous = next;
+  }
+}
+
 function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: string): string {
   // A console app started at logon gets a visible window that stops the server when closed; conhost --headless hides it.
-  const argumentsList = [
-    "--headless",
-    plan.nodeExecutable,
-    runnerPath,
-    plan.repositoryRoot,
-    plan.databasePath,
-    plan.backupDirectory,
-    plan.packageManagerExecutable,
-    plan.logPath,
+  const fields = [
+    { label: "Node.js 路徑", value: plan.nodeExecutable },
+    { label: "service runner 路徑", value: runnerPath },
+    { label: "repo 路徑", value: plan.repositoryRoot },
+    { label: "資料庫路徑", value: plan.databasePath },
+    { label: "備份資料夾", value: plan.backupDirectory },
+    { label: "pnpm 路徑", value: plan.packageManagerExecutable },
+    { label: "日誌路徑", value: plan.logPath },
   ];
-  const argumentsXml = argumentsList.map(quoteWindowsArgument).join(" ");
+  const argumentsXml = ["--headless", ...fields.map((field) => field.value)].map(quoteWindowsArgument).join(" ");
+  assertTaskSchedulerLiteral(fields, argumentsXml);
+  assertTaskSchedulerLiteral([{ label: "工作目錄", value: plan.repositoryRoot }], plan.repositoryRoot);
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
@@ -470,12 +526,12 @@ function findWindowsRunnerProcesses(
   plan: UserServiceTarget,
   runCommand: (command: string, args: string[]) => string,
 ): string[] {
-  const runnerPath = win32.join(plan.repositoryRoot, RUNNER_RELATIVE_PATH).toLowerCase().replaceAll("'", "''");
+  const runnerPath = powerShellSingleQuoted(win32.join(plan.repositoryRoot, RUNNER_RELATIVE_PATH).toLowerCase());
   const output = runCommand("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains('${runnerPath}') } | ForEach-Object { $_.ProcessId }`,
+    `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains(${runnerPath}) } | ForEach-Object { $_.ProcessId }`,
   ]);
   return output
     .split(/\r?\n/)

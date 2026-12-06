@@ -113,8 +113,17 @@ export function stageMutation(
 }
 
 /**
- * These characters still break or inject under cmd.exe (`%`, `^`, `&`, `!`, `"`) and Git Bash or sh (`$`, a backtick);
- * a newline ends the command line.
+ * A hook command's path sits inside double quotes, and on Windows the hook may be run by Git Bash, PowerShell or cmd.exe,
+ * which share no escape: `$` and a backtick expand under Git Bash and PowerShell, `%NAME%` under cmd.exe, `"` ends the
+ * quotes and a control character ends the command line.
+ */
+function unsafeInDoubleQuotes(value: string): boolean {
+  return /[$`%"]/.test(value) || [...value].some((char) => char <= "\u001f" || char === "\u007f");
+}
+
+/**
+ * The launcher command starts with a quoted `.cmd` path, so cmd.exe's quote stripping also makes `^`, `&` and `!` unsafe
+ * there; a plain `node "…"` command does not meet that rule.
  */
 function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): string | undefined {
   const windows = platform === "win32";
@@ -124,13 +133,29 @@ function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): stri
   if (windows && !/^[A-Za-z]:[\\/]/.test(shimPath)) {
     return "launcher-shim-not-drive-path：launcher shim 路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑；保留且拒絕修改。";
   }
-  if (/[$`%"!^&]/.test(shimPath) || [...shimPath].some((char) => char <= "\u001f" || char === "\u007f")) {
+  if (unsafeInDoubleQuotes(shimPath) || /[!^&]/.test(shimPath)) {
     return "launcher-shim-unsafe-characters：launcher shim 路徑含有會破壞或注入 hook 指令的字元；保留且拒絕修改。";
   }
   const name = (windows ? win32 : posix).basename(shimPath);
   const allowed = [...LAUNCHER_SHIM_BASENAMES].filter((basename) => basename.endsWith(".cmd") === windows);
   if (!allowed.includes(windows ? name.toLowerCase() : name)) {
     return "launcher-shim-name-invalid：launcher shim 檔名不是固定的 work-intelligence-launcher shim；保留且拒絕修改。";
+  }
+  return undefined;
+}
+
+/**
+ * Windows only: a checkout hook runs `node "<script>"`. On POSIX the path is single-quoted, where every character is
+ * literal. A UNC path is refused because Git Bash reads the leading `\\\\` inside double quotes as one `\\`.
+ * @internal test-only
+ */
+export function checkoutHookScriptConflict(scriptPath: string, platform: NodeJS.Platform): string | undefined {
+  if (platform !== "win32") return undefined;
+  if (!/^[A-Za-z]:[\\/]/.test(scriptPath)) {
+    return `hook-script-not-drive-path：hook 指令稿路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑（${scriptPath}）；保留且拒絕修改。`;
+  }
+  if (unsafeInDoubleQuotes(scriptPath)) {
+    return `hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、" 或控制字元，執行 hook 的 shell 會改寫路徑（${scriptPath}）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。`;
   }
   return undefined;
 }
@@ -161,6 +186,13 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     if (shimConflict) addConflict(plan, shimConflict);
   } else {
     if (options.adopt) addConflict(plan, ADOPT_REQUIRES_LAUNCHER);
+    for (const script of ["finalize-reminder.js", "codex-finalize-reminder.js"]) {
+      const conflict = checkoutHookScriptConflict(
+        join(repositoryRoot, "apps", "mcp", "dist", script),
+        options.platform ?? process.platform,
+      );
+      if (conflict) addConflict(plan, conflict);
+    }
     for (const relativePath of [
       MCP_SERVER_RELATIVE_PATH,
       MCP_LAUNCHER_RELATIVE_PATH,

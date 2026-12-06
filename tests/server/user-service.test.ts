@@ -345,6 +345,60 @@ describe("systemd unit quoting", () => {
   );
 });
 
+describe("Task Scheduler paths", () => {
+  function windowsPlan(repositoryRoot: string, databasePath = "D:\\data\\work-intelligence.sqlite") {
+    const homeDirectory = "C:\\Users\\tester";
+    return createUserServicePlan({
+      platform: "win32",
+      homeDirectory,
+      repositoryRoot,
+      environment: {
+        USERPROFILE: homeDirectory,
+        LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local",
+        WORK_INTELLIGENCE_DB: databasePath,
+      },
+      nodeExecutable: "C:\\Program Files\\nodejs\\node.exe",
+      packageManagerExecutable: "C:\\Program Files\\pnpm\\pnpm.cmd",
+      userId: "S-1-5-21-1000",
+    });
+  }
+
+  function taskElement(contents: string, name: string): string {
+    const value = new RegExp(`<${name}>(.*)</${name}>`).exec(contents)?.[1] ?? "";
+    return value
+      .replaceAll("&quot;", '"')
+      .replaceAll("&apos;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+  }
+
+  it.each([
+    ["a %NAME% pair in the repository path", "D:\\work\\%OS%\\repo", undefined, ["repo 路徑", "%OS%"]],
+    ["a %NAME% pair in the database path", "D:\\repo", "D:\\data\\db %TEMP%.sqlite", ["資料庫路徑", "%TEMP%"]],
+    ["an empty %% pair", "D:\\work\\a%%b\\repo", undefined, ["repo 路徑", "%%"]],
+    ["$(Arg0) in the repository path", "D:\\work\\$(Arg0)\\repo", undefined, ["repo 路徑", "$(Arg0)"]],
+    ["$(ARG12) in any letter case", "D:\\work\\$(ARG12)\\repo", undefined, ["repo 路徑", "$(ARG12)"]],
+    ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "控制字元"]],
+  ])("refuses %s before writing anything", (_case, repositoryRoot, databasePath, messages) => {
+    const attempt = () => windowsPlan(repositoryRoot, databasePath);
+    expect(attempt).toThrow("無法為 Windows 工作排程器寫入服務設定");
+    for (const message of messages) expect(attempt).toThrow(message);
+  });
+
+  it("writes spaces, &, ^, !, parentheses and a lone % unchanged", () => {
+    const repositoryRoot = "D:\\a 100%\\R&D (x) ^y !z 'q \u2019s";
+    const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain(`"${repositoryRoot}"`);
+    expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+  });
+
+  it("allows one % in each of two paths when a path separator lies between them", () => {
+    const contents = windowsPlan("D:\\repo 50%", "D:\\data 100%\\work-intelligence.sqlite").files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain('"D:\\data 100%\\work-intelligence.sqlite"');
+  });
+});
+
 describe("login service restart", () => {
   // Writes the unit at its real POSIX path under the temporary home, so it runs where that path is a POSIX path.
   it.skipIf(process.platform === "win32").each([

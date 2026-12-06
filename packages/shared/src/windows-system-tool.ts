@@ -40,3 +40,11 @@ export function windowsPowerShell(env: WindowsEnvironment = process.env): string
 export function windowsCommandShell(env: WindowsEnvironment = process.env): string {
   return windowsSystemTool("cmd.exe", env);
 }
+
+/**
+ * A PowerShell single-quoted string literal. PowerShell ends such a string at any of five quote characters (U+0027 and
+ * the typographic U+2018, U+2019, U+201A, U+201B), and each is written twice to stay literal.
+ */
+export function powerShellSingleQuoted(value: string): string {
+  return `'${value.replace(/['‘’‚‛]/g, (quote) => quote + quote)}'`;
+}

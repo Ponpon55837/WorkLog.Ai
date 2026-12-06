@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { posix, win32 } from "node:path";
 import type { FolderPickResult } from "@work-intelligence/core";
-import { windowsPowerShell } from "@work-intelligence/shared/windows-system-tool";
+import { powerShellSingleQuoted, windowsPowerShell } from "@work-intelligence/shared/windows-system-tool";
 
 /** @internal test-only */
 export type CommandRunner = (file: string, args: readonly string[], timeoutMs: number) => Promise<CommandResult>;
@@ -102,10 +102,6 @@ const FOLDER_DIALOG_CSHARP = [
   "}",
 ].join("\n");
 
-function powerShellQuote(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
 // Exit 0 prints the path, 2 is a cancel, 3 a failure after the dialog was shown.
 function windowsPickerScript(): string {
   return [
@@ -113,7 +109,7 @@ function windowsPickerScript(): string {
     // Paths may contain non-ASCII characters; Node decodes stdout as UTF-8.
     "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
     "Add-Type -AssemblyName System.Windows.Forms",
-    `$title = ${powerShellQuote(PROMPT)}`,
+    `$title = ${powerShellSingleQuoted(PROMPT)}`,
     `$source = @'\n${FOLDER_DIALOG_CSHARP}\n'@`,
     // A tiny top-most window owns the dialog so it opens in front of the browser.
     "function New-Owner {",
