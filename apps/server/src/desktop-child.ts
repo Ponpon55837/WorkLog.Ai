@@ -123,6 +123,7 @@ const STORE_OPEN_FAILURES = {
       "the App's journal could not be read to confirm this upgrade, so nothing changed; the update can be retried",
   },
   DATABASE_FILE_MISSING: { code: "DB_MISSING", detail: "the database file is missing" },
+  DATABASE_NEEDS_RECOVERY: { code: "DB_NEEDS_RECOVERY", detail: UNFINISHED_CHANGE_DETAIL },
   NODE_SQLITE_UNSUPPORTED: { code: "REPAIR_REQUIRED", detail: "this Node.js is older than the minimum" },
 } as const satisfies Record<DatabaseInitializationErrorCode, ChildFailure>;
 

@@ -36,6 +36,7 @@ import {
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import {
   CLI_DASH_HELP,
   asksForHelp,
@@ -721,7 +722,7 @@ export async function runDatabaseCli(
       }
       if (result.previousKeptAs) {
         print(
-          result.previousKeptSideFilesOnly
+          isSideFileName(result.previousKeptAs)
             ? `資料庫的位置沒有資料庫檔案，只有殘留的 -journal 等檔案，已原樣改名（例如：${result.previousKeptAs}）`
             : `原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`,
         );

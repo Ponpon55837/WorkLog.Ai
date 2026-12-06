@@ -15,6 +15,10 @@
       "types": "./dist/database-path.d.ts",
       "import": "./dist/database-path.js"
     },
+    "./sqlite-side-files": {
+      "types": "./dist/sqlite-side-files.d.ts",
+      "import": "./dist/sqlite-side-files.js"
+    },
     "./database-location": {
       "types": "./dist/database-location.d.ts",
       "import": "./dist/database-location.js"

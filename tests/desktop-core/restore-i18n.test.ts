@@ -141,6 +141,8 @@ describe("restore texts where the previous database was kept under another name"
       expect(text).not.toContain(m.locked);
       expect(text).not.toContain(m.dataIntact);
       expect(text).toContain(m.notRunning);
+      // The location may hold files again (a leftover side file, or a new database an Agent made): never called empty.
+      expect(text).not.toMatch(/目前沒有檔案|no file at the database's location/);
     },
   );
 
@@ -152,7 +154,6 @@ describe("restore texts where the previous database was kept under another name"
       projects: 1,
       sessions: 2,
       previousKeptAs: kept,
-      previousKeptSideFilesOnly: true,
     });
     expect(done).toContain(kept);
     expect(done).toBe(formatMessage(m.doneKeptSideFiles, { projects: "1", sessions: "2", kept }));
@@ -162,9 +163,13 @@ describe("restore texts where the previous database was kept under another name"
       dataIntact: false,
       backendRunning: false,
       previousKeptAs: kept,
-      previousKeptSideFilesOnly: true,
     });
     expect(startFailed).toBe(formatMessage(m.startFailedKeptSideFiles, { kept }));
+    // The kept database file itself reads as a database file, from its name alone.
+    const keptFile = kept.replace(/-journal$/, "");
+    expect(runSuccessText(m, { ok: true, projects: 1, sessions: 2, previousKeptAs: keptFile })).toBe(
+      formatMessage(m.doneKept, { projects: "1", sessions: "2", kept: keptFile }),
+    );
   });
 
   it.each(LOCALES)("does not promise a backup of a database that cannot be read (%s)", (locale) => {

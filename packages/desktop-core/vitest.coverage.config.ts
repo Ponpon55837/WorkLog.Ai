@@ -10,6 +10,7 @@ export default defineConfig({
     alias: {
       "@work-intelligence/shared/database-location": sharedSource("database-location"),
       "@work-intelligence/shared/database-path": sharedSource("database-path"),
+      "@work-intelligence/shared/sqlite-side-files": sharedSource("sqlite-side-files"),
       "@work-intelligence/shared/file-identity": sharedSource("file-identity"),
       "@work-intelligence/shared/backup-name": sharedSource("backup-name"),
       "@work-intelligence/shared/instance-proof": sharedSource("instance-proof"),

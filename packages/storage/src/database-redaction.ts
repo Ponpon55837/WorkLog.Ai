@@ -4,6 +4,7 @@ import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/cor
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
+import { assertNoUnfinishedChange } from "./database-connection.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactText } from "./secret-redaction.js";
@@ -269,6 +270,7 @@ export function redactDatabase(options: {
     throw new DatabaseRedactionError("DATABASE_MISSING", "找不到已建立的資料庫；敏感資料整理沒有執行。");
   }
 
+  if (apply) assertNoUnfinishedChange(options.databasePath);
   let database: DatabaseSync;
   try {
     database = apply

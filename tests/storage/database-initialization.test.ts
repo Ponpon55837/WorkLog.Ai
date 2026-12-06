@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -21,6 +22,9 @@ import {
 import {
   DatabaseInitializationError,
   initializeWorkIntelligenceDatabase,
+  maintainDatabase,
+  redactDatabase,
+  repairStoredTimes,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -1028,5 +1032,92 @@ describe("database initialization", () => {
 
     new WorkIntelligenceStore(paths.databasePath).close();
     new WorkIntelligenceStore(paths.databasePath, options).close();
+  });
+});
+
+// A writable connection makes SQLite apply a hot rollback journal, or delete one beside a missing or empty file, and
+// nothing shows whether that journal belongs to the file. Every writer outside the App's own undo looks read-only first
+// and stops; the App's database is in WAL mode, so a write cut off there leaves no "-journal" and opens as before.
+describe("writers stop at an unfinished change they cannot attribute", () => {
+  function filesOf(root: string): Record<string, string> {
+    return Object.fromEntries(
+      readdirSync(root)
+        .filter((name) => name.startsWith("work-intelligence.sqlite"))
+        .sort()
+        .map((name) => [name, readFileSync(join(root, name)).toString("base64")]),
+    );
+  }
+
+  /** A write cut off in a rollback-journal copy of the database leaves its hot journal beside it. */
+  function hotJournal(databasePath: string): void {
+    new WorkIntelligenceStore(databasePath).close();
+    const writer = new DatabaseSync(databasePath);
+    writer.exec("PRAGMA journal_mode = DELETE");
+    writer.close();
+    spawnSync(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(${JSON.stringify(databasePath)});
+       db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE half_done (v BLOB)");
+       db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) INSERT INTO half_done SELECT randomblob(600) FROM c");
+       process.kill(process.pid, "SIGKILL");`,
+    ]);
+  }
+
+  const writers: Record<string, (databasePath: string) => unknown> = {
+    store: (databasePath) => new WorkIntelligenceStore(databasePath).close(),
+    "existing-database store": (databasePath) =>
+      new WorkIntelligenceStore(databasePath, {
+        mode: "existing",
+        expectedSchemaVersion: LATEST_SCHEMA_VERSION,
+      }).close(),
+    maintainDatabase: (databasePath) => maintainDatabase({ databasePath }),
+    repairStoredTimes: (databasePath) => repairStoredTimes({ databasePath }),
+    redactDatabase: (databasePath) => redactDatabase({ databasePath, apply: true }),
+  };
+
+  it.each(Object.keys(writers))("%s: a hot journal stops it before anything is written", (writer) => {
+    const { root, databasePath } = createDatabasePaths();
+    hotJournal(databasePath);
+    expect(existsSync(`${databasePath}-journal`)).toBe(true);
+    const before = filesOf(root);
+    expect(openFailure(() => writers[writer]!(databasePath))).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  it.each(["missing", "empty"] as const)(
+    "does not create a database where a journal is left without its %s file",
+    (state) => {
+      const { root, databasePath } = createDatabasePaths();
+      writeFileSync(`${databasePath}-journal`, Buffer.alloc(4096, 7));
+      if (state === "empty") writeFileSync(databasePath, "");
+      const before = filesOf(root);
+      const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close());
+      expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+      expect((failure as Error).message).toContain("沒有建立新的資料庫");
+      expect(filesOf(root)).toEqual(before);
+    },
+  );
+
+  it("opens the App's WAL database after a writer was killed in its transaction", () => {
+    const { root, databasePath } = createDatabasePaths();
+    new WorkIntelligenceStore(databasePath).close();
+    spawnSync(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+         const db = new DatabaseSync(${JSON.stringify(databasePath)});
+         db.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE kept (v TEXT); INSERT INTO kept VALUES ('committed')");
+         db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO kept SELECT hex(randomblob(300)) FROM c");
+         process.kill(process.pid, "SIGKILL");`,
+    ]);
+    expect(readdirSync(root).filter((name) => name.endsWith("-journal"))).toEqual([]);
+    const store = new WorkIntelligenceStore(databasePath);
+    store.close();
+    const reader = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(reader.prepare("SELECT v FROM kept").all()).toEqual([{ v: "committed" }]);
+    } finally {
+      reader.close();
+    }
   });
 });

@@ -5,7 +5,7 @@ import { commandName, nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
-import { DatabaseInitializationError } from "./database-connection.js";
+import { assertNoUnfinishedChange, DatabaseInitializationError } from "./database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
@@ -132,6 +132,7 @@ export function maintainDatabase(options: {
     );
   }
 
+  assertNoUnfinishedChange(databasePath);
   let database: DatabaseSync;
   try {
     database = new DatabaseSync(databasePath);
@@ -327,6 +328,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
+  assertNoUnfinishedChange(databasePath);
   const database = new DatabaseSync(databasePath);
   try {
     acquireExclusiveLock(database);

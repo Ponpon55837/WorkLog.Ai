@@ -348,8 +348,6 @@ const restoreResultSchema = z.strictObject({
    * failure: the restore was refused and the files could not be put back under their own name, so this is where they are.
    */
   previousKeptAs: z.string().max(512).optional(),
-  /** Only side files (a stray "-journal") were at the database's name; `previousKeptAs` names the first of them. */
-  previousKeptSideFilesOnly: z.literal(true).optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),

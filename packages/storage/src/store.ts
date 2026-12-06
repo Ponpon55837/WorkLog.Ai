@@ -272,6 +272,7 @@ import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
+  assertNoUnfinishedChange,
   configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
 } from "./database-connection.js";
@@ -584,6 +585,7 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
+    if (!readOnly) assertNoUnfinishedChange(databasePath);
     if (!existingOnly && databasePath !== ":memory:") {
       prepareDatabaseFiles(databasePath);
     }

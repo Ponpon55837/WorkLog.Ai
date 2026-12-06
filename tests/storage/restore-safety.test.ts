@@ -1,14 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,6 +18,11 @@ const failures = vi.hoisted(() => ({
   rename: undefined as { code: string; message: string; times: number } | undefined,
   /** Renames from a kept `.replaced-` name back to the database's own name are refused with this code. */
   renameBack: undefined as string | undefined,
+  /** Only the database file is refused on its way back; its side files go back. */
+  renameBackMainOnly: false,
+  /** A side file that went back is refused when it moves under the kept name again. */
+  moveAgainRefused: false,
+  returned: [] as string[],
   locked: [] as string[],
   removed: [] as string[],
   unremovable: [] as string[],
@@ -61,10 +57,18 @@ vi.mock("node:fs", async (importOriginal) => {
         if (failure.times <= 0) failures.rename = undefined;
         throw Object.assign(new Error(failure.message), { code: failure.code });
       }
-      if (failures.renameBack && String(args[0]).includes(".replaced-") && !String(args[1]).includes(".replaced-")) {
+      const [from, to] = [String(args[0]), String(args[1])];
+      const goingBack = from.includes(".replaced-") && !to.includes(".replaced-");
+      const sideFile = /-(journal|wal|shm)$/.test(to);
+      if (failures.renameBack && goingBack && (!failures.renameBackMainOnly || !sideFile)) {
         throw Object.assign(new Error(`${failures.renameBack}: refused`), { code: failures.renameBack });
       }
-      return actual.renameSync(...args);
+      if (failures.moveAgainRefused && failures.returned.includes(from)) {
+        throw Object.assign(new Error("EBUSY: refused"), { code: "EBUSY" });
+      }
+      const result = actual.renameSync(...args);
+      if (goingBack) failures.returned.push(to);
+      return result;
     }),
   };
 });
@@ -75,6 +79,9 @@ const tempDirs: string[] = [];
 afterEach(() => {
   failures.rename = undefined;
   failures.renameBack = undefined;
+  failures.renameBackMainOnly = false;
+  failures.moveAgainRefused = false;
+  failures.returned = [];
   failures.locked = [];
   failures.unremovable = [];
   failures.stale = [];
@@ -386,7 +393,7 @@ describe("a restore that cannot finish never loses data", () => {
     expect(keptAs).toMatch(/^work-intelligence\.sqlite\.replaced-\d{8}T\d{6}Z-[0-9a-f]{8}$/);
     return Object.fromEntries(
       readdirSync(root)
-        .filter((name) => name.startsWith(keptAs as string) && !name.endsWith(".moving"))
+        .filter((name) => name.startsWith(keptAs as string))
         .map((name) => [name.slice((keptAs as string).length), readFileSync(join(root, name))]),
     );
   }
@@ -405,31 +412,10 @@ describe("a restore that cannot finish never loses data", () => {
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(integrityOf(databasePath)).toEqual({ integrity_check: "ok" });
     // The name reported is a file that is there: the journal, not a database file that never existed.
-    expect(result.previousKeptSideFilesOnly).toBe(true);
     expect(result.previousKeptAs).toMatch(/-journal$/);
     expect(readFileSync(join(root, result.previousKeptAs as string)).equals(journal)).toBe(true);
     expect(replacedSet(root, result.previousKeptAs?.replace(/-journal$/, ""))).toEqual({ "-journal": journal });
     expect(existsSync(join(root, "backups"))).toBe(false);
-  });
-
-  // A stop between the renames left the database under its kept name and its journal under the old one. The next
-  // restore joins the journal to that file instead of keeping it apart, where the file would read as whole.
-  it("joins a journal left behind by a cut-off set-aside to the database file it belongs to", () => {
-    const { root, store, databasePath, snapshot } = fixture();
-    closeStore(store);
-    const journal = cutOffWrite(databasePath);
-    const file = readFileSync(databasePath);
-    const kept = `${databasePath}.replaced-20260101T000000Z-0a1b2c3d`;
-    renameSync(databasePath, kept);
-    writeFileSync(`${kept}.moving`, "");
-
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
-
-    expect(result.previousKeptAs).toBe(basename(kept));
-    expect(result.previousKeptSideFilesOnly).toBeUndefined();
-    expect(replacedSet(root, result.previousKeptAs)).toEqual({ "": file, "-journal": journal });
-    expect(readdirSync(root).filter((name) => name.endsWith(".moving"))).toEqual([]);
-    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
   });
 
   // The kept set moved, then the restored copy could not take the database's place (a scanner holding it).
@@ -468,15 +454,68 @@ describe("a restore that cannot finish never loses data", () => {
     expect((thrown as Error).message).toContain(keptAs);
     expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
     expect(existsSync(databasePath)).toBe(false);
-    expect(existsSync(join(root, `${keptAs}.moving`))).toBe(true);
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
 
     // The next restore, with the lock gone, keeps that set where it is and restores into the empty place.
     failures.rename = undefined;
     failures.renameBack = undefined;
     restoreDatabase({ source: snapshot, databasePath, initializeStaging });
     expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
-    expect(readdirSync(root).filter((name) => name.endsWith(".moving"))).toEqual([]);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  // The journal goes back but the database file stays locked under its kept name: the journal returns to it, so the
+  // set is never split between the two names (a journal alone at the database's name would be deleted or applied by
+  // the next writable open, and the kept file alone reads half-written).
+  it("keeps the set whole under the kept name when only the database file will not go back", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EBUSY", message: "EBUSY: locked", times: Infinity };
+    failures.renameBack = "EBUSY";
+    failures.renameBackMainOnly = true;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    const keptAs = (thrown as RestoreDatabaseError).previousKeptAs;
+    expect((thrown as RestoreDatabaseError).code).toBe("RESTORE_FILES_LOCKED");
+    expect(failures.returned).toEqual([`${databasePath}-journal`]);
+    expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
+    expect(existsSync(databasePath)).toBe(false);
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect((thrown as Error).message).toContain(`under names starting with "${keptAs}"`);
+  });
+
+  it("says the set is split, and where each part is, when the journal cannot follow its file either", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EBUSY", message: "EBUSY: locked", times: Infinity };
+    failures.renameBack = "EBUSY";
+    failures.renameBackMainOnly = true;
+    failures.moveAgainRefused = true;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    const keptAs = (thrown as RestoreDatabaseError).previousKeptAs;
+    expect((thrown as RestoreDatabaseError).code).toBe("RESTORE_FILES_LOCKED");
+    expect(replacedSet(root, keptAs)).toEqual({ "": file });
+    expect(readFileSync(`${databasePath}-journal`).equals(journal)).toBe(true);
+    expect((thrown as Error).message).toContain("could not be put back together");
+    expect((thrown as Error).message).toContain(`as "${keptAs}"`);
+    expect((thrown as Error).message).toContain(`still under "${basename(databasePath)}"`);
   });
 
   // issue 677 (red team M4): a hot journal beside the current database. A writable connection to it would make SQLite

@@ -591,8 +591,6 @@ export interface RestoreDatabaseResult {
    * file, or, when only side files were there, the first of them (its name ends in that side file's suffix).
    */
   previousKeptAs?: string;
-  /** Only side files were at the database's name (no database file), and `previousKeptAs` names the first of them. */
-  previousKeptSideFilesOnly?: true;
 }
 
 export type BackupInspection =
@@ -768,113 +766,67 @@ function readCurrentRevisions(databasePath: string): { dataRevision: number; aud
   }
 }
 
-/** A set of files moved to one new name: what moved, in the order it moved. */
-interface SetAside {
-  readonly kept: string;
-  readonly moved: readonly (readonly [from: string, to: string])[];
-}
-
-const SET_ASIDE_MARKER = ".moving";
 const LOCKED_MESSAGE =
   "The current database's files are held by another program (an antivirus scanner or an indexer). Try again in a moment.";
-
-/** The kept name to report: the database file when it moved, else the first side file that did. */
-function keptName(set: SetAside): string {
-  return basename(existsSync(set.kept) ? set.kept : (set.moved[0]?.[1] ?? set.kept));
-}
-
-/** The markers of earlier set-asides of this database, newest first. */
-function setAsideMarkers(databasePath: string): string[] {
-  const prefix = `${basename(databasePath)}.replaced-`;
-  return readdirSync(dirname(databasePath))
-    .filter((name) => name.startsWith(prefix) && name.endsWith(SET_ASIDE_MARKER))
-    .sort()
-    .reverse()
-    .map((name) => join(dirname(databasePath), name));
-}
+/** The database file moves first and comes back last: it is never at a name without the journal that belongs to it. */
+const SET_FORWARD = ["", ...SQLITE_SIDE_FILE_SUFFIXES] as const;
+const SET_BACKWARD = [...SQLITE_SIDE_FILE_SUFFIXES, ""] as const;
 
 /**
- * Side files with no database beside them may be the rest of a set whose move was cut off: the database file moves
- * first, so a stop between renames leaves it under the new name and its journal under the old one. A marker is written
- * before the first rename and removed once the set is whole, so a marker whose database file is there without these
- * side files names the set they belong to. A marker left by a set that did end whole names a file that already has
- * them, or none at all, and every marker is removed once a restore succeeds.
+ * The kept name to report: the database file when it is there, else the first side file that is (its name then ends in
+ * that side file's suffix, which is how a reader tells that only side files were kept).
  */
-function interruptedSetAside(databasePath: string, sideSuffixes: readonly string[]): string | undefined {
-  for (const marker of setAsideMarkers(databasePath)) {
-    const kept = marker.slice(0, -SET_ASIDE_MARKER.length);
-    if (existsSync(kept) && sideSuffixes.every((suffix) => !existsSync(`${kept}${suffix}`))) return kept;
-  }
-  return undefined;
+function keptName(kept: string): string {
+  return basename(SET_FORWARD.map((suffix) => `${kept}${suffix}`).find((path) => existsSync(path)) ?? kept);
 }
 
-/**
- * Moves files of a set back to their names, side files first and the database file last, stopping at the first that
- * will not move: a database file never returns to its name without the journal that belongs to it. True when all moved.
- * The marker goes only when nothing is left under the new name; side files joined to an earlier set that go back leave
- * that set split as it was, and its marker stays.
- */
-function putBack(set: SetAside): boolean {
-  for (const [from, to] of [...set.moved].reverse()) {
+/** Moves every file of a set from one name to another in `order`, stopping at the first that will not move. True when none is left at `from`. */
+function moveSet(from: string, to: string, order: readonly string[]): boolean {
+  for (const suffix of order) {
+    if (!existsSync(`${from}${suffix}`)) continue;
     try {
-      renameSyncWithRetry(to, from);
+      renameSyncWithRetry(`${from}${suffix}`, `${to}${suffix}`);
     } catch {
       return false;
     }
   }
-  if (!existsSync(set.kept)) rmSync(`${set.kept}${SET_ASIDE_MARKER}`, { force: true });
   return true;
 }
 
 /**
- * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
- * set stays whole and unchanged and nothing is copied. The main file moves first: a stop between the renames never
- * leaves a journal's file without its journal at the old name, and the marker kept until the set is whole lets the next
- * restore join the journal to it. A rename that fails puts back what moved and refuses the restore, before anything
- * was replaced.
+ * Puts a set moved aside back under the database's name, all or nothing: when the database file will not go back, the
+ * side files that did go back return under the kept name, so the set stays whole in one place. Answers where it is;
+ * "split" only when even that second move failed.
  */
-function setAsideUnreadable(databasePath: string): SetAside {
-  const present = SQLITE_SIDE_FILE_SUFFIXES.filter((suffix) => existsSync(`${databasePath}${suffix}`));
-  const kept =
-    (existsSync(databasePath) ? undefined : interruptedSetAside(databasePath, present)) ??
-    `${databasePath}.replaced-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
-  const marker = `${kept}${SET_ASIDE_MARKER}`;
-  const moved: [string, string][] = [];
-  try {
-    closeSync(openSync(marker, "w"));
-    for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
-      const from = `${databasePath}${suffix}`;
-      if (!existsSync(from)) continue;
-      renameSyncWithRetry(from, `${kept}${suffix}`);
-      moved.push([from, `${kept}${suffix}`]);
-    }
-  } catch (error) {
-    const set = { kept, moved };
-    throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE, {
-      cause: error,
-      ...(putBack(set) || moved.length === 0 ? {} : { previousKeptAs: keptName(set) }),
-    });
-  }
-  rmSync(marker, { force: true });
-  return { kept, moved };
+function putBack(databasePath: string, kept: string): "back" | "kept" | "split" {
+  if (moveSet(kept, databasePath, SET_BACKWARD)) return "back";
+  return moveSet(databasePath, kept, SET_FORWARD) ? "kept" : "split";
+}
+
+/** The set could not take its place or be put back: the error names where it is. */
+function keptError(databasePath: string, kept: string, where: "kept" | "split", cause: unknown): RestoreDatabaseError {
+  const name = keptName(kept);
+  return new RestoreDatabaseError(
+    "RESTORE_FILES_LOCKED",
+    where === "kept"
+      ? `The current database's files could not stay under their own name and could not be put back: they are kept together, unchanged, under names starting with "${name}" in the same folder.`
+      : `The current database's files could not be put back together: the database file is kept, unchanged, as "${name}", and some of its side files (such as "-journal") are still under "${basename(databasePath)}". Rename those to start with "${name}" before anything opens them.`,
+    { cause, previousKeptAs: name },
+  );
 }
 
 /**
- * The replacement was refused after the set moved: it goes back to its names. When it cannot, the error names where
- * the database is, and the marker, written again first, stays so a later restore keeps the set together.
+ * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
+ * set stays whole and unchanged and nothing is copied. A rename that fails puts the set back, before anything was
+ * replaced. A stop between two renames (microseconds) can still leave the journal at the old name without its file;
+ * nothing records that, and the next restore keeps that journal under a name of its own.
  */
-function undoSetAside(set: SetAside, error: unknown): RestoreDatabaseError | undefined {
-  try {
-    closeSync(openSync(`${set.kept}${SET_ASIDE_MARKER}`, "w"));
-  } catch {
-    // Without a marker the set still goes back; only a later join of a split set would be lost.
-  }
-  if (putBack(set)) return undefined;
-  return new RestoreDatabaseError(
-    "RESTORE_FILES_LOCKED",
-    `The restored copy could not take the database's place, and the current files could not be put back under their own name: they are kept, unchanged, as "${keptName(set)}" in the same folder.`,
-    { cause: error, previousKeptAs: keptName(set) },
-  );
+function setAsideUnreadable(databasePath: string): string {
+  const kept = `${databasePath}.replaced-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
+  if (moveSet(databasePath, kept, SET_FORWARD)) return kept;
+  const where = putBack(databasePath, kept);
+  if (where === "back") throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
+  throw keptError(databasePath, kept, where, undefined);
 }
 
 /** A second look for another user right before anything is moved; an error that is not a lock means nobody holds it. */
@@ -1015,7 +967,7 @@ export function restoreDatabase(options: {
   // that is settled before the replacement: if a lock keeps them from being emptied, nothing has changed yet and the
   // restore is refused. An unreadable database leaves with its side files, so none of them is emptied.
   const sideFiles = SQLITE_SIDE_FILE_SUFFIXES.map((suffix) => `${databasePath}${suffix}`);
-  let setAside: SetAside | undefined;
+  let setAside: string | undefined;
   // The staging copy took a while: an Agent or the API may have opened the database since the first check, and emptying
   // its WAL or moving the file from under it could drop what it writes. Look once more right before anything is touched.
   if (current && (unreadable ? stillInUse(databasePath) : existsSync(databasePath) && isInUse(databasePath))) {
@@ -1041,17 +993,15 @@ export function restoreDatabase(options: {
     // away so a later restore starts clean, and a set moved aside goes back under its names. The error keeps its errno
     // unless the set could not go back; then it names where the set is.
     rmSync(staging, { force: true });
-    throw (setAside && undoSetAside(setAside, error)) ?? error;
+    const where = setAside ? putBack(databasePath, setAside) : "back";
+    throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
   }
   for (const side of sideFiles) removeEmptiedSideFile(side);
-  // Every earlier set is whole now: under its new name, or back under the old one and replaced by this restore.
-  for (const marker of setAsideMarkers(databasePath)) rmSync(marker, { force: true });
   return {
     ...inspected,
     schemaVersion: LATEST_SCHEMA_VERSION,
     remapped,
     ...(safetyBackup ? { safetyBackup } : {}),
     ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
-    ...(setAside && !existsSync(setAside.kept) ? { previousKeptSideFilesOnly: true as const } : {}),
   };
 }

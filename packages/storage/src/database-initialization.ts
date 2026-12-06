@@ -627,7 +627,7 @@ function upgradeDiskFull(
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
         keptBytes ? `；這次寫出的更新前備份（約 ${keptBytes} GiB）已保留` : ""
-      }。SQLite 開啟時會先還原沒有完成的變更；仍然無法開啟時，請從備份還原。`;
+      }。資料庫旁若留下沒有完成的變更，下一次開啟會停下說明；請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`;
   const kept =
     written > 0 && !emptied
       ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
@@ -787,7 +787,7 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
       }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
-          ? `${disk}；SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，請從備份還原。`
+          ? `${disk}；資料庫旁若留下沒有完成的變更，下一次開啟會停下說明，請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`
           : "請從備份還原或更新 Work Intelligence。"
       }`;
   return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error, upgrade });

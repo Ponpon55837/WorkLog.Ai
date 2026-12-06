@@ -108,15 +108,9 @@ function describeTime(locale: string, iso: string | null, unknown: string): stri
 }
 
 /** Where the previous database's files were kept under another name, as the child reported it. */
-function keptOf(child: DatabaseRestoreOutcome | undefined): {
-  previousKeptAs?: string;
-  previousKeptSideFilesOnly?: true;
-} {
+function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: string } {
   if (child?.outcome !== "checked" || !child.result.previousKeptAs) return {};
-  return {
-    previousKeptAs: child.result.previousKeptAs,
-    ...(child.result.previousKeptSideFilesOnly ? { previousKeptSideFilesOnly: true as const } : {}),
-  };
+  return { previousKeptAs: child.result.previousKeptAs };
 }
 
 export function createRestore(options: RestoreOptions): RestoreController {

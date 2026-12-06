@@ -48,6 +48,18 @@ describe("createDatabaseIfMissing", () => {
     expect((await preflightDatabase(path)).status).toBe("ok");
   });
 
+  it.each(["-journal", "-wal", "-shm"])(
+    "creates nothing where a %s is left without its database, and leaves that file as it was",
+    (suffix) => {
+      const directory = tempDir();
+      const path = join(directory, "work.sqlite");
+      writeFileSync(`${path}${suffix}`, Buffer.alloc(4096, 5));
+      expect(createDatabaseIfMissing(path)).toEqual({ status: "unreadable", detail: "EEXIST" });
+      expect(readdirSync(directory)).toEqual([`work.sqlite${suffix}`]);
+      expect(readFileSync(`${path}${suffix}`).equals(Buffer.alloc(4096, 5))).toBe(true);
+    },
+  );
+
   it("never touches an existing non-database file", async () => {
     const path = join(tempDir(), "notes.sqlite");
     writeFileSync(path, "not a database");

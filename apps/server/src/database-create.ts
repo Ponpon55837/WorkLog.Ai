@@ -31,13 +31,16 @@ function removeCreated(path: string): void {
 }
 
 // Returns undefined only when THIS call created the database (the App may then remove it after a failed start);
-// anything already at the path, even one that appears before the exclusive create, is reported as EEXIST.
+// anything already at the path, even one that appears before the exclusive create, is reported as EEXIST. So is a
+// side file left there without its database: SQLite would delete or apply a leftover "-journal" beside a new file.
 export function createDatabaseIfMissing(path: string): DatabasePreflightResult | undefined {
-  try {
-    lstatSync(path);
-    return ALREADY_THERE;
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") return failureFor(error, path);
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
+    try {
+      lstatSync(path + suffix);
+      return ALREADY_THERE;
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") return failureFor(error, path);
+    }
   }
 
   try {

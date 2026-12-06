@@ -254,6 +254,12 @@ test("a hot journal beside the configured database stops the start; 撤銷沒有
   await expect(window.locator("#panel-status")).toContainText(text.unfinishedChange.allowed);
   const undo = window.locator('#panel-status [data-id="undo-unfinished-change"]');
   await expect(undo).toHaveText(text.actionUndoUnfinishedChange);
+  // Maintenance would open the file for writing, so the Data tab's card is off and says why.
+  await openTab(window, "data");
+  await expect(window.locator('#panel-data [data-id="maintenance-blocked"]')).toBeVisible();
+  await expect(window.locator('#panel-data [data-id="maintenance-run"]')).toBeDisabled();
+  await expect(window.locator('#panel-data [data-id="maintenance-check"]')).toBeDisabled();
+  await openTab(window, "status");
 
   await undo.click();
   await waitForSnapshot(app, (state) => state.owner === "MANAGED" && state.backend !== null, 90_000);

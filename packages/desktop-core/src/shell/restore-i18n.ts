@@ -1,3 +1,4 @@
+import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import type { OperationKind } from "../operations/journal-record.js";
 import { formatMessage, type ShellLocale } from "./i18n.js";
 import type {
@@ -156,7 +157,7 @@ const zhTW: RestoreMessages = {
   startFailedKeptSideFiles:
     "備份已還原，但服務沒能用還原後的資料啟動。原本資料庫的位置沒有資料庫檔案，只有殘留的「-journal」等檔案；它們已原樣改名（例如「{kept}」），留在同一個資料夾。請到「狀態」分頁查看，或選擇另一份備份還原。",
   failedKept:
-    "還原沒有完成，而且原本在資料庫位置的檔案沒能改回原本的名稱（可能被防毒軟體等程式鎖住）。這些檔案沒有被更動，名稱改成以「{kept}」開頭，留在同一個資料夾；資料庫的位置目前沒有檔案。請暫時關閉這些程式後再還原一次。",
+    "還原沒有完成，而且原本在資料庫位置的檔案沒能改回原本的名稱（可能被防毒軟體等程式鎖住）。這些檔案沒有被更動，現在以「{kept}」這個名稱留在同一個資料夾。請不要刪除或移動這個資料夾裡名稱以資料庫檔名開頭的檔案；暫時關閉這些程式後再還原一次。",
   done: "已還原：{projects} 個專案、{sessions} 筆 Session。還原前的資料已備份為「{safety}」。",
   doneNoSafety: "已還原：{projects} 個專案、{sessions} 筆 Session。",
   doneKept:
@@ -269,7 +270,7 @@ const en: RestoreMessages = {
   startFailedKeptSideFiles:
     "The backup was restored, but the service could not start on the restored data. There was no database file at the database's location, only leftover files such as a “-journal”; they were renamed, unchanged, in the same folder (for example “{kept}”). Check the Status tab, or restore another backup.",
   failedKept:
-    "The restore did not finish, and the files at the database's location could not be renamed back (another program, such as antivirus, may be holding them). They are unchanged, under names starting with “{kept}” in the same folder; there is no file at the database's location now. Close those programs for a moment and restore again.",
+    "The restore did not finish, and the files at the database's location could not be renamed back (another program, such as antivirus, may be holding them). They are unchanged and are now in the same folder as “{kept}”. Do not delete or move the files in that folder whose names start with the database's file name. Close those programs for a moment and restore again.",
   done: "Restored: {projects} projects, {sessions} sessions. The data from before the restore was backed up as “{safety}”.",
   doneNoSafety: "Restored: {projects} projects, {sessions} sessions.",
   doneKept:
@@ -381,7 +382,7 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
     case "start-failed":
       return result.previousKeptAs
         ? formatMessage(
-            result.previousKeptSideFilesOnly ? messages.startFailedKeptSideFiles : messages.startFailedKept,
+            isSideFileName(result.previousKeptAs) ? messages.startFailedKeptSideFiles : messages.startFailedKept,
             { kept: result.previousKeptAs },
           )
         : formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
@@ -398,7 +399,7 @@ export function runSuccessText(messages: RestoreMessages, result: Extract<Restor
     kept: result.previousKeptAs ?? "",
   };
   const template = result.previousKeptAs
-    ? result.previousKeptSideFilesOnly
+    ? isSideFileName(result.previousKeptAs)
       ? messages.doneKeptSideFiles
       : messages.doneKept
     : result.safetyBackup

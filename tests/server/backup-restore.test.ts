@@ -64,13 +64,13 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     database.close();
   });
 
-  it("names the leftover journal it kept, and says only side files were there", () => {
+  it("names the leftover journal it kept, by a name that ends in its suffix", () => {
     const directory = root();
     const good = snapshotOf(directory, "good");
     const databasePath = join(directory, "restored.sqlite");
     writeFileSync(`${databasePath}-journal`, Buffer.alloc(4096, 9));
     const result = restoreFromBackup({ source: good, databasePath });
-    expect(result).toMatchObject({ status: "ok", previousKeptSideFilesOnly: true });
+    expect(result).toMatchObject({ status: "ok" });
     expect(result.previousKeptAs).toMatch(/^restored\.sqlite\.replaced-.+-journal$/);
     expect(existsSync(join(directory, result.previousKeptAs as string))).toBe(true);
   });
