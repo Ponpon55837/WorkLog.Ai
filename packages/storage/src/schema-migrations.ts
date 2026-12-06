@@ -1930,6 +1930,35 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE status = 'active' AND session_id IS NULL;
       CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL;`,
   },
+  {
+    version: 61,
+    name: "knowledge-own-session",
+    // A Knowledge item cites a Session of its own project or none. Writes and imports since 1.7 refuse any other
+    // citation, but imports of 1.4-1.6 did not check it and `knowledge.session_id` is a single-column key, so such rows
+    // may exist: they lose the citation (`session_id` becomes NULL; the item, its project and everything else stay).
+    // The triggers refuse a new one from any path, so every reader may rely on it: the graph walk lists an item under
+    // its Session or its project node and needs no step for items whose Session is in another project. The report is
+    // the number of citations removed. (Number 60 is the wal stream's.)
+    sql: `CREATE TRIGGER trg_knowledge_session_project_insert BEFORE INSERT ON knowledge
+        WHEN NEW.session_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = NEW.session_id AND s.project_id = NEW.project_id)
+      BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;
+      CREATE TRIGGER trg_knowledge_session_project_update BEFORE UPDATE OF session_id, project_id ON knowledge
+        WHEN NEW.session_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = NEW.session_id AND s.project_id = NEW.project_id)
+      BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;`,
+    after: (db) => ({
+      knowledgeSessionCleared: Number(
+        db
+          .prepare(
+            `UPDATE knowledge SET session_id = NULL WHERE session_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = knowledge.session_id
+                 AND s.project_id = knowledge.project_id)`,
+          )
+          .run().changes,
+      ),
+    }),
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

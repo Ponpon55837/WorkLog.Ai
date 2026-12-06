@@ -1066,8 +1066,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 274,
-      "rows": 32725,
-      "bytes": 2437929,
+      "rows": 32728,
+      "bytes": 2437770,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1169,6 +1169,13 @@
           "to": 2437929,
           "issue": "#649",
           "reason": "The open-time schema check also reads the definition of ux_knowledge_walk_seq (64 bytes per open), now in NAMED_READ_INDEXES because the graph walk's anchor read names it (graph red team round 6, M1)."
+        },
+        {
+          "measure": "rows",
+          "from": 32725,
+          "to": 32728,
+          "issue": "#649",
+          "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
         }
       ]
     },
@@ -1248,7 +1255,7 @@
       ]
     },
     "getGraph": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -1286,7 +1293,7 @@
       ]
     },
     "getGraph (with derived)": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -2824,8 +2831,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 274,
-      "rows": 32760,
-      "bytes": 2444271,
+      "rows": 32763,
+      "bytes": 2444112,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2927,6 +2934,13 @@
           "to": 2444271,
           "issue": "#649",
           "reason": "The open-time schema check also reads the definition of ux_knowledge_walk_seq (64 bytes per open), now in NAMED_READ_INDEXES because the graph walk's anchor read names it (graph red team round 6, M1)."
+        },
+        {
+          "measure": "rows",
+          "from": 32760,
+          "to": 32763,
+          "issue": "#649",
+          "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
         }
       ]
     },
@@ -3006,7 +3020,7 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3044,7 +3058,7 @@
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3269,7 +3283,7 @@
       "executions": 543,
       "rows": 561,
       "bytes": 103732,
-      "vmSteps": 325196,
+      "vmSteps": 325192,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -3532,7 +3546,7 @@
       "appliesToUnits": 0
     },
     "getGraph (default first page)": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
@@ -3563,7 +3577,7 @@
       ]
     },
     "getGraph (default first page) [analyzed]": {
-      "executions": 39,
+      "executions": 37,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
@@ -3594,204 +3608,52 @@
       ]
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
-      "executions": 20,
+      "executions": 19,
       "rows": 21,
       "bytes": 2641,
-      "vmSteps": 1051,
-      "changes": 0,
-      "appliesToUnits": 0
-    },
-    "getGraph (600 Knowledge citing another project's Sessions, next page)": {
-      "executions": 5,
-      "rows": 184,
-      "bytes": 23649,
-      "vmSteps": 6576,
+      "vmSteps": 737,
       "changes": 0,
       "appliesToUnits": 0
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page) [analyzed]": {
-      "executions": 20,
+      "executions": 19,
       "rows": 21,
       "bytes": 2641,
-      "vmSteps": 1012,
+      "vmSteps": 693,
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getGraph (600 Knowledge citing another project's Sessions, next page) [analyzed]": {
-      "executions": 5,
-      "rows": 184,
-      "bytes": 23649,
-      "vmSteps": 6576,
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": {
+      "executions": 614,
+      "rows": 706,
+      "bytes": 108475,
+      "vmSteps": 28434,
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getGraph (200 tracked projects, every project, first page)": {
-      "executions": 108,
-      "rows": 507,
-      "bytes": 89166,
-      "vmSteps": 34444,
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": {
+      "executions": 202,
+      "rows": 504,
+      "bytes": 85080,
+      "vmSteps": 12171,
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getGraph (200 tracked projects, every project, next page)": {
-      "executions": 324,
-      "rows": 744,
-      "bytes": 108017,
-      "vmSteps": 28256,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
-        {
-          "measure": "rows",
-          "from": 701,
-          "to": 743,
-          "issue": "#649",
-          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
-        },
-        {
-          "measure": "bytes",
-          "from": 104046,
-          "to": 107981,
-          "issue": "#649",
-          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
-        },
-        {
-          "measure": "executions",
-          "from": 323,
-          "to": 324,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "rows",
-          "from": 743,
-          "to": 744,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "bytes",
-          "from": 107981,
-          "to": 108017,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        }
-      ]
-    },
-    "getGraph (200 tracked projects, every project, first page) [analyzed]": {
-      "executions": 108,
-      "rows": 507,
-      "bytes": 89166,
-      "vmSteps": 34445,
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page) [analyzed]": {
+      "executions": 614,
+      "rows": 706,
+      "bytes": 108475,
+      "vmSteps": 25647,
       "changes": 0,
       "appliesToUnits": 0
     },
-    "getGraph (200 tracked projects, every project, next page) [analyzed]": {
-      "executions": 324,
-      "rows": 744,
-      "bytes": 108017,
-      "vmSteps": 28256,
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page) [analyzed]": {
+      "executions": 202,
+      "rows": 504,
+      "bytes": 85080,
+      "vmSteps": 12171,
       "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
-        {
-          "measure": "rows",
-          "from": 701,
-          "to": 743,
-          "issue": "#649",
-          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
-        },
-        {
-          "measure": "bytes",
-          "from": 104046,
-          "to": 107981,
-          "issue": "#649",
-          "reason": "Graph red team round 5, M1: an all-projects walk reads the Knowledge citing a Session outside the scope one project at a time in project ID order (the cursor keeps the project), instead of merging every project's statement on every page, so a page inside one project's items no longer rereads other projects' attached Knowledge (new case: 600 such items newer than 30,000 attached, next page 956,287 -> 7,296 VM steps). Items are now listed project by project, so the 200-project walk splits its pages differently: the first page reads 707 -> 507 rows and the next page 701 -> 743 rows (bytes 104,046 -> 107,981), 1,408 -> 1,250 rows over both, with fewer executions and VM steps on each. The graph-neighbours fixture gained the out-of-scope project and an untracked one (10-Knowledge first page 1,051 -> 1,071 VM steps with the code before this change too)."
-        },
-        {
-          "measure": "executions",
-          "from": 323,
-          "to": 324,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "rows",
-          "from": 743,
-          "to": 744,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "bytes",
-          "from": 107981,
-          "to": 108017,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        }
-      ]
-    },
-    "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page)": {
-      "executions": 4,
-      "rows": 186,
-      "bytes": 23102,
-      "vmSteps": 7296,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
-        {
-          "measure": "executions",
-          "from": 3,
-          "to": 4,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "rows",
-          "from": 185,
-          "to": 186,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "bytes",
-          "from": 23066,
-          "to": 23102,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        }
-      ]
-    },
-    "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page) [analyzed]": {
-      "executions": 4,
-      "rows": 186,
-      "bytes": 23102,
-      "vmSteps": 7296,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
-        {
-          "measure": "executions",
-          "from": 3,
-          "to": 4,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "rows",
-          "from": 185,
-          "to": 186,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        },
-        {
-          "measure": "bytes",
-          "from": 23066,
-          "to": 23102,
-          "issue": "#649",
-          "reason": "A resumed all-projects page of the out-of-scope Knowledge step reads the project of its anchor row (the last row listed) by the row's unique walk_seq: one seek and one row. The page's place no longer depends on the project's position in the tracked list, which shifted when a project was paused, ignored or deleted mid-walk and silently skipped rows (graph red team round 6, M1). The earlier record's 'the cursor keeps the project' meant that position in ID order; the cursor keeps the anchor row."
-        }
-      ]
+      "appliesToUnits": 0
     }
   },
   "retired": [
@@ -3806,6 +3668,46 @@
       "issue": "#649",
       "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)",
       "renamedTo": "getGraph (default first page) [analyzed]"
+    },
+    {
+      "name": "getGraph (600 Knowledge citing another project's Sessions, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, first page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 Knowledge citing another project's Sessions, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, first page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
     }
   ]
 }

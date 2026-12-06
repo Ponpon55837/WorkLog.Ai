@@ -336,7 +336,7 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
     expect(pages.at(-1)!.nodes.some((node) => node.kind === "session")).toBe(true);
   });
 
-  it("lists Knowledge that cites no Session, then Knowledge under voided Sessions, and nothing else", () => {
+  it("lists Knowledge under voided Sessions, then Knowledge that cites no Session, and nothing else", () => {
     const f = fixture();
     const owner = f.project("tail");
     const live = f.finalize(owner, "live", { completedAt: at(1), files: [] });
@@ -364,7 +364,8 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
     for (const pageSize of [3, 4, 180]) {
       const pages = pagesOf(f.store, { projectId: owner.id, pageSize, maxEdges: 2 });
       const order = firstSeenKnowledge(pages);
-      expect(order, `${pageSize}`).toEqual([onLive, ...unattached.reverse(), ...underNewest.reverse(), underOldest]);
+      // Voided Sessions come first, so a voided Session deleted mid-walk moves its Knowledge to a step still ahead.
+      expect(order, `${pageSize}`).toEqual([onLive, ...underNewest.reverse(), underOldest, ...unattached.reverse()]);
       unattached.reverse();
       underNewest.reverse();
       const edges = new Set(pages.flatMap((page) => page.edges.map((edge) => edge.id)));
@@ -484,18 +485,13 @@ describe("the plans of a graph page in every statistics state", () => {
     record("unattached-a");
     record("under-voided", ids[0]);
     f.store.setSessionVoid({ sessionId: ids[0]!, voided: true, reason: "synthetic" });
-    // Seven of the project's items cite another project's Session (an import of 1.4-1.6): a page of six nodes ends
-    // among them, so a cursor resumes inside the project phase's read of them (H1 of the graph red team, round 3).
-    const elsewhere = f.project("elsewhere");
-    const foreignSession = f.finalize(elsewhere, "x-0", { completedAt: at(2, 0), files: [] });
-    const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
-    for (let index = 0; index < 7; index += 1) move.run(foreignSession, record(`foreign-${index}`));
+    // Seven more cite no Session: a page of six nodes ends among them, so a cursor resumes inside the tail.
+    for (let index = 0; index < 7; index += 1) record(`unattached-${index}`);
     const old = takeStats(f.db);
     world.inflate(3);
     const fresh = takeStats(f.db);
     const options = { projectId: owner.id, pageSize: 6, maxEdges: 6 };
     const walked = pagesOf(f.store, options);
-    expect(walked[0]!.pageInfo.phase, "the first page ends inside the project phase").toBe("projects");
     const cursors = walked.map((page) => page.nextCursor).filter((cursor): cursor is string => cursor !== undefined);
     const plansIn = (state: string) => {
       const calls = capture(f.db, /sessions|knowledge|evidence|session_links/, () => {
@@ -522,17 +518,8 @@ describe("the plans of a graph page in every statistics state", () => {
     expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_unattached/);
     expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
     expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
-    expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_status_updated_walk/);
-    // The read of Knowledge citing a Session outside the scope tests the Session's own project row, one seek each
-    // (M1 of the graph red team, round 4), never a list of the scope's projects.
-    expect([...reference.values()].join("\n")).toMatch(
-      /SEARCH s USING INDEX sqlite_autoindex_sessions_1 \(id=\?\)\n.*SEARCH p USING INDEX sqlite_autoindex_projects_1 \(id=\?\)/,
-    );
-    expect([...reference.keys()].join("\n")).not.toMatch(/json_each\(\?2\)/);
-    // The planner already takes that order in every statistics state below, with or without the index hints and with a
-    // plain JOIN (the correlated Session seek drives it; graph red team rounds 5 and 6, L2), so no plan can tell
-    // `CROSS JOIN` from `JOIN`: the statement text pins it.
-    expect([...reference.keys()].join("\n")).toMatch(/CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1/);
+    // Every Knowledge item cites a Session of its own project or none (migration 61), so no read decides which.
+    expect([...reference.keys()].join("\n")).not.toMatch(/NOT EXISTS/);
     const states: Array<[string, () => void]> = [
       ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
       ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [
@@ -640,12 +627,9 @@ describe("Knowledge under its Session", () => {
   });
 });
 
-describe("Knowledge that cites another project's Session (M1 of the graph red team, round 2)", () => {
-  /**
-   * Project B's Knowledge citing project A's Session, as an import of 1.4-1.6 could leave it (those imports did not check
-   * the Session's project, and `knowledge.session_id` is a single-column key), beside each project's own Knowledge.
-   */
-  function crossWorld() {
+describe("migration 61: a Knowledge item cites a Session of its own project or none", () => {
+  /** Project B's items citing project A's live and voided Sessions, as an import of 1.4-1.6 could leave them. */
+  function legacyWorld() {
     const f = fixture();
     const alpha = f.project("alpha");
     const beta = f.project("beta");
@@ -655,142 +639,86 @@ describe("Knowledge that cites another project's Session (M1 of the graph red te
         idempotencyKey: key,
         kind: "gotcha",
         title: key,
-        body: "Cross.",
+        body: "Legacy.",
         ...(sessionId ? { sessionId } : {}),
       });
       if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
       return result.knowledge.id;
     };
-    const alphaSessions = [0, 1, 2].map((index) =>
-      f.finalize(alpha, `a-${index}`, { completedAt: at(1, index), files: [] }),
-    );
-    const betaSessions = [0, 1].map((index) =>
-      f.finalize(beta, `b-${index}`, { completedAt: at(2, index), files: [] }),
-    );
-    const shared = alphaSessions[1]!;
-    record(alpha, "alpha-own", shared);
-    record(alpha, "alpha-unattached");
-    record(beta, "beta-own", betaSessions[0]);
-    record(beta, "beta-unattached");
-    // Four of B's items moved onto A's Session, so a page of three nodes ends among them.
+    const live = f.finalize(alpha, "a-0", { completedAt: at(1, 0), files: [] });
+    const voided = f.finalize(alpha, "a-1", { completedAt: at(1, 1), files: [] });
+    const betaSession = f.finalize(beta, "b-0", { completedAt: at(2), files: [] });
+    const own = [record(alpha, "alpha-own", live), record(beta, "beta-own", betaSession), record(beta, "beta-none")];
     const crossing = [0, 1, 2, 3].map((index) => record(beta, `beta-on-alpha-${index}`));
+    f.store.setSessionVoid({ sessionId: voided, voided: true, reason: "synthetic" });
+    undoMigrationsAfter(f.db, 59);
     const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
-    for (const id of crossing) move.run(shared, id);
-    return { f, alpha, beta, shared, crossing };
+    for (const [index, id] of crossing.entries()) move.run(index < 2 ? live : voided, id);
+    return { f, alpha, beta, live, own, crossing };
   }
 
-  function knowledgeCount(pages: readonly GraphResult[]): Map<string, number> {
-    const counts = new Map<string, number>();
-    for (const page of pages)
-      for (const node of page.nodes) if (node.kind === "knowledge") counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
-    return counts;
-  }
+  const rows = (db: DatabaseSync, table: string) =>
+    db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all() as Array<Record<string, unknown>>;
 
-  /** Every active Knowledge item of a tracked project in the scope, by the item's own project. */
-  function expected(db: DatabaseSync, projectId?: string): string[] {
-    const rows = db
-      .prepare(
-        `SELECT k.id FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.status = 'active' AND p.status = 'tracked' AND (?1 IS NULL OR p.id = ?1) ORDER BY k.id`,
-      )
-      .all(projectId ?? null) as Array<{ id: string }>;
-    return rows.map((row) => `knowledge:${row.id}`);
-  }
+  it("removes each citation of another project's Session and changes nothing else", () => {
+    const { f, crossing } = legacyWorld();
+    const before = Object.fromEntries(
+      ["knowledge", "sessions", "projects", "evidence"].map((table) => [table, rows(f.db, table)]),
+    );
+    f.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(f.db, { timeHashes: null });
+    f.db.exec("COMMIT");
+    const ids = new Set(crossing);
+    for (const table of ["sessions", "projects", "evidence"]) expect(rows(f.db, table), table).toEqual(before[table]);
+    const after = rows(f.db, "knowledge");
+    // A cleared row differs in its citation and in the change stamp every update takes, nothing else.
+    const withoutStamp = ({ change_seq: _stamp, ...row }: Record<string, unknown>) => row;
+    expect(after.map(withoutStamp)).toEqual(
+      before.knowledge!.map((row) => withoutStamp(ids.has(String(row.id)) ? { ...row, session_id: null } : row)),
+    );
+    expect(after.filter((row) => !ids.has(String(row.id)))).toEqual(
+      before.knowledge!.filter((row) => !ids.has(String(row.id))),
+    );
+    const report = f.db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
+    expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: 4 });
+  });
 
-  it("lists each item once in its own project's scope, never stalls, and counts what it lists", () => {
-    const { f, alpha, beta, shared, crossing } = crossWorld();
-    for (const voided of [false, true]) {
-      f.store.setSessionVoid({ sessionId: shared, voided, reason: "synthetic" });
-      const scopes: Array<[string, Record<string, unknown>, string | undefined, () => void]> = [
-        ["A", { projectId: alpha.id }, alpha.id, () => {}],
-        ["B", { projectId: beta.id }, beta.id, () => {}],
-        ["all", {}, undefined, () => {}],
-        ["all, B paused", {}, undefined, () => f.store.updateProject(beta.id, { status: "paused" })],
-        [
-          "all, A paused",
-          {},
-          undefined,
-          () => {
-            f.store.updateProject(beta.id, { status: "tracked" });
-            f.store.updateProject(alpha.id, { status: "paused" });
-          },
-        ],
-      ];
-      for (const [name, options, projectId, enter] of scopes) {
-        enter();
-        for (const pageSize of [3, 4, 180]) {
-          const label = `${voided ? "voided" : "live"} Session, scope ${name}, pageSize ${pageSize}`;
-          const pages = pagesOf(f.store, { ...options, pageSize, maxEdges: 2 });
-          const counts = knowledgeCount(pages);
+  it("lists the cleared items once under their own project in every scope", () => {
+    const { f, beta, crossing } = legacyWorld();
+    applySchemaMigrations(f.db, { timeHashes: null });
+    for (const options of [{ projectId: beta.id }, {}])
+      for (const pageSize of [3, 4, 180]) {
+        const pages = pagesOf(f.store, { ...options, pageSize, maxEdges: 2 });
+        const listed = pages.flatMap((page) =>
+          page.nodes.filter((node) => node.kind === "knowledge").map((node) => node.id),
+        );
+        const edges = new Set(pages.flatMap((page) => page.edges.map((edge) => edge.id)));
+        for (const id of crossing) {
           expect(
-            [...counts.values()].every((count) => count === 1),
-            label,
-          ).toBe(true);
-          expect([...counts.keys()].sort(), label).toEqual(expected(f.db, projectId));
-          expect(pages[0]!.totalNodesByKind?.knowledge, label).toBe(counts.size);
+            listed.filter((node) => node === `knowledge:${id}`),
+            `${pageSize}`,
+          ).toHaveLength(1);
+          expect(edges.has(`has-knowledge:project:${beta.id}:${id}`), `${pageSize}`).toBe(true);
         }
+        expect(pages[0]!.totalNodesByKind?.knowledge).toBe(new Set(listed).size);
       }
-      f.store.updateProject(alpha.id, { status: "tracked" });
-      // In B's scope the items hang from B's project node; with both projects tracked, under A's live Session.
-      const edgesOf = (options: Record<string, unknown>) =>
-        new Set(pagesOf(f.store, options).flatMap((page) => page.edges.map((edge) => edge.id)));
-      const inBeta = edgesOf({ projectId: beta.id });
-      const inAll = edgesOf({});
-      for (const id of crossing) {
-        expect(inBeta.has(`has-knowledge:project:${beta.id}:${id}`)).toBe(true);
-        expect(
-          inAll.has(voided ? `has-knowledge:project:${beta.id}:${id}` : `has-knowledge:session:${shared}:${id}`),
-        ).toBe(true);
-      }
-    }
   });
 
-  it("lists each item once when writes between pages reorder the tracked projects (graph red team round 5, M1)", () => {
-    const f = fixture();
-    const owners = [f.project("one"), f.project("two"), f.project("three")];
-    const elsewhere = f.project("elsewhere");
-    const elsewhereSession = f.finalize(elsewhere, "e-0", { completedAt: at(1), files: [] });
-    f.store.updateProject(elsewhere.id, { status: "paused" });
-    const move = f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?");
-    for (const [project, owner] of owners.entries())
-      for (let index = 0; index < 4; index += 1) {
-        const result = f.store.recordKnowledge({
-          projectRoot: owner.root,
-          idempotencyKey: `${project}-${index}`,
-          kind: "gotcha",
-          title: `${project}-${index}`,
-          body: "Elsewhere.",
-        });
-        if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-        move.run(elsewhereSession, result.knowledge.id);
-      }
-    // The tracked list is newest-updated first, so each write between pages moves another project to its head.
-    const touch = f.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?");
-    const seen: string[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 100; page += 1) {
-      const result = f.store.getGraph({ pageSize: 3, maxEdges: 2, ...(cursor ? { cursor } : {}) });
-      if (result.outcome !== "graph") throw new Error(`Got ${result.outcome}.`);
-      seen.push(...result.nodes.filter((node) => node.kind === "knowledge").map((node) => node.id));
-      if (!result.nextCursor) break;
-      cursor = result.nextCursor;
-      touch.run(at(5, page), owners[page % owners.length]!.id);
-    }
-    expect(seen.length).toBe(12);
-    expect(new Set(seen).size).toBe(12);
-  });
-
-  it("reads the scope's attached Knowledge for them only on pages of the project phase", () => {
-    const { f, beta } = crossWorld();
-    const options = { projectId: beta.id, pageSize: 3, maxEdges: 2 };
-    const pages = pagesOf(f.store, options);
-    const later = capture(f.db, /knowledge/, () => {
-      for (const page of pages.slice(0, -1)) {
-        // Pages that resume after the project phase do not repeat the read.
-        const cursor = page.nextCursor!;
-        if (page.pageInfo.phase !== "projects") f.store.getGraph({ ...options, cursor });
-      }
-    });
-    expect(later.some((call) => /NOT EXISTS/.test(call.sql))).toBe(false);
+  it("refuses a new citation of another project's Session from any write", () => {
+    const { f, beta, live, crossing } = legacyWorld();
+    applySchemaMigrations(f.db, { timeHashes: null });
+    expect(() => f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(live, crossing[0]!)).toThrow(
+      /knowledge cites a Session of another project/,
+    );
+    const template = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(crossing[0]!) as Record<string, unknown>;
+    const add = copyRows(f.db, "knowledge", template);
+    expect(() => add({ id: "k-new", idempotency_key: "k-new", project_id: beta.id, session_id: live })).toThrow(
+      /knowledge cites a Session of another project/,
+    );
+    // Its own project's Session, or none, is accepted.
+    const betaSession = (f.db.prepare("SELECT id FROM sessions WHERE project_id = ?").get(beta.id) as { id: string })
+      .id;
+    f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(betaSession, crossing[0]!);
+    add({ id: "k-none", idempotency_key: "k-none", project_id: beta.id, session_id: null });
   });
 });

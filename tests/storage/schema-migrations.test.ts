@@ -174,6 +174,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (59, 'graph-walk', 'fixture')",
   ).run();
+  // Migration 61 reads `knowledge.session_id`, which some of these partial fixtures lack; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (61, 'knowledge-own-session', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

@@ -234,32 +234,6 @@ describe("Sessions list query plans", () => {
         completedAt: "2026-01-02T00:00:00.000Z",
       });
       if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-      // Knowledge citing a paused project's Session, more than a page of 3 holds, so a later page reads its anchor row.
-      const otherRoot = join(root, "other");
-      const other = store.addProject("Named indexes elsewhere", otherRoot);
-      store.updateProject(other.id, { status: "tracked" });
-      const elsewhere = store.finalizeSession({
-        projectRoot: otherRoot,
-        idempotencyKey: "named-indexes-elsewhere",
-        title: "Elsewhere",
-        summary: "A Session of another project.",
-        completedAt: "2026-01-01T00:00:00.000Z",
-      });
-      if (elsewhere.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-      store.updateProject(other.id, { status: "paused" });
-      for (let index = 0; index < 3; index += 1) {
-        const recorded = store.recordKnowledge({
-          projectRoot,
-          idempotencyKey: `named-indexes-foreign-${index}`,
-          kind: "gotcha",
-          title: `Foreign ${index}`,
-          body: "Cites another project's Session.",
-        });
-        if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-        store.databaseHandle
-          .prepare("UPDATE knowledge SET session_id = ? WHERE id = ?")
-          .run(elsewhere.session.id, recorded.knowledge.id);
-      }
       store.close();
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
@@ -272,15 +246,8 @@ describe("Sessions list query plans", () => {
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),
         idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
-        idx_knowledge_project_status_updated_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
-        ux_knowledge_walk_seq: (opened) => {
-          const first = opened.getGraph({ pageSize: 3 });
-          if (first.outcome !== "graph" || first.pageInfo.phase !== "projects" || !first.nextCursor)
-            throw new Error("Expected a page that ends among the out-of-scope Knowledge.");
-          return opened.getGraph({ pageSize: 3, cursor: first.nextCursor });
-        },
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
       const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));

@@ -1,30 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { GraphQueryResult } from "../../packages/core/src/index.js";
 import { mulberry32 } from "../helpers/graph-world.js";
-import { capture } from "../helpers/query-plan.js";
 import { at, copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 
 type World = {
   f: Fixture;
-  /** Projects with out-of-scope Knowledge, in ID order; the first is ignored when `late`. */
+  /** Projects with Knowledge citing no Session, in ID order; the first is ignored when `late`. */
   owners: Array<{ id: string; name: string }>;
   /** Knowledge node ID to its project ID. */
   projectOf: Map<string, string>;
 };
 
-/** `count` projects, each with `items[i]` active Knowledge citing a Session of a paused project (1.4-1.6 imports). */
+/** `count` projects, each with `items[i]` active Knowledge that cites no Session, all newer than any Session. */
 function world(items: number[], options: { late?: boolean; onDisk?: boolean } = {}): World {
   const f = fixture({ onDisk: options.onDisk ?? false });
   const made = items.map((_, index) => ({ ...f.project(`owner-${index}`), name: `Repro owner-${index}` }));
-  const elsewhere = f.project("elsewhere");
-  const elsewhereSession = f.finalize(elsewhere, "e-0", { completedAt: at(1), files: [] });
-  f.store.updateProject(elsewhere.id, { status: "paused" });
   const recorded = f.store.recordKnowledge({
     projectRoot: made[0]!.root,
     idempotencyKey: "template",
     kind: "gotcha",
     title: "template",
-    body: "Elsewhere.",
+    body: "Unattached.",
   });
   if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   const template = f.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(recorded.knowledge.id) as Record<
@@ -38,13 +34,7 @@ function world(items: number[], options: { late?: boolean; onDisk?: boolean } = 
   for (const [place, owner] of owners.entries())
     for (let index = 0; index < items[place]!; index += 1) {
       const id = `k-${place}-${index}`;
-      add({
-        id,
-        idempotency_key: id,
-        project_id: owner.id,
-        session_id: elsewhereSession,
-        updated_at: at(3, index % 3),
-      });
+      add({ id, idempotency_key: id, project_id: owner.id, session_id: null, updated_at: at(3, index % 3) });
       projectOf.set(`knowledge:${id}`, owner.id);
     }
   if (options.late) f.store.updateProject(owners[0]!.id, { status: "ignored" });
@@ -90,13 +80,14 @@ function gaps({ projectOf }: World, seen: string[], stable: ReadonlySet<string>)
   };
 }
 
-describe("out-of-scope Knowledge while the tracked set changes between pages (graph red team round 6, M1)", () => {
-  it("lists every item of the projects still tracked once when an earlier project is paused", () => {
+describe("Knowledge citing no Session while the tracked set changes between pages (graph red team round 6, M1)", () => {
+  // The tail merges each project's index by `(updated_at, walk_seq)`, a place that no change of the tracked set moves.
+  it("lists every item of the projects still tracked once when another project is paused", () => {
     const w = world([4, 4, 4]);
-    const [first, second] = w.owners;
+    const [first] = w.owners;
     let paused = false;
     const { seen } = walkAll(w, 3, (listed) => {
-      if (!paused && listed.length > 0 && w.projectOf.get(listed.at(-1)!) === second!.id) {
+      if (!paused && listed.length > 0) {
         paused = true;
         w.f.store.updateProject(first!.id, { status: "paused" });
       }
@@ -107,10 +98,10 @@ describe("out-of-scope Knowledge while the tracked set changes between pages (gr
 
   it("lists every item once when a project that sorts first starts being tracked", () => {
     const w = world([4, 4, 4, 4], { late: true });
-    const [late, , second] = w.owners;
+    const [late] = w.owners;
     let tracked = false;
     const { seen } = walkAll(w, 3, (listed) => {
-      if (!tracked && listed.length > 0 && w.projectOf.get(listed.at(-1)!) === second!.id) {
+      if (!tracked && listed.length > 0) {
         tracked = true;
         w.f.store.updateProject(late!.id, { status: "tracked" });
       }
@@ -119,26 +110,12 @@ describe("out-of-scope Knowledge while the tracked set changes between pages (gr
     expect(gaps(w, seen, new Set(w.owners.slice(1).map((owner) => owner.id)))).toEqual({ missed: [], repeated: 0 });
   });
 
-  it("refuses the cursor with anchor_deleted once the project of its row is deleted", () => {
+  it("lists every item once when another project is deleted", () => {
     const w = world([4, 4, 4], { onDisk: true });
-    const [, second] = w.owners;
-    let deleted = false;
-    const { refused } = walkAll(w, 3, (listed) => {
-      if (!deleted && listed.length > 0 && w.projectOf.get(listed.at(-1)!) === second!.id) {
-        deleted = true;
-        expect(w.f.store.deleteProject(second!.id, second!.name).outcome).toBe("project_deleted");
-      }
-    });
-    expect(deleted).toBe(true);
-    expect(refused).toBe("anchor_deleted");
-  });
-
-  it("lists every item once when an earlier project is deleted", () => {
-    const w = world([4, 4, 4], { onDisk: true });
-    const [first, second] = w.owners;
+    const [first] = w.owners;
     let deleted = false;
     const { seen, refused } = walkAll(w, 3, (listed) => {
-      if (!deleted && listed.length > 0 && w.projectOf.get(listed.at(-1)!) === second!.id) {
+      if (!deleted && listed.length > 0) {
         deleted = true;
         w.f.store.deleteProject(first!.id, first!.name);
       }
@@ -147,39 +124,9 @@ describe("out-of-scope Knowledge while the tracked set changes between pages (gr
     expect(gaps(w, seen, new Set(w.owners.slice(1).map((owner) => owner.id)))).toEqual({ missed: [], repeated: 0 });
   });
 
-  it("starts the page after a project boundary at the next project's first row", () => {
-    const w = world([4, 4, 4]);
-    // Three project nodes and the first project's four items fill a page of 7; the next row starts another project.
-    const first = graphPage(w.f.store.getGraph({ pageSize: 7, maxEdges: 20 }));
-    expect(knowledgeIds(first).map((id) => w.projectOf.get(id))).toEqual(Array(4).fill(w.owners[0]!.id));
-    const reads = capture(w.f.db, /FROM knowledge k/, () => {
-      const next = graphPage(w.f.store.getGraph({ pageSize: 7, maxEdges: 20, cursor: first.nextCursor! }));
-      expect(knowledgeIds(next).map((id) => w.projectOf.get(id))).toEqual([
-        ...Array(4).fill(w.owners[1]!.id),
-        w.owners[2]!.id,
-      ]);
-    });
-    expect(reads.filter((call) => /NOT EXISTS/.test(call.sql)).map((call) => call.parameters[0])).toEqual([
-      w.owners[1]!.id,
-      w.owners[2]!.id,
-    ]);
-    expect(reads.filter((call) => /ux_knowledge_walk_seq/.test(call.sql))).toHaveLength(1);
-  });
-
-  it("reads no anchor row in a one-project scope", () => {
-    const w = world([9]);
-    const options = { projectId: w.owners[0]!.id, pageSize: 4, maxEdges: 20 };
-    const first = graphPage(w.f.store.getGraph(options));
-    const reads = capture(w.f.db, /ux_knowledge_walk_seq/, () => {
-      graphPage(w.f.store.getGraph({ ...options, cursor: first.nextCursor! }));
-    });
-    expect(reads).toEqual([]);
-  });
-
   for (const change of ["pause", "track", "delete", "mixed"] as const)
     it(`lists each item of the projects tracked for the whole walk once under random changes between pages (${change})`, () => {
       const report: string[] = [];
-      const refusals: string[] = [];
       for (let seed = 1; seed <= 4; seed += 1) {
         const random = mulberry32(seed * 104_729 + change.length);
         const pick = (n: number) => Math.floor(random() * n);
@@ -207,15 +154,12 @@ describe("out-of-scope Knowledge while the tracked set changes between pages (gr
             }
           });
           const { missed, repeated } = gaps(w, seen, stable);
-          if (refused !== undefined) refusals.push(refused);
-          if (refused !== undefined && !(deleted && refused === "anchor_deleted"))
-            report.push(`${change} seed ${seed} pageSize ${pageSize}: refused ${refused}`);
+          if (refused !== undefined) report.push(`${change} seed ${seed} pageSize ${pageSize}: refused ${refused}`);
           else if (refused === undefined && (missed.length > 0 || repeated > 0))
             report.push(`${change} seed ${seed} pageSize ${pageSize}: ${missed.length} missed, ${repeated} repeated`);
         }
       }
       expect(report).toEqual([]);
-      if (change === "delete") expect(refusals.length).toBeGreaterThan(0);
     }, 60_000);
 });
 

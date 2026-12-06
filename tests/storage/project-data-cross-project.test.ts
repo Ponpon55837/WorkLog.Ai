@@ -171,6 +171,23 @@ describe("importing project data with cross-project references", () => {
     ).toBe(true);
   });
 
+  it("imports a file of 1.4-1.6 shape without the Knowledge that cites another project's Session (migration 61)", () => {
+    const { store, sessionIds } = seedWorld();
+    const bundle = store.exportProjectData({ type: "all" });
+    const crossing = bundle.tables.knowledge.find((item) => item.session_id === sessionIds[0][0]);
+    if (!crossing) throw new Error("The fixture has Knowledge cited from an Alpha Session.");
+    crossing.session_id = sessionIds[1][0];
+    const destination = openStore(":memory:");
+    destination.importProjectData({ bundle });
+    const imported = destination.exportProjectData({ type: "all" }).tables;
+    // The row is refused, never written with the citation (the database refuses that too) or without it.
+    expect(imported.knowledge.map((item) => item.id)).not.toContain(crossing.id);
+    expect(imported.knowledge).toHaveLength(
+      bundle.tables.knowledge.filter((item) => item.id !== crossing.id && item.supersedes_id !== crossing.id).length,
+    );
+    expect(imported.sessions).toHaveLength(bundle.tables.sessions.length);
+  });
+
   it("does not let a same-ID link move to another owning Session", () => {
     const { store, sessionIds } = seedWorld();
     const bundle = store.exportProjectData({ type: "all" });

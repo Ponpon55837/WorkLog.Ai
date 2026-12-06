@@ -240,11 +240,6 @@ export const NAMED_READ_INDEXES = {
     table: "evidence",
     sql: `CREATE INDEX idx_evidence_session_live ON evidence(session_id, captured_at, walk_seq) WHERE voided_at IS NULL`,
   },
-  idx_knowledge_project_status_updated_walk: {
-    table: "knowledge",
-    sql: `CREATE INDEX idx_knowledge_project_status_updated_walk
-      ON knowledge(project_id, status, updated_at DESC, walk_seq DESC)`,
-  },
   idx_knowledge_project_unattached: {
     table: "knowledge",
     sql: `CREATE INDEX idx_knowledge_project_unattached ON knowledge(project_id, updated_at DESC, walk_seq DESC)
@@ -253,10 +248,6 @@ export const NAMED_READ_INDEXES = {
   idx_sessions_project_voided_walk: {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
-  },
-  ux_knowledge_walk_seq: {
-    table: "knowledge",
-    sql: "CREATE UNIQUE INDEX ux_knowledge_walk_seq ON knowledge(walk_seq)",
   },
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },

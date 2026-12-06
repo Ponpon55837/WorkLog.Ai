@@ -7,8 +7,8 @@ import { buildWorld, mulberry32, randomShape } from "../helpers/graph-world.js";
 // The keyset graph walk against a reference model of the whole walk, on randomized synthetic worlds (#659 Gate A1/A2).
 // The model reads every row of the scope with plain queries and lays the walk out in one list: project nodes (ID order); each live
 // Session newest first with its changed files, active Knowledge (newest first), live Evidence (oldest first) and live
-// links; then Knowledge without a live Session in the scope under its project: the Knowledge that cites no Session,
-// newest first, then voided Session by voided Session the Knowledge still active under it. Paging may repeat a node
+// links; then Knowledge without a live Session under its project: voided Session by voided Session the Knowledge
+// still active under it, then the Knowledge that cites no Session, newest first. Paging may repeat a node
 // on a later page, so the walk is compared in first-seen order:
 //   E1 nodes, E2 every edge but links (same order), E3 links (as a set): exactly the model's;
 //   E5 every page: a cursor exactly when partial, within its node and edge limits, its edges between its own nodes;
@@ -196,8 +196,8 @@ function model(db: DatabaseSync, store: WorkIntelligenceStore, projectId: string
           }),
         );
   }
-  // Knowledge without a live Session: first the Knowledge that cites none, newest first; then, voided Session by voided
-  // Session (newest stamp first), the Knowledge still active under it, newest first.
+  // Knowledge without a live Session: voided Session by voided Session (newest stamp first), the Knowledge still active
+  // under it, newest first; then the Knowledge that cites none, newest first.
   const voided = (
     db.prepare("SELECT id, walk_seq FROM sessions WHERE voided_at IS NOT NULL").all() as Array<{
       id: string;
@@ -205,8 +205,8 @@ function model(db: DatabaseSync, store: WorkIntelligenceStore, projectId: string
     }>
   ).sort((a, b) => b.walk_seq - a.walk_seq);
   const tail = [
-    ...knowledge.filter((item) => !item.session_id),
     ...voided.flatMap((session) => knowledge.filter((item) => item.session_id === session.id)),
+    ...knowledge.filter((item) => !item.session_id),
   ];
   expect(knowledge.filter((item) => !live.has(item.session_id ?? "")).length, "every row without a live Session").toBe(
     tail.length,
