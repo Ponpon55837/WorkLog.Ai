@@ -178,7 +178,7 @@ function pathExists(path: string): boolean {
 const SNAPSHOT_TARGET_EXISTS_MESSAGE = "The snapshot target already exists.";
 const MAX_SNAPSHOT_TARGET_ATTEMPTS = 5;
 
-/** A publish found a file at its target name (`publishNoClobber`). */
+/** A publish found a file at its target name (`publishNoClobber`). @internal test-only outside this module. */
 export class SnapshotTargetExistsError extends Error {
   public constructor(options?: ErrorOptions) {
     super(SNAPSHOT_TARGET_EXISTS_MESSAGE, options);
@@ -194,7 +194,7 @@ export class SnapshotTargetExistsError extends Error {
  * target is reserved as an empty file first and the staging file renamed over it, so for that moment an empty file is
  * visible under the target name.
  */
-export function publishNoClobber(staging: string, target: string): void {
+function publishNoClobber(staging: string, target: string): void {
   try {
     // linkSync atomically publishes without replacing a target created by another process.
     linkSync(staging, target);
@@ -232,6 +232,21 @@ export function publishNoClobber(staging: string, target: string): void {
     } catch {
       // Keep the publication error.
     }
+    throw error;
+  }
+}
+
+/**
+ * The one way a finished database file takes a database's name: never over anything already there. True when it took
+ * the name; false when another process published or created a database there first. A new database
+ * (`createDatabaseFile`) and a restore to a name with no database both come through here.
+ */
+export function publishDatabaseFile(file: string, databasePath: string): boolean {
+  try {
+    publishNoClobber(file, databasePath);
+    return true;
+  } catch (error) {
+    if (error instanceof SnapshotTargetExistsError) return false;
     throw error;
   }
 }
@@ -728,11 +743,10 @@ function isLockError(error: unknown): boolean {
   return code === SQLITE_BUSY || code === SQLITE_LOCKED;
 }
 
+const IN_USE_MESSAGE = "The database is in use. Stop the API server and close Agents first.";
+
 function inUseError(): RestoreDatabaseError {
-  return new RestoreDatabaseError(
-    "RESTORE_DATABASE_IN_USE",
-    "The database is in use. Stop the API server and close Agents first.",
-  );
+  return new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE);
 }
 
 function isInUse(databasePath: string): boolean {
@@ -1017,6 +1031,34 @@ export function restoreDatabase(options: {
       throw error;
     }
   }
+  const result: RestoreDatabaseResult = {
+    ...inspected,
+    schemaVersion: LATEST_SCHEMA_VERSION,
+    remapped,
+    ...(safetyBackup ? { safetyBackup } : {}),
+    ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
+  };
+  if (!present) {
+    // No database was there when the restore began: the restored file takes the name the way a new database does, never
+    // over one another process created meanwhile, whose side files are its own and are left alone. The set kept aside
+    // (stray side files) stays under its kept name rather than going back beside someone else's database.
+    let published: boolean;
+    try {
+      published = publishDatabaseFile(staging, databasePath);
+    } catch (error) {
+      rmSync(staging, { force: true });
+      const where = setAside ? putBack(databasePath, setAside) : "back";
+      throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
+    }
+    // A hard link leaves the staging name beside the published file; it goes now.
+    rmSync(staging, { force: true });
+    if (!published) {
+      throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE, {
+        ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
+      });
+    }
+    return result;
+  }
   if (!sideFiles.every(emptySideFile)) {
     rmSync(staging, { force: true });
     throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
@@ -1032,11 +1074,5 @@ export function restoreDatabase(options: {
     throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
   }
   for (const side of sideFiles) removeEmptiedSideFile(side);
-  return {
-    ...inspected,
-    schemaVersion: LATEST_SCHEMA_VERSION,
-    remapped,
-    ...(safetyBackup ? { safetyBackup } : {}),
-    ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
-  };
+  return result;
 }

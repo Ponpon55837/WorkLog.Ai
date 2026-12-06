@@ -2,12 +2,7 @@ import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, rmSync } from "no
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
-import {
-  cleanupOrphanedStagingDirectories,
-  publishNoClobber,
-  SnapshotTargetExistsError,
-  stagingDirectoryName,
-} from "./backup.js";
+import { cleanupOrphanedStagingDirectories, publishDatabaseFile, stagingDirectoryName } from "./backup.js";
 import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
@@ -21,7 +16,7 @@ function enforcesPosixModes(databasePath: string): boolean {
  * Creates a new database where none is, so that no other process ever sees it half made. The file is built in a private
  * staging directory beside the target (same volume): created private, schema migrated, switched to WAL and checkpointed
  * empty, then closed, so it has no "-journal", "-wal" or "-shm" left. Only then does it take the database's name, with a
- * publish that never replaces a file (`publishNoClobber`). A process that loses the race to another creator (EEXIST)
+ * publish that never replaces a file (`publishDatabaseFile`). A process that loses the race to another creator (EEXIST)
  * discards its copy and opens the winner's. A failure, or a kill, before the publish leaves nothing at the database's
  * name: only the staging directory is ever removed, never a file at the target, and a staging directory left by a killed
  * process is removed by the next creation in that folder (`cleanupOrphanedStagingDirectories`). `leftoversWithoutDatabase`
@@ -47,13 +42,7 @@ export function createDatabaseFile(databasePath: string, options: DatabaseInitia
     } finally {
       db.close();
     }
-    try {
-      publishNoClobber(file, databasePath);
-      return true;
-    } catch (error) {
-      if (error instanceof SnapshotTargetExistsError) return false;
-      throw error;
-    }
+    return publishDatabaseFile(file, databasePath);
   } finally {
     try {
       rmSync(staging, { recursive: true, force: true });

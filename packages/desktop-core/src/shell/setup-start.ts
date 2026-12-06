@@ -34,7 +34,6 @@ export interface SetupStartDeps {
   readonly prepareRuntime: () => Promise<unknown>;
   readonly missingParentDirectories: (path: string) => string[];
   readonly createDatabase: (path: string) => Promise<DatabasePreviewResult>;
-  readonly removeCreatedDatabase: (path: string, identity: DatabaseIdentity, directories: readonly string[]) => boolean;
   readonly removeEmptyDirectories: (directories: readonly string[]) => void;
   readonly stageSettings: (path: string) => void;
   readonly start: (override: unknown) => Promise<RestartOutcome>;
@@ -58,18 +57,15 @@ function codeOf(error: unknown): string {
   return typeof code === "string" && ERROR_CODE_SHAPE.test(code) ? code : "REPAIR_REQUIRED";
 }
 
+/**
+ * A database this run creates is published whole at its name (`createDatabaseFile`), and from then on it is not this
+ * run's alone: an Agent may already have it open and be writing. So a failed start keeps it. It is a complete, empty
+ * database; the next start finds it there and opens it like any existing file. Only the folders made for a creation
+ * that did not happen are removed.
+ */
 export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps): Promise<SetupStartResult> {
   const { databasePath } = input;
-  let created: { identity: DatabaseIdentity; directories: string[] } | undefined;
   let backendStarted = false;
-  const rollback = (): void => {
-    if (!created) return;
-    const { identity, directories } = created;
-    created = undefined;
-    if (deps.removeCreatedDatabase(databasePath, identity, directories)) {
-      deps.log("[shell] first-run removed the database it created after a failed start");
-    }
-  };
   try {
     if (input.startAnyway) deps.allowLegacy(databasePath);
     deps.stageSettings(databasePath);
@@ -89,12 +85,10 @@ export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps
         deps.log(`[shell] first-run could not create the database: ${code}`);
         return { kind: "failed", errorCode: code };
       }
-      created = { identity: preview.identity, directories };
       override = deps.createdOverride(databasePath, preview.identity);
     }
     const outcome = await deps.start(override);
     if (!outcome.ok) {
-      rollback();
       if (outcome.busy) return { kind: "busy" };
       if (outcome.code === "LEGACY_SERVICE_ACTIVE") return { kind: "held-back" };
       deps.log(`[shell] first-run start failed: ${outcome.code}`);
@@ -102,14 +96,12 @@ export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps
     }
     backendStarted = true;
     await deps.commit();
-    created = undefined;
     deps.log("[shell] first-run setup finished");
     return { kind: "started" };
   } catch (error) {
     const code = codeOf(error);
     deps.log(`[shell] first-run start threw: ${error instanceof Error ? error.name : "unknown"} (${code})`);
     if (backendStarted) await deps.stopBackend().catch(() => undefined);
-    rollback();
     return { kind: "failed", errorCode: code };
   }
 }

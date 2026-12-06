@@ -19,6 +19,7 @@ import {
   restoreDatabase,
   RestoreDatabaseError,
 } from "../../packages/storage/src/backup.js";
+import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -369,6 +370,54 @@ describe("a restore that cannot finish never loses data", () => {
     const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  it("publishes a restore into a missing database whole, under one name, with no staging name left", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    expect(statSync(databasePath).nlink).toBe(1);
+    expect(readdirSync(root).filter((name) => name.includes(".restoring") || name.startsWith(".wi-"))).toEqual([]);
+  });
+
+  // An Agent that passed its own checks before the restore began creates the database while the restore builds its copy.
+  // The restore must not replace that database or empty its side files: the Agent's writes would go to a removed file.
+  it("never takes over a database another process created while it was building, and leaves that one's files alone", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    let agent: DatabaseSync | undefined;
+    try {
+      const code = codeOf(() =>
+        restoreDatabase({
+          source: snapshot,
+          databasePath,
+          initializeStaging: (database) => {
+            initializeStaging(database);
+            expect(createDatabaseFile(databasePath)).toBe(true);
+            agent = new DatabaseSync(databasePath);
+            agent.exec("CREATE TABLE agent_notes(note TEXT); INSERT INTO agent_notes VALUES ('during the restore')");
+          },
+        }),
+      );
+      expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      const created = statSync(databasePath).ino;
+      expect(statSync(`${databasePath}-shm`).size).toBeGreaterThan(0);
+      expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
+      agent!.exec("INSERT INTO agent_notes VALUES ('after the restore')");
+      const reader = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        const notes = reader.prepare("SELECT note FROM agent_notes ORDER BY rowid").all() as Array<{ note: string }>;
+        expect(notes.map((row) => row.note)).toEqual(["during the restore", "after the restore"]);
+      } finally {
+        reader.close();
+      }
+      expect(statSync(databasePath).ino).toBe(created);
+      expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
+    } finally {
+      agent?.close();
+    }
   });
 
   // A set an earlier restore could not put back holds the place: no database is made there, but a restore fills it and

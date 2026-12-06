@@ -16,7 +16,6 @@ import {
   storagePolicy,
   missingParentDirectories,
   previewToCandidate,
-  removeCreatedDatabase,
   removeEmptyDirectories,
   resolveDbSource,
   runSetupStart,
@@ -306,7 +305,6 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         prepareRuntime: () => options.prepareRuntime(),
         missingParentDirectories,
         createDatabase: (path) => supervisor.createDatabase(path),
-        removeCreatedDatabase,
         removeEmptyDirectories,
         stageSettings: (path) => {
           const base = defaultSettings(launchAtLogin, options.defaultPort);

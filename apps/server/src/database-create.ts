@@ -17,7 +17,7 @@ function failureFor(error: unknown, path: string): DatabasePreflightResult {
   return { status, detail: errorCode(error) ?? "UNKNOWN" };
 }
 
-// Returns undefined only when THIS call created the database (the App may then remove it after a failed start);
+// Returns undefined only when THIS call created the database (published whole, so kept even if the start then fails);
 // anything already at the path, even one another process publishes first, is reported as EEXIST. So are files left at
 // its name without it (`leftoversWithoutDatabase`). The new file is built aside and published whole
 // (`createDatabaseFile`), so a failure leaves nothing at the path and nothing there is ever removed here.

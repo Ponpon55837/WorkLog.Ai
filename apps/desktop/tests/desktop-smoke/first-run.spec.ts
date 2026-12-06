@@ -1,6 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
@@ -349,7 +349,7 @@ test("the old login service on another database does not hold the App back", asy
   expect(readMainLog(sandbox)).not.toMatch(/start held back/);
 });
 
-test("a failed default start takes back the database it created and writes no settings", async () => {
+test("a failed default start keeps the database it published, writes no settings, and the next start opens it", async () => {
   sandbox = await createSandbox({ withDatabase: false, withSettings: false });
   // The test holds the default port, so the new App cannot listen on it and the start fails.
   const holder = createServer();
@@ -357,6 +357,13 @@ test("a failed default start takes back the database it created and writes no se
     holder.once("error", rejectListen);
     holder.listen(sandbox!.port, "127.0.0.1", () => resolveListen());
   });
+  let holding = true;
+  const release = () =>
+    new Promise<void>((resolveClose) => {
+      if (!holding) return resolveClose();
+      holding = false;
+      holder.close(() => resolveClose());
+    });
   try {
     app = await launchApp(sandbox, { WORK_INTELLIGENCE_DESKTOP_TEST_DEFAULT_PORT: String(sandbox.port) });
     const window = await app.firstWindow({ timeout: 45_000 });
@@ -368,14 +375,25 @@ test("a failed default start takes back the database it created and writes no se
 
     // The failed-start card is the setup tab's error card (a level-2 heading with the failure text), found by role.
     await expect(window.getByRole("heading", { level: 2, name: text.setupFailed })).toBeVisible({ timeout: 60_000 });
-    expect(existsSync(sandbox.databasePath)).toBe(false);
+    // Published at its name, the database may already be open in an Agent, so it is kept, not taken back.
+    expect(existsSync(sandbox.databasePath)).toBe(true);
+    const published = statSync(sandbox.databasePath).ino;
     expect(existsSync(settingsFile(sandbox))).toBe(false);
     const state = await readSnapshot(app);
     expect(state.needsSetup).toBe(true);
     expect(state.owner).toBe("UNCONFIGURED");
-    expect(readMainLog(sandbox)).toMatch(/first-run removed the database it created after a failed start/);
+    expect(readMainLog(sandbox)).not.toMatch(/removed the database/);
+
+    // With the port free, the same button opens the kept database instead of creating another.
+    await release();
+    await expect(defaults).toBeEnabled({ timeout: 30_000 });
+    await defaults.click();
+    const ready = await waitForManagedSnapshot(app, 60_000);
+    expect(ready.needsSetup).toBe(false);
+    expect(statSync(sandbox.databasePath).ino).toBe(published);
+    expect(existsSync(settingsFile(sandbox))).toBe(true);
   } finally {
-    await new Promise<void>((resolveClose) => holder.close(() => resolveClose()));
+    await release();
   }
 });
 
