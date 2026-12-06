@@ -217,8 +217,8 @@ export function useGraph() {
   const graphFilteredTotalNodes = computed(() => {
     if (!graph.value) return 0;
     return graphNodeFilter.value === "all"
-      ? graph.value.totalNodes
-      : graph.value.totalNodesByKind[graphNodeFilter.value];
+      ? (graph.value.totalNodes ?? 0)
+      : (graph.value.totalNodesByKind?.[graphNodeFilter.value] ?? 0);
   });
   const graphNodeCounts = computed(() => {
     const totals = graph.value?.totalNodesByKind ?? { project: 0, session: 0, knowledge: 0, evidence: 0, file: 0 };

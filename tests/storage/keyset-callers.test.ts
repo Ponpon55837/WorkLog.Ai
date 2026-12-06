@@ -70,6 +70,7 @@ describe("keyset callers", () => {
         "CANDIDATES_BY_CREATED",
         "CANDIDATES_BY_DECIDED",
         "FILE_HISTORY_SESSIONS",
+        "GRAPH_WALK",
         "KNOWLEDGE_AUDIT_BY_OCCURRED",
         "KNOWLEDGE_BY_UPDATED",
         "KNOWLEDGE_BY_WALK",

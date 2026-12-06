@@ -677,11 +677,10 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
     });
     this.graphBuilder = new GraphBuilder(this.db, {
-      listProjects: () => this.listProjects(),
+      listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      toKnowledge,
     });
     this.reportSynthesis = new ReportSynthesisService(
       this.db,

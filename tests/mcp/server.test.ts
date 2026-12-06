@@ -867,7 +867,8 @@ describe("Work Intelligence MCP server", () => {
     initial.close();
     // A pending migration needs the write lock, which another process holds while this MCP server starts.
     const old = new DatabaseSync(databasePath);
-    // Migration 58's index names migration 55's `walk_seq`, so it is undone first.
+    // Migrations 58 and 59 index migration 55's `walk_seq` columns, so they are undone first.
+    undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
     undoSchemaMigration(old, 55);
     old.close();
@@ -3337,6 +3338,20 @@ describe("Work Intelligence MCP server", () => {
       projectRoot: root,
     });
     expect(new Set(graph.edges.map((edge) => edge.provenance))).toEqual(new Set(["recorded"]));
+    const paged = await callJson<{ completeness: { state: string; nextCursor?: string }; totalNodes?: number }>(
+      client,
+      "work_get_graph",
+      { projectRoot: root, pageSize: 3, maxEdges: 2 },
+    );
+    expect(paged.completeness.state).toBe("partial");
+    const later = await callJson<{ outcome: string; totalNodes?: number }>(client, "work_get_graph", {
+      projectRoot: root,
+      pageSize: 3,
+      maxEdges: 2,
+      cursor: paged.completeness.nextCursor,
+    });
+    expect(later).toMatchObject({ outcome: "graph" });
+    expect(later.totalNodes).toBeUndefined();
     expect(await operationAnnotations(client, "work_get_graph_path")).toMatchObject({
       readOnlyHint: true,
     });

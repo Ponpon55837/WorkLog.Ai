@@ -447,7 +447,10 @@ function revertConfirmation(
   const next: KnowledgeRecord = { ...current, updatedAt };
   delete next.lastConfirmedAt;
   delete next.lastConfirmedSessionId;
-  if (before.lastConfirmedAt) next.lastConfirmedAt = before.lastConfirmedAt;
+  // A Session's confirmation comes back only with its Session: its time alone would read as a manual confirmation.
+  if (before.lastConfirmedAt && (!before.lastConfirmedSessionId || baselineSession)) {
+    next.lastConfirmedAt = before.lastConfirmedAt;
+  }
   if (baselineSession) next.lastConfirmedSessionId = before.lastConfirmedSessionId;
   if (!current.review && before.review) next.review = before.review;
   const conventionWithdrawn =

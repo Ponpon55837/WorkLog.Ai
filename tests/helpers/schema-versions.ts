@@ -17,8 +17,8 @@ export const INTERRUPTED_UPGRADE_FROM = 56;
 export const EXERCISED_MIGRATION = 57;
 /**
  * The WAL the drill's upgrade must reach on `createOldSchemaDatabase`'s fixture, checked by
- * `tests/storage/interrupted-upgrade-drill.test.ts`. Upgrading from 56 writes about 320 KB; from 57 (only an index
- * migration after it) about 16 KB, which fits in the space the full-disk test leaves and so stops failing.
+ * `tests/storage/interrupted-upgrade-drill.test.ts`. Upgrading from 56 writes about 350 KB; from 57 (58 to 61, of which
+ * 59 rebuilds the Evidence table) about 54 KB, which fits in the space the full-disk test leaves and so stops failing.
  */
 export const MIN_INTERRUPTED_UPGRADE_WAL_BYTES = 200_000;
 

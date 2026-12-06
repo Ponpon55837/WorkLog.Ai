@@ -42,6 +42,7 @@
     "eval:recall": "node apps/mcp/dist/eval-recall.js",
     "test:recall-eval:example": "node scripts/run-recall-eval-example.mjs",
     "test:path-search-mutants": "node scripts/path-search-mutants.mjs",
+    "bench:timeline-links-vmsteps": "node --no-warnings packages/storage/bench/vmsteps/timeline-links.mjs",
     "bench:upgrade-scale": "node packages/storage/bench/upgrade-scale.bench.mjs",
     "bench:wal-limit": "node packages/storage/bench/wal-limit.bench.mjs",
     "bench:recall-scale": "node packages/storage/bench/recall-scale.bench.mjs",

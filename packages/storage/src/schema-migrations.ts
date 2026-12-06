@@ -19,6 +19,7 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
+import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { SearchRepository } from "./search-repository.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -1913,6 +1914,24 @@ const MIGRATIONS: SchemaMigration[] = [
       ON knowledge_page_versions(page_id, version DESC, walk_seq DESC, id, title, author, created_at);`,
   },
   {
+    version: 59,
+    name: "graph-walk",
+    // The graph is walked by key (graph cursor version 3): a Session's active Knowledge newest first and its live
+    // Evidence oldest first, then the Knowledge without a live Session (none cited, or a voided one), each read from a
+    // partial index that holds only the rows the graph lists, so every index entry visited is a row on the page.
+    // Evidence becomes a stamped table: its `walk_seq` is the unique tail of its key, where the rowid an in-place VACUUM
+    // may renumber is not. Existing rows are numbered in rowid order, the order the Session detail already breaks a tie
+    // in `captured_at` by. `idx_knowledge_session_updated` and `idx_evidence_session_captured` stay: the Session detail,
+    // the path search and the Knowledge counts per Session read every status through them.
+    sql: (db) => `${stampedTableSql(db, { table: "evidence", stamps: ["walk_seq"], previous: [], order: "rowid" })}
+      CREATE INDEX idx_knowledge_session_active ON knowledge(session_id, updated_at DESC, walk_seq DESC)
+        WHERE status = 'active';
+      CREATE INDEX idx_evidence_session_live ON evidence(session_id, captured_at, walk_seq) WHERE voided_at IS NULL;
+      CREATE INDEX idx_knowledge_project_unattached ON knowledge(project_id, updated_at DESC, walk_seq DESC)
+        WHERE status = 'active' AND session_id IS NULL;
+      CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL;`,
+  },
+  {
     version: 60,
     name: "related-work-project-inputs",
     // A project's related-work postings are derived from its Sessions' paths normalized by the project's root path and
@@ -1926,6 +1945,42 @@ const MIGRATIONS: SchemaMigration[] = [
       WHEN OLD.name IS NOT NEW.name OR OLD.root_path IS NOT NEW.root_path BEGIN
         INSERT OR IGNORE INTO related_work_dirty SELECT id,project_id FROM sessions WHERE project_id=NEW.id;
       END;`,
+  },
+  {
+    version: 61,
+    name: "knowledge-own-session",
+    // A Knowledge item cites a Session of its own project or none, through `session_id` and
+    // `last_confirmed_session_id`. Writes since 1.7 never write another, but imports of 1.4-1.6 did not check it,
+    // `knowledge.session_id` is a single-column key and `last_confirmed_session_id` has none, so such citations may
+    // exist, as may one of a Session that does not exist (written with foreign keys off). They are removed: `session_id`
+    // becomes NULL; `last_confirmed_session_id` becomes NULL with `last_confirmed_at`, so the row does not read as
+    // manually confirmed at that time. The item, its project and everything else stay. This UPDATE writes what
+    // `FOREIGN_SESSION_CITATIONS_SQL` returns, the query an import runs on a file's rows, and the triggers use its
+    // predicate (`citesForeignSessionSql`), so the rule is written once. The triggers refuse a new one from any
+    // path, so every reader may rely on it: the graph walk lists an item under its Session or its project node and needs
+    // no step for items whose Session is in another project. The report is the number of Knowledge items whose
+    // citation was removed.
+    sql: `CREATE TRIGGER trg_knowledge_session_project_insert BEFORE INSERT ON knowledge
+        WHEN (${citesForeignSessionSql("NEW", "session_id")})
+          OR (${citesForeignSessionSql("NEW", "last_confirmed_session_id")})
+      BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;
+      CREATE TRIGGER trg_knowledge_session_project_update
+        BEFORE UPDATE OF session_id, last_confirmed_session_id, project_id ON knowledge
+        WHEN (${citesForeignSessionSql("NEW", "session_id")})
+          OR (${citesForeignSessionSql("NEW", "last_confirmed_session_id")})
+      BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;`,
+    after: (db) => {
+      const changes = db
+        .prepare(
+          `UPDATE knowledge
+           SET session_id = cleared.session_id, last_confirmed_session_id = cleared.last_confirmed_session_id,
+               last_confirmed_at = cleared.last_confirmed_at
+           FROM (${FOREIGN_SESSION_CITATIONS_SQL}) AS cleared
+           WHERE knowledge.id = cleared.id`,
+        )
+        .run().changes;
+      return { knowledgeSessionCleared: Number(changes) };
+    },
   },
 ];
 

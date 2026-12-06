@@ -712,9 +712,13 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 回傳包含 `nodes`、`edges`、`sourceProjectIds` 與 `sourceSessionIds`，可供後續視覺化或其他 Agent context 使用；目前不包含自動產生的 LLM graph 摘要。
 
-Graph 也回傳 `totalNodes`、`totalEdges`、`totalNodesByKind` 與 `truncation`。`maxNodes` 預設 180、上限 500；`maxEdges` 預設 360、上限 1,000。這些是 API 載入上限，前端另有畫面預覽配額；當 `nodesTruncated` 或 `edgesTruncated` 為 `true` 時，UI 可以提高載入上限或繼續載入，不會把完整資料誤當成已全部渲染。
+每次呼叫是同一條走訪的一頁：先依 ID 順序列出範圍內的 Project，再依完成時間由新到舊列出每個 Session 與它的 changed files、Knowledge（由新到舊）、Evidence（由舊到新）與 Session 關聯，最後列出沒有有效 Session 的 Knowledge（掛在 Project 下）：先逐一列出仍掛在作廢 Session 下的 Knowledge，再列出沒有引用 Session 的 Knowledge（由新到舊）。Knowledge 只能引用同一專案的 Session（1.8.0 的 migration 61 起由資料庫強制；升級時會清除舊資料裡引用其他專案 Session 的連結，這些 Knowledge 改為沒有引用 Session）。不帶 `cursor` 就是第一頁。`pageSize`（或舊名 `maxNodes`）是一頁的節點上限，預設 180、最少 3、上限 500；`maxEdges` 是一頁的非關聯邊上限，預設 360、最少 2、上限 1,000；`limit` 是一頁的 Session 上限，預設 50、上限 200。`session_link` 邊不算在 `maxEdges` 內，判斷關聯候選與走過作廢 Session 共用一個以節點上限為準的計量，用完時這一頁 `completeness.reason` 是 `work_budget`，頁面可能較短，甚至沒有節點（例如一個 Session 有大量指向作廢 Session 的關聯，或連續超過一頁計量的作廢 Session 都沒有 Knowledge）；這時照常帶 `cursor` 讀下一頁。
 
-大型 Graph 可額外傳 `pageSize`（1–500）啟用 server-side incremental page，並把 response 的 `nextCursor` 原樣傳回下一次 `cursor`。cursor 是 scope-bound opaque token；服務會依序處理 Project、Session 及其 changed files／Knowledge／Evidence 關聯，單一 Session 的關聯資料填滿節點上限時也會以同一個 Session 的 relation offset 續載，不會因為沒有下一個 Session 就誤判完成。`pageInfo.unit` 維持 `sessions` 相容欄位，另以 `pageInfo.phase` 反映目前 traversal phase；response 的節點數仍受 `pageSize`／`maxNodes` 限制。Web UI 會合併已載入頁面並透過 Graph viewport virtualization 控制 DOM 數量，因此資料量超過 500 時不需要一次渲染完整 Graph。
+回傳 `completeness`：還有下一頁時是 `{ state: "partial", reason, nextCursor }`，把 `nextCursor`（也放在頂層的 `nextCursor`）原樣以相同的 `projectRoot`／`projectId` 傳回 `cursor`；`complete` 表示走訪結束。`truncation.nodesTruncated`／`edgesTruncated` 恰好在 `partial` 時有一個為 `true`，說明這一頁是被節點還是邊的上限截斷。`totalNodes`、`totalEdges`、`totalNodesByKind` 只在第一頁回傳。同一個節點可能在後面的頁再出現一次（例如一個 Session 的關聯跨頁），請依 `id` 合併；邊的另一端不在已載入的圖裡時（例如它的專案在走訪途中被暫停），略過這條邊；每個 Session 的 `contains` 邊與每個專案層 Knowledge 的 `has_knowledge` 邊都會送到。`pageInfo` 是 `{ unit: "sessions", phase, pageSize, hasNext }`，`phase` 是下一頁從哪個階段開始（`projects`、`sessions`、`project_knowledge`）。`includeDerived` 的 `co_changed` 只由這一頁的 Session 推導。
+
+cursor 換了專案範圍、來自其他資料庫（例如還原之後）或來自 1.8 之前的版本時，回傳 `{ outcome: "invalid_cursor", reason }`；不帶 `cursor` 重新開始。Web UI 會合併已載入頁面並透過 Graph viewport virtualization 控制 DOM 數量。
+
+1.8 的行為變更：不帶 `cursor` 的呼叫不再是「每個專案最新 `limit` 個 Session 的單次子圖」，而是走訪的第一頁，所以第一頁可能比 1.7 少；要完整資料就沿 `nextCursor` 讀到 `complete`。`pageInfo.offset` 已移除，新增 `completeness`；後續頁不再回傳 totals；最後一頁的兩個截斷旗標都是 `false`。
 
 ## `work_get_graph_path`
 

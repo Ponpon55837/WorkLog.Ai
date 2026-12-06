@@ -105,9 +105,13 @@ export class SessionDeletionService {
           .run(sessionId);
         this.db.prepare("DELETE FROM void_audit WHERE session_id = ?").run(sessionId);
         // Clear references that keep their rows here, not through ON DELETE SET NULL: inside an FK action SQLite
-        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete.
+        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete. A confirmation
+        // time goes with its Session: kept alone it would read as a manual confirmation (as in migration 61).
         this.db
-          .prepare("UPDATE knowledge SET last_confirmed_session_id = NULL WHERE last_confirmed_session_id = ?")
+          .prepare(
+            `UPDATE knowledge SET last_confirmed_session_id = NULL, last_confirmed_at = NULL
+             WHERE last_confirmed_session_id = ?`,
+          )
           .run(sessionId);
         this.db.prepare("UPDATE knowledge SET session_id = NULL WHERE session_id = ?").run(sessionId);
         this.db.prepare("UPDATE knowledge_candidates SET session_id = NULL WHERE session_id = ?").run(sessionId);

@@ -36,6 +36,12 @@ export interface KeysetSpec<Row> {
   readonly columns: readonly [KeysetColumn<Row>, ...KeysetColumn<Row>[]];
   readonly defaultLimit: number;
   readonly maxLimit: number;
+  /**
+   * The list's order on two keys, negative when `left` comes first, for a list whose order is not one direction per
+   * column (the graph walk: the direction of its last two columns depends on the stage). Without it, the columns' own
+   * directions in order.
+   */
+  readonly compare?: (left: readonly CursorValue[], right: readonly CursorValue[]) => number;
 }
 
 export type KeysetFilter = Readonly<Record<string, CursorFilterValue>>;
@@ -368,15 +374,15 @@ function compareKeys<Row>(spec: KeysetSpec<Row>): (a: Row, b: Row) => number {
 }
 
 /**
- * Merges partitions that each yield rows in key order, lazily: it keeps one head row per partition and takes the
- * smallest until `limit` rows are taken, so it pulls at most `limit` rows plus one head per partition and never sorts.
- * Every iterator is closed before it returns, which resets its statement.
+ * Merges partitions that each yield rows in key order, one row at a time: it keeps one head row per partition and yields
+ * the smallest, and pulls a partition's next row only when the consumer asks for the row after the one it was given. So
+ * a consumer that stops has pulled the rows it took and at most one head per partition, and never a sort. Every
+ * iterator is closed when the consumer stops or the rows end, which resets its statement.
  */
-export function mergeInKeyOrder<Row>(
+export function* mergedInKeyOrder<Row>(
   partitions: ReadonlyArray<Iterator<Row>>,
   compare: (a: Row, b: Row) => number,
-  limit: number,
-): Row[] {
+): Generator<Row, void, undefined> {
   const heads: Array<{ row: Row; source: Iterator<Row> }> = [];
   const up = (index: number) => {
     while (index > 0) {
@@ -398,21 +404,18 @@ export function mergeInKeyOrder<Row>(
       index = smallest;
     }
   };
-  const rows: Row[] = [];
   try {
-    if (limit > 0) {
-      for (const source of partitions) {
-        const first = source.next();
-        if (!first.done) {
-          heads.push({ row: first.value, source });
-          up(heads.length - 1);
-        }
+    for (const source of partitions) {
+      const first = source.next();
+      if (!first.done) {
+        heads.push({ row: first.value, source });
+        up(heads.length - 1);
       }
     }
-    while (rows.length < limit && heads.length > 0) {
+    while (heads.length > 0) {
       const top = heads[0]!;
-      rows.push(top.row);
-      const next = rows.length < limit ? top.source.next() : { done: true as const, value: undefined };
+      yield top.row;
+      const next = top.source.next();
       if (next.done) {
         const last = heads.pop()!;
         if (heads.length > 0) {
@@ -424,10 +427,32 @@ export function mergeInKeyOrder<Row>(
         down(0);
       }
     }
-    return rows;
   } finally {
     for (const source of partitions) source.return?.();
   }
+}
+
+/**
+ * The first `limit` rows of `mergedInKeyOrder`: it pulls at most `limit` rows plus one head per partition, and closes
+ * every iterator before it returns.
+ */
+export function mergeInKeyOrder<Row>(
+  partitions: ReadonlyArray<Iterator<Row>>,
+  compare: (a: Row, b: Row) => number,
+  limit: number,
+): Row[] {
+  const rows: Row[] = [];
+  if (limit <= 0) {
+    // A generator that never started runs no `finally`.
+    for (const source of partitions) source.return?.();
+    return rows;
+  }
+  for (const row of mergedInKeyOrder(partitions, compare)) {
+    rows.push(row);
+    // Leaves the generator at its `yield`, before it pulls the row after the last one taken.
+    if (rows.length >= limit) break;
+  }
+  return rows;
 }
 
 /**
@@ -474,7 +499,7 @@ export function resumeCursor<Row>(
   query: KeysetQuery,
   scope: KeysetScope,
 ): string {
-  if (from !== undefined && compareValues(spec, keyOf(spec, row), from) <= 0)
+  if (from !== undefined && (spec.compare ?? ((a, b) => compareValues(spec, a, b)))(keyOf(spec, row), from) <= 0)
     throw new Error(`A page of ${spec.name} did not move past the position it was asked to resume from.`);
   return encodeFor(spec, row, query, scope);
 }

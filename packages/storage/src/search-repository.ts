@@ -998,13 +998,11 @@ export class SearchRepository {
     return [...kept, ...promoted];
   }
 
-  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string; projectId: string } }>(
-    selected: T[],
-  ): T[] {
-    const sessions = new Map<string, { index: number; projectId: string }>();
+  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(selected: T[]): T[] {
+    const sessions = new Map<string, number>();
     const knowledgeIds: string[] = [];
     selected.forEach((entry, index) => {
-      if (entry.doc.type === "session") sessions.set(entry.doc.id, { index, projectId: entry.doc.projectId });
+      if (entry.doc.type === "session") sessions.set(entry.doc.id, index);
       else knowledgeIds.push(entry.doc.id);
     });
     if (sessions.size === 0 || knowledgeIds.length === 0) {
@@ -1026,7 +1024,7 @@ export class SearchRepository {
       if (entry.doc.type !== "knowledge") return;
       const sessionId = sources.get(entry.doc.id);
       const source = sessionId === undefined ? undefined : sessions.get(sessionId);
-      if (sessionId === undefined || !source || source.index > index || source.projectId !== entry.doc.projectId) {
+      if (sessionId === undefined || source === undefined || source > index) {
         return;
       }
       above.set(sessionId, [...(above.get(sessionId) ?? []), entry]);

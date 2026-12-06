@@ -447,10 +447,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       schema: db
         .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'trg_instant_%' ORDER BY type, name")
         .all()
-        // Migration 58's list index is added by the same call and is not migration 57's.
-        .filter(
-          (row) => !["schema_migrations", "idx_knowledge_page_versions_list"].includes((row as { name: string }).name),
-        ),
+        .filter((row) => (row as { name: string }).name !== "schema_migrations"),
       rows: Object.keys(TIME_COLUMNS).map(
         (table) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number },
       ),
@@ -459,7 +456,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       ),
     });
     const before = state(here.db);
-    // Migration 57 alone: a later migration may change schema text on purpose.
+    // Migration 57 alone: later migrations (59 adds Evidence stamps and indexes) change the schema on purpose.
     applyMigrationsThrough(here.db, 57);
     expect(state(here.db)).toEqual(before);
     expect(here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get()).toEqual({

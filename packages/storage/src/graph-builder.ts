@@ -1,46 +1,104 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
   Completeness,
   GraphEdge,
   GraphNode,
   GraphNodeTotals,
+  GraphPageInfo,
   GraphPathQuery,
   GraphPathResult,
   GraphQuery,
   GraphQueryResult,
   GraphResult,
   GraphSkippedResult,
-  KnowledgeKind,
-  KnowledgeRecord,
-  KnowledgeStatus,
+  PartialReason,
   PolicyDecision,
   ProjectRecord,
   VerificationSummary,
 } from "@work-intelligence/core";
-import { COMPLETE } from "@work-intelligence/core";
+import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import type { CursorValue } from "./query/cursor-codec.js";
+import {
+  clampLimit,
+  mergedInKeyOrder,
+  readDatabaseId,
+  readKeysetCursor,
+  resumeCursor,
+  type KeysetFilter,
+  type KeysetScope,
+  type KeysetSpec,
+} from "./query/keyset.js";
+import {
+  anchoredLinkCandidates,
+  type AnchoredLinkCandidate,
+  type AnchoredLinks,
+  type ReadMeter,
+} from "./query/link-candidates.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
-type GraphKnowledgeRow = {
+interface GraphBuilderDependencies {
+  /** The tracked projects, in the order of the project list. */
+  listTrackedProjects(): ProjectRecord[];
+  getProjectById(projectId: string): ProjectRecord | undefined;
+  checkProjectRoot(projectRoot: string): PolicyDecision;
+  checkProjectById(projectId: string): PolicyDecision;
+}
+
+type RecordedEdge = Omit<GraphEdge, "provenance" | "reason">;
+type RecordedGraphResult =
+  | (Omit<GraphResult, "edges"> & { edges: RecordedEdge[]; pageSessions: PageSession[] })
+  | GraphSkippedResult
+  | { outcome: "invalid_cursor"; reason: string };
+
+/** A Session the page listed, with the files it changed (the input of derived co-change edges). */
+interface PageSession {
+  projectId: string;
+  changedFiles: string[];
+}
+
+/**
+ * A place in the walk. `phase` 0 lists project nodes in ID order (`projectOffset` is the next project's place in that
+ * order). 1 walks Sessions newest first by `(at, seq)` = `(completed_at, walk_seq)`, 2 walks voided Sessions by `seq` =
+ * `walk_seq` descending for the Knowledge still active under them, 3 walks Knowledge without a Session newest first by
+ * `(at, seq)` = `(updated_at, walk_seq)`. A Session voided or deleted between pages moves its Knowledge to a later step
+ * (2 or 3), never to one already passed.
+ * Inside a Session, `stage` names the part the next page resumes in and `(subAt, subSeq)` the last row of it already
+ * decided: files by array place, Knowledge by `(updated_at, walk_seq)` descending, Evidence by `(captured_at,
+ * walk_seq)` ascending, links by the link's `walk_seq`. `DONE` puts the place after the whole Session (or at the start
+ * of a phase).
+ */
+interface GraphPosition {
+  phase: number;
+  projectOffset: number;
+  at: string;
+  seq: number;
+  stage: number;
+  subAt: string;
+  subSeq: number;
+}
+
+type SessionKey = { id: string; project_id: string; completed_at: string; walk_seq: number };
+type SessionBody = { anchor: number; title: string; changed_files_json: string; verification_json: string | null };
+type KnowledgeRow = {
+  anchor: number;
   id: string;
   project_id: string;
-  project_name: string | null;
   session_id: string | null;
-  idempotency_key: string;
-  kind: KnowledgeKind;
+  kind: string;
   title: string;
-  body: string;
+  status: string;
   tags_json: string;
-  references_json: string;
-  status: KnowledgeStatus;
-  created_at: string;
   updated_at: string;
+  walk_seq: number;
 };
-
-type GraphEvidenceRow = {
+type UnattachedKnowledgeRow = Omit<KnowledgeRow, "anchor">;
+type EvidenceRow = {
+  anchor: number;
   id: string;
   session_id: string;
   project_id: string;
@@ -48,151 +106,241 @@ type GraphEvidenceRow = {
   reference: string;
   summary: string | null;
   captured_at: string;
-  session_title: string;
-  project_name: string | null;
+  walk_seq: number;
 };
 
-type GraphSessionRow = {
-  id: string;
-  project_id: string;
-  title: string;
-  completed_at: string;
-  changed_files_json: string;
-  verification_json: string | null;
+const PROJECTS = 0;
+const SESSIONS = 1;
+const VOIDED_KNOWLEDGE = 2;
+const PROJECT_KNOWLEDGE = 3;
+/** Both Knowledge phases list Knowledge under its project: the API names them as one. */
+const PHASE_NAMES: readonly GraphPageInfo["phase"][] = [
+  "projects",
+  "sessions",
+  "project_knowledge",
+  "project_knowledge",
+];
+const FILES = 1;
+const KNOWLEDGE = 2;
+const EVIDENCE = 3;
+const LINKS = 4;
+const DONE = 5;
+const NEWEST = "9999-12-31T23:59:59.999Z";
+const OLDEST = "0000-01-01T00:00:00.000Z";
+const LAST = Number.MAX_SAFE_INTEGER;
+const START: GraphPosition = {
+  phase: PROJECTS,
+  projectOffset: 0,
+  at: NEWEST,
+  seq: LAST,
+  stage: DONE,
+  subAt: OLDEST,
+  subSeq: 0,
+};
+/** A Session's first anchored batch; each later batch of the page doubles, so a page of few Sessions reads few keys. */
+const FIRST_BATCH = 4;
+const DEFAULT_CO_CHANGE_SESSIONS = 3;
+const PATH_SEARCH_LIMITS = { maxNodes: 500, maxEdges: 1_000 };
+/** The path search reads as many Sessions as a graph page allows, so a relay older than the newest 50 is still seen. */
+const PATH_SEARCH_SESSION_LIMIT = 200;
+
+/** The order of the walk: the sub-key of the Knowledge stage runs newest first, every other one in its list order. */
+function compareGraphPositions(left: readonly CursorValue[], right: readonly CursorValue[]): number {
+  const directions = [1, 1, -1, -1, 1];
+  for (let index = 0; index < directions.length; index += 1) {
+    if (left[index] !== right[index]) return (left[index]! < right[index]! ? -1 : 1) * directions[index]!;
+  }
+  const subDirection = (left[0] === SESSIONS || left[0] === VOIDED_KNOWLEDGE) && left[4] === KNOWLEDGE ? -1 : 1;
+  for (const index of [5, 6]) {
+    if (left[index] !== right[index]) return (left[index]! < right[index]! ? -1 : 1) * subDirection;
+  }
+  return 0;
+}
+
+const GRAPH_WALK: KeysetSpec<GraphPosition> = {
+  ...KEYSET_CURSOR_SHAPES.graph,
+  class: "display",
+  columns: [
+    { sql: "phase", direction: "asc", kind: "integer", read: (position) => position.phase },
+    { sql: "project_offset", direction: "asc", kind: "integer", read: (position) => position.projectOffset },
+    { sql: "at", direction: "desc", kind: "timestamp", read: (position) => position.at },
+    { sql: "seq", direction: "desc", kind: "integer", read: (position) => position.seq },
+    { sql: "stage", direction: "asc", kind: "integer", read: (position) => position.stage },
+    { sql: "sub_at", direction: "asc", kind: "timestamp", read: (position) => position.subAt },
+    { sql: "sub_seq", direction: "asc", kind: "integer", read: (position) => position.subSeq },
+  ],
+  compare: compareGraphPositions,
+  defaultLimit: 50,
+  maxLimit: 200,
 };
 
-interface GraphSession {
-  id: string;
-  projectId: string;
-  title: string;
-  completedAt: string;
-  changedFiles: string[];
-  verificationStatus: string;
-}
-
-function toGraphSession(row: GraphSessionRow): GraphSession {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    title: row.title,
-    completedAt: row.completed_at,
-    changedFiles: parseChangedFiles(row.changed_files_json),
-    verificationStatus:
-      parseJson<VerificationSummary | undefined>(row.verification_json, undefined)?.status ?? "not_supplied",
-  };
-}
-
+/** One project's live Sessions after `(completed_at, walk_seq)`, newest first. Parameters: project, at, seq, limit. */
+const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+  WHERE s.project_id = ? AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
+  ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`;
+const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+  WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
+/*
+ * The anchored reads take the anchor Session IDs as a JSON array and return rows in (list place, index order); only the
+ * list place is declared, a declared index order would sort every anchor's rows (see `ANCHORED_LINK_READS`). The
+ * after-key applies to every anchor, so a non-sentinel key goes with one anchor only.
+ */
+const SESSION_BODIES_SQL = `SELECT a.key AS anchor, s.title, s.changed_files_json, s.verification_json
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.value ORDER BY a.rowid`;
+const SESSION_KNOWLEDGE_SQL = `SELECT a.key AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
+    k.tags_json, k.updated_at, k.walk_seq
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_knowledge_session_active", "k")}
+  WHERE k.session_id = a.value AND k.status = 'active' AND (k.updated_at, k.walk_seq) < (?2, ?3)
+  ORDER BY a.rowid`;
+const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary,
+    e.captured_at, e.walk_seq
+  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")}
+  WHERE e.session_id = a.value AND e.voided_at IS NULL AND (e.captured_at, e.walk_seq) > (?2, ?3)
+  ORDER BY a.rowid`;
+/*
+ * A Knowledge item belongs to the scope when its own project does, and cites a Session of its own project or none (a
+ * trigger holds that since migration 61). It is listed once: under its Session when that Session is live (the Session
+ * phase), else under its project node, after the Sessions: under a voided Session, then citing no Session (each one
+ * exact index range, so every row read is a row the page lists). A Session is never deleted while Knowledge cites it
+ * (its `session_id` becomes NULL).
+ */
+/** One project's active Knowledge that cites no Session, after `(updated_at, walk_seq)`, newest first. */
+const UNATTACHED_KNOWLEDGE_SQL = `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json,
+    k.updated_at, k.walk_seq
+  FROM ${throughIndex("idx_knowledge_project_unattached", "k")}
+  WHERE k.project_id = ? AND k.status = 'active' AND k.session_id IS NULL AND (k.updated_at, k.walk_seq) < (?, ?)
+  ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`;
+/** One project's voided Sessions before `walk_seq`, newest first. Parameters: project, walk_seq, limit. */
+const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+  FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
+  WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
+  ORDER BY s.walk_seq DESC LIMIT ?`;
+const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+  WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
 /** `[]` for legacy rows whose JSON is malformed or not an array. */
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
     THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
     ELSE '[]' END`;
+const ZERO_TOTALS: GraphNodeTotals = { project: 0, session: 0, knowledge: 0, evidence: 0, file: 0 };
 
-interface GraphBuilderDependencies {
-  listProjects(): ProjectRecord[];
-  getProjectById(projectId: string): ProjectRecord | undefined;
-  checkProjectRoot(projectRoot: string): PolicyDecision;
-  checkProjectById(projectId: string): PolicyDecision;
-  toKnowledge(row: GraphKnowledgeRow): KnowledgeRecord;
+function toValues(position: GraphPosition): CursorValue[] {
+  return GRAPH_WALK.columns.map((column) => column.read(position));
 }
 
-type RecordedEdge = Omit<GraphEdge, "provenance" | "reason">;
-type RecordedGraphResult = (Omit<GraphResult, "edges"> & { edges: RecordedEdge[] }) | GraphSkippedResult;
-
-const GRAPH_CURSOR_VERSION = 2;
-const DEFAULT_CO_CHANGE_SESSIONS = 3;
-const PATH_SEARCH_LIMITS = { maxNodes: 500, maxEdges: 1_000 };
-/** The path search reads as many Sessions per project as a graph read allows, so a relay older than the newest 50 is still seen. */
-const PATH_SEARCH_SESSION_LIMIT = 200;
-
-type GraphCursorPhase = "projects" | "sessions" | "project_knowledge";
-
-interface DecodedGraphCursor {
-  version: number;
-  phase: GraphCursorPhase;
-  projectOffset: number;
-  sessionOffset: number;
-  relationOffset: number;
-  scope: string;
+function newestFirst(a: SessionKey, b: SessionKey): number {
+  if (a.completed_at !== b.completed_at) return a.completed_at < b.completed_at ? 1 : -1;
+  return b.walk_seq - a.walk_seq;
 }
 
-function graphCursorScope(options: GraphQuery): string {
-  return JSON.stringify([options.projectRoot ?? "", options.projectId ?? ""]);
+/** Knowledge in its read order, newest first: `(updated_at, walk_seq)` descending. */
+function descendingKnowledge(a: Omit<KnowledgeRow, "anchor">, b: Omit<KnowledgeRow, "anchor">): number {
+  return a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : b.walk_seq - a.walk_seq;
 }
 
-function encodeGraphCursor(cursor: Omit<DecodedGraphCursor, "version" | "scope">, scope: string): string {
-  return Buffer.from(JSON.stringify({ version: GRAPH_CURSOR_VERSION, ...cursor, scope }), "utf8").toString("base64url");
-}
-
-const GRAPH_PHASE_ORDER: Readonly<Record<GraphCursorPhase, number>> = {
-  projects: 0,
-  sessions: 1,
-  project_knowledge: 2,
-};
-
-/** A graph page's position: its phase, then the three offsets, compared in that order. */
-function graphPosition(cursor: Omit<DecodedGraphCursor, "version" | "scope">): number[] {
-  return [GRAPH_PHASE_ORDER[cursor.phase], cursor.projectOffset, cursor.sessionOffset, cursor.relationOffset];
+function newestStampFirst(a: SessionKey, b: SessionKey): number {
+  return b.walk_seq - a.walk_seq;
 }
 
 /**
- * The cursor of the next graph page, which must lie strictly after the position the request resumed from (none for a
- * first page): a page that did not move would make a client ask for it again without end, so that throws instead.
+ * The rows of an anchored read, one anchor at a time: the next row of the anchor at list place `ordinal`, without
+ * taking it. Throws when a row leaves (list place, `order`) order: the walk would silently build a wrong page.
  */
-function resumeGraphCursor(
-  next: Omit<DecodedGraphCursor, "version" | "scope">,
-  from: DecodedGraphCursor | undefined,
-  scope: string,
-): string {
-  if (from !== undefined) {
-    const [after, before] = [graphPosition(next), graphPosition(from)];
-    const index = after.findIndex((value, position) => value !== before[position]);
-    if (index < 0 || after[index]! < before[index]!)
-      throw new Error("A graph page did not move past the position it was asked to resume from.");
-  }
-  return encodeGraphCursor(next, scope);
-}
+class AnchoredRows<Row extends { anchor: number }> {
+  private head: Row | undefined;
+  private previous: Row | undefined;
+  private ended = false;
 
-function decodeGraphCursor(value: string | undefined, scope: string): DecodedGraphCursor | undefined {
-  if (!value) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<DecodedGraphCursor>;
-    if (
-      parsed.version !== GRAPH_CURSOR_VERSION ||
-      parsed.scope !== scope ||
-      !parsed.phase ||
-      !["projects", "sessions", "project_knowledge"].includes(parsed.phase) ||
-      typeof parsed.projectOffset !== "number" ||
-      !Number.isInteger(parsed.projectOffset) ||
-      parsed.projectOffset < 0 ||
-      typeof parsed.sessionOffset !== "number" ||
-      !Number.isInteger(parsed.sessionOffset) ||
-      parsed.sessionOffset < 0 ||
-      typeof parsed.relationOffset !== "number" ||
-      !Number.isInteger(parsed.relationOffset) ||
-      parsed.relationOffset < 0
-    ) {
-      return undefined;
+  public constructor(
+    private readonly rows: Iterator<Row>,
+    private readonly order: (a: Row, b: Row) => number,
+  ) {}
+
+  public peek(ordinal: number): Row | undefined {
+    if (this.head === undefined && !this.ended) {
+      const next = this.rows.next();
+      if (next.done) this.ended = true;
+      else {
+        const row = next.value;
+        const previous = this.previous;
+        if (
+          previous !== undefined &&
+          (row.anchor < previous.anchor || (row.anchor === previous.anchor && this.order(previous, row) >= 0))
+        )
+          throw new Error("An anchored graph read left its key order.");
+        this.head = row;
+        this.previous = row;
+      }
     }
-    return parsed as DecodedGraphCursor;
-  } catch {
-    return undefined;
+    return this.head?.anchor === ordinal ? this.head : undefined;
+  }
+
+  public take(): void {
+    this.head = undefined;
+  }
+
+  public close(): void {
+    this.rows.return?.();
   }
 }
 
-function addSessionLinkEdges(
-  links: ReadonlyArray<{ session_id: string; related_session_id: string }>,
-  addEdge: (edge: RecordedEdge) => void,
-): void {
-  for (const link of links) {
-    addEdge({
-      id: `session_link:${link.session_id}:${link.related_session_id}`,
-      from: `session:${link.related_session_id}`,
-      to: `session:${link.session_id}`,
-      kind: "session_link",
-    });
-  }
+/** The reads of one batch of Sessions: their bodies, Knowledge, Evidence and links, each one statement. */
+interface SessionBatch {
+  keys: SessionKey[];
+  bodies: AnchoredRows<SessionBody>;
+  knowledge: AnchoredRows<KnowledgeRow>;
+  evidence: AnchoredRows<EvidenceRow>;
+  links: AnchoredLinks;
+}
+
+function closeBatch(batch: SessionBatch | undefined): void {
+  if (!batch) return;
+  batch.bodies.close();
+  batch.knowledge.close();
+  batch.evidence.close();
+  batch.links.close();
+}
+
+function verificationStatus(json: string | null): string {
+  return parseJson<VerificationSummary | undefined>(json, undefined)?.status ?? "not_supplied";
+}
+
+function projectNode(project: ProjectRecord): GraphNode {
+  return {
+    id: `project:${project.id}`,
+    kind: "project",
+    label: project.name,
+    projectId: project.id,
+    metadata: { rootPath: project.rootPath, status: project.status },
+  };
+}
+
+function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
+  return {
+    id: `knowledge:${row.id}`,
+    kind: "knowledge",
+    label: row.title,
+    projectId: row.project_id,
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
+    metadata: { kind: row.kind, status: row.status, tagsCount: parseJson<string[]>(row.tags_json, []).length },
+  };
+}
+
+function emptyGraph(nodeLimit: number, edgeLimit: number, sessionLimit: number): RecordedGraphResult {
+  return {
+    outcome: "graph",
+    projects: [],
+    nodes: [],
+    edges: [],
+    totalNodes: 0,
+    totalEdges: 0,
+    totalNodesByKind: { ...ZERO_TOTALS },
+    sourceProjectIds: [],
+    sourceSessionIds: [],
+    truncation: { nodeLimit, edgeLimit, nodesTruncated: false, edgesTruncated: false },
+    pageInfo: { unit: "sessions", phase: "project_knowledge", pageSize: sessionLimit, hasNext: false },
+    completeness: COMPLETE,
+    pageSessions: [],
+  };
 }
 
 export class GraphBuilder {
@@ -206,11 +354,20 @@ export class GraphBuilder {
     if (result.outcome !== "graph") {
       return result;
     }
-    const edges: GraphEdge[] = result.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
+    const { pageSessions, ...page } = result;
+    const edges: GraphEdge[] = page.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
     if (options.includeDerived) {
-      edges.push(...this.derivedEdges(result.nodes, options.coChangeMinSessions ?? DEFAULT_CO_CHANGE_SESSIONS));
+      const fileNodeIds = new Set(page.nodes.filter((node) => node.kind === "file").map((node) => node.id));
+      if (fileNodeIds.size >= 2)
+        edges.push(
+          ...coChangedEdges(
+            pageSessions,
+            fileNodeIds,
+            Math.max(2, options.coChangeMinSessions ?? DEFAULT_CO_CHANGE_SESSIONS),
+          ),
+        );
     }
-    return { ...result, edges };
+    return { ...page, edges };
   }
 
   public findPath(query: GraphPathQuery): GraphPathResult {
@@ -218,19 +375,21 @@ export class GraphBuilder {
       // Recorded relations are walked straight from the database, so a relay Session older than any display window is found.
       return new GraphPathSearch(this.db, this.dependencies).run(query);
     }
-    // Derived co-change edges are computed over the loaded files only, so that mode keeps the bounded graph (Phase 2).
+    // Derived co-change edges are computed over the loaded Sessions only, so that mode keeps one bounded page (Phase 2).
     const graph = this.build({
       projectRoot: query.projectRoot,
       projectId: query.projectId,
       includeDerived: query.includeDerived,
       limit: PATH_SEARCH_SESSION_LIMIT,
-      ...PATH_SEARCH_LIMITS,
+      pageSize: PATH_SEARCH_LIMITS.maxNodes,
+      maxEdges: PATH_SEARCH_LIMITS.maxEdges,
     });
+    if (graph.outcome === "invalid_cursor") throw new Error("A first graph page has no cursor to refuse.");
     if (graph.outcome !== "graph") {
       return graph;
     }
     // A negative answer is only "no path exists" when the search saw the whole scoped graph.
-    const seenAll = !graph.truncation.nodesTruncated && !graph.truncation.edgesTruncated;
+    const seenAll = graph.completeness.state === "complete";
     const notSeenAll: Completeness = seenAll
       ? COMPLETE
       : {
@@ -240,8 +399,7 @@ export class GraphBuilder {
             ? { window: "graph.pathDerived", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
             : { window: "graph.pathDerived", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
         };
-    const partialReason =
-      "；搜尋只涵蓋每個專案最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";
+    const partialReason = "；搜尋只涵蓋最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";
     const nodeIds = new Set(graph.nodes.map((node) => node.id));
     const missing = [query.from, query.to].filter((id) => !nodeIds.has(id));
     if (missing.length > 0) {
@@ -277,9 +435,11 @@ export class GraphBuilder {
   private buildRecorded(options: GraphQuery): RecordedGraphResult {
     let scopedProject: ProjectRecord | undefined;
     let projectId = options.projectId;
-    const cursorRequested = options.cursor !== undefined || options.pageSize !== undefined;
-    const cursorScope = graphCursorScope(options);
-    const decodedCursor = decodeGraphCursor(options.cursor, cursorScope);
+    const sessionLimit = clampLimit(GRAPH_WALK, options.limit);
+    // At least three nodes, so a page always holds a project, a Session and one of its relations: the walk never stalls.
+    const nodeLimit = Math.min(Math.max(options.pageSize ?? options.maxNodes ?? 180, 3), 500);
+    // At least two edges, so a page always holds a Session's `contains` edge and one relation.
+    const edgeLimit = Math.min(Math.max(options.maxEdges ?? 360, 2), 1_000);
 
     if (options.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(options.projectRoot);
@@ -305,25 +465,7 @@ export class GraphBuilder {
 
     if (projectId) {
       const project = this.dependencies.getProjectById(projectId);
-      if (!project) {
-        return {
-          outcome: "graph",
-          projects: [],
-          nodes: [],
-          edges: [],
-          totalNodes: 0,
-          totalEdges: 0,
-          totalNodesByKind: { project: 0, session: 0, knowledge: 0, evidence: 0, file: 0 },
-          sourceProjectIds: [],
-          sourceSessionIds: [],
-          truncation: {
-            nodeLimit: Math.min(Math.max(options.maxNodes ?? 180, 1), 500),
-            edgeLimit: Math.min(Math.max(options.maxEdges ?? 360, 1), 1_000),
-            nodesTruncated: false,
-            edgesTruncated: false,
-          },
-        };
-      }
+      if (!project) return emptyGraph(nodeLimit, edgeLimit, sessionLimit);
       const decision = this.dependencies.checkProjectById(project.id);
       if (!decision.allowed || !decision.project) {
         return {
@@ -336,669 +478,575 @@ export class GraphBuilder {
       scopedProject = decision.project;
     }
 
-    const projects = scopedProject
-      ? [scopedProject]
-      : this.dependencies.listProjects().filter((project) => project.status === "tracked");
-    const projectScopeClause = scopedProject ? "AND p.id = ?" : "";
-    const projectScopeParameters = scopedProject ? [scopedProject.id] : [];
-    const sessionScopeSql = `FROM sessions s
-             JOIN projects p ON p.id = s.project_id
-             WHERE p.status = 'tracked'
-               AND s.voided_at IS NULL
-               ${projectScopeClause}`;
-    const sessionIdsInScope = new Set(
-      projects.length
-        ? (
-            this.db.prepare(`SELECT s.id ${sessionScopeSql}`).all(...projectScopeParameters) as Array<{ id: string }>
-          ).map((row) => row.id)
-        : [],
-    );
-    const sessionTotals = projects.length
-      ? (this.db
-          .prepare(
-            `SELECT COUNT(*) AS session_count,
-                    COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS changed_file_count
-             ${sessionScopeSql}`,
-          )
-          .get(...projectScopeParameters) as { session_count: number; changed_file_count: number })
-      : { session_count: 0, changed_file_count: 0 };
-    const distinctFileCount = projects.length
-      ? (
-          this.db
-            .prepare(
-              `SELECT COUNT(*) AS count FROM (
-                 SELECT DISTINCT s.project_id, f.value
-                 ${sessionScopeSql.replace("WHERE", `, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE`)}
-               )`,
-            )
-            .get(...projectScopeParameters) as { count: number }
-        ).count
-      : 0;
-    const totalSessions = sessionTotals.session_count;
-    const knowledgeRows = projects.length
-      ? (
-          this.db
-            .prepare(
-              `SELECT k.*, p.name AS project_name
-             FROM knowledge k
-             JOIN projects p ON p.id = k.project_id
-             WHERE p.status = 'tracked'
-               AND k.status = 'active'
-               ${projectScopeClause}
-             ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-            )
-            .all(...projectScopeParameters) as GraphKnowledgeRow[]
-        ).map(this.dependencies.toKnowledge)
-      : [];
-    const evidenceRows = projects.length
-      ? (this.db
-          .prepare(
-            `SELECT e.*, s.title AS session_title, p.name AS project_name
-             FROM evidence e
-             JOIN sessions s ON s.id = e.session_id
-             JOIN projects p ON p.id = s.project_id
-             WHERE p.status = 'tracked'
-               AND s.voided_at IS NULL
-               AND e.voided_at IS NULL
-               ${projectScopeClause}
-             ORDER BY e.captured_at ASC, e.id ASC`,
-          )
-          .all(...projectScopeParameters) as GraphEvidenceRow[])
-      : [];
+    return runReadTransaction(this.db, () => {
+      // ID order, so a write between pages (which moves a project in the newest-updated list) moves no page's place.
+      const projects = scopedProject
+        ? [scopedProject]
+        : this.dependencies.listTrackedProjects().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return this.page(options, scopedProject, projects, { sessionLimit, nodeLimit, edgeLimit });
+    });
+  }
 
-    const sessionLimit = Math.min(Math.max(options.limit ?? 50, 1), 200);
-    const windowStart = cursorRequested ? Math.min(decodedCursor?.sessionOffset ?? 0, totalSessions) : 0;
-    const sessionWindow: GraphSession[] = projects.length
-      ? (
-          this.db
-            .prepare(
-              cursorRequested
-                ? `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json
-                   ${sessionScopeSql}
-                   ORDER BY s.completed_at DESC, s.walk_seq DESC
-                   LIMIT ? OFFSET ?`
-                : `SELECT id, project_id, title, completed_at, changed_files_json, verification_json FROM (
-                     SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json, s.walk_seq,
-                            ROW_NUMBER() OVER (PARTITION BY s.project_id ORDER BY s.completed_at DESC, s.walk_seq DESC) AS rank
-                     ${sessionScopeSql}
-                   ) WHERE rank <= ?
-                   ORDER BY completed_at DESC, walk_seq DESC`,
-            )
-            .all(
-              ...projectScopeParameters,
-              sessionLimit,
-              ...(cursorRequested ? [windowStart] : []),
-            ) as GraphSessionRow[]
-        ).map(toGraphSession)
-      : [];
-    const sessionsByProject = new Map<string, GraphSession[]>();
-    for (const session of sessionWindow) {
-      const sessions = sessionsByProject.get(session.projectId) ?? [];
-      sessions.push(session);
-      sessionsByProject.set(session.projectId, sessions);
-    }
-    const knowledgeByProject = new Map<string, KnowledgeRecord[]>();
-    for (const item of knowledgeRows) {
-      const items = knowledgeByProject.get(item.projectId) ?? [];
-      items.push(item);
-      knowledgeByProject.set(item.projectId, items);
-    }
-    const evidenceBySession = new Map<string, GraphEvidenceRow[]>();
-    for (const item of evidenceRows) {
-      const items = evidenceBySession.get(item.session_id) ?? [];
-      items.push(item);
-      evidenceBySession.set(item.session_id, items);
-    }
-    const knowledgeCount = knowledgeRows.length;
-    const evidenceCount = evidenceRows.length;
-    const totalNodes = projects.length + totalSessions + distinctFileCount + knowledgeCount + evidenceCount;
-    const totalNodesByKind: GraphNodeTotals = {
-      project: projects.length,
-      session: totalSessions,
-      knowledge: knowledgeCount,
-      evidence: evidenceCount,
-      file: distinctFileCount,
-    };
-    const sessionLinks = (
-      this.db
-        .prepare(`SELECT l.session_id, l.related_session_id FROM session_links l WHERE ${LIVE_LINK_SQL("l")}`)
-        .all() as Array<{
-        session_id: string;
-        related_session_id: string;
-      }>
-    ).filter((link) => sessionIdsInScope.has(link.session_id) && sessionIdsInScope.has(link.related_session_id));
-    const totalEdges =
-      sessionLinks.length + totalSessions + sessionTotals.changed_file_count + knowledgeCount + evidenceCount;
-    const nodeLimit = Math.min(
-      Math.max(cursorRequested ? (options.pageSize ?? options.maxNodes ?? 180) : (options.maxNodes ?? 180), 1),
-      500,
-    );
-    // At least two so a page always holds a Session's `contains` edge and one relation: the walk never stalls.
-    const edgeLimit = Math.min(Math.max(options.maxEdges ?? 360, 2), 1_000);
-
-    if (cursorRequested) {
-      const knowledgeBySession = new Map<string, KnowledgeRecord[]>();
-      const knownSessionIds = sessionIdsInScope;
-      const projectKnowledge = knowledgeRows.filter((item) => !item.sessionId || !knownSessionIds.has(item.sessionId));
-      for (const item of knowledgeRows) {
-        if (!item.sessionId || !knownSessionIds.has(item.sessionId)) {
-          continue;
-        }
-        const items = knowledgeBySession.get(item.sessionId) ?? [];
-        items.push(item);
-        knowledgeBySession.set(item.sessionId, items);
-      }
-
-      const evidenceBySession = new Map<string, GraphEvidenceRow[]>();
-      for (const item of evidenceRows) {
-        const items = evidenceBySession.get(item.session_id) ?? [];
-        items.push(item);
-        evidenceBySession.set(item.session_id, items);
-      }
-
-      const pageStartSessionOffset = windowStart;
-      let phase: GraphCursorPhase = decodedCursor?.phase ?? "projects";
-      let projectOffset = Math.min(decodedCursor?.projectOffset ?? 0, projects.length);
-      let sessionOffset = pageStartSessionOffset;
-      let relationOffset = Math.max(decodedCursor?.relationOffset ?? 0, 0);
-      const nodes: GraphNode[] = [];
-      const edges: RecordedEdge[] = [];
-      const nodeIds = new Set<string>();
-      const edgeIds = new Set<string>();
-      const sourceSessionIds: string[] = [];
-      const sourceSessionIdSet = new Set<string>();
-      let nodesTruncated = false;
-      let edgesTruncated = false;
-      const addNode = (node: GraphNode): boolean => {
-        if (nodeIds.has(node.id)) {
-          return true;
-        }
-        if (nodes.length >= nodeLimit) {
-          nodesTruncated = true;
-          return false;
-        }
-        nodeIds.add(node.id);
-        nodes.push(node);
-        return true;
-      };
-      // A page ends at the edge limit like it ends at the node limit: the cursor resumes at the relation that did not fit,
-      // so no edge is dropped between pages.
-      const edgeRoom = (): boolean => {
-        if (edges.length < edgeLimit) {
-          return true;
-        }
-        edgesTruncated = true;
-        return false;
-      };
-      const addEdge = (edge: RecordedEdge): void => {
-        if (edgeIds.has(edge.id) || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
-          return;
-        }
-        edgeIds.add(edge.id);
-        edges.push(edge);
-      };
-      const addProjectContext = (project: ProjectRecord): void => {
-        if (nodeIds.has(`project:${project.id}`) || nodes.length >= nodeLimit - 1) {
-          return;
-        }
-        addNode({
-          id: `project:${project.id}`,
-          kind: "project",
-          label: project.name,
-          projectId: project.id,
-          metadata: { rootPath: project.rootPath, status: project.status },
-        });
-      };
-      const addSessionNode = (session: GraphSession, withContainsEdge: boolean): boolean => {
-        const sessionNodeId = `session:${session.id}`;
-        if (withContainsEdge && !edgeRoom()) {
-          return false;
-        }
-        if (
-          !addNode({
-            id: sessionNodeId,
-            kind: "session",
-            label: session.title,
-            projectId: session.projectId,
-            sessionId: session.id,
-            metadata: {
-              completedAt: session.completedAt,
-              changedFilesCount: session.changedFiles.length,
-              verification: session.verificationStatus,
-            },
-          })
-        ) {
-          return false;
-        }
-        const projectNodeId = `project:${session.projectId}`;
-        if (withContainsEdge) {
-          addEdge({
-            id: `contains:${session.projectId}:${session.id}`,
-            from: projectNodeId,
-            to: sessionNodeId,
-            kind: "contains",
-          });
-        }
-        if (!sourceSessionIdSet.has(session.id)) {
-          sourceSessionIdSet.add(session.id);
-          sourceSessionIds.push(session.id);
-        }
-        return true;
-      };
-      const addFileRelation = (session: GraphSession, file: string): boolean => {
-        const fileNodeId = `file:${session.projectId}:${file}`;
-        if (
-          !edgeRoom() ||
-          !addNode({
-            id: fileNodeId,
-            kind: "file",
-            label: file,
-            projectId: session.projectId,
-            metadata: { path: file },
-          })
-        ) {
-          return false;
-        }
-        addEdge({
-          id: `changed-file:${session.id}:${file}`,
-          from: `session:${session.id}`,
-          to: fileNodeId,
-          kind: "changed_file",
-        });
-        return true;
-      };
-      const addKnowledgeRelation = (item: KnowledgeRecord, parentId: string): boolean => {
-        const knowledgeNodeId = `knowledge:${item.id}`;
-        if (
-          !edgeRoom() ||
-          !addNode({
-            id: knowledgeNodeId,
-            kind: "knowledge",
-            label: item.title,
-            projectId: item.projectId,
-            sessionId: item.sessionId,
-            metadata: { kind: item.kind, status: item.status, tagsCount: item.tags.length },
-          })
-        ) {
-          return false;
-        }
-        addEdge({
-          id: `has-knowledge:${parentId}:${item.id}`,
-          from: parentId,
-          to: knowledgeNodeId,
-          kind: "has_knowledge",
-        });
-        return true;
-      };
-      const addEvidenceRelation = (item: GraphEvidenceRow): boolean => {
-        const evidenceNodeId = `evidence:${item.id}`;
-        if (
-          !edgeRoom() ||
-          !addNode({
-            id: evidenceNodeId,
-            kind: "evidence",
-            label: `${item.kind}: ${truncateText(item.summary ?? item.reference, 120)}`,
-            projectId: item.project_id,
-            sessionId: item.session_id,
-            metadata: {
-              kind: item.kind,
-              reference: item.reference,
-              capturedAt: item.captured_at,
-            },
-          })
-        ) {
-          return false;
-        }
-        addEdge({
-          id: `has-evidence:${item.session_id}:${item.id}`,
-          from: `session:${item.session_id}`,
-          to: evidenceNodeId,
-          kind: "has_evidence",
-        });
-        return true;
-      };
-
-      if (phase === "projects") {
-        while (projectOffset < projects.length) {
-          const project = projects[projectOffset]!;
-          if (
-            !addNode({
-              id: `project:${project.id}`,
-              kind: "project",
-              label: project.name,
-              projectId: project.id,
-              metadata: { rootPath: project.rootPath, status: project.status },
-            })
-          ) {
-            break;
-          }
-          projectOffset += 1;
-        }
-        if (projectOffset >= projects.length) {
-          phase = "sessions";
-        }
-      }
-
-      if (phase === "sessions") {
-        let pageSessionCount = 0;
-        while (sessionOffset < totalSessions && pageSessionCount < sessionLimit) {
-          const session = sessionWindow[sessionOffset - windowStart]!;
-          const project = projects.find((candidate) => candidate.id === session.projectId);
-          if (project) {
-            addProjectContext(project);
-          }
-          if (!addSessionNode(session, relationOffset === 0)) {
-            break;
-          }
-
-          const sessionKnowledge = knowledgeBySession.get(session.id) ?? [];
-          const sessionEvidence = evidenceBySession.get(session.id) ?? [];
-          const relationCount = session.changedFiles.length + sessionKnowledge.length + sessionEvidence.length;
-          const relationStart = Math.min(relationOffset, relationCount);
-          let relationIndex = relationStart;
-          for (; relationIndex < relationCount; relationIndex += 1) {
-            const fileCount = session.changedFiles.length;
-            const knowledgeCountForSession = sessionKnowledge.length;
-            const relationAdded =
-              relationIndex < fileCount
-                ? addFileRelation(session, session.changedFiles[relationIndex]!)
-                : relationIndex < fileCount + knowledgeCountForSession
-                  ? addKnowledgeRelation(sessionKnowledge[relationIndex - fileCount]!, `session:${session.id}`)
-                  : addEvidenceRelation(sessionEvidence[relationIndex - fileCount - knowledgeCountForSession]!);
-            if (!relationAdded) {
-              break;
-            }
-          }
-          if (relationIndex < relationCount) {
-            relationOffset = relationIndex;
-            break;
-          }
-          relationOffset = 0;
-          sessionOffset += 1;
-          pageSessionCount += 1;
-        }
-
-        if (sessionOffset >= totalSessions && relationOffset === 0) {
-          phase = "project_knowledge";
-          relationOffset = Math.min(
-            decodedCursor?.phase === "project_knowledge" ? decodedCursor.relationOffset : 0,
-            projectKnowledge.length,
-          );
-        }
-      }
-
-      if (phase === "project_knowledge") {
-        while (relationOffset < projectKnowledge.length) {
-          const item = projectKnowledge[relationOffset]!;
-          const project = projects.find((candidate) => candidate.id === item.projectId);
-          if (project) {
-            addProjectContext(project);
-          }
-          if (!addKnowledgeRelation(item, `project:${item.projectId}`)) {
-            break;
-          }
-          relationOffset += 1;
-        }
-      }
-
-      // A link whose Sessions land on different pages is sent with either page; the client joins pages by node id.
-      // Link edges are not part of the edge limit, so a full page still carries the links of its Sessions. They are bounded by
-      // the links already read for the scope.
-      addSessionLinkEdges(sessionLinks, (edge) => {
-        if (edgeIds.has(edge.id) || (!nodeIds.has(edge.from) && !nodeIds.has(edge.to))) {
-          return;
-        }
-        edgeIds.add(edge.id);
-        edges.push(edge);
-      });
-      const hasNext =
-        phase === "projects"
-          ? projectOffset < projects.length
-          : phase === "sessions"
-            ? sessionOffset < totalSessions || relationOffset > 0 || projectKnowledge.length > 0
-            : relationOffset < projectKnowledge.length;
-      const nextCursor = hasNext
-        ? resumeGraphCursor({ phase, projectOffset, sessionOffset, relationOffset }, decodedCursor, cursorScope)
-        : undefined;
-      nodesTruncated = nodesTruncated || hasNext || nodes.length < totalNodes;
-      edgesTruncated = edgesTruncated || hasNext || edges.length < totalEdges;
-      const pageInfo = {
-        unit: "sessions" as const,
-        phase,
-        offset: pageStartSessionOffset,
-        pageSize: sessionLimit,
-        hasNext,
-      };
-
-      return {
-        outcome: "graph",
-        project: scopedProject,
-        projects,
-        nodes,
-        edges,
-        totalNodes,
-        totalEdges,
-        totalNodesByKind,
-        sourceProjectIds: projects.map((project) => project.id),
-        sourceSessionIds,
-        truncation: {
-          nodeLimit,
-          edgeLimit,
-          nodesTruncated,
-          edgesTruncated,
-        },
-        pageInfo,
-        ...(options.cursor && decodedCursor ? { cursor: options.cursor } : {}),
-        ...(nextCursor ? { nextCursor } : {}),
-      };
+  /**
+   * One page of the walk, reading only what the page lists: Session keys through a lazy merge of each project's index,
+   * the Sessions' bodies, active Knowledge, live Evidence and links in anchored batches (one statement each per batch),
+   * Knowledge without a live Session through a lazy merge of each project's index. Link candidates and tail
+   * Knowledge are decided here, one unit each from one meter of `nodeLimit`; when it is spent the page ends `partial`
+   * with reason `work_budget` (a page may then be short or empty). Totals are read on the first page only.
+   */
+  private page(
+    options: GraphQuery,
+    scopedProject: ProjectRecord | undefined,
+    projects: ProjectRecord[],
+    limits: { sessionLimit: number; nodeLimit: number; edgeLimit: number },
+  ): RecordedGraphResult {
+    const { sessionLimit, nodeLimit, edgeLimit } = limits;
+    const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
+    const filter: KeysetFilter = { projectId: scopedProject?.id ?? "" };
+    let from: GraphPosition | undefined;
+    if (options.cursor !== undefined) {
+      const values = readKeysetCursor(GRAPH_WALK, options.cursor, { filter }, scope);
+      if ("outcome" in values) return { outcome: "invalid_cursor", reason: values.reason };
+      const [phase, projectOffset, at, seq, stage, subAt, subSeq] = values as [
+        number,
+        number,
+        string,
+        number,
+        number,
+        string,
+        number,
+      ];
+      from = { phase, projectOffset, at, seq, stage, subAt, subSeq };
     }
 
+    const projectIds = new Set(projects.map((project) => project.id));
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const meter: ReadMeter = { remaining: nodeLimit };
     const nodes: GraphNode[] = [];
     const edges: RecordedEdge[] = [];
+    const linkEdges: RecordedEdge[] = [];
     const nodeIds = new Set<string>();
     const edgeIds = new Set<string>();
     const sourceSessionIds: string[] = [];
-    const sourceSessionIdSet = new Set<string>();
-    let nodesTruncated = false;
-    let edgesTruncated = false;
-    const addNode = (node: GraphNode): void => {
-      if (!nodeIds.has(node.id)) {
-        if (nodes.length >= nodeLimit) {
-          nodesTruncated = true;
-          return;
-        }
-        nodeIds.add(node.id);
-        nodes.push(node);
+    const pageSessions: PageSession[] = [];
+    let nodesCut = false;
+    let edgesCut = false;
+    let position: GraphPosition = from ?? START;
+    let cut: PartialReason | undefined;
+    let phase = position.phase;
+
+    const addNode = (node: GraphNode): boolean => {
+      if (nodeIds.has(node.id)) return true;
+      if (nodes.length >= nodeLimit) {
+        nodesCut = true;
+        return false;
       }
+      nodeIds.add(node.id);
+      nodes.push(node);
+      return true;
+    };
+    const edgeRoom = (): boolean => {
+      if (edges.length < edgeLimit) return true;
+      edgesCut = true;
+      return false;
     };
     const addEdge = (edge: RecordedEdge): void => {
-      if (edgeIds.has(edge.id) || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
-        return;
-      }
-      if (edges.length >= edgeLimit) {
-        edgesTruncated = true;
-        return;
-      }
+      if (edgeIds.has(edge.id) || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)) return;
       edgeIds.add(edge.id);
       edges.push(edge);
     };
-
-    for (const project of projects) {
-      const projectNodeId = `project:${project.id}`;
-      addNode({
-        id: projectNodeId,
-        kind: "project",
-        label: project.name,
-        projectId: project.id,
-        metadata: { rootPath: project.rootPath, status: project.status },
+    // A project node is added for a Session or Knowledge item only while one more node still fits after it.
+    const addProjectContext = (id: string): void => {
+      const project = projectById.get(id);
+      if (!project || nodeIds.has(`project:${id}`) || nodes.length >= nodeLimit - 1) return;
+      addNode(projectNode(project));
+    };
+    const addKnowledge = (row: Omit<KnowledgeRow, "anchor">, parentId: string): boolean => {
+      if (!edgeRoom() || !addNode(knowledgeNode(row))) return false;
+      addEdge({
+        id: `has-knowledge:${parentId}:${row.id}`,
+        from: parentId,
+        to: `knowledge:${row.id}`,
+        kind: "has_knowledge",
       });
-      if (!nodeIds.has(projectNodeId)) {
-        continue;
+      return true;
+    };
+
+    /** Adds `row` under its project node; false when the page has no room for it (the page then ends). */
+    const addUnderProject = (row: Omit<KnowledgeRow, "anchor">): boolean => {
+      addProjectContext(row.project_id);
+      if (!nodeIds.has(`project:${row.project_id}`)) {
+        nodesCut = true;
+        cut = "page_limit";
+        return false;
       }
-
-      const sessions = cursorRequested
-        ? (sessionsByProject.get(project.id) ?? [])
-        : (sessionsByProject.get(project.id) ?? []).slice(0, sessionLimit);
-      for (const session of sessions) {
-        const sessionNodeId = `session:${session.id}`;
-        addNode({
-          id: sessionNodeId,
-          kind: "session",
-          label: session.title,
-          projectId: project.id,
-          sessionId: session.id,
-          metadata: {
-            completedAt: session.completedAt,
-            changedFilesCount: session.changedFiles.length,
-            verification: session.verificationStatus,
-          },
-        });
-        if (!nodeIds.has(sessionNodeId)) {
-          break;
-        }
-        addEdge({
-          id: `contains:${project.id}:${session.id}`,
-          from: projectNodeId,
-          to: sessionNodeId,
-          kind: "contains",
-        });
-        if (!sourceSessionIdSet.has(session.id)) {
-          sourceSessionIdSet.add(session.id);
-          sourceSessionIds.push(session.id);
-        }
-
-        for (const file of session.changedFiles) {
-          const fileNodeId = `file:${project.id}:${file}`;
-          addNode({
-            id: fileNodeId,
-            kind: "file",
-            label: file,
-            projectId: project.id,
-            metadata: { path: file },
-          });
-          addEdge({
-            id: `changed-file:${session.id}:${file}`,
-            from: sessionNodeId,
-            to: fileNodeId,
-            kind: "changed_file",
-          });
-          if (nodesTruncated) {
-            break;
-          }
-        }
-        if (nodesTruncated) {
-          break;
-        }
+      if (!addKnowledge(row, `project:${row.project_id}`)) {
+        cut = "page_limit";
+        return false;
       }
+      return true;
+    };
 
-      if (nodesTruncated) {
-        break;
-      }
-
-      const knowledgeItems = (knowledgeByProject.get(project.id) ?? []).slice(0, Math.min(200, nodeLimit));
-      for (const item of knowledgeItems) {
-        const knowledgeNodeId = `knowledge:${item.id}`;
-        addNode({
-          id: knowledgeNodeId,
-          kind: "knowledge",
-          label: item.title,
-          projectId: project.id,
-          sessionId: item.sessionId,
-          metadata: { kind: item.kind, status: item.status, tagsCount: item.tags.length },
-        });
-        if (!nodeIds.has(knowledgeNodeId)) {
-          break;
-        }
-        const parentId =
-          item.sessionId && nodeIds.has(`session:${item.sessionId}`) ? `session:${item.sessionId}` : projectNodeId;
-        addEdge({
-          id: `has-knowledge:${parentId}:${item.id}`,
-          from: parentId,
-          to: knowledgeNodeId,
-          kind: "has_knowledge",
-        });
-      }
-
-      if (nodesTruncated) {
-        break;
-      }
-
-      const sessionIds = sessions.map((session) => session.id);
-      if (sessionIds.length > 0) {
-        const selectedEvidenceRows = sessionIds
-          .flatMap((sessionId) => evidenceBySession.get(sessionId) ?? [])
-          .sort((left, right) => left.captured_at.localeCompare(right.captured_at) || left.id.localeCompare(right.id));
-        for (const item of selectedEvidenceRows) {
-          const evidenceNodeId = `evidence:${item.id}`;
-          addNode({
-            id: evidenceNodeId,
-            kind: "evidence",
-            label: `${item.kind}: ${truncateText(item.summary ?? item.reference, 120)}`,
-            projectId: item.project_id,
-            sessionId: item.session_id,
-            metadata: {
-              kind: item.kind,
-              reference: item.reference,
-              capturedAt: item.captured_at,
-            },
-          });
-          if (!nodeIds.has(evidenceNodeId)) {
-            break;
-          }
-          addEdge({
-            id: `has-evidence:${item.session_id}:${item.id}`,
-            from: `session:${item.session_id}`,
-            to: evidenceNodeId,
-            kind: "has_evidence",
-          });
-        }
-      }
-
-      if (nodesTruncated) {
-        break;
+    if (phase === PROJECTS) {
+      let offset = Math.min(position.projectOffset, projects.length);
+      while (offset < projects.length && addNode(projectNode(projects[offset]!))) offset += 1;
+      if (offset < projects.length) {
+        position = { ...START, projectOffset: offset };
+        cut = "page_limit";
+      } else {
+        phase = SESSIONS;
+        position = { ...START, phase: SESSIONS };
       }
     }
 
-    addSessionLinkEdges(sessionLinks, addEdge);
-    nodesTruncated = nodesTruncated || nodes.length < totalNodes;
-    edgesTruncated = edgesTruncated || edges.length < totalEdges;
+    /**
+     * Walks Session `key`, the anchor at `ordinal` of `batch`, from `stage` after `(subAt, subSeq)` (`DONE`: a Session
+     * not started). False when the page ended inside it; `position` then names where the next page resumes. A Session
+     * starts only on a page that holds its project node, and the cursor moves inside it only once something of it was
+     * sent or a link candidate was decided: otherwise the next page starts it again.
+     */
+    const walkSession = (
+      key: SessionKey,
+      batch: SessionBatch,
+      ordinal: number,
+      start: Pick<GraphPosition, "stage" | "subAt" | "subSeq">,
+    ): boolean => {
+      const here = (stage: number, subAt: string, subSeq: number): GraphPosition => ({
+        phase: SESSIONS,
+        projectOffset: 0,
+        at: key.completed_at,
+        seq: key.walk_seq,
+        stage,
+        subAt,
+        subSeq,
+      });
+      const fresh = start.stage === DONE;
+      const body = batch.bodies.peek(ordinal)!;
+      batch.bodies.take();
+      const files = parseChangedFiles(body.changed_files_json);
+      const sessionNodeId = `session:${key.id}`;
+      addProjectContext(key.project_id);
+      if (fresh && !edgeRoom()) return ((cut = "page_limit"), false);
+      if (fresh && !nodeIds.has(`project:${key.project_id}`)) {
+        nodesCut = true;
+        return ((cut = "page_limit"), false);
+      }
+      let touched = !fresh;
+      const stopInside = (stage: number, subAt: string, subSeq: number, reason: PartialReason): false => {
+        if (touched) position = here(stage, subAt, subSeq);
+        cut = reason;
+        return false;
+      };
+      if (
+        !addNode({
+          id: sessionNodeId,
+          kind: "session",
+          label: body.title,
+          projectId: key.project_id,
+          sessionId: key.id,
+          metadata: {
+            completedAt: key.completed_at,
+            changedFilesCount: files.length,
+            verification: verificationStatus(body.verification_json),
+          },
+        })
+      )
+        return ((cut = "page_limit"), false);
+      if (fresh)
+        addEdge({
+          id: `contains:${key.project_id}:${key.id}`,
+          from: `project:${key.project_id}`,
+          to: sessionNodeId,
+          kind: "contains",
+        });
+      if (!sourceSessionIds.includes(key.id)) {
+        sourceSessionIds.push(key.id);
+        pageSessions.push({ projectId: key.project_id, changedFiles: files });
+      }
+      let { stage, subAt, subSeq } = fresh ? { stage: FILES, subAt: OLDEST, subSeq: 0 } : start;
 
+      if (stage === FILES) {
+        for (let index = subSeq; index < files.length; index += 1) {
+          const file = files[index]!;
+          const fileNodeId = `file:${key.project_id}:${file}`;
+          if (
+            !edgeRoom() ||
+            !addNode({ id: fileNodeId, kind: "file", label: file, projectId: key.project_id, metadata: { path: file } })
+          )
+            return stopInside(FILES, OLDEST, index, "page_limit");
+          touched = true;
+          addEdge({ id: `changed-file:${key.id}:${file}`, from: sessionNodeId, to: fileNodeId, kind: "changed_file" });
+        }
+        [stage, subAt, subSeq] = [KNOWLEDGE, NEWEST, LAST];
+      }
+      if (stage === KNOWLEDGE) {
+        for (let row = batch.knowledge.peek(ordinal); row; row = batch.knowledge.peek(ordinal)) {
+          if (!addKnowledge(row, sessionNodeId)) return stopInside(KNOWLEDGE, subAt, subSeq, "page_limit");
+          touched = true;
+          batch.knowledge.take();
+          [subAt, subSeq] = [row.updated_at, row.walk_seq];
+        }
+        [stage, subAt, subSeq] = [EVIDENCE, OLDEST, 0];
+      }
+      if (stage === EVIDENCE) {
+        for (let row = batch.evidence.peek(ordinal); row; row = batch.evidence.peek(ordinal)) {
+          const evidenceNodeId = `evidence:${row.id}`;
+          if (
+            !edgeRoom() ||
+            !addNode({
+              id: evidenceNodeId,
+              kind: "evidence",
+              label: `${row.kind}: ${truncateText(row.summary ?? row.reference, 120)}`,
+              projectId: row.project_id,
+              sessionId: row.session_id,
+              metadata: { kind: row.kind, reference: row.reference, capturedAt: row.captured_at },
+            })
+          )
+            return stopInside(EVIDENCE, subAt, subSeq, "page_limit");
+          touched = true;
+          addEdge({
+            id: `has-evidence:${row.session_id}:${row.id}`,
+            from: sessionNodeId,
+            to: evidenceNodeId,
+            kind: "has_evidence",
+          });
+          batch.evidence.take();
+          [subAt, subSeq] = [row.captured_at, row.walk_seq];
+        }
+        // Links resume on the link's walk_seq alone.
+        subSeq = 0;
+      }
+      // Every live link of the Session, either way, whose other Session is live in the scope. Link edges are not part
+      // of the edge limit; each candidate decided costs one from the meter.
+      const mine = (): AnchoredLinkCandidate | undefined => {
+        const row = batch.links.peek();
+        return row !== undefined && row.anchor === ordinal ? row : undefined;
+      };
+      for (let row = mine(); row; row = mine()) {
+        if (meter.remaining <= 0) {
+          touched = true;
+          return stopInside(LINKS, OLDEST, subSeq, "work_budget");
+        }
+        batch.links.take();
+        meter.remaining -= 1;
+        subSeq = row.walk_seq;
+        if (
+          row.other_id === null ||
+          row.voided_at !== null ||
+          row.project_id === null ||
+          !projectIds.has(row.project_id)
+        )
+          continue;
+        const [sessionId, relatedId] = row.direction === 0 ? [key.id, row.other_id] : [row.other_id, key.id];
+        const id = `session_link:${sessionId}:${relatedId}`;
+        if (!edgeIds.has(id)) {
+          edgeIds.add(id);
+          linkEdges.push({ id, from: `session:${relatedId}`, to: `session:${sessionId}`, kind: "session_link" });
+        }
+      }
+      return true;
+    };
+
+    const openBatch = (keys: SessionKey[], start?: GraphPosition): SessionBatch => {
+      const ids = JSON.stringify(keys.map((key) => key.id));
+      const knowledgeAfter: SQLInputValue[] = start?.stage === KNOWLEDGE ? [start.subAt, start.subSeq] : [NEWEST, LAST];
+      const evidenceAfter: SQLInputValue[] = start?.stage === EVIDENCE ? [start.subAt, start.subSeq] : [OLDEST, 0];
+      const linksAfter = start?.stage === LINKS ? start.subSeq : 0;
+      return {
+        keys,
+        bodies: new AnchoredRows(this.db.prepare(SESSION_BODIES_SQL).iterate(ids) as Iterator<SessionBody>, () => -1),
+        knowledge: new AnchoredRows(
+          this.db.prepare(SESSION_KNOWLEDGE_SQL).iterate(ids, ...knowledgeAfter) as Iterator<KnowledgeRow>,
+          descendingKnowledge,
+        ),
+        evidence: new AnchoredRows(
+          this.db.prepare(SESSION_EVIDENCE_SQL).iterate(ids, ...evidenceAfter) as Iterator<EvidenceRow>,
+          (a, b) =>
+            a.captured_at !== b.captured_at ? (a.captured_at < b.captured_at ? -1 : 1) : a.walk_seq - b.walk_seq,
+        ),
+        links: anchoredLinkCandidates(
+          this.db,
+          keys.map((key) => key.id),
+          linksAfter,
+          meter.remaining + 1,
+        ),
+      };
+    };
+
+    if (phase === SESSIONS && !cut) {
+      let count = 0;
+      let open = true;
+      // A cursor inside a Session first finishes it, when it is still a live Session of the scope at the same place.
+      if (position.stage < DONE) {
+        const anchor = this.db.prepare(SESSION_AT_SQL).get(position.seq, position.at) as SessionKey | undefined;
+        if (anchor && projectIds.has(anchor.project_id)) {
+          const batch = openBatch([anchor], position);
+          try {
+            open = walkSession(anchor, batch, 0, position);
+          } finally {
+            closeBatch(batch);
+          }
+          if (open) count += 1;
+        }
+        if (open) position = { ...position, stage: DONE, subAt: OLDEST, subSeq: 0 };
+      }
+      if (open) {
+        const room = Math.max(0, Math.min(sessionLimit - count, nodeLimit - nodes.length));
+        const sources = projects.map(
+          (project) =>
+            this.db
+              .prepare(SESSION_KEYS_SQL)
+              .iterate(project.id, position.at, position.seq, room + 1) as Iterator<SessionKey>,
+        );
+        const keys = mergedInKeyOrder(sources, newestFirst);
+        let batch: SessionBatch | undefined;
+        let ordinal = 0;
+        let batchSize = FIRST_BATCH;
+        let ended = true;
+        try {
+          for (let next = keys.next(); !next.done; next = keys.next()) {
+            const key = next.value;
+            if (count >= sessionLimit || nodes.length >= nodeLimit) {
+              // The look-ahead key: a Session remains.
+              if (nodes.length >= nodeLimit) nodesCut = true;
+              cut = "page_limit";
+              ended = false;
+              break;
+            }
+            if (batch === undefined || ordinal >= batch.keys.length) {
+              closeBatch(batch);
+              const size = Math.min(batchSize, sessionLimit - count, nodeLimit - nodes.length);
+              const batchKeys = [key];
+              while (batchKeys.length < size) {
+                const more = keys.next();
+                if (more.done) break;
+                batchKeys.push(more.value);
+              }
+              batch = openBatch(batchKeys);
+              ordinal = 0;
+              batchSize *= 2;
+            }
+            const current = batch.keys[ordinal]!;
+            if (!walkSession(current, batch, ordinal, { stage: DONE, subAt: OLDEST, subSeq: 0 })) {
+              ended = false;
+              break;
+            }
+            position = { ...START, phase: SESSIONS, at: current.completed_at, seq: current.walk_seq };
+            count += 1;
+            ordinal += 1;
+            // Keys already taken into the batch are walked before the merge is asked for another.
+            while (batch.keys.length > ordinal && ended) {
+              if (count >= sessionLimit || nodes.length >= nodeLimit) {
+                if (nodes.length >= nodeLimit) nodesCut = true;
+                cut = "page_limit";
+                ended = false;
+                break;
+              }
+              const queued = batch.keys[ordinal]!;
+              if (!walkSession(queued, batch, ordinal, { stage: DONE, subAt: OLDEST, subSeq: 0 })) {
+                ended = false;
+                break;
+              }
+              position = { ...START, phase: SESSIONS, at: queued.completed_at, seq: queued.walk_seq };
+              count += 1;
+              ordinal += 1;
+            }
+            if (!ended) break;
+          }
+        } finally {
+          closeBatch(batch);
+          keys.return();
+        }
+        if (ended) {
+          phase = VOIDED_KNOWLEDGE;
+          position = { ...START, phase: VOIDED_KNOWLEDGE };
+        }
+      }
+    }
+
+    if (phase === VOIDED_KNOWLEDGE && !cut) {
+      // Knowledge still active under a voided Session, one voided Session after another. A voided Session with no such
+      // Knowledge lists nothing, so each voided Session decided costs one from the meter: a page reads at most the
+      // meter's voided Sessions, and only voided Sessions without Knowledge can make a page list nothing.
+      const here = (key: SessionKey, stage: number, subAt: string, subSeq: number): GraphPosition => ({
+        ...START,
+        phase: VOIDED_KNOWLEDGE,
+        seq: key.walk_seq,
+        stage,
+        subAt,
+        subSeq,
+      });
+      /** Lists the active Knowledge of `key`, the anchor at `ordinal` of `knowledge`; false when the page ends inside. */
+      const walkVoided = (key: SessionKey, knowledge: AnchoredRows<KnowledgeRow>, ordinal: number): boolean => {
+        for (let row = knowledge.peek(ordinal); row; row = knowledge.peek(ordinal)) {
+          if (!addUnderProject(row)) return false;
+          knowledge.take();
+          position = here(key, KNOWLEDGE, row.updated_at, row.walk_seq);
+        }
+        position = here(key, DONE, OLDEST, 0);
+        return true;
+      };
+      const knowledgeOf = (keys: readonly SessionKey[], after: readonly SQLInputValue[]) =>
+        new AnchoredRows(
+          this.db
+            .prepare(SESSION_KNOWLEDGE_SQL)
+            .iterate(JSON.stringify(keys.map((key) => key.id)), ...after) as Iterator<KnowledgeRow>,
+          descendingKnowledge,
+        );
+      let open = true;
+      // A cursor inside a voided Session first finishes it, when it is still voided and in the scope.
+      if (position.stage === KNOWLEDGE) {
+        const anchor = this.db.prepare(VOIDED_SESSION_AT_SQL).get(position.seq) as SessionKey | undefined;
+        if (anchor && projectIds.has(anchor.project_id)) {
+          meter.remaining -= 1;
+          const knowledge = knowledgeOf([anchor], [position.subAt, position.subSeq]);
+          try {
+            open = walkVoided(anchor, knowledge, 0);
+          } finally {
+            knowledge.close();
+          }
+        }
+        if (open) position = { ...position, stage: DONE, subAt: OLDEST, subSeq: 0 };
+      }
+      if (open) {
+        const sources = projects.map(
+          (project) =>
+            this.db
+              .prepare(VOIDED_SESSION_KEYS_SQL)
+              .iterate(project.id, position.seq, Math.max(0, meter.remaining) + 1) as Iterator<SessionKey>,
+        );
+        const keys = mergedInKeyOrder(sources, newestStampFirst);
+        let batch: { keys: SessionKey[]; knowledge: AnchoredRows<KnowledgeRow> } | undefined;
+        let ordinal = 0;
+        let batchSize = FIRST_BATCH;
+        try {
+          for (;;) {
+            if (batch === undefined || ordinal >= batch.keys.length) {
+              batch?.knowledge.close();
+              batch = undefined;
+              // A spent meter only asks whether a voided Session remains; it opens no Knowledge read for it.
+              if (meter.remaining <= 0) {
+                if (!keys.next().done) cut = "work_budget";
+                break;
+              }
+              const batchKeys: SessionKey[] = [];
+              while (batchKeys.length < Math.min(batchSize, meter.remaining)) {
+                const next = keys.next();
+                if (next.done) break;
+                batchKeys.push(next.value);
+              }
+              if (batchKeys.length === 0) break;
+              batch = { keys: batchKeys, knowledge: knowledgeOf(batchKeys, [NEWEST, LAST]) };
+              ordinal = 0;
+              batchSize *= 2;
+            }
+            // A batch holds no more keys than the meter has left: each key costs one.
+            meter.remaining -= 1;
+            if (!walkVoided(batch.keys[ordinal]!, batch.knowledge, ordinal)) break;
+            ordinal += 1;
+          }
+        } finally {
+          batch?.knowledge.close();
+          keys.return();
+        }
+      }
+      if (!cut) {
+        phase = PROJECT_KNOWLEDGE;
+        position = { ...START, phase: PROJECT_KNOWLEDGE };
+      }
+    }
+
+    if (phase === PROJECT_KNOWLEDGE && !cut) {
+      // Knowledge that cites no Session, newest first: every row read is listed, or is the one look-ahead row.
+      const room = nodeLimit - nodes.length;
+      const sources = projects.map(
+        (project) =>
+          this.db
+            .prepare(UNATTACHED_KNOWLEDGE_SQL)
+            .iterate(project.id, position.at, position.seq, room + 1) as Iterator<UnattachedKnowledgeRow>,
+      );
+      const stream = mergedInKeyOrder(sources, descendingKnowledge);
+      try {
+        for (let next = stream.next(); !next.done; next = stream.next()) {
+          const row = next.value;
+          if (!addUnderProject(row)) break;
+          position = { ...START, phase: PROJECT_KNOWLEDGE, at: row.updated_at, seq: row.walk_seq };
+        }
+      } finally {
+        stream.return();
+      }
+    }
+
+    const hasNext = cut !== undefined;
+    const nextCursor = hasNext
+      ? resumeCursor(GRAPH_WALK, position, from ? toValues(from) : undefined, { filter }, scope)
+      : undefined;
+    const completeness: Completeness =
+      cut !== undefined && nextCursor !== undefined ? { state: "partial", reason: cut, nextCursor } : COMPLETE;
+    const totals = from === undefined ? this.totals(projects, scopedProject !== undefined) : undefined;
     return {
       outcome: "graph",
       project: scopedProject,
       projects,
       nodes,
-      edges,
-      totalNodes,
-      totalEdges,
-      totalNodesByKind,
+      edges: [...edges, ...linkEdges],
+      ...(totals ?? {}),
       sourceProjectIds: projects.map((project) => project.id),
       sourceSessionIds,
       truncation: {
         nodeLimit,
         edgeLimit,
-        nodesTruncated,
-        edgesTruncated,
+        nodesTruncated: hasNext && (nodesCut || !edgesCut),
+        edgesTruncated: hasNext && edgesCut,
       },
+      pageInfo: {
+        unit: "sessions",
+        phase: PHASE_NAMES[hasNext ? position.phase : phase]!,
+        pageSize: sessionLimit,
+        hasNext,
+      },
+      completeness,
+      ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+      ...(nextCursor ? { nextCursor } : {}),
+      pageSessions,
     };
   }
 
-  private derivedEdges(nodes: readonly GraphNode[], minSessions: number): GraphEdge[] {
-    const fileNodeIds = new Set(nodes.filter((node) => node.kind === "file").map((node) => node.id));
-    const projectIds = [
-      ...new Set(nodes.filter((node) => node.kind === "file" && node.projectId).map((node) => node.projectId!)),
-    ];
-    if (fileNodeIds.size < 2 || projectIds.length === 0) {
-      return [];
-    }
-    const sessions = (
-      this.db
-        .prepare(
-          `SELECT project_id, changed_files_json FROM sessions
-           WHERE voided_at IS NULL AND project_id IN (SELECT value FROM json_each(?))`,
-        )
-        .all(JSON.stringify(projectIds)) as Array<{ project_id: string; changed_files_json: string }>
-    ).map((row) => ({ projectId: row.project_id, changedFiles: parseChangedFiles(row.changed_files_json) }));
-    return coChangedEdges(sessions, fileNodeIds, Math.max(2, minSessions));
+  /** Counts over the whole scope, each one aggregate row; nothing is counted from listed rows. */
+  private totals(
+    projects: readonly ProjectRecord[],
+    scoped: boolean,
+  ): Pick<GraphResult, "totalNodes" | "totalEdges" | "totalNodesByKind"> {
+    if (projects.length === 0) return { totalNodes: 0, totalEdges: 0, totalNodesByKind: { ...ZERO_TOTALS } };
+    const scopeSql = scoped ? "AND p.id = ?1" : "";
+    const parameters = scoped ? [projects[0]!.id] : [];
+    const sessionScope = `FROM sessions s JOIN projects p ON p.id = s.project_id
+      WHERE p.status = 'tracked' AND s.voided_at IS NULL ${scopeSql}`;
+    const sessions = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS files ${sessionScope}`,
+      )
+      .get(...parameters) as { count: number; files: number };
+    const count = (sql: string) => (this.db.prepare(sql).get(...parameters) as { count: number }).count;
+    const files = count(`SELECT COUNT(*) AS count FROM (
+        SELECT DISTINCT s.project_id, f.value ${sessionScope.replace("WHERE", `, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE`)}
+      )`);
+    const knowledge = count(`SELECT COUNT(*) AS count FROM knowledge k JOIN projects p ON p.id = k.project_id
+      WHERE p.status = 'tracked' AND k.status = 'active' ${scopeSql}`);
+    const evidence = count(`SELECT COUNT(*) AS count FROM evidence e JOIN sessions s ON s.id = e.session_id
+      JOIN projects p ON p.id = s.project_id
+      WHERE p.status = 'tracked' AND s.voided_at IS NULL AND e.voided_at IS NULL ${scopeSql}`);
+    // Driven from the scope's live Sessions through the live-link index; CROSS JOIN keeps that order.
+    const links = count(`SELECT COUNT(*) AS count FROM projects p
+      CROSS JOIN sessions s ON s.project_id = p.id AND s.voided_at IS NULL
+      CROSS JOIN session_links l ON l.session_id = s.id AND l.removed_at IS NULL
+      CROSS JOIN sessions o ON o.id = l.related_session_id AND o.voided_at IS NULL
+      CROSS JOIN projects q ON q.id = o.project_id AND q.status = 'tracked' ${scoped ? "AND q.id = ?1" : ""}
+      WHERE p.status = 'tracked' ${scopeSql}`);
+    return {
+      totalNodes: projects.length + sessions.count + files + knowledge + evidence,
+      totalEdges: links + sessions.count + sessions.files + knowledge + evidence,
+      totalNodesByKind: { project: projects.length, session: sessions.count, knowledge, evidence, file: files },
+    };
   }
 }
