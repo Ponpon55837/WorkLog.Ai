@@ -9,8 +9,10 @@ import {
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
+import { clearForeignSessionCitations } from "../../packages/storage/src/knowledge-own-session.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 
@@ -213,10 +215,144 @@ describe("importing project data with cross-project references", () => {
     expect(imported.tables.knowledge.filter((item) => item.supersedes_id !== null)).toHaveLength(
       upgraded.tables.knowledge.filter((item) => item.supersedes_id !== null).length,
     );
-    // Importing the file again changes nothing.
+    // Importing the file again changes nothing, and so reports no removed citation (graph red team round 9 L1).
     const again = destination.previewProjectDataImport({ bundle: file });
     expect(total(again.conflicts)).toBe(0);
     expect(again.writesData).toBe(false);
+    expect(again.knowledgeSessionCleared).toBeUndefined();
+  });
+
+  /** The three columns the rule may change, per Knowledge id. */
+  const confirmations = (rows: ReadonlyArray<Record<string, unknown>>) =>
+    Object.fromEntries(
+      rows.map((item) => [
+        String(item.id),
+        [item.session_id ?? null, item.last_confirmed_session_id ?? null, item.last_confirmed_at ?? null],
+      ]),
+    );
+
+  it("removes a last-confirming Session of another project, or a missing one, with its time on upgrade and import", () => {
+    // Round 9 M1 (`rtg9/lastconf.mjs`): the column names a Session too, and 1.7.31 refused such rows on import.
+    const { store, projectIds, sessionIds } = seedWorld();
+    const db = store.databaseHandle;
+    const knowledge = store.exportProjectData({ type: "all" }).tables.knowledge;
+    const replaced = knowledge.find((item) => knowledge.some((other) => other.supersedes_id === item.id));
+    const beta = knowledge.find((item) => item.project_id === projectIds[1]);
+    if (!replaced || !beta) throw new Error("The fixture has replaced Alpha Knowledge and Beta Knowledge.");
+    const at = "2026-01-01T00:00:00.000Z";
+    undoMigrationsAfter(db, 59);
+    db.prepare("UPDATE knowledge SET last_confirmed_session_id = ?, last_confirmed_at = ? WHERE id = ?").run(
+      sessionIds[1][0],
+      at,
+      String(replaced.id),
+    );
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.prepare(
+      "UPDATE knowledge SET last_confirmed_session_id = 'no-such-session', last_confirmed_at = ? WHERE id = ?",
+    ).run(at, String(beta.id));
+    db.exec("PRAGMA foreign_keys = ON");
+    const file = store.exportProjectData({ type: "all" });
+    const alphaFile = store.exportProjectData({ type: "project", projectId: projectIds[0] });
+    const cleared = [String(replaced.id), String(beta.id)];
+
+    // (a) The 1.7.x file into a new database: everything imports, both citations and their times are gone.
+    const fromFile = openStore(":memory:");
+    const preview = fromFile.previewProjectDataImport({ bundle: file });
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.knowledgeSessionCleared).toBe(2);
+    fromFile.importProjectData({ bundle: file });
+    const imported = confirmations(fromFile.exportProjectData({ type: "all" }).tables.knowledge);
+    for (const id of cleared) expect(imported[id]?.slice(1)).toEqual([null, null]);
+    // (a') One project's file.
+    const fromAlpha = openStore(":memory:");
+    const alphaPreview = fromAlpha.previewProjectDataImport({ bundle: alphaFile });
+    expect(total(alphaPreview.conflicts)).toBe(0);
+    expect(alphaPreview.knowledgeSessionCleared).toBe(1);
+
+    // (b) Upgraded in place: the same rows, and its own export moves to another 1.8 whole.
+    db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(db, { timeHashes: null });
+    db.exec("COMMIT");
+    const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
+    expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: 2 });
+    const upgraded = store.exportProjectData({ type: "all" });
+    expect(confirmations(upgraded.tables.knowledge)).toEqual(imported);
+    const moved = openStore(":memory:");
+    const movedPreview = moved.previewProjectDataImport({ bundle: upgraded });
+    expect(total(movedPreview.conflicts)).toBe(0);
+    expect(movedPreview.knowledgeSessionCleared).toBeUndefined();
+    moved.importProjectData({ bundle: upgraded });
+    expect(
+      moved
+        .exportProjectData({ type: "all" })
+        .tables.knowledge.map((item) => item.id)
+        .sort(),
+    ).toEqual(knowledge.map((item) => item.id).sort());
+  });
+
+  it("removes the same citations from the database (migration 61, SQL) as from its export files (the importer, JS)", () => {
+    // In each project, one Knowledge row per pair of the two columns' four kinds of citation: its own project's
+    // Session, another project's, a missing one, or none. The upgrade and the shared function must agree on every row.
+    const { store, projectIds } = seedWorld();
+    const db = store.databaseHandle;
+    undoMigrationsAfter(db, 59);
+    const sessions = db.prepare("SELECT id, project_id FROM sessions").all() as Array<{
+      id: string;
+      project_id: string;
+    }>;
+    const template = db.prepare("SELECT * FROM knowledge LIMIT 1").get() as Record<string, unknown>;
+    const add = copyRows(db, "knowledge", template);
+    const kinds = (projectId: string): Array<string | null> => [
+      sessions.find((session) => session.project_id === projectId)!.id,
+      sessions.find((session) => session.project_id !== projectId)!.id,
+      "no-such-session",
+      null,
+    ];
+    db.exec("PRAGMA foreign_keys = OFF");
+    for (const projectId of projectIds) {
+      kinds(projectId).forEach((origin, i) =>
+        kinds(projectId).forEach((confirmedBy, j) => {
+          const id = `rule-${projectId}-${i}-${j}`;
+          add({
+            id,
+            idempotency_key: id,
+            project_id: projectId,
+            supersedes_id: null,
+            session_id: origin,
+            last_confirmed_session_id: confirmedBy,
+            last_confirmed_at: confirmedBy ? "2026-01-01T00:00:00.000Z" : null,
+          });
+        }),
+      );
+    }
+    db.exec("PRAGMA foreign_keys = ON");
+
+    const all = store.exportProjectData({ type: "all" });
+    const fromAll = clearForeignSessionCitations(
+      all.tables.knowledge,
+      new Map(all.tables.sessions.map((session) => [session.id, session.project_id])),
+    );
+    const perProject = projectIds.flatMap((projectId) => {
+      const file = store.exportProjectData({ type: "project", projectId });
+      clearForeignSessionCitations(
+        file.tables.knowledge,
+        new Map(file.tables.sessions.map((session) => [session.id, session.project_id])),
+      );
+      return file.tables.knowledge;
+    });
+    db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(db, { timeHashes: null });
+    db.exec("COMMIT");
+    const upgraded = confirmations(
+      db.prepare("SELECT id, session_id, last_confirmed_session_id, last_confirmed_at FROM knowledge").all() as Array<
+        Record<string, unknown>
+      >,
+    );
+    expect(confirmations(all.tables.knowledge)).toEqual(upgraded);
+    expect(confirmations(perProject)).toEqual(upgraded);
+    const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
+    expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: fromAll.length });
+    expect(fromAll.length).toBeGreaterThan(0);
   });
 
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {

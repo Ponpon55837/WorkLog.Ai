@@ -1298,7 +1298,7 @@
     "conflictCategoryDeleted": "已在本機刪除",
     "restoreInDesktopApp": "整台電腦損壞、要整份還原時，請在桌面 App 的「資料」分頁還原備份，也可以選擇其他位置的備份檔。App 會先自動備份目前的資料，不必自己輸入任何東西。換電腦或合併兩台電腦的記錄，請改用「匯出專案資料」與「匯入專案資料」。",
     "conventionsWithdrawnOnImport": "{count} 筆專案慣例不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。",
-    "knowledgeSessionClearedOnImport": "{count} 筆 Knowledge 引用了其他專案或不存在的 Session（1.4 到 1.7.x 的資料），只移除這個引用，Knowledge 照常匯入，與升級到 1.8 時相同。",
+    "knowledgeSessionClearedOnImport": "{count} 筆 Knowledge 引用了其他專案或不存在的 Session（1.4 到 1.7.x 的資料），只移除這個引用（最後確認的 Session 會連同確認時間一起移除），Knowledge 照常匯入，與升級到 1.8 時相同。",
     "metadataBackfillRequestCreated": "已建立 metadata 回補請求。",
     "purposeGuideTitle": "該用哪一種匯出？",
     "purposeMoveLead": "換電腦，或合併兩台電腦的記錄",

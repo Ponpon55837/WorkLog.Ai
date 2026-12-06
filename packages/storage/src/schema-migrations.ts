@@ -19,7 +19,7 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
-import { clearForeignSessionCitations } from "./knowledge-own-session.js";
+import { citesForeignSessionSql } from "./knowledge-own-session.js";
 import { SearchRepository } from "./search-repository.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -1934,35 +1934,40 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 61,
     name: "knowledge-own-session",
-    // A Knowledge item cites a Session of its own project or none. Writes since 1.7 refuse any other citation, but
-    // imports of 1.4-1.6 did not check it and `knowledge.session_id` is a single-column key, so such rows may exist, as
-    // may a citation of a Session that does not exist (written with foreign keys off): they lose the citation
-    // (`clearForeignSessionCitations`, the rule the importer applies to a file's rows too; `session_id` becomes NULL,
-    // the item, its project and everything else stay). The triggers refuse a new one from any path, so every reader may
-    // rely on it: the graph walk lists an item under its Session or its project node and needs no step for items whose
-    // Session is in another project. The report is the number of citations removed. (Number 60 is the wal stream's.)
+    // A Knowledge item cites a Session of its own project or none, through `session_id` and
+    // `last_confirmed_session_id`. Writes since 1.7 never write another, but imports of 1.4-1.6 did not check it,
+    // `knowledge.session_id` is a single-column key and `last_confirmed_session_id` has none, so such citations may
+    // exist, as may one of a Session that does not exist (written with foreign keys off). They are removed: `session_id`
+    // becomes NULL; `last_confirmed_session_id` becomes NULL with `last_confirmed_at`, so the row does not read as
+    // manually confirmed at that time. The item, its project and everything else stay. The triggers and this UPDATE
+    // share one predicate (`citesForeignSessionSql`); the importer applies the same rule to a file's rows in JS
+    // (`clearForeignSessionCitations`), and a test runs both on one data set. The triggers refuse a new one from any
+    // path, so every reader may rely on it: the graph walk lists an item under its Session or its project node and needs
+    // no step for items whose Session is in another project. The report is the number of Knowledge items whose
+    // citation was removed. (Number 60 is the wal stream's.)
     sql: `CREATE TRIGGER trg_knowledge_session_project_insert BEFORE INSERT ON knowledge
-        WHEN NEW.session_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = NEW.session_id AND s.project_id = NEW.project_id)
+        WHEN (${citesForeignSessionSql("NEW", "session_id")})
+          OR (${citesForeignSessionSql("NEW", "last_confirmed_session_id")})
       BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;
-      CREATE TRIGGER trg_knowledge_session_project_update BEFORE UPDATE OF session_id, project_id ON knowledge
-        WHEN NEW.session_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = NEW.session_id AND s.project_id = NEW.project_id)
+      CREATE TRIGGER trg_knowledge_session_project_update
+        BEFORE UPDATE OF session_id, last_confirmed_session_id, project_id ON knowledge
+        WHEN (${citesForeignSessionSql("NEW", "session_id")})
+          OR (${citesForeignSessionSql("NEW", "last_confirmed_session_id")})
       BEGIN SELECT RAISE(ABORT, 'knowledge cites a Session of another project'); END;`,
     after: (db) => {
-      const sessionProjects = new Map(
-        (db.prepare("SELECT id, project_id FROM sessions").all() as Array<{ id: string; project_id: string }>).map(
-          (session) => [session.id, session.project_id],
-        ),
-      );
-      // Read to the end before the first update.
-      const cited = db
-        .prepare("SELECT id, project_id, session_id FROM knowledge WHERE session_id IS NOT NULL")
-        .iterate() as Iterable<{ id: string; project_id: string; session_id: string | null }>;
-      const cleared = clearForeignSessionCitations(cited, sessionProjects);
-      const clear = db.prepare("UPDATE knowledge SET session_id = NULL WHERE id = ?");
-      for (const item of cleared) clear.run(item.id);
-      return { knowledgeSessionCleared: cleared.length };
+      const origin = citesForeignSessionSql("knowledge", "session_id");
+      const confirmation = citesForeignSessionSql("knowledge", "last_confirmed_session_id");
+      // Every SET expression reads the row as it was before the statement.
+      const changes = db
+        .prepare(
+          `UPDATE knowledge
+           SET session_id = CASE WHEN ${origin} THEN NULL ELSE session_id END,
+               last_confirmed_session_id = CASE WHEN ${confirmation} THEN NULL ELSE last_confirmed_session_id END,
+               last_confirmed_at = CASE WHEN ${confirmation} THEN NULL ELSE last_confirmed_at END
+           WHERE (${origin}) OR (${confirmation})`,
+        )
+        .run().changes;
+      return { knowledgeSessionCleared: Number(changes) };
     },
   },
 ];

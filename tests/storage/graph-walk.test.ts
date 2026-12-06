@@ -715,10 +715,24 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     expect(() => add({ id: "k-new", idempotency_key: "k-new", project_id: beta.id, session_id: live })).toThrow(
       /knowledge cites a Session of another project/,
     );
+    // The Session that last confirmed it is a citation too (graph red team round 9 M1).
+    expect(() =>
+      f.db.prepare("UPDATE knowledge SET last_confirmed_session_id = ? WHERE id = ?").run(live, crossing[0]!),
+    ).toThrow(/knowledge cites a Session of another project/);
+    expect(() =>
+      add({
+        id: "k-lc",
+        idempotency_key: "k-lc",
+        project_id: beta.id,
+        session_id: null,
+        last_confirmed_session_id: "gone",
+      }),
+    ).toThrow(/knowledge cites a Session of another project/);
     // Its own project's Session, or none, is accepted.
     const betaSession = (f.db.prepare("SELECT id FROM sessions WHERE project_id = ?").get(beta.id) as { id: string })
       .id;
     f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(betaSession, crossing[0]!);
+    f.db.prepare("UPDATE knowledge SET last_confirmed_session_id = ? WHERE id = ?").run(betaSession, crossing[0]!);
     add({ id: "k-none", idempotency_key: "k-none", project_id: beta.id, session_id: null });
   });
 });

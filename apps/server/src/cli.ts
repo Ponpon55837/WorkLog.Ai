@@ -328,7 +328,7 @@ function printImportPreview(
   }
   if (preview.knowledgeSessionCleared) {
     log(
-      `Knowledge 的 Session 引用：${preview.knowledgeSessionCleared} 筆引用其他專案或不存在的 Session，只移除引用，Knowledge 照常匯入（與升級到 1.8 相同）。`,
+      `Knowledge 的 Session 引用：${preview.knowledgeSessionCleared} 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。`,
     );
   }
   for (const remap of preview.autoRemaps) {

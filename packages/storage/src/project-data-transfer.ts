@@ -2386,10 +2386,12 @@ function makePlan(
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it the same way, by
   // the file's own Sessions: a project's export holds every Session of the project, so a Session absent from the file
   // is another project's or none. A Session this database gives another project is a clash, refused below.
-  const knowledgeSessionCleared = clearForeignSessionCitations(
-    selectedBundle.tables.knowledge,
-    new Map(input.bundle.tables.sessions.map((session) => [session.id, session.project_id])),
-  ).length;
+  const sessionClearedIds = new Set(
+    clearForeignSessionCitations(
+      selectedBundle.tables.knowledge,
+      new Map(input.bundle.tables.sessions.map((session) => [session.id, session.project_id])),
+    ).map((item) => String(item.id)),
+  );
   const { rewritten: instantsRewritten, respelled: respelledTimes } = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
@@ -2983,7 +2985,11 @@ function makePlan(
         : {},
     conventionsWithdrawn,
     instantsRewritten,
-    knowledgeSessionCleared,
+    // Only the rows this import writes: a cleared row the database already holds is skipped and not counted.
+    knowledgeSessionCleared: rows.knowledge.filter(
+      ({ row, disposition }) =>
+        (disposition === "add" || disposition === "update") && sessionClearedIds.has(String(row.id)),
+    ).length,
     respelledTimes,
   };
 }
