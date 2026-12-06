@@ -358,8 +358,9 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
 }
 
 /**
- * Task Scheduler expands `%NAME%` and `$(Arg0)`…`$(Arg32)` in an Exec action's Arguments and WorkingDirectory when the
- * task starts, and has no escape for either, so a path it would rewrite is refused before any file is written. The
+ * Task Scheduler expands `%NAME%` in an Exec action's Arguments and WorkingDirectory when the task starts, and replaces
+ * `$(Arg0)`…`$(Arg32)` there when the task is started with parameters (the logon trigger and `schtasks /Run` pass none
+ * and leave it as written). Neither has an escape, so a path it could rewrite is refused before any file is written. The
  * final strings are checked because a `%` pair can span two arguments. Two `%` with a `\` or `/` between them are
  * allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working. Characters XML 1.0
  * cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so schtasks never meets a broken file.
@@ -398,7 +399,7 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
     refuse(
       field.label,
       field.value,
-      `中的 ${argument[0]} 會被工作排程器替換成工作的引數，沒有跳脫寫法`,
+      `中的 ${argument[0]} 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法`,
       "請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。",
     );
   }

@@ -5,7 +5,11 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, describe, expect, it } from "vitest";
 import { createUserServicePlan } from "../../apps/server/src/user-service.js";
-import { windowsSystemTool } from "../../packages/shared/src/windows-system-tool.js";
+import {
+  powerShellSingleQuoted,
+  windowsPowerShell,
+  windowsSystemTool,
+} from "../../packages/shared/src/windows-system-tool.js";
 
 // Task Scheduler itself reads the Task XML that `pnpm service:install` writes: what it expands is what the refusal
 // rules in renderWindowsTask rest on. Windows CI must run this, as Linux CI must run systemd-analyze verify.
@@ -92,11 +96,31 @@ function registerTask(name: string, xml: string): void {
   schtasks(["/Create", "/TN", name, "/XML", xmlPath, "/F"]);
 }
 
-async function runTask(xml: string, outputPath: string): Promise<RunnerRecord> {
+/**
+ * schtasks /Run starts the task with no parameters, as the logon trigger does. Only the Task Scheduler API can pass
+ * parameters, which `$(Arg0)`…`$(Arg32)` stand for.
+ */
+function startTask(name: string, parameter: string | undefined): void {
+  if (parameter === undefined) {
+    schtasks(["/Run", "/TN", name]);
+    return;
+  }
+  const script = [
+    "$service = New-Object -ComObject Schedule.Service",
+    "$service.Connect()",
+    `[void]$service.GetFolder('\\').GetTask(${powerShellSingleQuoted(name.slice(1))}).Run(${powerShellSingleQuoted(parameter)})`,
+  ].join("; ");
+  execFileSync(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", script], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+}
+
+async function runTask(xml: string, outputPath: string, parameter?: string): Promise<RunnerRecord> {
   const name = taskName();
   registerTask(name, xml);
   try {
-    schtasks(["/Run", "/TN", name]);
+    startTask(name, parameter);
     const deadline = Date.now() + WAIT_MS;
     while (!existsSync(outputPath) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 250));
     if (!existsSync(outputPath)) {
@@ -144,18 +168,19 @@ describe.runIf(process.platform === "win32" && Boolean(process.env.CI))("Windows
   );
 
   it.each([
-    ["expands %OS%, which is why paired % is refused", "x%OS%y", "xWindows_NTy"],
-    ["replaces $(Arg0), which is why it is refused", "x$(Arg0)y", "xy"],
-    ["keeps an undefined %NAME% as written", "x%WI_UNDEFINED_693%y", "x%WI_UNDEFINED_693%y"],
-    ["replaces $(ARG0) in any letter case", "x$(ARG0)y", "xy"],
+    ["expands %OS%, which is why paired % is refused", "x%OS%y", undefined, "xWindows_NTy"],
+    ["keeps an undefined %NAME% as written", "x%WI_UNDEFINED_693%y", undefined, "x%WI_UNDEFINED_693%y"],
+    ["keeps $(Arg0) as written when started without parameters, as at logon", "x$(Arg0)y", undefined, "x$(Arg0)y"],
+    ["replaces $(Arg0) when started with a parameter, which is why it is refused", "x$(Arg0)y", "zz", "xzzy"],
+    ["replaces $(ARG0) in any letter case", "x$(ARG0)y", "zz", "xzzy"],
   ])(
     "%s",
-    async (_case, written, expected) => {
+    async (_case, written, parameter, expected) => {
       const outputPath = join(root, `out-${Math.random().toString(36).slice(2)}.json`);
       // Both folders exist, so the runner starts whichever one Task Scheduler resolves to.
       for (const folder of new Set([written, expected])) fakeCheckout(join(root, folder), outputPath);
       const xml = taskXml(join(root, MARKER)).replaceAll(MARKER, () => written);
-      const record = await runTask(xml, outputPath);
+      const record = await runTask(xml, outputPath, parameter);
       expect(
         record.argv[1],
         `Task Scheduler turned ${written} into ${record.argv[1]}; the refusal rules assume ${expected}`,
