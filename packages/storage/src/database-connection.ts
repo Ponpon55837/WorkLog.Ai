@@ -96,18 +96,19 @@ export function configureWorkIntelligenceDatabaseConnection(
   db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`).run();
   db.prepare("PRAGMA foreign_keys = ON").run();
   db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
-  db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
 }
 
 /**
- * A writable connection is configured before it is returned. A read-only one gets only the wait the caller names, if
- * any: it writes nothing, so the WAL limit and the other settings do not apply to it.
+ * A writable connection is configured and given the WAL limit before it is returned; the limit is set here, not in
+ * `configureWorkIntelligenceDatabaseConnection`, because a read-only connection never rewinds the WAL and the store
+ * configures its read-only connections too. A read-only one opened here gets only the wait the caller names, if any.
  */
 export function openDatabaseConnection(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
   const db = options.readOnly ? new DatabaseSync(path, { readOnly: true }) : new DatabaseSync(path);
   try {
     if (!options.readOnly) {
       configureWorkIntelligenceDatabaseConnection(db, options.cacheSizeKib, options.busyTimeoutMs);
+      db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
     } else if (options.busyTimeoutMs !== undefined) {
       db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(options.busyTimeoutMs))}`).run();
     }
