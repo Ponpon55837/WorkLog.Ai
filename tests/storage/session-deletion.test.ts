@@ -286,6 +286,67 @@ describe("Session title update", () => {
 });
 
 describe("Session deletion and Agent review snapshots", () => {
+  it("removes a deleted Session's confirmation with its time and keeps a manual one (graph red team r10 L1)", () => {
+    // A confirmation time without its Session reads as a manual confirmation, so the time goes with the Session, as on
+    // upgrade and import (migration 61); a manual confirmation never names a Session and stays.
+    const { store, root, databasePath } = createTrackedDiskStore();
+    const knowledgeId = (title: string): string => {
+      const recorded = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `confirmation-${title}`,
+        kind: "gotcha",
+        title,
+        body: `Synthetic ${title}.`,
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge to be recorded");
+      return recorded.knowledge.id;
+    };
+    const bySession = knowledgeId("confirmed by the Session");
+    const byPerson = knowledgeId("confirmed by a person");
+    const withdrawn = knowledgeId("confirmed by the Session, then by a person who withdrew it");
+    const session = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "confirming-session",
+      title: "Synthetic confirming Session",
+      summary: "Synthetic summary.",
+      changedFiles: ["src/fixture.ts"],
+      appliedKnowledgeIds: [bySession, withdrawn],
+    });
+    if (session.outcome !== "finalized") throw new Error("Expected the synthetic Session to be finalized");
+    const sessionId = session.session.id;
+    store.updateKnowledge({ projectRoot: root, knowledgeId: byPerson, confirm: true });
+    const confirmedSince = new Date().toISOString();
+    store.updateKnowledge({ projectRoot: root, knowledgeId: withdrawn, confirm: true });
+    const state = (id: string) => {
+      const db = new DatabaseSync(databasePath);
+      try {
+        return db
+          .prepare("SELECT last_confirmed_session_id AS session, last_confirmed_at AS at FROM knowledge WHERE id = ?")
+          .get(id) as { session: string | null; at: string | null };
+      } finally {
+        db.close();
+      }
+    };
+    expect(state(bySession)).toEqual({ session: sessionId, at: expect.any(String) });
+    const manual = state(byPerson);
+    expect(manual).toEqual({ session: null, at: expect.any(String) });
+
+    voidSession(store, sessionId);
+    store.deleteSession(sessionId);
+
+    expect(state(bySession)).toEqual({ session: null, at: null });
+    expect(state(byPerson)).toEqual(manual);
+    // Withdrawing the manual confirmation puts back the state before it, the Session's confirmation, which is gone.
+    const service = (
+      store as unknown as {
+        knowledgeService: { withdrawConfirmation(p: string, k: string, s: string): { withdrawn: boolean } };
+      }
+    ).knowledgeService;
+    const projectId = store.listProjects()[0]!.id;
+    expect(service.withdrawConfirmation(projectId, withdrawn, confirmedSince)?.withdrawn).toBe(true);
+    expect(state(withdrawn)).toEqual({ session: null, at: null });
+  });
+
   it("removes the snapshot items of a deleted Session's decisions and keeps the others", () => {
     const { store, root, databasePath } = createTrackedDiskStore();
     const finalizeWithDecision = (key: string): string => {

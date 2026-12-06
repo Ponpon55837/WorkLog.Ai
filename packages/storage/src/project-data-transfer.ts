@@ -70,7 +70,7 @@ import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
-import { clearForeignSessionCitations } from "./knowledge-own-session.js";
+import { clearFileForeignSessionCitations } from "./knowledge-own-session.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -514,7 +514,10 @@ function deletedKnowledgePageIds(db: DatabaseSync, tables: Record<ProjectDataTab
   return new Set(rows.map((row) => row.page_id));
 }
 
-/** Ids of bundle Sessions deleted here for good; references that deletion only clears become NULL like locally. */
+/**
+ * Ids of bundle Sessions deleted here for good; references that deletion only clears become NULL like locally, a
+ * last-confirming Session with its confirmation time.
+ */
 function applyDeletedSessions(db: DatabaseSync, tables: Record<ProjectDataTable, ProjectDataRow[]>): Set<string> {
   if (tables.sessions.length === 0) return new Set();
   const ids = JSON.stringify([...new Set(tables.sessions.map((row) => String(row.id)))]);
@@ -527,15 +530,17 @@ function applyDeletedSessions(db: DatabaseSync, tables: Record<ProjectDataTable,
     .all(ids) as Array<{ session_id: string }>;
   const deleted = new Set(rows.map((row) => row.session_id));
   if (deleted.size === 0) return deleted;
-  const clearing: Array<[ProjectDataTable, readonly string[]]> = [
-    ["knowledge", ["session_id", "last_confirmed_session_id"]],
-    ["knowledge_candidates", ["session_id"]],
-    ["knowledge_pages", ["checked_through_session_id"]],
+  const clearing: Array<[ProjectDataTable, ReadonlyArray<readonly [string, ...string[]]>]> = [
+    ["knowledge", [["session_id"], ["last_confirmed_session_id", "last_confirmed_at"]]],
+    ["knowledge_candidates", [["session_id"]]],
+    ["knowledge_pages", [["checked_through_session_id"]]],
   ];
-  for (const [table, columns] of clearing) {
+  for (const [table, groups] of clearing) {
     tables[table] = tables[table].map((row) => {
-      const cleared = columns.filter((column) => typeof row[column] === "string" && deleted.has(String(row[column])));
-      return cleared.length === 0 ? row : { ...row, ...Object.fromEntries(cleared.map((column) => [column, null])) };
+      const cleared = groups.filter(([column]) => typeof row[column] === "string" && deleted.has(String(row[column])));
+      return cleared.length === 0
+        ? row
+        : { ...row, ...Object.fromEntries(cleared.flat().map((column) => [column, null])) };
     });
   }
   return deleted;
@@ -2368,6 +2373,21 @@ function normalizeLegacyCleanupRows(tables: ProjectDataExport["tables"]): void {
   );
 }
 
+/**
+ * Whether writing a file's Knowledge row takes a citation away here, given the columns whose citation the rule removed
+ * from it (`emptied`, undefined when none): a row added brings one the file had; a row updated takes one only if the
+ * row here cites a Session in an emptied column. A row skipped, kept or refused changes nothing (graph red team r10 L4).
+ */
+function takesCitation(
+  emptied: readonly string[] | undefined,
+  disposition: PlannedRow["disposition"],
+  local: ProjectDataRow | undefined,
+): boolean {
+  if (!emptied) return false;
+  if (disposition === "add") return true;
+  return disposition === "update" && emptied.some((column) => local?.[column] != null);
+}
+
 function makePlan(
   db: DatabaseSync,
   validated: ValidatedProjectDataImport,
@@ -2383,14 +2403,12 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
-  // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it the same way, by
-  // the file's own Sessions: a project's export holds every Session of the project, so a Session absent from the file
-  // is another project's or none. A Session this database gives another project is a clash, refused below.
-  const sessionClearedIds = new Set(
-    clearForeignSessionCitations(
-      selectedBundle.tables.knowledge,
-      new Map(input.bundle.tables.sessions.map((session) => [session.id, session.project_id])),
-    ).map((item) => String(item.id)),
+  // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
+  // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
+  const citationsEmptied = new Map(
+    clearFileForeignSessionCitations(db, selectedBundle.tables.knowledge, input.bundle.tables.sessions).map(
+      ({ item, emptied }) => [String(item.id), emptied],
+    ),
   );
   const { rewritten: instantsRewritten, respelled: respelledTimes } = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
@@ -2985,10 +3003,8 @@ function makePlan(
         : {},
     conventionsWithdrawn,
     instantsRewritten,
-    // Only the rows this import writes: a cleared row the database already holds is skipped and not counted.
-    knowledgeSessionCleared: rows.knowledge.filter(
-      ({ row, disposition }) =>
-        (disposition === "add" || disposition === "update") && sessionClearedIds.has(String(row.id)),
+    knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
+      takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
     respelledTimes,
   };

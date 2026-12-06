@@ -237,9 +237,13 @@ describe("importing between two independent databases after a Session was perman
   it("keeps imported Knowledge, candidates and page cursors that cite the deleted Session, without the citation", () => {
     const { a, b, projectId, sessionId, knowledgeId, pageId } = twoMachines();
     deleteOnA(a, sessionId);
+    // The deleted Session also last confirmed it there: the time goes with the Session (graph red team r10 L1).
     sql(b)
-      .prepare("UPDATE knowledge SET body = 'Smoke first, then check frames.', updated_at = ? WHERE id = ?")
-      .run("2099-01-01T00:00:00.000Z", knowledgeId);
+      .prepare(
+        `UPDATE knowledge SET body = 'Smoke first, then check frames.', updated_at = ?,
+           last_confirmed_session_id = ?, last_confirmed_at = ? WHERE id = ?`,
+      )
+      .run("2099-01-01T00:00:00.000Z", sessionId, AT, knowledgeId);
     sql(b).prepare("UPDATE knowledge_pages SET updated_at = ? WHERE id = ?").run("2099-01-01T00:00:00.000Z", pageId);
 
     const result = previewAndApply(a, exportFile(b, projectId, "newer-wins", "from-b"));
@@ -250,9 +254,14 @@ describe("importing between two independent databases after a Session was perman
     expect(result.preview.updates.knowledge).toBe(1);
     expectAgreement(result);
     const row = sql(a)
-      .prepare("SELECT body, session_id, last_confirmed_session_id FROM knowledge WHERE id = ?")
+      .prepare("SELECT body, session_id, last_confirmed_session_id, last_confirmed_at FROM knowledge WHERE id = ?")
       .get(knowledgeId);
-    expect(row).toMatchObject({ body: "Smoke first, then check frames.", session_id: null });
+    expect(row).toEqual({
+      body: "Smoke first, then check frames.",
+      session_id: null,
+      last_confirmed_session_id: null,
+      last_confirmed_at: null,
+    });
     expect(
       sql(a).prepare("SELECT checked_through_session_id AS cursor FROM knowledge_pages WHERE id = ?").get(pageId),
     ).toEqual({ cursor: null });

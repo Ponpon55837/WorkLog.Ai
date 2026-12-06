@@ -4415,6 +4415,8 @@ export interface ProjectDataImportPreview {
   /**
    * Knowledge whose Session citation is removed because the Session is another project's or does not exist in the file
    * (a file of 1.4 through 1.7.x; migration 61 removes the same citations on upgrade). The item itself is imported.
+   * Counted when the import takes a citation away here: every such item added, and an item updated whose row here cites
+   * a Session in a column the rule emptied.
    */
   knowledgeSessionCleared?: number;
 }

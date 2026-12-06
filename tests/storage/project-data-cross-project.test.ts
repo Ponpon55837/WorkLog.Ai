@@ -9,7 +9,6 @@ import {
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
-import { clearForeignSessionCitations } from "../../packages/storage/src/knowledge-own-session.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
@@ -290,9 +289,12 @@ describe("importing project data with cross-project references", () => {
     ).toEqual(knowledge.map((item) => item.id).sort());
   });
 
-  it("removes the same citations from the database (migration 61, SQL) as from its export files (the importer, JS)", () => {
-    // In each project, one Knowledge row per pair of the two columns' four kinds of citation: its own project's
-    // Session, another project's, a missing one, or none. The upgrade and the shared function must agree on every row.
+  it("removes the same citations on upgrade and on import, and keeps a manual confirmation (graph red team r10 M1)", () => {
+    // Every pair of the two columns' kinds of citation, with and without a confirmation time, in each project. A
+    // citation stays only when it names a Session of the row's own project, compared as SQLite compares text: an empty
+    // id, another case or surrounding spaces name no Session. A removed last-confirming Session takes its time with it;
+    // a time without one (a manual confirmation) stays. The expected rows are written out here, so a change to the
+    // rule that both paths share fails as surely as one path drifting from the other.
     const { store, projectIds } = seedWorld();
     const db = store.databaseHandle;
     undoMigrationsAfter(db, 59);
@@ -302,57 +304,112 @@ describe("importing project data with cross-project references", () => {
     }>;
     const template = db.prepare("SELECT * FROM knowledge LIMIT 1").get() as Record<string, unknown>;
     const add = copyRows(db, "knowledge", template);
-    const kinds = (projectId: string): Array<string | null> => [
-      sessions.find((session) => session.project_id === projectId)!.id,
-      sessions.find((session) => session.project_id !== projectId)!.id,
-      "no-such-session",
-      null,
-    ];
+    const at = "2026-01-01T00:00:00.000Z";
+    const kinds = (projectId: string): Array<{ id: string | null; kept: boolean }> => {
+      const own = sessions.find((session) => session.project_id === projectId)!.id;
+      expect(own.toUpperCase()).not.toBe(own);
+      return [
+        { id: own, kept: true },
+        { id: sessions.find((session) => session.project_id !== projectId)!.id, kept: false },
+        { id: "no-such-session", kept: false },
+        { id: null, kept: true },
+        { id: "", kept: false },
+        { id: own.toUpperCase(), kept: false },
+        { id: ` ${own} `, kept: false },
+      ];
+    };
+    const expected: Record<string, [unknown, unknown, unknown]> = {};
     db.exec("PRAGMA foreign_keys = OFF");
     for (const projectId of projectIds) {
       kinds(projectId).forEach((origin, i) =>
-        kinds(projectId).forEach((confirmedBy, j) => {
-          const id = `rule-${projectId}-${i}-${j}`;
-          add({
-            id,
-            idempotency_key: id,
-            project_id: projectId,
-            supersedes_id: null,
-            session_id: origin,
-            last_confirmed_session_id: confirmedBy,
-            last_confirmed_at: confirmedBy ? "2026-01-01T00:00:00.000Z" : null,
-          });
-        }),
+        kinds(projectId).forEach((confirmedBy, j) =>
+          [at, null].forEach((confirmedAt, k) => {
+            const id = `rule-${projectId}-${i}-${j}-${k}`;
+            add({
+              id,
+              idempotency_key: id,
+              project_id: projectId,
+              supersedes_id: null,
+              session_id: origin.id,
+              last_confirmed_session_id: confirmedBy.id,
+              last_confirmed_at: confirmedAt,
+            });
+            expected[id] = [
+              origin.kept ? origin.id : null,
+              confirmedBy.kept ? confirmedBy.id : null,
+              confirmedBy.kept ? confirmedAt : null,
+            ];
+          }),
+        ),
       );
     }
     db.exec("PRAGMA foreign_keys = ON");
+    const ruleRows = (rows: ReadonlyArray<Record<string, unknown>>) =>
+      confirmations(rows.filter((row) => String(row.id).startsWith("rule-")));
+    const removed = Object.entries(expected).filter(([id, row]) => {
+      const original = db.prepare("SELECT session_id, last_confirmed_session_id FROM knowledge WHERE id = ?").get(id);
+      return row[0] !== original?.session_id || row[1] !== original?.last_confirmed_session_id;
+    }).length;
+    // A manual confirmation beside a removed origin is in the matrix (red team r10 M1's missing row).
+    expect(expected[`rule-${projectIds[0]}-1-3-0`]).toEqual([null, null, at]);
 
+    const imported = (file: ProjectDataExport, count: number) => {
+      const destination = openStore(":memory:");
+      const preview = destination.previewProjectDataImport({ bundle: file });
+      expect(total(preview.conflicts)).toBe(0);
+      expect(preview.knowledgeSessionCleared).toBe(count);
+      destination.importProjectData({ bundle: file, expectedPlanDigest: preview.planDigest });
+      return ruleRows(destination.exportProjectData({ type: "all" }).tables.knowledge);
+    };
     const all = store.exportProjectData({ type: "all" });
-    const fromAll = clearForeignSessionCitations(
-      all.tables.knowledge,
-      new Map(all.tables.sessions.map((session) => [session.id, session.project_id])),
-    );
-    const perProject = projectIds.flatMap((projectId) => {
-      const file = store.exportProjectData({ type: "project", projectId });
-      clearForeignSessionCitations(
-        file.tables.knowledge,
-        new Map(file.tables.sessions.map((session) => [session.id, session.project_id])),
+    const perProject = projectIds.map((projectId) => store.exportProjectData({ type: "project", projectId }));
+    const removedIn = (projectId: string) =>
+      Object.keys(expected).filter(
+        (id) =>
+          id.startsWith(`rule-${projectId}-`) &&
+          JSON.stringify(expected[id]) !== JSON.stringify(ruleRows(all.tables.knowledge)[id]),
+      ).length;
+
+    expect(imported(all, removed)).toEqual(expected);
+    perProject.forEach((file, index) => {
+      expect(imported(file, removedIn(projectIds[index]!))).toEqual(
+        Object.fromEntries(Object.entries(expected).filter(([id]) => id.startsWith(`rule-${projectIds[index]}-`))),
       );
-      return file.tables.knowledge;
     });
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
-    const upgraded = confirmations(
-      db.prepare("SELECT id, session_id, last_confirmed_session_id, last_confirmed_at FROM knowledge").all() as Array<
-        Record<string, unknown>
-      >,
-    );
-    expect(confirmations(all.tables.knowledge)).toEqual(upgraded);
-    expect(confirmations(perProject)).toEqual(upgraded);
+    expect(
+      ruleRows(
+        db.prepare("SELECT id, session_id, last_confirmed_session_id, last_confirmed_at FROM knowledge").all() as Array<
+          Record<string, unknown>
+        >,
+      ),
+    ).toEqual(expected);
     const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
-    expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: fromAll.length });
-    expect(fromAll.length).toBeGreaterThan(0);
+    expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: removed });
+  });
+
+  it("counts a removed citation only where the import takes one away from this database (graph red team r10 L4)", () => {
+    const { file, cleared, sessionIds } = legacyWorld();
+    const destination = openStore(":memory:");
+    expect(destination.importProjectData({ bundle: file }).knowledgeSessionCleared).toBe(2);
+    // The same two rows, newer: here one cites nothing (its citation went with the first import), the other was since
+    // given a Session of its own project, which the newer row's removed citation replaces.
+    const newer = structuredClone(file);
+    for (const item of newer.tables.knowledge) {
+      if (cleared.includes(String(item.id))) item.updated_at = "2099-01-01T00:00:00.000Z";
+    }
+    destination.databaseHandle
+      .prepare("UPDATE knowledge SET session_id = ? WHERE id = ?")
+      .run(sessionIds[1][1], cleared[1]!);
+    const preview = destination.previewProjectDataImport({ bundle: newer, strategy: "newer-wins" });
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.updates.knowledge).toBe(2);
+    expect(preview.knowledgeSessionCleared).toBe(1);
+    const result = destination.importProjectData({ bundle: newer, strategy: "newer-wins" });
+    expect(result.knowledgeSessionCleared).toBe(1);
+    expect(citations(destination.exportProjectData({ type: "all" }))[cleared[1]!]).toBeNull();
   });
 
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {
