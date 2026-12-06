@@ -58,6 +58,22 @@ describe("service runner", () => {
     expect(log).toContain("The server stopped (code=0");
   });
 
+  it("says the repository folder is missing instead of reporting Node.js as not found", () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-service-runner-")));
+    directories.push(root);
+    const repositoryRoot = join(root, "moved away");
+    const logPath = join(root, "logs", "server.log");
+    const result = spawnSync(
+      process.execPath,
+      [RUNNER, repositoryRoot, join(root, "db.sqlite"), join(root, "backups"), join(root, "pnpm"), logPath],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+    const log = readFileSync(logPath, "utf8");
+    expect(result.status).toBe(1);
+    expect(log).toContain(`the repository folder does not exist: ${repositoryRoot}`);
+    expect(log).not.toContain("ENOENT");
+  });
+
   it("refuses a configuration with a missing argument", () => {
     const result = spawnSync(process.execPath, [RUNNER, "only-one"], { encoding: "utf8", timeout: 30_000 });
     expect(result.status).toBe(1);

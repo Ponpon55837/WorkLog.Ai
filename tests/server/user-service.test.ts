@@ -110,7 +110,8 @@ describe("user-level login service definitions", () => {
     expect(plan.logPath).toMatch(/server\.log$/);
     expect(contents).toContain(plan.databasePath);
     expect(contents).toContain(plan.backupDirectory);
-    expect(preview).toContain("執行命令：pnpm start（正式模式）");
+    expect(preview).toContain("執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）");
+    expect(preview).not.toContain("pnpm start");
     expect(preview).toContain(plan.logPath);
 
     if (platform === "darwin") {
@@ -379,15 +380,21 @@ describe("Task Scheduler paths", () => {
     ["an empty %% pair", "D:\\work\\a%%b\\repo", undefined, ["repo 路徑", "%%"]],
     ["$(Arg0) in the repository path", "D:\\work\\$(Arg0)\\repo", undefined, ["repo 路徑", "$(Arg0)"]],
     ["$(ARG12) in any letter case", "D:\\work\\$(ARG12)\\repo", undefined, ["repo 路徑", "$(ARG12)"]],
-    ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "控制字元"]],
+    ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "U+0009"]],
+    ["$( Arg0 ) with spaces inside", "D:\\work\\$( Arg0 )\\repo", undefined, ["repo 路徑", "$( Arg0 )"]],
+    ["$(\targ 1) with a tab and lower case", "D:\\work\\$(\targ 1)\\repo", undefined, ["repo 路徑"]],
+    ["U+FFFE, which XML cannot hold", "D:\\work\\a\ufffeb\\repo", undefined, ["repo 路徑", "U+FFFE"]],
+    ["U+FFFF, which XML cannot hold", "D:\\work\\a\uffffb\\repo", undefined, ["repo 路徑", "U+FFFF"]],
+    ["a lone high surrogate", "D:\\work\\a\ud800b\\repo", undefined, ["repo 路徑", "U+D800"]],
+    ["a lone low surrogate", "D:\\work\\a\udc00b\\repo", undefined, ["repo 路徑", "U+DC00"]],
   ])("refuses %s before writing anything", (_case, repositoryRoot, databasePath, messages) => {
     const attempt = () => windowsPlan(repositoryRoot, databasePath);
     expect(attempt).toThrow("無法為 Windows 工作排程器寫入服務設定");
     for (const message of messages) expect(attempt).toThrow(message);
   });
 
-  it("writes spaces, &, ^, !, parentheses and a lone % unchanged", () => {
-    const repositoryRoot = "D:\\a 100%\\R&D (x) ^y !z 'q \u2019s";
+  it("writes spaces, &, ^, !, parentheses, a lone %, $ and a paired surrogate unchanged", () => {
+    const repositoryRoot = "D:\\a 100%\\R&D (x) ^y !z 'q \u2019s $(x) \u{1f600}";
     const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
     expect(taskElement(contents, "Arguments")).toContain(`"${repositoryRoot}"`);
     expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);

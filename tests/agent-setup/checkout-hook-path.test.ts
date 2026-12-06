@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyAgentSetupPlan, createAgentSetupPlan, type AgentSetupPlanOptions } from "@work-intelligence/agent-setup";
 import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
+import { windowsPowerShell } from "../../packages/shared/src/windows-system-tool.js";
 import { createFixture, readJson, removeFixtures, type SetupFixture } from "./fixture.js";
 
 const HOST: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
@@ -35,6 +37,12 @@ describe("checkout hook script paths on Windows", () => {
     ["C:\\dev\\$work\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-unsafe-characters"],
     ["C:\\dev\\a`b\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-unsafe-characters"],
     ["C:\\dev\\a\tb\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-unsafe-characters"],
+    ["C:\\dev\\a\u201db\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-unsafe-characters"],
+    [
+      "C:\\dev\\a\u201d;calc;\u201cb\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js",
+      "hook-script-unsafe-characters",
+    ],
+    ["C:\\dev\\\u201ea\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-unsafe-characters"],
     ["\\\\server\\share\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-not-drive-path"],
     ["\\\\?\\C:\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-not-drive-path"],
     ["/home/someone/WorkLog.Ai/apps/mcp/dist/finalize-reminder.js", "hook-script-not-drive-path"],
@@ -52,6 +60,22 @@ describe("checkout hook script paths on Windows", () => {
   it("does not check POSIX paths, which the command single-quotes", () => {
     expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "linux")).toBeUndefined();
     expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "darwin")).toBeUndefined();
+  });
+});
+
+describe.runIf(process.platform === "win32")("Windows PowerShell double quotes", () => {
+  // The refusal rests on PowerShell ending a double-quoted string at U+201C, U+201D and U+201E as at U+0022:
+  // "x”+”y" is then two strings joined by +, printed as xy, not one string printed as x”+”y.
+  it.each(['"', "\u201c", "\u201d", "\u201e"])("ends a double-quoted string at %j", (quote) => {
+    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write("x${quote}+${quote}y")`;
+    // EncodedCommand keeps the quotes away from the command-line parser, so only the PowerShell language reads them.
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    const output = execFileSync(
+      windowsPowerShell(),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+      { encoding: "utf8", windowsHide: true },
+    );
+    expect(output).toBe("xy");
   });
 });
 

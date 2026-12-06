@@ -41,11 +41,7 @@ function fakeCheckout(repositoryRoot: string, outputPath: string): void {
   );
 }
 
-/**
- * The plan's own Task XML with only the trigger and principal swapped: CI has no interactive logon, so the task runs as
- * SYSTEM on demand. The Exec action, the part under test, is kept as written.
- */
-function taskXml(repositoryRoot: string): string {
+function planXml(repositoryRoot: string, userId: string): string {
   const plan = createUserServicePlan({
     platform: "win32",
     homeDirectory: join(root, "home"),
@@ -57,18 +53,48 @@ function taskXml(repositoryRoot: string): string {
     },
     nodeExecutable: process.execPath,
     packageManagerExecutable: "C:\\pnpm\\pnpm.cmd",
-    userId: "S-1-5-18",
+    userId,
   });
-  return (plan.files[0]?.contents ?? "")
-    .replace(/<Triggers>[\s\S]*?<\/Triggers>/, "<Triggers />")
-    .replace("<LogonType>InteractiveToken</LogonType>", "<LogonType>ServiceAccount</LogonType>");
+  return plan.files[0]?.contents ?? "";
 }
 
-async function runTask(xml: string, outputPath: string): Promise<RunnerRecord> {
-  const name = `\\WorkLogAi-test-693-${process.pid}-${Math.random().toString(36).slice(2)}`;
+/**
+ * The plan's own Task XML with only the trigger and principal swapped: CI has no interactive logon, so the task runs as
+ * SYSTEM on demand. Task Scheduler's schema has no LogonType for SYSTEM; the well-known SID alone names it. The Exec
+ * action, the part under test, is kept as written.
+ */
+function taskXml(repositoryRoot: string): string {
+  const xml = planXml(repositoryRoot, "S-1-5-18");
+  const principal = [
+    "<Principals>",
+    '    <Principal id="Author">',
+    "      <UserId>S-1-5-18</UserId>",
+    "      <RunLevel>HighestAvailable</RunLevel>",
+    "    </Principal>",
+    "  </Principals>",
+  ].join("\n");
+  const swapped = xml
+    .replace(/<Triggers>[\s\S]*?<\/Triggers>/, "<Triggers />")
+    .replace(/<Principals>[\s\S]*?<\/Principals>/, principal);
+  if (swapped === xml || !swapped.includes("<Triggers />") || !swapped.includes(principal)) {
+    throw new Error(`The test could not swap the trigger and principal of the plan's Task XML:\n${xml}`);
+  }
+  return swapped;
+}
+
+function taskName(): string {
+  return `\\WorkLogAi-test-693-${process.pid}-${Math.random().toString(36).slice(2)}`;
+}
+
+function registerTask(name: string, xml: string): void {
   const xmlPath = join(root, `${name.slice(1)}.xml`);
   writeFileSync(xmlPath, String.fromCharCode(0xfeff) + xml, { encoding: "utf16le" });
   schtasks(["/Create", "/TN", name, "/XML", xmlPath, "/F"]);
+}
+
+async function runTask(xml: string, outputPath: string): Promise<RunnerRecord> {
+  const name = taskName();
+  registerTask(name, xml);
   try {
     schtasks(["/Run", "/TN", name]);
     const deadline = Date.now() + WAIT_MS;
@@ -84,6 +110,16 @@ async function runTask(xml: string, outputPath: string): Promise<RunnerRecord> {
 }
 
 describe.runIf(process.platform === "win32" && Boolean(process.env.CI))("Windows Task Scheduler expansion", () => {
+  it("registers the plan's Task XML as written, logon trigger and current-user principal included", () => {
+    const userId = /S-1-[0-9-]+/.exec(
+      execFileSync(windowsSystemTool("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }),
+    )?.[0];
+    expect(userId).toBeDefined();
+    const name = taskName();
+    registerTask(name, planXml(join(root, "as written"), userId ?? ""));
+    schtasks(["/Delete", "/TN", name, "/F"]);
+  });
+
   it.each([
     ["spaces", "a b"],
     ["&, parentheses, @, ^ and !", "R&D (x) @y ^z !q"],
@@ -111,6 +147,7 @@ describe.runIf(process.platform === "win32" && Boolean(process.env.CI))("Windows
     ["expands %OS%, which is why paired % is refused", "x%OS%y", "xWindows_NTy"],
     ["replaces $(Arg0), which is why it is refused", "x$(Arg0)y", "xy"],
     ["keeps an undefined %NAME% as written", "x%WI_UNDEFINED_693%y", "x%WI_UNDEFINED_693%y"],
+    ["replaces $(ARG0) in any letter case", "x$(ARG0)y", "xy"],
   ])(
     "%s",
     async (_case, written, expected) => {

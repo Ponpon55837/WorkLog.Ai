@@ -115,10 +115,11 @@ export function stageMutation(
 /**
  * A hook command's path sits inside double quotes, and on Windows the hook may be run by Git Bash, PowerShell or cmd.exe,
  * which share no escape: `$` and a backtick expand under Git Bash and PowerShell, `%NAME%` under cmd.exe, `"` ends the
- * quotes and a control character ends the command line.
+ * quotes, PowerShell also ends them at the typographic U+201C, U+201D and U+201E, and a control character ends the
+ * command line.
  */
 function unsafeInDoubleQuotes(value: string): boolean {
-  return /[$`%"]/.test(value) || [...value].some((char) => char <= "\u001f" || char === "\u007f");
+  return /[$`%"\u201c\u201d\u201e]/.test(value) || [...value].some((char) => char <= "\u001f" || char === "\u007f");
 }
 
 /**
@@ -155,7 +156,7 @@ export function checkoutHookScriptConflict(scriptPath: string, platform: NodeJS.
     return `hook-script-not-drive-path：hook 指令稿路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑（${scriptPath}）；保留且拒絕修改。`;
   }
   if (unsafeInDoubleQuotes(scriptPath)) {
-    return `hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、" 或控制字元，執行 hook 的 shell 會改寫路徑（${scriptPath}）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。`;
+    return `hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、雙引號（" 或 “ ” „）或控制字元，執行 hook 的 shell 會改寫路徑（${scriptPath}）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。`;
   }
   return undefined;
 }

@@ -361,7 +361,8 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
  * Task Scheduler expands `%NAME%` and `$(Arg0)`…`$(Arg32)` in an Exec action's Arguments and WorkingDirectory when the
  * task starts, and has no escape for either, so a path it would rewrite is refused before any file is written. The
  * final strings are checked because a `%` pair can span two arguments. Two `%` with a `\` or `/` between them are
- * allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working.
+ * allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working. Characters XML 1.0
+ * cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so schtasks never meets a broken file.
  */
 function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string }>, text: string): void {
   const refuse = (label: string, value: string, reason: string, advice: string): never => {
@@ -375,12 +376,23 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
         (shortest, field) => (shortest && shortest.value.length <= field.value.length ? shortest : field),
         undefined,
       ) ?? { label: "相鄰兩個路徑", value: segment };
-  const control = [...text].find((char) => char <= "\u001f");
-  if (control !== undefined) {
-    const field = fieldOf(control);
-    refuse(field.label, field.value, "含有控制字元，工作排程器的設定檔無法表示", "請改用名稱不含控制字元的資料夾。");
+  // Iterating by code point leaves a lone surrogate as its own one-unit string; a valid pair is one code point.
+  const unrepresentable = [...text].find(
+    (char) => char <= "\u001f" || char === "\ufffe" || char === "\uffff" || /\p{Cs}/u.test(char),
+  );
+  if (unrepresentable !== undefined) {
+    const field = fieldOf(unrepresentable);
+    const code = `U+${unrepresentable.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+    refuse(
+      field.label,
+      field.value,
+      `含有 ${code}，工作排程器的設定檔（XML）無法表示`,
+      "請改用名稱不含控制字元或無效 Unicode 字元的資料夾。",
+    );
   }
-  const argument = /\$\(arg\d+\)/i.exec(text);
+  // Only `$(Arg0)`…`$(Arg32)` are documented; any `$(` followed by `arg` is refused so an undocumented spelling such as
+  // `$( Arg0 )` cannot slip through.
+  const argument = /\$\(\s*arg[^)]*\)?/i.exec(text);
   if (argument) {
     const field = fieldOf(argument[0]);
     refuse(
@@ -635,7 +647,7 @@ export function formatUserServicePreview(plan: UserServicePlan): string {
     .join("\n");
   return [
     `服務管理器：${plan.manager}`,
-    "執行命令：pnpm start（正式模式）",
+    "執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）",
     `專案目錄：${plan.repositoryRoot}`,
     `資料庫：${plan.databasePath}`,
     `備份目錄：${plan.backupDirectory}`,
