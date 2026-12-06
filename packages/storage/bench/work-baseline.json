@@ -1065,9 +1065,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 274,
-      "rows": 32717,
-      "bytes": 2436826,
+      "executions": 275,
+      "rows": 32718,
+      "bytes": 2436834,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1127,6 +1127,27 @@
           "to": 2436834,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 275,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+        },
+        {
+          "measure": "rows",
+          "from": 32717,
+          "to": 32718,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+        },
+        {
+          "measure": "bytes",
+          "from": 2436826,
+          "to": 2436834,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
         }
       ]
     },
@@ -2756,9 +2777,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 274,
-      "rows": 32752,
-      "bytes": 2443168,
+      "executions": 275,
+      "rows": 32753,
+      "bytes": 2443176,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2818,6 +2839,27 @@
           "to": 2443176,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 275,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+        },
+        {
+          "measure": "rows",
+          "from": 32752,
+          "to": 32753,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
+        },
+        {
+          "measure": "bytes",
+          "from": 2443168,
+          "to": 2443176,
+          "issue": "#677",
+          "reason": "Every writable store open first reads PRAGMA schema_version on a read-only connection, so a hot rollback journal stops it before SQLite applies it: one more statement, one row of 8 bytes per store the recall evaluator opens."
         }
       ]
     },
