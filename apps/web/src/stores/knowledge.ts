@@ -26,6 +26,7 @@ import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
+import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -287,6 +288,12 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       ? [...historyQuery.data.value.feedback.items, ...historyExtraFeedback.value]
       : [],
   );
+  /** Standing confirmations and contradictions of the open Knowledge: the record's exact counts, not the loaded rows. */
+  const knowledgeFeedbackTotal = computed<number | undefined>(() => {
+    const result = historyQuery.data.value;
+    if (result?.outcome !== "knowledge_history") return undefined;
+    return (result.knowledge.evidence?.confirmed ?? 0) + (result.knowledge.evidence?.contradicted ?? 0);
+  });
   const knowledgeHistoryHasMore = computed(() => Boolean(historyAuditCursor.value));
   const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
   const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
@@ -398,14 +405,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     historyKnowledgeId.value = knowledgeId;
     historyProjectRoot.value = projectRoot;
     historyEnabled.value = true;
-    try {
-      const response = await historyQuery.refetch(true);
-      if (historyKnowledgeId.value !== knowledgeId || historyProjectRoot.value !== projectRoot) return;
-      if (response.status === "success" && response.data.outcome === "knowledge_history")
-        return response.data.knowledge;
-    } catch (error) {
-      if (!useApi().isAbortError(error)) return;
-    }
+    // A failure stays on the query, where `knowledgeHistoryError` shows it.
+    const answer = await queryAnswer(historyQuery).catch(() => undefined);
+    const current = historyKnowledgeId.value === knowledgeId && historyProjectRoot.value === projectRoot;
+    return current && answer?.outcome === "knowledge_history" ? answer.knowledge : undefined;
   }
 
   async function loadMoreKnowledgeHistory(list: KnowledgeHistoryList): Promise<void> {
@@ -509,6 +512,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeFeedback,
     knowledgeHistoryHasMore,
     knowledgeFeedbackHasMore,
+    knowledgeFeedbackTotal,
     knowledgeHistoryPageLoading,
     knowledgeHistoryPageError,
     loadMoreKnowledgeHistory,

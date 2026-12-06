@@ -73,6 +73,7 @@ import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js"
 import { settleReversedConfirmations } from "./knowledge-service.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-hashes.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
@@ -465,6 +466,8 @@ interface TransferPlan {
   replacedLocal: ProjectDataCounts;
   conventionsWithdrawn: number;
   instantsRewritten: number;
+  /** The bundle's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
+  respelledTimes: RespelledTimes;
   digest: string;
 }
 
@@ -2009,6 +2012,9 @@ function fillStateChangedAt(
   }
 }
 
+/** Per table and row id, each respelled column's text as the bundle had it and as it is stored. */
+type RespelledTimes = Map<string, Map<string, { readonly from: string; readonly to: string }>>;
+
 /**
  * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`, and `TIME_JSON_FIELDS` inside their JSON) to their
  * stored value: the instant's one spelling, or by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
@@ -2016,8 +2022,18 @@ function fillStateChangedAt(
  * "content differs" compare instants, and importing the same old file again changes nothing. Runs before the plan.
  * Returns how many values it rewrote. The row checker has already refused a value with no stored value.
  */
-function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
+function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): {
+  rewritten: number;
+  respelled: RespelledTimes;
+} {
   let rewritten = 0;
+  const respelled: RespelledTimes = new Map();
+  const note = (table: ProjectDataTable, row: ProjectDataRow, column: string, from: string, to: string) => {
+    const key = JSON.stringify([table, String(row.id)]);
+    const columns = respelled.get(key) ?? new Map<string, { from: string; to: string }>();
+    columns.set(column, { from, to });
+    respelled.set(key, columns);
+  };
   for (const table of PROJECT_DATA_TABLES) {
     const columns = Object.entries(TIME_COLUMNS[table] ?? {});
     const jsonFields = TIME_JSON_FIELDS.filter((field) => field.table === table);
@@ -2029,6 +2045,7 @@ function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
         const read = readStoredTime(entry, value);
         if (read.kind !== "stored" || read.value === value) continue;
         row[column] = read.value;
+        if (typeof read.value === "string") note(table, row, column, value, read.value);
         rewritten += 1;
       }
       for (const field of jsonFields) {
@@ -2036,11 +2053,29 @@ function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): number {
         if (typeof value !== "string") continue;
         const read = readStoredJsonTimes(field, value);
         row[field.column] = read.value;
+        if (read.rewritten > 0 && typeof read.value === "string") note(table, row, field.column, value, read.value);
         rewritten += read.rewritten;
       }
     }
   }
-  return rewritten;
+  return { rewritten, respelled };
+}
+
+/**
+ * The written rows' respelled times as the bundle spelled them, where the written value is still the respelled one,
+ * for `carryTimeHashesOverRespelling`.
+ */
+function spelledAsBundled(plan: TransferPlan): SpelledValue[] {
+  if (plan.respelledTimes.size === 0) return [];
+  return PROJECT_DATA_TABLES.flatMap((table) =>
+    plan.rows[table].flatMap(({ row, disposition }) => {
+      if (disposition !== "add" && disposition !== "update") return [];
+      const columns = plan.respelledTimes.get(JSON.stringify([table, String(row.id)]));
+      return [...(columns ?? [])].flatMap(([column, { from, to }]) =>
+        row[column] === to ? [{ table, id: String(row.id), column, value: from }] : [],
+      );
+    }),
+  );
 }
 
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
@@ -2346,7 +2381,7 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
-  const instantsRewritten = canonicalizeStoredTimes(selectedBundle.tables);
+  const { rewritten: instantsRewritten, respelled: respelledTimes } = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>
@@ -2939,6 +2974,7 @@ function makePlan(
         : {},
     conventionsWithdrawn,
     instantsRewritten,
+    respelledTimes,
   };
 }
 
@@ -3194,6 +3230,8 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
       );
+      // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B).
+      carryTimeHashesOverRespelling(this.db, spelledAsBundled(plan));
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

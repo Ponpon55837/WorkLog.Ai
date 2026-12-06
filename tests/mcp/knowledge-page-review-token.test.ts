@@ -88,7 +88,7 @@ describe("reviewToken coverage through MCP", () => {
     const pages = store.listKnowledgePages({ projectRoot: root });
     if (pages.outcome !== "knowledge_pages") throw new Error("Expected pages");
     expect(store.listKnowledgePageVersions(pages.items[0]!.id)).toMatchObject({
-      versions: { items: [expect.objectContaining({ version: 1 })] },
+      versions: [expect.objectContaining({ version: 1 })],
     });
   });
 

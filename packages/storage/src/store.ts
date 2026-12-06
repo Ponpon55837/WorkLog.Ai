@@ -177,9 +177,9 @@ import type {
   KnowledgePageContextResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
+  KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
-  KnowledgePageVersionsResult,
   MarkKnowledgePageCheckedInput,
   MarkKnowledgePageCheckedResult,
   RequestKnowledgePageUpdateInput,
@@ -269,12 +269,14 @@ import {
   type SessionRow,
 } from "./session-repository.js";
 import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
-import { configureWorkIntelligenceDatabaseConnection, openDatabaseConnection } from "./database-connection.js";
 import {
   assertDatabaseSchemaVersion,
+  assertNodeSqliteSupported,
+  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
-  initializeWorkIntelligenceDatabase,
-} from "./database-initialization.js";
+  openDatabaseConnection,
+} from "./database-connection.js";
+import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
@@ -498,6 +500,8 @@ export interface WorkIntelligenceStoreOptions {
   requireExistingDatabase?: boolean;
   /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
   migrationLockTimeoutMs?: number;
+  /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
+  upgradeFence?: () => UpgradeFenceVerdict;
 }
 
 const REPORT_HOTSPOT_LIMIT = 5;
@@ -559,6 +563,8 @@ export class WorkIntelligenceStore {
     public readonly databasePath: string,
     options: WorkIntelligenceStoreOptions = {},
   ) {
+    // First, before the path is checked or anything is created: a refused Node.js leaves the disk as it was.
+    assertNodeSqliteSupported();
     this.insightProvider = options.insightProvider ?? new NoopInsightProvider();
     this.backupOptions = options.backup ?? {};
     const readOnly = options.mode === "read-only";
@@ -591,6 +597,7 @@ export class WorkIntelligenceStore {
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
           ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
+          ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
         });
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
@@ -1626,24 +1633,23 @@ export class WorkIntelligenceStore {
     return this.knowledgePages.updatePage(input);
   }
 
-  public listKnowledgePageVersions(pageId: string): KnowledgePageVersionsResult {
-    return this.knowledgePages.listVersions(pageId);
+  public listKnowledgePageVersions(
+    pageId: string,
+    options?: { cursor?: string; limit?: number },
+  ): KnowledgePageVersionListResult {
+    return this.knowledgePages.listVersions(pageId, options);
   }
 
-  public listVersionSummaries(input: {
-    pageId: string;
-    cursor?: string;
-    limit?: number;
-  }): KnowledgePageVersionListResult {
-    return this.knowledgePages.listVersionSummaries(input);
+  public countKnowledgePageVersions(pageId: string): KnowledgePageVersionCountResult {
+    return this.knowledgePages.countVersions(pageId);
   }
 
   public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {
     return this.knowledgePages.getVersion(input);
   }
 
-  public deleteKnowledgePage(pageId: string): DeleteKnowledgePageResult {
-    return this.knowledgePageDeletion.deletePage(pageId);
+  public deleteKnowledgePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
+    return this.knowledgePageDeletion.deletePage(pageId, expected);
   }
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {

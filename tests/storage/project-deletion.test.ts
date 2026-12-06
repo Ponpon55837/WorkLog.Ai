@@ -713,6 +713,7 @@ describe("project deletion", () => {
     expect(store.getProjectByRootPath(otherRoot)?.id).toBe(otherProject.id);
   });
 
+  // Gate B26 (permanent project deletion and the scan).
   it("removes the project's report records, keeps a global group's record naming a removed version, and leaves no project-data row naming removed project data outside the listed tables", () => {
     const { store, directory, databasePath } = createDiskStore();
     const db = (store as unknown as { db: DatabaseSync }).db;

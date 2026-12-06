@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
@@ -8,11 +7,15 @@ export const READ_BUDGET_PAGE_SIZE = 10;
 const TIMELINE_RANGE = { from: "2025-12-31", to: "2026-01-02" };
 
 /**
- * Every read of a project row returns its root path, so a root under the platform's temp directory (/tmp on Linux,
- * /var/folders/… on macOS) would make the measured bytes differ by platform. The project root is padded to this
- * length on every platform, so the probe measures the same bytes everywhere.
+ * Every read of a project row returns its root path, so the root is a fixed synthetic path of this length on every
+ * machine. The database is in memory and the store only looks for a git checkout under the root (none, as under an
+ * empty temporary directory before), so no directory is made, and a user's temporary directory (its length, or a user
+ * name outside ASCII in Windows's TEMP) can neither move the measured bytes nor stop the test (red team gates round 5,
+ * L2). On Windows the path starts with the working directory's drive, so it has the same length there.
  */
 export const READ_BUDGET_ROOT_LENGTH = 96;
+const FIXTURE_TOP = resolve(sep, "wi-read-budget-fixture");
+const FIXTURE_ROOT = join(FIXTURE_TOP, "p".repeat(READ_BUDGET_ROOT_LENGTH - FIXTURE_TOP.length - 1));
 /**
  * Tracked projects beside "Apiary", each with a little more than a page of Sessions in the timeline range, pending
  * candidates and Agent verdicts at the newest times. An all-projects list reads one partition per project, so these
@@ -28,6 +31,10 @@ export interface ReadBudgetFixture {
   newestSessionId: string;
   summaryId: string;
   historyKnowledgeId: string;
+  /** A written Knowledge page whose version total grows with the history. */
+  knowledgePageId: string;
+  /** The newest version of that page, citing one Session. */
+  knowledgePageVersionId: string;
   /** The second page of the pending candidate list; the first read also warms the candidate backlog cache. */
   candidateCursor: string;
   /** The second page of the Agent-reviewed Knowledge list. */
@@ -175,6 +182,20 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
       store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE, cursor: timelineCursor }),
   },
   {
+    // The first page.
+    name: "knowledgePage.versions",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, knowledgePageId }) =>
+      store.listKnowledgePageVersions(knowledgePageId, { limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    // Items are the Sessions the version cites.
+    name: "knowledgePage.version",
+    items: 1,
+    run: ({ store, knowledgePageId, knowledgePageVersionId }) =>
+      store.getKnowledgePageVersion({ pageId: knowledgePageId, versionId: knowledgePageVersionId }),
+  },
+  {
     name: "session.detail",
     items: 1,
     run: ({ store, newestSessionId }) => store.getSessionDetail(newestSessionId),
@@ -191,12 +212,22 @@ function secondPageCursor(result: { outcome: string; completeness?: { state: str
  * Builds the tracked project "Apiary" whose history size is `history` Sessions, with Knowledge, Outstanding items and
  * Agent reads in proportion, and the sibling projects of a fixed size beside it.
  */
+/**
+ * The fixture's ids come from a seeded generator, so its B-trees, and the VM steps of a read that walks them, are the
+ * same on every run (read-budget-known-growth.json records values). The real generator is back once the fixture is built.
+ */
 export function createReadBudgetFixture(history: number): ReadBudgetFixture {
-  const base = mkdtempSync(join(tmpdir(), "wi-rb-"));
-  const padding = READ_BUDGET_ROOT_LENGTH - base.length - 1;
-  if (padding < 1) throw new Error(`The temp directory ${base} is longer than the fixed project root length.`);
-  const root = join(base, "r".repeat(padding));
-  mkdirSync(root);
+  const restore = seedRandomUuids();
+  try {
+    return buildReadBudgetFixture(history);
+  } finally {
+    restore();
+  }
+}
+
+function buildReadBudgetFixture(history: number): ReadBudgetFixture {
+  const root = FIXTURE_ROOT;
+  const padding = basename(root).length;
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -306,6 +337,37 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
       question: `What should be known about hive ${index}?`,
     });
   }
+  // One written page with versions in proportion to the history (more than a page of them at the smallest).
+  const savedPage = store.saveKnowledgePage({
+    projectRoot: root,
+    slug: "hive-page-0",
+    idempotencyKey: "budget-page-version-1",
+    sections: [{ heading: "Frames", content: "Frames are tended weekly.", sourceSessionIds: [newestSessionId] }],
+  });
+  if (savedPage.outcome !== "knowledge_page_saved") throw new Error(`Expected a saved page: ${savedPage.outcome}`);
+  const knowledgePageId = savedPage.page.id;
+  const versionTemplate = store.databaseHandle
+    .prepare("SELECT * FROM knowledge_page_versions WHERE page_id = ?")
+    .get(knowledgePageId) as Record<string, unknown>;
+  const versionColumns = Object.keys(versionTemplate).filter((column) => column !== "walk_seq");
+  const addVersion = store.databaseHandle.prepare(
+    `INSERT INTO knowledge_page_versions (${versionColumns.join(", ")}) VALUES (${versionColumns.map(() => "?").join(", ")})`,
+  );
+  const versionTotal = Math.max(READ_BUDGET_PAGE_SIZE + 2, Math.floor(history / 2));
+  for (let version = 2; version <= versionTotal; version += 1) {
+    const row: Record<string, unknown> = {
+      ...versionTemplate,
+      id: `budget-page-version-${version}`,
+      version,
+      idempotency_key: null,
+      created_at: new Date(Date.UTC(2026, 1, 1, 0, 0, version)).toISOString(),
+    };
+    addVersion.run(...(versionColumns.map((column) => row[column]) as never[]));
+  }
+  store.databaseHandle
+    .prepare("UPDATE knowledge_pages SET version = ? WHERE id = ?")
+    .run(versionTotal, knowledgePageId);
+  const knowledgePageVersionId = `budget-page-version-${versionTotal}`;
   // Knowledge in proportion to the history, each with one applied Agent confirmation in its own completed request. It
   // has no appliesTo, so its trust read does not scan later Sessions (that window is measured on its own).
   for (let index = 0; index < Math.max(21, Math.floor(history / 3)); index += 1) {
@@ -347,8 +409,7 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
   });
   const reviewedCount = reviewedIds.length;
   for (let sibling = 1; sibling <= READ_BUDGET_SIBLING_PROJECTS; sibling += 1) {
-    const siblingRoot = join(base, `${sibling}`.padEnd(padding, "s"));
-    mkdirSync(siblingRoot);
+    const siblingRoot = join(dirname(root), `${sibling}`.padEnd(padding, "s"));
     const siblingProject = store.addProject(`Apiary ${sibling}`, siblingRoot);
     store.updateProject(siblingProject.id, { status: "tracked" });
     for (let index = 0; index < SIBLING_ROWS; index += 1) {
@@ -455,6 +516,8 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     newestSessionId,
     summaryId: report.summary.id,
     historyKnowledgeId,
+    knowledgePageId,
+    knowledgePageVersionId,
     candidateCursor,
     reviewedKnowledgeCursor,
     allCandidateCursor,
@@ -462,7 +525,6 @@ export function createReadBudgetFixture(history: number): ReadBudgetFixture {
     timelineCursor,
     close() {
       store.close();
-      rmSync(base, { recursive: true, force: true });
     },
   };
 }

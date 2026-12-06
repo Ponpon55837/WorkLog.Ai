@@ -1,3 +1,4 @@
+import type { UpgradeRun } from "@work-intelligence/schema";
 import {
   isPristine,
   type JournalJson,
@@ -14,10 +15,13 @@ export interface OperationStepContext {
   readonly operationId: string;
   readonly signal: AbortSignal;
   /**
-   * `schemaVersion`: the version the file holds before the upgrade, when the preflight read one. `childPid`: the process
-   * that will run the upgrade, so recovery can wait for it to be gone before it trusts the file's version (M-1).
+   * `schemaVersion`: the version the file holds before the upgrade, when the preflight read one. `run`: the upgrade run
+   * about to start, its fence id and the file it upgrades, so recovery can revoke it and read that file (M-1, S-2).
    */
-  markMigrationStarted(schemaVersion?: number | null, childPid?: number | null): Promise<void>;
+  markMigrationStarted(
+    schemaVersion?: number | null,
+    run?: Pick<UpgradeRun, "id" | "databasePath"> | null,
+  ): Promise<void>;
 }
 
 /**
@@ -169,8 +173,8 @@ export class OperationCoordinator {
     const context: OperationStepContext = {
       operationId,
       signal: run.controller.signal,
-      markMigrationStarted: async (schemaVersion, childPid) => {
-        await this.journal.markMigrationStarted(operationId, schemaVersion ?? null, childPid ?? null);
+      markMigrationStarted: async (schemaVersion, upgradeRun) => {
+        await this.journal.markMigrationStarted(operationId, schemaVersion ?? null, upgradeRun ?? null);
       },
     };
     let last: JournalJson = null;

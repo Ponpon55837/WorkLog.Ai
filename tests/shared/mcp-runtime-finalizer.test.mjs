@@ -40,6 +40,8 @@ function createFixture() {
     );
   }
   writeFileSync(join(root, "packages/shared/dist/mcp-runtime.js"), 'export const runtime = "shared-mcp-runtime";\n');
+  mkdirSync(join(root, "scripts/standalone"), { recursive: true });
+  writeFileSync(join(root, "scripts/standalone/node-range.mjs"), 'export const runtime = "node-range";\n');
   mkdirSync(join(root, "apps/mcp/dist"), { recursive: true });
   writeFileSync(join(root, "apps/mcp/dist/build-compatibility.js"), "export const fixture = true;\n");
   return root;

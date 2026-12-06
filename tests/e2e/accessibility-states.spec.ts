@@ -26,8 +26,10 @@ const pages: ReadonlyArray<readonly [string, MessageKey]> = [
 let root = "";
 let sessionId = "";
 
-async function seriousViolations(page: Page, label: string): Promise<string[]> {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+// `scope` limits the scan to the component a state test is about; whole pages are scanned by the page tests.
+async function seriousViolations(page: Page, label: string, scope?: string): Promise<string[]> {
+  const axe = new AxeBuilder({ page });
+  const { violations } = await (scope ? axe.include(scope) : axe).analyze();
   const failures: string[] = [];
   for (const violation of violations) {
     if (violation.impact !== "critical" && violation.impact !== "serious") continue;
@@ -38,8 +40,8 @@ async function seriousViolations(page: Page, label: string): Promise<string[]> {
   return failures;
 }
 
-async function expectNoSeriousViolations(page: Page, label: string): Promise<void> {
-  const failures = await seriousViolations(page, label);
+async function expectNoSeriousViolations(page: Page, label: string, scope?: string): Promise<void> {
+  const failures = await seriousViolations(page, label, scope);
   expect(failures, `axe found critical or serious accessibility issues:\n${failures.join("\n")}`).toEqual([]);
 }
 
@@ -137,6 +139,10 @@ for (const locale of locales) {
     test(`has no critical or serious axe violations in the command palette ${locale} @accessibility`, async ({
       page,
     }) => {
+      // The palette and its backdrop are all it adds to the page. The Dashboard behind it (a year of heatmap
+      // buttons, about 20 times the palette's nodes) is scanned by the page tests; scanning it in every palette
+      // state made this test four whole-page scans long.
+      const paletteScope = ".palette__backdrop";
       await page.goto("/dashboard");
       const searchName = textIn(locale, "layout.searchSessionsKnowledgeOrJump");
       await page.getByRole("button", { name: searchName }).click();
@@ -144,21 +150,21 @@ for (const locale of locales) {
       const palette = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
       const input = palette.getByRole("combobox");
       await expect(input).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} palette open`);
+      await expectNoSeriousViolations(page, `${locale} palette open`, paletteScope);
 
       await input.fill("Accessibility states");
       await expect(palette.getByRole("option").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} palette with results`);
+      await expectNoSeriousViolations(page, `${locale} palette with results`, paletteScope);
 
       await input.fill(`no fictional match ${runId}`);
       await expect(palette.getByRole("status")).toHaveText(textIn(locale, "palette.noMatchingItems"));
-      await expectNoSeriousViolations(page, `${locale} palette without results`);
+      await expectNoSeriousViolations(page, `${locale} palette without results`, paletteScope);
 
       await page.keyboard.press("Escape");
       await expect(input).toBeHidden();
       await page.keyboard.press("ControlOrMeta+k");
       await expect(input).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} palette opened by keyboard`);
+      await expectNoSeriousViolations(page, `${locale} palette opened by keyboard`, paletteScope);
     });
 
     test(`has no critical or serious axe violations in the Session side panel ${locale} @accessibility`, async ({
@@ -216,10 +222,14 @@ for (const locale of locales) {
     });
 
     test(`has no critical or serious axe violations in open menus ${locale} @accessibility`, async ({ page }) => {
+      // An open menu adds its panel (teleported to <body>) and flips its trigger to aria-expanded; the page behind it
+      // is scanned by the page tests.
+      const actionMenuScope = '.ui-action-menu__panel, .ui-action-menu__trigger[aria-expanded="true"]';
+      const dateMenuScope = '.ui-date-range__panel, .ui-date-range__trigger[aria-expanded="true"]';
       await page.goto("/dashboard");
       await page.getByRole("banner").getByRole("button", { name: LANGUAGE_NAMES[locale] }).click();
       await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} language menu`);
+      await expectNoSeriousViolations(page, `${locale} language menu`, actionMenuScope);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menuitemradio").first()).toBeHidden();
 
@@ -227,19 +237,19 @@ for (const locale of locales) {
       const filters = page.getByRole("main");
       await filterMenu(filters, textIn(locale, "common.project")).click();
       await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Sessions project filter menu`);
+      await expectNoSeriousViolations(page, `${locale} Sessions project filter menu`, actionMenuScope);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menuitemradio").first()).toBeHidden();
 
       await filters.locator('button[aria-haspopup="dialog"]').click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Sessions date range menu`);
+      await expectNoSeriousViolations(page, `${locale} Sessions date range menu`, dateMenuScope);
       await page.keyboard.press("Escape");
 
       await page.goto("/reports");
       await page.getByTestId("report-period-date-control").getByRole("button").click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} Reports date menu`);
+      await expectNoSeriousViolations(page, `${locale} Reports date menu`, dateMenuScope);
     });
 
     test(`has no critical or serious axe violations in the mobile sidebar drawer ${locale} @accessibility`, async ({

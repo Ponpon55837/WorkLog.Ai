@@ -1,3 +1,4 @@
+import { upgradeRunSchema, type UpgradeRun } from "@work-intelligence/schema";
 import { z } from "zod";
 import { databaseIdentitySchema, type DatabaseIdentityRecord } from "../db-source/identity-schema.js";
 import { assertTransition, SERVICE_OWNER_STATES, type ServiceOwnerState } from "./service-owner-state.js";
@@ -38,6 +39,7 @@ export const RECOVERY_NOTICE_KINDS = [
   "agent-interrupted",
   "upgrade-interrupted",
   "upgrade-finished",
+  "upgrade-other-service",
   "needs-repair",
   "journal-unreadable",
 ] as const;
@@ -66,10 +68,11 @@ export const operationRecordSchema = z.strictObject({
   recoveryPolicy: z.enum(["restore-previous", "repair-only"]),
   schemaVersionAtStart: z.number().int().nonnegative().nullable(),
   /**
-   * The child process the upgrade runs in, recorded with `migrationStarted` (M-1). Recovery waits for it to be gone
-   * before it trusts the file's version. Defaults to null so journals written before this field still load (version 1).
+   * The upgrade run this operation's start is about to make (M-1, B32 round 3): its fence id, the file it upgrades, and
+   * whether start-up recovery revoked it. The child migrates only while it is recorded here and not revoked
+   * (`upgradeRunVerdict`). Defaults to null so journals written before this field still load (version 1).
    */
-  childPid: z.number().int().positive().nullable().default(null),
+  upgradeRun: upgradeRunSchema.nullable().default(null),
   /**
    * `interrupted`: recovery found the real state consistent and closed the operation without finishing its steps.
    * `in-progress` + `cancelRequested`: a cancel arrived after side effects, so only recovery may close it.
@@ -124,7 +127,7 @@ export function createOperationRecord(input: NewOperationInput, now: string): Op
     migrationStarted,
     recoveryPolicy: migrationStarted ? "repair-only" : "restore-previous",
     schemaVersionAtStart: input.schemaVersionAtStart ?? null,
-    childPid: null,
+    upgradeRun: null,
     status: "in-progress",
     details: (input.details as Record<string, JournalJson> | null | undefined) ?? null,
     recoveryNotice: null,
@@ -146,22 +149,22 @@ export function withPhase(record: OperationRecord, to: ServiceOwnerState, now: s
 /**
  * Monotonic: once true the policy is forced to repair-only, because the old program must never reopen a possibly upgraded
  * DB (ADR-22). `schemaVersion` is the version found before the upgrade, kept once, so recovery can tell an upgrade that
- * never committed (the file still holds it) from one that did. `childPid` is the process about to run it; a later start
- * of the same operation (a retry) records its own child.
+ * never committed (the file still holds it) from one that did. `run` is the upgrade run about to start (its fence); a
+ * later start of the same operation (a retry) records its own run.
  */
 export function withMigrationStarted(
   record: OperationRecord,
   now: string,
   schemaVersion: number | null = null,
-  childPid: number | null = null,
+  run: Pick<UpgradeRun, "id" | "databasePath"> | null = null,
 ): OperationRecord {
   const schemaVersionAtStart = record.schemaVersionAtStart ?? schemaVersion;
-  const pid = childPid ?? record.childPid;
+  const upgradeRun = run ? { id: run.id, databasePath: run.databasePath, revoked: false } : record.upgradeRun;
   if (
     record.migrationStarted &&
     record.recoveryPolicy === "repair-only" &&
     record.schemaVersionAtStart === schemaVersionAtStart &&
-    record.childPid === pid
+    record.upgradeRun === upgradeRun
   )
     return record;
   return {
@@ -169,9 +172,15 @@ export function withMigrationStarted(
     migrationStarted: true,
     recoveryPolicy: "repair-only",
     schemaVersionAtStart,
-    childPid: pid,
+    upgradeRun,
     updatedAt: now,
   };
+}
+
+/** Start-up recovery's revocation of the recorded run (M-1): written before it reads the version under the lock. */
+export function withUpgradeRunRevoked(record: OperationRecord, now: string): OperationRecord {
+  if (record.upgradeRun === null || record.upgradeRun.revoked) return record;
+  return { ...record, upgradeRun: { ...record.upgradeRun, revoked: true }, updatedAt: now };
 }
 
 export function withRepairOnly(record: OperationRecord, now: string): OperationRecord {

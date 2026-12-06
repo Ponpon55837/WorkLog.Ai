@@ -1,12 +1,22 @@
 import { fork } from "node:child_process";
 import console from "node:console";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import {
+  GROWTH as GROWTH_RULE,
+  STAT_STATES,
+  knownCeilingProblems,
+  phaseEnded,
+  readKnownViolations,
+  setStatState,
+  workGrowth,
+} from "./lib/work-gates.mjs";
+import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -30,13 +40,10 @@ if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--ti
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetViolation, withReadProbe } = await import(
+const { budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 
-const FLOOR_MS = 2;
-const GROWTH_RATIO_L = 3;
-const GROWTH_RATIO_M = 2;
 const ROW_GROWTH_FACTOR = 1.2;
 const ROW_GROWTH_SLACK = 10;
 const FINALIZE_LIMIT_MS = 50;
@@ -87,7 +94,8 @@ const NON_EMPTY = {
   attention: (result) => result.items.length > 0,
   "dashboard.summary": (result) => result.finalizedSessions > 0,
   "knowledgePages.list": (result) => result.items.length > 0,
-  "knowledgePage.versions": (result) => result.versions.items.length > 0,
+  "knowledgePage.versions": (result) => result.versions.length > 0,
+  "knowledgePage.versionCount": (result) => result.versionCount > 0,
   "knowledgePage.context": (result) => result.sessions.length > 0,
   "getContext (task)": (result) => result.relevant.knowledge.length > 0 && result.pendingOutstandingItemsTotal > 0,
   recall: (result) => result.hits.length > 0,
@@ -159,7 +167,7 @@ function buildCases(context) {
       name: "session.detail",
       budget: "session.detail",
       items: 1,
-      run: () => store.getSessionDetail(refs.newestSessionIds[0]),
+      run: () => store.getSessionDetail(refs.wideSessionId),
     },
     {
       name: "knowledge.list",
@@ -231,7 +239,19 @@ function buildCases(context) {
     { name: "attention", items: PAGE, run: () => store.getAttention({}) },
     { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
     { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
-    { name: "knowledgePage.versions", items: 50, run: () => store.listKnowledgePageVersions(refs.page0) },
+    {
+      name: "knowledgePage.versions",
+      items: 50,
+      budget: "knowledgePage.versions",
+      run: () => store.listKnowledgePageVersions(refs.page0),
+    },
+    {
+      // The delete confirmation's count: one row back, but it walks the page's whole history (10, 50 and 200 versions
+      // at S, M and L), so its cost is the growth this case shows. It runs only when a person presses Delete.
+      name: "knowledgePage.versionCount",
+      items: 1,
+      run: () => store.countKnowledgePageVersions(refs.page0),
+    },
     {
       name: "knowledgePage.context",
       items: 1,
@@ -280,10 +300,18 @@ function measureCase(context, entry) {
     p90Ms: round(timing.p90),
     runs: timing.runs,
     statements: totals.executions,
+    vmSteps: totals.vmSteps,
     rows: totals.rows,
     bytes: totals.bytes,
     heapDeltaMb: round(heapDeltaMb),
   };
+}
+
+/** One case's work only (warm once, then one probed run), for the second statistics state. */
+function measureWork(context, entry) {
+  entry.run();
+  const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
+  return { statements: totals.executions, vmSteps: totals.vmSteps, rows: totals.rows, bytes: totals.bytes };
 }
 
 function measureFinalize(context) {
@@ -330,13 +358,27 @@ function measureFinalize(context) {
 }
 
 function loadKnownViolations() {
-  return JSON.parse(readFileSync(knownViolationsPath, "utf8"));
+  return readKnownViolations(readFileSync(knownViolationsPath, "utf8"));
 }
+
+/** A case's work in one statistics state: the case itself without statistics, `analyzed` after ANALYZE. */
+const workIn = (entry, state) => (state === "no-stats" ? entry : entry.analyzed);
+
+const RULES = {
+  budget: "rows and bytes within READ_BUDGETS (page size x constant + constant), in both statistics states",
+  growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}, in both statistics states`,
+  rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states; not applied to a case with a budget`,
+  ceiling:
+    "its recorded ceiling at the largest tier (the work baseline's tolerance) during its phase (lib/work-gates.mjs, knownCeilingProblems)",
+};
 
 function evaluate(results, finalizeByTier) {
   const failures = [];
   const flat = [];
   const observed = new Map();
+  // A rows formula that fails on a case with a budget: the budget gate decides it instead. It is listed, never counted
+  // as passing, so a budget added to a case cannot make its known rows violation look fixed.
+  const exempted = new Map();
   const note = (name, gate, detail) => {
     const key = `${name}|${gate}`;
     observed.set(key, detail);
@@ -345,21 +387,33 @@ function evaluate(results, finalizeByTier) {
   for (const tier of tiers) {
     for (const entry of results[tier].cases) {
       if (!entry.budget) continue;
-      const violation = budgetViolation(entry.budget, entry.items, entry);
-      if (violation) note(entry.name, "budget", `${tier}: ${JSON.stringify(violation)}`);
+      const details = STAT_STATES.flatMap((state) => {
+        const work = workIn(entry, state);
+        const violation = work && budgetViolation(entry.budget, entry.items, work);
+        return violation ? [`${state} ${JSON.stringify(violation)}`] : [];
+      });
+      if (details.length > 0) note(entry.name, "budget", `${tier}: ${details.join("; ")}`);
     }
   }
   const largest = tiers.includes("L") ? "L" : tiers.includes("M") ? "M" : undefined;
   if (largest && tiers.includes("S")) {
-    const ratio = largest === "L" ? GROWTH_RATIO_L : GROWTH_RATIO_M;
     for (const small of results.S.cases) {
       const big = results[largest].cases.find((entry) => entry.name === small.name);
       if (!big) continue;
-      if (Math.max(big.p90Ms, FLOOR_MS) > ratio * Math.max(small.p90Ms, FLOOR_MS)) {
-        note(small.name, "growth", `p90 ${small.p90Ms} ms at S, ${big.p90Ms} ms at ${largest} (limit ${ratio}x)`);
+      const growth = [];
+      const rows = [];
+      for (const state of STAT_STATES) {
+        const [before, after] = [workIn(small, state), workIn(big, state)];
+        if (!before || !after) continue;
+        const grew = workGrowth(before, after);
+        if (grew) growth.push(`${state}: ${grew}`);
+        if (after.rows > before.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
+          rows.push(`${state}: rows ${before.rows} at S, ${after.rows} at ${largest}`);
       }
-      if (!small.budget && big.rows > small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
-        note(small.name, "rows", `rows ${small.rows} at S, ${big.rows} at ${largest}`);
+      if (growth.length > 0) note(small.name, "growth", `${growth.join("; ")} from S to ${largest}`);
+      if (rows.length > 0) {
+        if (small.budget) exempted.set(`${small.name}|rows`, rows.join("; "));
+        else note(small.name, "rows", rows.join("; "));
       }
     }
   }
@@ -374,35 +428,99 @@ function evaluate(results, finalizeByTier) {
   );
   const comparedGrowth = Boolean(largest && tiers.includes("S"));
   const reported = [];
-  const staleTiming = [];
+  const staleWrite = [];
+  // A known violation holds only during its phase, and only up to the work it was recorded at (its ceiling).
+  for (const [name, entries] of Object.entries(known))
+    for (const entry of entries) {
+      const ended = phaseEnded(entry.phase);
+      if (ended)
+        failures.push(
+          `${name}: the known ${entry.gate} violation ${ended}; fix it, or move it to a later phase in a reviewed change`,
+        );
+    }
+  const overCeiling = new Map();
   for (const entry of flat) {
     const key = `${entry.name}|${entry.gate}`;
-    if (knownKeys.has(key)) reported.push(entry);
-    else failures.push(`${entry.name}: ${entry.gate} gate failed (${entry.detail})`);
+    if (!knownKeys.has(key)) {
+      failures.push(`${entry.name}: ${entry.gate} gate failed (${entry.detail})`);
+      continue;
+    }
+    reported.push(entry);
+    // Growth and rows compare S with the largest tier; a budget holds at every tier and is bounded at the largest.
+    const bounded = entry.gate === "budget" ? Boolean(largest) : comparedGrowth;
+    const big = bounded && results[largest].cases.find((candidate) => candidate.name === entry.name);
+    if (!big) continue;
+    const knownEntry = known[entry.name].find((candidate) => candidate.gate === entry.gate);
+    const problems = knownCeilingProblems(entry.name, knownEntry, largest, (state) => workIn(big, state));
+    if (problems.length > 0) {
+      overCeiling.set(key, problems.join("; "));
+      failures.push(...problems);
+    }
   }
   for (const [name, entries] of Object.entries(known)) {
     for (const entry of entries) {
-      if (observed.has(`${name}|${entry.gate}`)) continue;
+      const key = `${name}|${entry.gate}`;
+      if (observed.has(key)) continue;
       const needsGrowth = entry.gate === "growth" || entry.gate === "rows";
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      // A growth entry of a case whose rows still grow is not stale: the rows gate measures the cause exactly, and a
-      // p90 near the floor can pass by noise. It becomes checkable when the rows entry goes (that one fails exactly).
-      if (entry.gate === "growth" && observed.has(`${name}|rows`)) continue;
+      if (exempted.has(key)) {
+        failures.push(
+          `${name}: the known rows violation is exempted by the case's budget, not fixed (the rows formula still fails: ${exempted.get(key)}); remove it from scale-known-violations.json and say in the commit that the budget now decides`,
+        );
+        continue;
+      }
       const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
-      // Row counts and budgets are exact, so one passing run proves the entry stale. Timing gates are noisy: a stale
-      // timing entry is measured again, and fails only when it passes under the worse of both runs (see main).
-      if (entry.gate === "rows" || entry.gate === "budget") failures.push(message);
-      else staleTiming.push({ name, message });
+      // Work, rows and budgets are deterministic, so one passing run proves the entry stale. The write gate is timed:
+      // a stale write entry is measured again, and fails only when it passes under the slower of both runs (see main).
+      if (entry.gate === "write") staleWrite.push({ name, message });
+      else failures.push(message);
     }
   }
-  return { failures, reported, staleTiming };
+  // Every case's verdict per gate and the rule it was judged by: pass, fail, known (listed violation), exempt.
+  const verdicts = results[tiers[0]].cases.flatMap((entry) =>
+    ["budget", "growth", "rows"]
+      .filter((gate) => (gate === "budget" ? entry.budget : comparedGrowth))
+      .map((gate) => {
+        const key = `${entry.name}|${gate}`;
+        const outcome = observed.has(key)
+          ? knownKeys.has(key) && !overCeiling.has(key)
+            ? "known"
+            : "fail"
+          : exempted.has(key)
+            ? "exempt"
+            : gate === "rows" && entry.budget
+              ? "not-applied"
+              : "pass";
+        return {
+          name: entry.name,
+          gate,
+          outcome,
+          rule:
+            outcome === "exempt" || outcome === "not-applied"
+              ? `${RULES.rows} (budget ${entry.budget} decides)`
+              : knownKeys.has(key) && observed.has(key)
+                ? `${RULES[gate]}; listed in scale-known-violations.json, within ${RULES.ceiling}`
+                : RULES[gate],
+          ...(observed.has(key) || exempted.has(key)
+            ? { detail: [observed.get(key) ?? exempted.get(key), overCeiling.get(key)].filter(Boolean).join("; ") }
+            : {}),
+        };
+      }),
+  );
+  return {
+    failures,
+    reported,
+    staleWrite,
+    verdicts,
+    exempted: [...exempted].map(([key, detail]) => ({ name: key.split("|")[0], gate: "rows", detail })),
+  };
 }
 
 function printTable(tier, summary) {
   console.log(
-    `\nTier ${tier}: generated in ${round(summary.stats.generationMs / 1000, 1)} s, index drained in ${round(summary.stats.drainMs / 1000, 1)} s, file ${round(summary.stats.fileBytes / 1048576, 1)} MiB, RSS ${summary.rssMb} MiB`,
+    `\nTier ${tier}: generated in ${round(summary.stats.generationMs / 1000, 1)} s, index drained in ${round(summary.stats.drainMs / 1000, 1)} s, timed pass ${round(summary.stats.timedPassMs / 1000, 1)} s, ANALYZE ${round(summary.stats.analyzeMs / 1000, 1)} s and analyzed pass ${round(summary.stats.analyzedPassMs / 1000, 1)} s, file ${round(summary.stats.fileBytes / 1048576, 1)} MiB, RSS ${summary.rssMb} MiB`,
   );
   console.log(
     "case".padEnd(34),
@@ -411,6 +529,7 @@ function printTable(tier, summary) {
     "stmts".padStart(6),
     "rows".padStart(8),
     "bytes".padStart(10),
+    "vmSteps".padStart(11),
   );
   for (const entry of summary.cases) {
     console.log(
@@ -420,6 +539,7 @@ function printTable(tier, summary) {
       String(entry.statements).padStart(6),
       String(entry.rows).padStart(8),
       String(entry.bytes).padStart(10),
+      String(entry.vmSteps ?? "-").padStart(11),
     );
   }
   console.log(
@@ -430,17 +550,29 @@ function printTable(tier, summary) {
 }
 
 async function measureTier(tier) {
-  const workspace = mkdtempSync(join(tmpdir(), "work-intelligence-scale-"));
+  // The generated projects' paths are in the rows and bytes the work gates measure, so they live under a root of one
+  // length whatever the temporary directory, the read-paths bench's (lib/work-baseline.mjs, fixtureRoot): a long
+  // TMPDIR, as on macOS, moved the ceilings' bytes (red team gates round 4, L5).
+  const { directory: workspace, root } = fixtureRoot("work-intelligence-scale-");
   let store;
   try {
     console.log(`Generating tier ${tier}...`);
     const generated = await generateScaleDatabase({
       tier,
-      directory: join(workspace, tier),
+      directory: join(root, tier),
       repositoryRoot,
       log: (message) => console.log(`  ${message}`),
     });
     store = generated.store;
+    // What the store kept, after its normalization: one length in characters and in bytes for every project root.
+    const stored = store.databaseHandle
+      .prepare("SELECT DISTINCT length(root_path) AS chars, length(CAST(root_path AS BLOB)) AS bytes FROM projects")
+      .all();
+    const expected = generated.refs.projects[0].root.length;
+    if (stored.length !== 1 || stored[0].chars !== expected || stored[0].bytes !== expected)
+      throw new Error(
+        `The stored project roots are not all ${expected} characters and bytes long: ${JSON.stringify(stored)}; the bench's numbers would depend on TMPDIR.`,
+      );
     const request = store.requestKnowledgeCandidates(generated.refs.projects[0].root);
     if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
     const context = {
@@ -449,7 +581,19 @@ async function measureTier(tier) {
       candidateRequestId: request.request.id,
       stats: generated.stats,
     };
-    const cases = buildCases(context).map((entry) => measureCase(context, entry));
+    // Every work gate holds in both planner-statistics states (lib/work-gates.mjs, STAT_STATES): the timed pass runs
+    // without statistics, then ANALYZE and one more probed run per case, before finalize writes anything.
+    const entries = buildCases(context);
+    setStatState(store.databaseHandle, "no-stats");
+    const timedStarted = performance.now();
+    const cases = entries.map((entry) => measureCase(context, entry));
+    context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
+    const analyzeStarted = performance.now();
+    setStatState(store.databaseHandle, "analyzed");
+    context.stats.analyzeMs = round(performance.now() - analyzeStarted, 0);
+    const analyzedStarted = performance.now();
+    for (const [index, entry] of entries.entries()) cases[index].analyzed = measureWork(context, entry);
+    context.stats.analyzedPassMs = round(performance.now() - analyzedStarted, 0);
     const finalize = measureFinalize(context);
     const summary = {
       stats: context.stats,
@@ -471,6 +615,10 @@ async function measureTier(tier) {
 
 /** One tier per child process, so RSS and JIT warm-up belong to that tier alone. The child exits when it has reported. */
 async function runChild() {
+  // Seeded ids and a fixed clock make a tier the same data in every run, so a known violation's ceiling and
+  // scale-compare can use the work baseline's tolerance.
+  seedRandomUuids();
+  pinClock();
   try {
     const summary = await measureTier(childTier);
     process.send?.({ type: "result", summary }, () => process.exit(0));
@@ -502,19 +650,14 @@ function measureInChild(tier, extraArguments = []) {
 }
 
 /**
- * Runs timing cases again in a fresh child (a new database of the same tier) and keeps, per case, the run `keep`
- * prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
+ * Measures the write transaction again in a fresh child (a new database of the same tier, no read cases) and keeps the
+ * run `keep` prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
  */
-async function remeasureTier(tier, summary, names, keep) {
-  const prefer = (again, before) => (keep === "faster" ? again < before : again > before);
-  const caseNames = names.filter((name) => name !== "finalizeSession");
-  const again = await measureInChild(tier, [`--cases=${caseNames.join("|")}`]);
-  for (const entry of again.cases) {
-    const index = summary.cases.findIndex((candidate) => candidate.name === entry.name);
-    if (index >= 0 && prefer(entry.p90Ms, summary.cases[index].p90Ms)) summary.cases[index] = entry;
-  }
-  if (names.includes("finalizeSession") && prefer(again.finalize.p90Ms, summary.finalize.p90Ms))
-    summary.finalize = again.finalize;
+async function remeasureWrite(tier, summary, keep) {
+  const again = await measureInChild(tier, ["--cases="]);
+  const prefer =
+    keep === "faster" ? again.finalize.p90Ms < summary.finalize.p90Ms : again.finalize.p90Ms > summary.finalize.p90Ms;
+  if (prefer) summary.finalize = again.finalize;
   return summary;
 }
 
@@ -525,40 +668,40 @@ async function main() {
     results[tier] = await measureInChild(tier);
     finalizeByTier[tier] = results[tier].finalize;
   }
-  let { failures, reported, staleTiming } = evaluate(results, finalizeByTier);
-  const retry = failures.filter((message) => message.includes("growth gate") || message.includes("write gate"));
-  if (retry.length > 0) {
-    console.log("\nRe-measuring failed timing cases once...");
-    const names = retry.map((message) => message.split(":")[0]);
+  if (!vmStepsAvailable())
+    console.log(
+      `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
+    );
+  let { failures, reported, staleWrite, verdicts, exempted } = evaluate(results, finalizeByTier);
+  // The write gate is the one timed gate left (the transaction holds the write lock): a failure, or a known write
+  // violation that passed, is measured once more, keeping the faster run to confirm a failure and the slower one to
+  // confirm a pass. Work gates are deterministic and decided by one run.
+  const retryWrite = failures.some((message) => message.includes("write gate"));
+  if (retryWrite || staleWrite.length > 0) {
+    console.log("\nRe-measuring the write transaction once...");
+    const keep = retryWrite ? "faster" : "slower";
     for (const tier of tiers) {
-      results[tier] = await remeasureTier(tier, results[tier], names, "faster");
+      results[tier] = await remeasureWrite(tier, results[tier], keep);
       finalizeByTier[tier] = results[tier].finalize;
     }
-    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
-  }
-  // A ratchet for timing entries: a known timing violation that passed is measured again, keeping the slower run at the
-  // largest tier and the faster one at S (the worse growth). One that still passes is stale and fails the check, so a
-  // fixed case leaves the list in the commit that fixed it.
-  if (staleTiming.length > 0) {
-    console.log("\nRe-measuring known timing violations that passed...");
-    const names = [...new Set(staleTiming.map((entry) => entry.name))];
-    const largest = tiers.at(-1);
-    for (const tier of tiers) {
-      results[tier] = await remeasureTier(tier, results[tier], names, tier === largest ? "slower" : "faster");
-      finalizeByTier[tier] = results[tier].finalize;
-    }
-    ({ failures, reported, staleTiming } = evaluate(results, finalizeByTier));
-    failures.push(...staleTiming.map((entry) => entry.message));
+    ({ failures, reported, staleWrite, verdicts, exempted } = evaluate(results, finalizeByTier));
+    failures.push(...staleWrite.map((entry) => entry.message));
   }
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {
+      // What makes two runs the same data and the same reads: compare reports only when these match.
       node: process.version,
+      sqlite: process.versions.sqlite,
       platform: process.platform,
+      seed: SCALE_SEED,
       tiers,
       results,
       knownViolationsReported: reported,
-      staleTimingEntries: staleTiming.map((entry) => entry.message),
+      exempted,
+      statStates: STAT_STATES,
+      verdicts,
+      vmSteps: vmStepsAvailable(),
       failures,
     },
     null,
@@ -569,6 +712,13 @@ async function main() {
   console.log(`\n${REPORT_BEGIN}\n${reportJson}\n${REPORT_END}`);
   console.log(`\nReport written to ${reportPath}`);
   for (const entry of reported) console.log(`known violation: ${entry.name} (${entry.gate}): ${entry.detail}`);
+  for (const entry of exempted) console.log(`exempt by budget: ${entry.name} (rows): ${entry.detail}`);
+  const counts = Object.groupBy(verdicts, (verdict) => verdict.outcome);
+  console.log(
+    `verdicts: ${Object.entries(counts)
+      .map(([outcome, list]) => `${outcome} ${list.length}`)
+      .join(", ")} (rules and details per case in the JSON report's "verdicts")`,
+  );
   if (failures.length > 0) {
     for (const message of failures) console.error(`FAIL ${message}`);
     if (checkMode) process.exitCode = 1;

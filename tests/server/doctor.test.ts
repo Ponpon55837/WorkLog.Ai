@@ -12,9 +12,9 @@ import {
   inspectAgentConnections,
   inspectDatabaseReadOnly,
   inspectGlobalHooks,
-  pnpmRequirementSatisfied,
+  versionRequirementSatisfied,
   wideDatabasePermissions,
-  sqliteFinding,
+  nodeFinding,
 } from "../../apps/server/src/doctor.js";
 import { shouldSuggestReclaim } from "../../apps/server/src/database-inspection.js";
 import { commandForAgentHook, commandForLauncherHook, inspectAgentSkillCopies } from "@work-intelligence/agent-setup";
@@ -24,6 +24,8 @@ import {
   readMcpBuildIdentity,
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
+import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 
 const temporaryDirectories: string[] = [];
@@ -78,7 +80,7 @@ afterEach(() => {
 });
 
 describe("pnpm doctor read-only checks", () => {
-  it("reports the bundled SQLite version and its WAL-reset fix status", async () => {
+  it("reports the running Node.js and its bundled SQLite in one finding", async () => {
     const directory = temporaryDirectory();
     const findings = await collectDoctorFindings({
       repositoryRoot: join(directory, "repository"),
@@ -86,20 +88,45 @@ describe("pnpm doctor read-only checks", () => {
       environment: { HOME: join(directory, "home"), WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite") },
     });
 
-    expect(findings.find((item) => item.title === "SQLite")).toMatchObject({
+    expect(findings.find((item) => item.title === "SQLite")).toBeUndefined();
+    expect(findings.find((item) => item.title === "Node.js")).toMatchObject({
       severity: "ok",
-      detail: expect.stringContaining(process.versions.sqlite ?? ""),
+      detail: expect.stringContaining(`，SQLite ${process.versions.sqlite}；`),
     });
   });
 
-  it("warns about an affected SQLite and names the nearest fixed release", () => {
-    const finding = sqliteFinding("3.45.0", (script) => `pnpm ${script}`);
+  it("names the missing node:sqlite capability, or the minimum, as the reason Node.js is unsupported", () => {
+    const capable = { sqlite: true, fts5: true, version: "3.54.1" };
+    expect(nodeFinding(MINIMUM_NODE_VERSION, capable)).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(nodeFinding("26.14.0", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
 
+    // Below the minimum: the store refuses to open on the same comparison (tests/storage/node-sqlite-gate.test.ts).
+    for (const version of ["24.14.0", "24.22.2", "24.6.0"]) {
+      expect(nodeFinding(version, capable)).toMatchObject({
+        severity: "error",
+        recommendation: `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：目前版本低於 ${MINIMUM_NODE_VERSION}）。`,
+      });
+    }
+    expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }).recommendation).toContain("FTS5");
+    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false }).recommendation).toContain("缺少內建的 node:sqlite");
+  });
+
+  it("warns about a WAL-reset-affected SQLite with the same verdict as /api/health", () => {
+    // A Node.js at the minimum built against an older system SQLite (`--shared-sqlite`).
+    const finding = nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "3.46.1" });
+    expect(getSqliteRuntimeStatus("3.46.1")).toEqual({ version: "3.46.1", walResetFixed: false, fixedIn: "3.50.7" });
+    expect(getSqliteRuntimeStatus()).toEqual(getSqliteRuntimeStatus(process.versions.sqlite));
     expect(finding.severity).toBe("warning");
-    expect(finding.detail).toContain("3.45.0");
-    expect(finding.detail).toContain("建議升級至內建 SQLite 3.50.7 以上的 Node.js");
-    expect(finding.recommendation).toContain("pnpm check");
-    expect(sqliteFinding("3.51.3", (script) => script)).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(finding.detail).toContain("SQLite 3.46.1（可能受 WAL-reset 資料庫損毀問題影響）");
+    expect(finding.recommendation).toContain("若 Node.js 使用系統的 SQLite，請讓它達到 3.50.7 以上。");
+    expect(finding.detail).not.toContain("內建 SQLite");
+
+    // Below the minimum the error wins; an unparsable version is affected but has no single fix to name.
+    expect(nodeFinding("24.14.0", { sqlite: true, fts5: true, version: "3.50.4" }).severity).toBe("error");
+    expect(nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "unknown" })).toMatchObject({
+      severity: "warning",
+      recommendation: expect.stringContaining("請升級到已修正 WAL-reset 的版本。"),
+    });
   });
 
   it("warns about top-level SQLite files in the repository root without reading or removing them", async () => {
@@ -192,6 +219,34 @@ describe("pnpm doctor read-only checks", () => {
       severity: "warning",
       detail: expect.stringContaining("正在執行"),
       recommendation: expect.stringContaining("pnpm service:status"),
+    });
+  });
+
+  it.each([
+    [{ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false }, "是 24.14.0"],
+    [{ executable: "/opt/removed/bin/node", version: null, supported: false }, "無法執行"],
+  ])("reports a login service pinned to a Node.js it cannot run on (%o)", async (userServiceNode, found) => {
+    const directory = temporaryDirectory();
+    const status = isolatedUserServiceStatus(directory);
+    status.state = "stopped";
+    status.enabled = true;
+
+    const findings = await collectDoctorFindings({
+      homeDirectory: join(directory, "home"),
+      repositoryRoot: join(directory, "repository"),
+      environment: {
+        HOME: join(directory, "home"),
+        WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite"),
+        WORK_INTELLIGENCE_PORT: "65533",
+      },
+      userServiceStatus: status,
+      userServiceNode,
+    });
+
+    expect(findings.find((finding) => finding.title === "登入自動啟動服務")).toMatchObject({
+      severity: "error",
+      detail: expect.stringContaining(`Node.js：${userServiceNode.executable}`),
+      recommendation: expect.stringMatching(new RegExp(`${found}.*pnpm service:install`)),
     });
   });
 
@@ -1405,14 +1460,15 @@ describe("pnpm doctor read-only checks", () => {
 
 describe("pnpm requirement", () => {
   it("accepts the engines.pnpm minimum this repository declares as well as an exact packageManager pin", () => {
-    expect(pnpmRequirementSatisfied("11.16.0", ">=11.16.0")).toBe(true);
-    expect(pnpmRequirementSatisfied("11.28.3", ">=11.16.0")).toBe(true);
-    expect(pnpmRequirementSatisfied("12.0.0", ">= 11.16.0")).toBe(true);
-    expect(pnpmRequirementSatisfied("11.15.9", ">=11.16.0")).toBe(false);
-    expect(pnpmRequirementSatisfied("10.30.0", ">=11.16.0")).toBe(false);
-    expect(pnpmRequirementSatisfied("11.16.0", "11.16.0")).toBe(true);
-    expect(pnpmRequirementSatisfied("11.17.0", "11.16.0")).toBe(false);
-    expect(pnpmRequirementSatisfied(undefined, ">=11.16.0")).toBe(false);
-    expect(pnpmRequirementSatisfied("11.16.0", "未知")).toBe(false);
+    expect(versionRequirementSatisfied("11.16.0", ">=11.16.0")).toBe(true);
+    expect(versionRequirementSatisfied("11.28.3", ">=11.16.0")).toBe(true);
+    expect(versionRequirementSatisfied("12.0.0", ">= 11.16.0")).toBe(true);
+    expect(versionRequirementSatisfied("11.15.9", ">=11.16.0")).toBe(false);
+    expect(versionRequirementSatisfied("10.30.0", ">=11.16.0")).toBe(false);
+    expect(versionRequirementSatisfied("11.16.0", "11.16.0")).toBe(true);
+    expect(versionRequirementSatisfied("11.17.0", "11.16.0")).toBe(false);
+    expect(versionRequirementSatisfied(undefined, ">=11.16.0")).toBe(false);
+    expect(versionRequirementSatisfied("11.16.0", "未知")).toBe(false);
+    expect(versionRequirementSatisfied("11.16.0", ">=未知")).toBe(false);
   });
 });

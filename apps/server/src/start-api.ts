@@ -35,6 +35,8 @@ export interface StartApiOptions {
    * never created.
    */
   database?: VerifiedDatabaseConfig;
+  /** The desktop child's upgrade fence, asked under the write lock before an upgrade changes anything (M-1). */
+  upgradeFence?: () => "allowed" | "revoked" | "unconfirmed";
   port?: number;
   instanceRunId?: string;
   onBackupCompleted?: (at: string) => void;
@@ -131,6 +133,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     storeOptions = {
       backup: verified.backupDirectory ? { ...backup, directory: verified.backupDirectory } : backup,
       requireExistingDatabase: true,
+      ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
     };
   }
 

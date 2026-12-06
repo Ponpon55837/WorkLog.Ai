@@ -4,7 +4,7 @@
 
 ## 開發環境
 
-需求：Node.js 22.16 以上的 22.x 或 24 以上（建議 24；23.x 沒有 FTS5，不支援）及 `package.json` 指定版本的 pnpm。
+需求：Node.js 24.22.3 以上（與桌面 App 內建的版本相同）及 `package.json` 指定版本的 pnpm。
 
 ```sh
 pnpm install

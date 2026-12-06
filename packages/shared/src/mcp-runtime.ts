@@ -56,19 +56,24 @@ interface McpRuntimeStatusOptions {
   environment?: Readonly<Record<string, string | undefined>>;
 }
 
-const MCP_RUNTIME_DIST_DIRECTORIES = [
+/**
+ * What a checkout's MCP server runs: the dist directories, and the one Node.js version comparison that storage imports
+ * from the repository's scripts at run time (bundles inline it), so editing it also asks for a reconnect.
+ */
+const MCP_RUNTIME_PATHS = [
   "apps/mcp/dist",
   "packages/core/dist",
   "packages/project-policy/dist",
   "packages/schema/dist",
   "packages/shared/dist",
   "packages/storage/dist",
+  "scripts/standalone/node-range.mjs",
 ] as const;
 /**
  * Standalone bundles inline every workspace package; `scripts/build-standalone.mjs` marks that layout by the
  * package.json name it writes.
  */
-const MCP_STANDALONE_DIST_DIRECTORIES = ["apps/mcp/dist"] as const;
+const MCP_STANDALONE_PATHS = ["apps/mcp/dist"] as const;
 const MCP_STANDALONE_PACKAGE_NAME = "work-intelligence-libexec";
 const MCP_ENTRY_FILE = "apps/mcp/dist/index.js";
 const MCP_BUILD_HASH_PLACEHOLDER = "__WORK_INTELLIGENCE_BUILD_HASH__";
@@ -101,13 +106,13 @@ function packageVersion(repositoryRoot: string): string | undefined {
   }
 }
 
-function runtimeDistDirectories(repositoryRoot: string): readonly string[] {
+function runtimePaths(repositoryRoot: string): readonly string[] {
   try {
     const packageJson: unknown = JSON.parse(readFileSync(resolve(repositoryRoot, "package.json"), "utf8"));
     const name = packageJson && typeof packageJson === "object" && "name" in packageJson ? packageJson.name : undefined;
-    return name === MCP_STANDALONE_PACKAGE_NAME ? MCP_STANDALONE_DIST_DIRECTORIES : MCP_RUNTIME_DIST_DIRECTORIES;
+    return name === MCP_STANDALONE_PACKAGE_NAME ? MCP_STANDALONE_PATHS : MCP_RUNTIME_PATHS;
   } catch {
-    return MCP_RUNTIME_DIST_DIRECTORIES;
+    return MCP_RUNTIME_PATHS;
   }
 }
 
@@ -124,15 +129,20 @@ function javascriptFiles(directory: string, repositoryRoot: string): string[] {
   });
 }
 
+/** A runtime path names a directory, read for its JavaScript files, or one file. */
+function runtimeFiles(path: string, repositoryRoot: string): string[] {
+  const absolute = resolve(repositoryRoot, path);
+  return statSync(absolute).isDirectory() ? javascriptFiles(absolute, repositoryRoot).sort() : [path];
+}
+
 function runtimeDistSignature(repositoryRoot: string): string | undefined {
   try {
     const parts: string[] = [];
     for (const file of [
       "package.json",
-      ...runtimeDistDirectories(repositoryRoot).flatMap((directory) => {
-        const absolute = resolve(repositoryRoot, directory);
-        return existsSync(absolute) ? javascriptFiles(absolute, repositoryRoot).sort() : [`missing:${directory}`];
-      }),
+      ...runtimePaths(repositoryRoot).flatMap((path) =>
+        existsSync(resolve(repositoryRoot, path)) ? runtimeFiles(path, repositoryRoot) : [`missing:${path}`],
+      ),
     ]) {
       if (file.startsWith("missing:")) {
         parts.push(file);
@@ -184,14 +194,13 @@ function normalizedRuntimeFile(repositoryRoot: string, file: string): Buffer {
 function hashMcpRuntimeDist(repositoryRoot: string): string {
   const digest = createHash("sha256");
   let filesFound = 0;
-  for (const relativeDirectory of runtimeDistDirectories(repositoryRoot)) {
-    const directory = resolve(repositoryRoot, relativeDirectory);
-    if (!existsSync(directory)) {
-      throw new Error(`Required MCP runtime dist is unavailable: ${relativeDirectory}`);
+  for (const path of runtimePaths(repositoryRoot)) {
+    if (!existsSync(resolve(repositoryRoot, path))) {
+      throw new Error(`Required MCP runtime file is unavailable: ${path}`);
     }
-    const files = javascriptFiles(directory, repositoryRoot).sort();
+    const files = runtimeFiles(path, repositoryRoot);
     if (files.length === 0) {
-      throw new Error(`Required MCP runtime dist has no JavaScript files: ${relativeDirectory}`);
+      throw new Error(`Required MCP runtime dist has no JavaScript files: ${path}`);
     }
     for (const file of files) {
       filesFound += 1;

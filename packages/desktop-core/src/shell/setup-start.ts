@@ -6,7 +6,11 @@ import type { RestartOutcome } from "./backend-recovery.js";
 import type { ShellLocale } from "./i18n.js";
 import type { SetupPhase } from "./setup-state.js";
 
-const CREATE_FAILURE_CODES: Record<string, string> = { denied: "DB_PERMISSION", offline: "DB_OFFLINE" };
+const CREATE_FAILURE_CODES: Record<string, string> = {
+  denied: "DB_PERMISSION",
+  offline: "DB_OFFLINE",
+  busy: "DB_BUSY",
+};
 const ERROR_CODE_SHAPE = /^[A-Z][A-Z0-9_]{2,63}$/;
 
 export type SetupStartResult =

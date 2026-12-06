@@ -30,6 +30,8 @@ export function createMcpRuntimeFixture(repositoryRoot: string): string {
     join(repositoryRoot, "packages/shared/dist/mcp-runtime.js"),
     'export const runtime = "shared-mcp-runtime";\n',
   );
+  mkdirSync(join(repositoryRoot, "scripts/standalone"), { recursive: true });
+  writeFileSync(join(repositoryRoot, "scripts/standalone/node-range.mjs"), 'export const runtime = "node-range";\n');
   finalizeMcpRuntimeFixture(repositoryRoot);
   return repositoryRoot;
 }

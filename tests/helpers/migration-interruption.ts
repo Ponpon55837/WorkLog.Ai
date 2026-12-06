@@ -2,18 +2,15 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "./schema-migration-fixture.js";
+import { INTERRUPTED_UPGRADE_FROM } from "./schema-versions.js";
 
 export type HoldPoint = "migration" | "backup" | "restore";
-
-/** The migration before the latest: version numbers may skip, so it is not LATEST_SCHEMA_VERSION - 1. */
-export const DEFAULT_OLD_SCHEMA_VERSION = SCHEMA_MIGRATION_VERSIONS.at(-2)!;
 
 export function createOldSchemaDatabase(
   databasePath: string,
   projectRoot: string,
-  schemaVersion = DEFAULT_OLD_SCHEMA_VERSION,
+  schemaVersion = INTERRUPTED_UPGRADE_FROM,
 ): void {
   mkdirSync(projectRoot, { recursive: true });
   const store = new WorkIntelligenceStore(databasePath, { backup: { directory: `${databasePath}.seed-backups` } });

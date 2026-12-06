@@ -3,13 +3,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   cursorForRow,
   finishKeyset,
+  keyBoundsSql,
   mergeInKeyOrder,
   planKeyset,
   runKeyset,
+  type KeyColumnSql,
+  type KeyRange,
   type KeysetColumn,
   type KeysetPlan,
   type KeysetSpec,
 } from "../../packages/storage/src/query/keyset.js";
+import { intersectInstants } from "../../packages/storage/src/query/calendar-range.js";
 import { cursorSchema } from "../../packages/schema/src/index.js";
 import {
   CURSOR_MAX_LENGTH,
@@ -17,6 +21,7 @@ import {
   cursorLength,
   type CursorValueKind,
 } from "../../packages/core/src/keyset-cursor.js";
+import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
 
 interface Row {
   id: string;
@@ -28,6 +33,7 @@ interface Row {
 
 const SCOPE = { databaseId: "db-one" };
 const FILTER = { projectId: "p1" };
+const QUERY = { filter: FILTER };
 
 const databases: DatabaseSync[] = [];
 
@@ -198,7 +204,7 @@ describe("keyset helper", () => {
     expect(second.whereSql).toContain("completed_at < ?");
   });
 
-  it("emits the row-value form and a plan without a temp b-tree for uniform directions", () => {
+  it("emits the row-value form and a plan that seeks the cursor without a sort, with and without statistics, for uniform directions", () => {
     const db = setup(500);
     const spec = makeSpec();
     const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
@@ -207,11 +213,11 @@ describe("keyset helper", () => {
     if ("outcome" in plan) throw new Error("unexpected refusal");
     expect(plan.whereSql).toBe("AND (completed_at, seq) < (?, ?)");
     const { sql, parameters } = build(plan);
-    const details = (
-      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters, plan.fetchLimit) as { detail: string }[]
-    ).map((row) => row.detail);
-    expect(details.join("\n")).toMatch(/SEARCH sessions USING (COVERING )?INDEX idx_sessions_project_completed/);
-    expect(details.join("\n")).not.toContain("TEMP B-TREE");
+    const call = { sql, parameters: [...parameters, plan.fetchLimit] };
+    inBothStatStates(db, (state) => {
+      const index = /^idx_sessions_project_completed/;
+      expectBoundedPlan(db, call, { index, columns: ["project_id", "completed_at", "seq"] }, state);
+    });
   });
 
   it("refuses cursors that do not belong to the request", () => {
@@ -240,7 +246,7 @@ describe("keyset helper", () => {
     const cursor = cursorForRow(
       written,
       { id: "s1", project_id: "p1", completed_at: "2026-01-01T00:00:00.000Z", position: 2, seq: 1 },
-      FILTER,
+      QUERY,
       SCOPE,
     );
     const result = planKeyset(reading, { cursor, filter: FILTER }, SCOPE);
@@ -278,12 +284,13 @@ describe("keyset helper", () => {
     expect(finishKeyset(makeSpec(), plan, rows, { filter: FILTER }, SCOPE).completeness).toEqual({ state: "complete" });
   });
 
+  // Gate B3 (cursor half): a key time that is not a canonical instant is refused, so no page ends on a row whose cursor cannot be written.
   it("never puts text in a cursor", () => {
     const spec = makeSpec();
     const row = { id: "s1", project_id: "p1", completed_at: "2026-01-01T00:00:00.000Z", position: 0, seq: 1 };
     // A key time that is not a canonical instant is not a key value.
-    expect(() => cursorForRow(spec, { ...row, completed_at: "Secret title" }, FILTER, SCOPE)).toThrow();
-    const fine = cursorForRow(spec, row, { title: "Secret title" }, SCOPE);
+    expect(() => cursorForRow(spec, { ...row, completed_at: "Secret title" }, QUERY, SCOPE)).toThrow();
+    const fine = cursorForRow(spec, row, { filter: { title: "Secret title" } }, SCOPE);
     expect(Buffer.from(fine, "base64url").toString("utf8")).not.toContain("Secret title");
   });
 
@@ -303,7 +310,7 @@ describe("keyset helper", () => {
       })) as unknown as KeysetSpec<Row>["columns"],
     };
     const row = { id: "s1", project_id: "p1", completed_at: "t", position: 0, seq: 0 };
-    const cursor = cursorForRow(spec, row, FILTER, SCOPE);
+    const cursor = cursorForRow(spec, row, QUERY, SCOPE);
     expect(cursor.length).toBe(cursorLength(shape));
     expect(cursor.length).toBeLessThanOrEqual(CURSOR_MAX_LENGTH);
     expect(cursorSchema.safeParse(cursor).success).toBe(true);
@@ -314,7 +321,7 @@ describe("keyset helper", () => {
       columns: [{ ...completedAt, read: () => 1_700_000_000_000 as unknown as string }, seqColumn],
     });
     expect(() =>
-      cursorForRow(numeric, { id: "s1", project_id: "p1", completed_at: "t", position: 0, seq: 0 }, FILTER, SCOPE),
+      cursorForRow(numeric, { id: "s1", project_id: "p1", completed_at: "t", position: 0, seq: 0 }, QUERY, SCOPE),
     ).toThrow();
   });
 
@@ -331,12 +338,276 @@ describe("keyset helper", () => {
     const cursor = cursorForRow(
       makeSpec(),
       { id: "s1", project_id: "p1", completed_at: "2026-01-01T00:00:00.000Z", position: 0, seq: 0 },
-      FILTER,
+      QUERY,
       SCOPE,
     );
     expect(cursorSchema.safeParse(cursor).success).toBe(true);
     expect(cursorSchema.safeParse("").success).toBe(false);
     expect(cursorSchema.safeParse("a b").success).toBe(false);
     expect(cursorSchema.safeParse("a".repeat(CURSOR_MAX_LENGTH + 1)).success).toBe(false);
+  });
+});
+
+describe("keyset range and cursor as one bound", () => {
+  /** Instants of the toy table (ties of five) and values between and around them, for ranges and forged cursors. */
+  function instants(db: DatabaseSync): string[] {
+    const stored = (db.prepare("SELECT DISTINCT completed_at AS at FROM sessions").all() as { at: string }[]).map(
+      (row) => row.at,
+    );
+    return [...stored, "2025-12-31T23:59:59.999Z", "2026-01-01T00:00:02.500Z", "2099-01-01T00:00:00.000Z"].sort();
+  }
+
+  /** A small deterministic generator, so a failure names the case it found. */
+  function generator(seed: number) {
+    let state = seed;
+    return (bound: number) => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return state % bound;
+    };
+  }
+
+  /** The rows the separate conditions select: the range's scalar bounds and the cursor's row value, side by side. */
+  function naiveIds(
+    db: DatabaseSync,
+    direction: "asc" | "desc",
+    range: KeyRange,
+    after: readonly (string | number)[] | undefined,
+    constant?: number,
+  ): string[] {
+    const clauses = ["project_id = 'p1'"];
+    const parameters: Array<string | number> = [];
+    if (range.from !== undefined) (clauses.push("completed_at >= ?"), parameters.push(range.from));
+    if (range.before !== undefined) (clauses.push("completed_at < ?"), parameters.push(range.before));
+    const op = direction === "desc" ? "<" : ">";
+    if (after !== undefined && constant === undefined) {
+      clauses.push(`(completed_at, seq) ${op} (?, ?)`);
+      parameters.push(...after);
+    }
+    if (after !== undefined && constant !== undefined) {
+      clauses.push(`(completed_at, ${constant}, seq) ${op} (?, ?, ?)`);
+      parameters.push(...after);
+    }
+    const order = direction.toUpperCase();
+    return (
+      db
+        .prepare(`SELECT id FROM sessions WHERE ${clauses.join(" AND ")} ORDER BY completed_at ${order}, seq ${order}`)
+        .all(...parameters) as { id: string }[]
+    ).map((row) => row.id);
+  }
+
+  function mergedIds(
+    db: DatabaseSync,
+    columns: readonly [KeyColumnSql, ...KeyColumnSql[]],
+    range: KeyRange,
+    after: readonly (string | number)[] | undefined,
+  ): string[] {
+    const bounds = keyBoundsSql(columns, range, after);
+    const order = columns[0].direction.toUpperCase();
+    return (
+      db
+        .prepare(
+          `SELECT id FROM sessions WHERE project_id = 'p1' ${bounds.sql} ORDER BY completed_at ${order}, seq ${order}`,
+        )
+        .all(...bounds.parameters) as { id: string }[]
+    ).map((row) => row.id);
+  }
+
+  function randomCase(db: DatabaseSync, next: (bound: number) => number) {
+    const times = instants(db);
+    const pick = () => times[next(times.length)]!;
+    // Open ends, empty and inverted ranges, and ends on stored instants all occur.
+    const range: KeyRange = {
+      ...(next(5) === 0 ? {} : { from: pick() }),
+      ...(next(5) === 0 ? {} : { before: pick() }),
+    };
+    // Cursors at stored keys, at forged times outside the range, and with a seq past either end of a tie group.
+    const after = next(6) === 0 ? undefined : [pick(), next(320) - 10];
+    return { range, after };
+  }
+
+  it("selects exactly the rows of the separate range and cursor conditions, in both directions", () => {
+    const db = setup(300, 5);
+    const next = generator(7);
+    for (const direction of ["desc", "asc"] as const) {
+      const columns: [KeyColumnSql, KeyColumnSql] = [
+        { sql: "completed_at", direction, kind: "timestamp" },
+        { sql: "seq", direction, kind: "integer" },
+      ];
+      for (let trial = 0; trial < 600; trial += 1) {
+        const { range, after } = randomCase(db, next);
+        const label = JSON.stringify({ direction, range, after });
+        expect(mergedIds(db, columns, range, after), label).toEqual(naiveIds(db, direction, range, after));
+      }
+    }
+  });
+
+  it("folds a source's constant key column (the timeline's rank) into the bound exactly", () => {
+    const db = setup(300, 5);
+    const next = generator(11);
+    for (let trial = 0; trial < 600; trial += 1) {
+      const rank = next(4);
+      const columns: [KeyColumnSql, ...KeyColumnSql[]] = [
+        { sql: "completed_at", direction: "desc", kind: "timestamp" },
+        { constant: rank, direction: "desc", kind: "integer" },
+        { sql: "seq", direction: "desc", kind: "integer" },
+      ];
+      const { range, after: base } = randomCase(db, next);
+      const after = base === undefined ? undefined : [base[0]!, next(4), base[1]!];
+      const label = JSON.stringify({ rank, range, after });
+      expect(mergedIds(db, columns, range, after), label).toEqual(naiveIds(db, "desc", range, after, rank));
+    }
+  });
+
+  it("writes one bound per side: the cursor inside the range replaces the range's near end, and the other way round", () => {
+    const spec = makeSpec();
+    const range = { from: "2026-01-01T00:00:00.000Z", before: "2026-01-01T00:01:00.000Z" };
+    const row = (completed: string, seq: number): Row => ({
+      id: "x",
+      project_id: "p1",
+      completed_at: completed,
+      position: 0,
+      seq,
+    });
+    const plan = (cursorRow?: Row) => {
+      const cursor = cursorRow && cursorForRow(spec, cursorRow, { filter: FILTER, range }, SCOPE);
+      const result = planKeyset(spec, { cursor, filter: FILTER, range }, SCOPE);
+      if ("outcome" in result) throw new Error("unexpected refusal");
+      return result;
+    };
+    expect(plan().whereSql).toBe("AND completed_at >= ? AND completed_at < ?");
+    const inside = plan(row("2026-01-01T00:00:30.000Z", 7));
+    expect(inside.whereSql).toBe("AND completed_at >= ? AND (completed_at, seq) < (?, ?)");
+    expect(inside.whereParameters).toEqual([range.from, "2026-01-01T00:00:30.000Z", 7]);
+    // A cursor at the range's end or past it (forged) is implied by the range: the range's end is the bound.
+    for (const at of [range.before, "2027-01-01T00:00:00.000Z"])
+      expect(plan(row(at, 7)).whereSql).toBe("AND completed_at >= ? AND completed_at < ?");
+    const ascending = keyBoundsSql(
+      [
+        { sql: "a", direction: "asc", kind: "integer" },
+        { sql: "b", direction: "asc", kind: "integer" },
+      ],
+      { from: 10, before: 40 },
+      [25, 3],
+    );
+    expect(ascending.sql).toBe("AND (a, b) > (?, ?) AND a < ?");
+    expect(ascending.parameters).toEqual([25, 3, 40]);
+    const rank = (constant: number, cursorRank: number) =>
+      keyBoundsSql(
+        [
+          { sql: "at", direction: "desc", kind: "timestamp" },
+          { constant, direction: "desc", kind: "integer" },
+          { sql: "walk", direction: "desc", kind: "integer" },
+        ],
+        { from: "2026-01-01T00:00:00.000Z" },
+        ["2026-01-05T00:00:00.000Z", cursorRank, 5],
+      ).sql;
+    // Rows of a lower rank at the cursor's instant come after it; of a higher rank, before it; of its own rank, by walk.
+    expect(rank(0, 2)).toBe("AND at >= ? AND at <= ?");
+    expect(rank(3, 2)).toBe("AND at >= ? AND at < ?");
+    expect(rank(2, 2)).toBe("AND at >= ? AND (at, walk) < (?, ?)");
+  });
+
+  it("bounds the index range by the cursor, not by the range end that it implies", () => {
+    const db = setup(2000);
+    const spec = makeSpec();
+    const range = { from: "2026-01-01T00:00:00.000Z", before: "2026-01-02T00:00:00.000Z" };
+    const deep = db
+      .prepare("SELECT * FROM sessions ORDER BY completed_at DESC, seq DESC LIMIT 1 OFFSET 1000")
+      .get() as unknown as Row;
+    const plan = planKeyset(
+      spec,
+      { cursor: cursorForRow(spec, deep, { filter: FILTER, range }, SCOPE), filter: FILTER, range, limit: 5 },
+      SCOPE,
+    );
+    if ("outcome" in plan) throw new Error("unexpected refusal");
+    const { sql, parameters } = build(plan);
+    const detail = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters, plan.fetchLimit) as { detail: string }[])
+      .map((row) => row.detail)
+      .join("\n");
+    expect(detail).toMatch(/completed_at>\? AND \(completed_at,seq\)<\(\?,\?\)/);
+  });
+
+  it("compares only bound values of the column's kind, where the order in Node.js is SQLite's", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    const lower = (left: unknown, right: unknown) =>
+      (db.prepare("SELECT ? < ? AS lower").get(left as never, right as never) as { lower: number }).lower === 1;
+    // The red team's case: SQLite compares text by UTF-8 bytes (EF BF BF < F0 9F 98 80), JavaScript by UTF-16 code
+    // units (FFFF > D83D), and every number before every text (JavaScript: 5 < "abc" is false).
+    expect(lower("\uFFFF", "\u{1F600}")).toBe(true);
+    expect("\uFFFF" < "\u{1F600}").toBe(false);
+    expect(lower(5, "abc")).toBe(true);
+    const columns: [KeyColumnSql, KeyColumnSql] = [
+      { sql: "completed_at", direction: "desc", kind: "timestamp" },
+      { sql: "seq", direction: "desc", kind: "integer" },
+    ];
+    // That range and cursor wrote only the cursor (the range end was taken as implied) and listed an extra row; now
+    // neither value is a bound, so it is refused, as is every value outside its column's kind.
+    expect(() => keyBoundsSql(columns, { before: "\uFFFF" }, ["\u{1F600}", 0])).toThrow(/not of kind timestamp/);
+    const instant = "2026-01-01T00:00:00.000Z";
+    for (const [range, after] of [
+      [{ before: 5 }, undefined],
+      [{ from: "2026-01-01T00:00:00Z" }, undefined],
+      [{ from: "abc" }, [instant, 1]],
+      [{}, [1_700_000_000_000, 1]],
+      [{}, [instant, "1"]],
+      [{}, [instant, 1.5]],
+      [{}, [instant, 2 ** 53]],
+      [{}, [instant]],
+    ] as Array<[KeyRange, Array<string | number> | undefined]>)
+      expect(() => keyBoundsSql(columns, range, after), JSON.stringify({ range, after })).toThrow();
+    expect(() =>
+      keyBoundsSql(
+        [columns[0], { constant: "2" as unknown as number, direction: "desc", kind: "integer" }, columns[1]],
+        undefined,
+        [instant, 2, 1],
+      ),
+    ).toThrow(/not of kind integer/);
+    expect(() => intersectInstants({ before: "\uFFFF" }, { before: "\u{1F600}" })).toThrow(/not of kind timestamp/);
+    expect(() => intersectInstants({ from: 5 as unknown as string })).toThrow();
+    // Within a kind the two orders agree, across the whole layout and the safe integers.
+    const next = generator(3);
+    const pad = (value: number, width: number) => String(value).padStart(width, "0");
+    const randomInstant = () =>
+      `${pad(next(10_000), 4)}-${pad(1 + next(12), 2)}-${pad(1 + next(28), 2)}T${pad(next(24), 2)}:${pad(next(60), 2)}:${pad(next(60), 2)}.${pad(next(1000), 3)}Z`;
+    const integers = [Number.MIN_SAFE_INTEGER, -(2 ** 31), -1, 0, 1, 2 ** 31, 2 ** 52 + 1, Number.MAX_SAFE_INTEGER];
+    for (let trial = 0; trial < 500; trial += 1) {
+      const [a, b] = [randomInstant(), randomInstant()];
+      expect(lower(a, b), `${a} ${b}`).toBe(a < b);
+      const [x, y] = [integers[next(integers.length)]!, integers[next(integers.length)]! - next(3)];
+      expect(lower(x, y), `${x} ${y}`).toBe(x < y);
+    }
+  });
+});
+
+describe("a cursor belongs to its range", () => {
+  it("refuses a cursor written for one range when the list is read with another, and accepts it for its own", () => {
+    const db = setup(200);
+    const spec = makeSpec();
+    const rangeA: KeyRange = { from: "2026-01-01T00:00:00.000Z", before: "2026-01-01T00:00:30.000Z" };
+    const rangeB: KeyRange = { from: "2026-01-01T00:00:00.000Z", before: "2026-01-01T00:00:20.000Z" };
+    const first = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER, range: rangeA }, build);
+    if ("outcome" in first || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
+    const cursor = first.completeness.nextCursor;
+    const reason = (range: KeyRange | undefined) => {
+      const result = runKeyset<Row>(db, spec, { cursor, limit: 5, filter: FILTER, range }, build);
+      return "outcome" in result ? result.reason : "accepted";
+    };
+    expect(reason(rangeA)).toBe("accepted");
+    // The filter is the same: only the range tells the two lists apart, and the reader did not repeat it in the filter.
+    expect(reason(rangeB)).toBe("other_query");
+    expect(reason({ from: rangeA.from })).toBe("other_query");
+    expect(reason({ before: rangeA.from, from: rangeA.before })).toBe("other_query");
+    expect(reason(undefined)).toBe("other_query");
+    // A range with no end is no range: a cursor of the unranged list is accepted by it.
+    const unranged = runKeyset<Row>(db, spec, { limit: 5, filter: FILTER }, build);
+    if ("outcome" in unranged || !("nextCursor" in unranged.completeness)) throw new Error("expected a cursor");
+    const plain = runKeyset<Row>(
+      db,
+      spec,
+      { cursor: unranged.completeness.nextCursor, filter: FILTER, range: {} },
+      build,
+    );
+    expect("outcome" in plain).toBe(false);
   });
 });

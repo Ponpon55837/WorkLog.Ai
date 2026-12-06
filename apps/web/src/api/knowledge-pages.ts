@@ -1,7 +1,9 @@
 import type {
   DeleteKnowledgePageResult,
   KnowledgePageListResult,
-  KnowledgePageVersionsResult,
+  KnowledgePageVersionCountResult,
+  KnowledgePageVersionListResult,
+  KnowledgePageVersionResult,
   RequestKnowledgePageUpdateInput,
   RequestKnowledgePageUpdateResult,
   UpdateKnowledgePageInput,
@@ -16,8 +18,19 @@ export interface KnowledgePagesApi {
     signal?: AbortSignal,
   ): Promise<RequestKnowledgePageUpdateResult>;
   updateKnowledgePage(input: UpdateKnowledgePageInput, signal?: AbortSignal): Promise<UpdateKnowledgePageResult>;
-  listKnowledgePageVersions(pageId: string, signal?: AbortSignal): Promise<KnowledgePageVersionsResult>;
-  deleteKnowledgePage(pageId: string, signal?: AbortSignal): Promise<DeleteKnowledgePageResult>;
+  listKnowledgePageVersions(
+    pageId: string,
+    page?: { cursor?: string; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<KnowledgePageVersionListResult>;
+  getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal): Promise<KnowledgePageVersionResult>;
+  countKnowledgePageVersions(pageId: string, signal?: AbortSignal): Promise<KnowledgePageVersionCountResult>;
+  /** `expectedVersionCount` is the number of versions the confirmation named; another number by then is a 409. */
+  deleteKnowledgePage(
+    pageId: string,
+    expectedVersionCount: number,
+    signal?: AbortSignal,
+  ): Promise<DeleteKnowledgePageResult>;
 }
 
 export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi {
@@ -45,18 +58,35 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
       );
     },
 
-    listKnowledgePageVersions(pageId: string, signal?: AbortSignal) {
-      return client.request<KnowledgePageVersionsResult>(
-        `/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`,
+    listKnowledgePageVersions(pageId: string, page: { cursor?: string; limit?: number } = {}, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionListResult>(
+        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, {
+          cursor: page.cursor,
+          limit: page.limit,
+        }),
         { signal },
       );
     },
 
-    deleteKnowledgePage(pageId: string, signal?: AbortSignal) {
+    getKnowledgePageVersion(pageId: string, versionId: string, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionResult>(
+        `/api/knowledge-pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}`,
+        { signal },
+      );
+    },
+
+    countKnowledgePageVersions(pageId: string, signal?: AbortSignal) {
+      return client.request<KnowledgePageVersionCountResult>(
+        `/api/knowledge-pages/${encodeURIComponent(pageId)}/version-count`,
+        { signal },
+      );
+    },
+
+    deleteKnowledgePage(pageId: string, expectedVersionCount: number, signal?: AbortSignal) {
       return client.write<DeleteKnowledgePageResult>(
         `/api/knowledge-pages/${encodeURIComponent(pageId)}`,
         "DELETE",
-        { confirm: true },
+        { confirm: true, expectedVersionCount },
         signal,
       );
     },

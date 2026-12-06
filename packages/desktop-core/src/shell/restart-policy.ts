@@ -9,7 +9,11 @@ const DETERMINISTIC_CODES: ReadonlySet<string> = new Set([
   "LEGACY_SERVICE_ACTIVE",
 ]);
 
+// Another program held the database's lock past the read's bounded wait: it lets go, so a later start can succeed.
+const TRANSIENT_CODES: ReadonlySet<string> = new Set(["DB_BUSY"]);
+
 export function isDeterministicFailure(code: BackendErrorCode | string): boolean {
+  if (TRANSIENT_CODES.has(code)) return false;
   return DETERMINISTIC_CODES.has(code) || DETERMINISTIC_PREFIXES.some((prefix) => code.startsWith(prefix));
 }
 

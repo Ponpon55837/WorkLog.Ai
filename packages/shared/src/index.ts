@@ -10,17 +10,12 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
  */
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
-/** 22.13-22.15 and every 23.x ship SQLite without FTS5, so migrations cannot create the search index. */
-export const MINIMUM_NODE_VERSION = "22.16.0";
-export const SUPPORTED_NODE_RANGE = ">=22.16.0 <23 || >=24.0.0";
+/**
+ * The Node.js the desktop App bundles (Electron 45.5.0 also runs on it). Its SQLite (3.54.1) has the WAL-reset fix, and
+ * its `node:sqlite` binds the `?NNN` parameters the code uses (from 24.7.0, nodejs/node#59350).
+ */
+export const MINIMUM_NODE_VERSION = "24.22.3";
 
-export function isSupportedNodeVersion(version: string): boolean {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  return major >= 24 || (major === 22 && minor >= 16);
-}
 export function nowIso(): string {
   return new Date().toISOString();
 }

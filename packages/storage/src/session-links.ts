@@ -54,7 +54,7 @@ export function readSessionLinks(
     const filter: KeysetFilter = { sessionId, mode: DETAIL_MODE };
     let from: readonly CursorValue[] | undefined;
     if (request.cursor !== undefined) {
-      const values = readKeysetCursor(SESSION_LINKS_BY_WALK, request.cursor, filter, scope);
+      const values = readKeysetCursor(SESSION_LINKS_BY_WALK, request.cursor, { filter }, scope);
       if ("outcome" in values) return values;
       from = values;
     }
@@ -71,7 +71,7 @@ export function readSessionLinks(
       completeness: {
         state: "partial",
         reason: read.items.length === limit ? "page_limit" : "work_budget",
-        nextCursor: resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: read.last.walk_seq }, from, filter, scope),
+        nextCursor: resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: read.last.walk_seq }, from, { filter }, scope),
       },
     };
   });

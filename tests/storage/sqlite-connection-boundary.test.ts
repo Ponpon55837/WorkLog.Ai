@@ -21,7 +21,14 @@ import { openDatabaseConnection, WAL_SIZE_LIMIT_BYTES } from "../../packages/sto
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const SQLITE = "node:sqlite";
 const FACTORY = "packages/storage/src/database-connection.ts";
-type Role = { kind: "memory" | "read-only"; members: readonly string[]; why: string };
+/*
+ * memory: only `new DatabaseSync(":memory:")`. read-only: only `new DatabaseSync(<path>, { readOnly: true })`.
+ * instrument: wraps node:sqlite's methods to count the work of connections opened elsewhere; it may read a listed
+ * class's `prototype` (not its `constructor`), open `:memory:`, and cast the namespace (`ns as …`) to look up a class
+ * some Nodes lack. What it does with a prototype or the cast namespace afterwards is data flow, which this check does
+ * not follow.
+ */
+type Role = { kind: "memory" | "read-only" | "instrument"; members: readonly string[]; why: string };
 const ROLES = new Map<string, Role>([
   [
     "apps/server/src/sqlite-runtime.ts",
@@ -46,6 +53,14 @@ const ROLES = new Map<string, Role>([
   [
     "apps/mcp/src/recall-evaluation.ts",
     { kind: "read-only", members: ["DatabaseSync", "backup"], why: "evaluation snapshot of a read-only source" },
+  ],
+  [
+    "packages/storage/src/query/read-probe.ts",
+    {
+      kind: "instrument",
+      members: ["DatabaseSync", "StatementSync"],
+      why: "the read probe counts every statement by wrapping the prototypes (docs/testing.md, 讀取工作量)",
+    },
   ],
 ]);
 /*
@@ -150,7 +165,8 @@ function bindingsOf(literal: ts.Node): Binding[] | undefined {
 
 function literalArguments(node: ts.NewExpression, role: Role): boolean {
   const args = node.arguments ?? [];
-  if (role.kind === "memory") return args.length === 1 && ts.isStringLiteral(args[0]!) && args[0].text === ":memory:";
+  if (role.kind !== "read-only")
+    return args.length === 1 && ts.isStringLiteral(args[0]!) && args[0].text === ":memory:";
   const options = args[1];
   return (
     args.length === 2 &&
@@ -169,12 +185,20 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
   let expression: ts.Expression = reference;
   if (member === undefined) {
     const parent = reference.parent;
+    if (role.kind === "instrument" && ts.isAsExpression(parent) && parent.expression === reference) return undefined;
     if (!ts.isPropertyAccessExpression(parent) || parent.expression !== reference) return "namespace used whole";
     member = parent.name.text;
     expression = parent;
   }
   if (!role.members.includes(member)) return `uses ${member}`;
   const parent = expression.parent;
+  if (role.kind === "instrument" && ts.isPropertyAccessExpression(parent) && parent.expression === expression) {
+    if (parent.name.text !== "prototype") return `reads ${member}.${parent.name.text}`;
+    const next = parent.parent;
+    return ts.isPropertyAccessExpression(next) && next.name.text === "constructor"
+      ? `reads ${member}.prototype.constructor`
+      : undefined;
+  }
   if (member !== "DatabaseSync")
     return (ts.isCallExpression(parent) && parent.expression === expression) || ts.isTypeOfExpression(parent)
       ? undefined
@@ -346,6 +370,7 @@ describe("SQLite connection boundary", () => {
   // The same shapes inside listed modules, where the import itself is allowed.
   const memory = "apps/server/src/sqlite-runtime.ts";
   const readOnly = "apps/server/src/database-inspection.ts";
+  const instrument = "packages/storage/src/query/read-probe.ts";
   const inListed: Array<[string, string, string]> = [
     ["memory module opens a file", memory, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(path);`],
     [
@@ -377,6 +402,23 @@ describe("SQLite connection boundary", () => {
     ["read-only module writes", readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p);`],
     ["read-only module passes the namespace", readOnly, `const s = await import("node:sqlite"); use(s);`],
     ["read-only module unbound import", readOnly, `new (await import("node:sqlite")).DatabaseSync(p);`],
+    ["instrument module opens a file", instrument, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(p);`],
+    [
+      "instrument module reads past the prototype",
+      instrument,
+      `import { DatabaseSync } from "node:sqlite"; const D = DatabaseSync.prototype.constructor;`,
+    ],
+    [
+      "instrument module passes a class",
+      instrument,
+      `import { StatementSync } from "node:sqlite"; use(StatementSync);`,
+    ],
+    [
+      "instrument module constructs through the namespace",
+      instrument,
+      `import * as s from "node:sqlite"; new s.DatabaseSync(p);`,
+    ],
+    ["instrument module uses backup", instrument, `import { backup } from "node:sqlite"; backup(db, p);`],
     [
       "type-only binding constructed",
       ordinary,
@@ -406,6 +448,12 @@ describe("SQLite connection boundary", () => {
     expect(
       boundaryViolations(readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`),
     ).toEqual([]);
+    expect(
+      boundaryViolations(
+        instrument,
+        `import * as ns from "node:sqlite"; import { DatabaseSync, StatementSync } from "node:sqlite"; const all = ns as unknown as object; const p = [DatabaseSync.prototype, StatementSync.prototype]; new DatabaseSync(":memory:");`,
+      ),
+    ).toEqual([]);
   });
 
   // #672 N1: the wait is set before any setting that reads the schema, so a caller's 0 holds under an exclusive lock.
@@ -423,12 +471,16 @@ describe("SQLite connection boundary", () => {
     }
   });
 
-  it("the factory configures every writable connection and leaves a read-only one as opened", () => {
+  it("the factory configures every writable connection and gives a read-only one only the wait it asks for", () => {
     const path = join(temporary, "factory.sqlite");
     const writable = openDatabaseConnection(path);
     const quick = openDatabaseConnection(path, { busyTimeoutMs: 0 });
     const readOnlyConnection = openDatabaseConnection(path, { readOnly: true });
+    const waitingReader = openDatabaseConnection(path, { readOnly: true, busyTimeoutMs: 1234 });
     try {
+      expect(readOnlyConnection.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
+      expect(waitingReader.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+      expect(waitingReader.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: -1 });
       for (const db of [writable, quick]) {
         expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: WAL_SIZE_LIMIT_BYTES });
         expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
@@ -437,7 +489,7 @@ describe("SQLite connection boundary", () => {
       expect(quick.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
       expect(readOnlyConnection.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: -1 });
     } finally {
-      for (const db of [readOnlyConnection, quick, writable]) db.close();
+      for (const db of [waitingReader, readOnlyConnection, quick, writable]) db.close();
     }
   });
 });

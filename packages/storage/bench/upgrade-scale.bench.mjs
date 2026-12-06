@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
@@ -26,10 +27,11 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
  * The search and related-work indexes copy their document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
- * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It marks only the
- * Sessions whose event or snapshot order the respelling changes (F-1); the plain run times the first search after it.
- * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade (and
- * the marked Sessions' rebuild) hash the same as after a full rebuild, and no copy differs from its source.
+ * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
+ * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
+ * plain run times the first search after it.
+ * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade hash
+ * the same as after a full rebuild, and no copy differs from its source.
  * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
  * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
@@ -172,17 +174,34 @@ function installStageProbe({ firstPending, versions }) {
       enter("after commit");
     }
   };
-  const record = (db, sql, plan, ms, outcome) =>
+  // Repeated calls of one prepared statement in a row (migration 57 writes one row per call) are one event with
+  // `calls`, so the record stays the size of the statement list and each plan is read once.
+  let lastStatement;
+  const record = (db, statement, sql, plan, ms, outcome) => {
+    const last = events.at(-1);
+    const repeated = statement === lastStatement && last?.stage === stage;
+    lastStatement = statement;
+    if (repeated) {
+      last.ms += ms;
+      last.calls += 1;
+      if (outcome.rows !== undefined) last.rows += outcome.rows;
+      if (outcome.changes !== undefined) last.changes += outcome.changes;
+      return;
+    }
     events.push({
       stage,
+      calls: 1,
       connection: db === main ? "main" : main ? "other" : "open",
       sql: sql.replace(/\s+/g, " ").trim(),
       ms,
       ...outcome,
       scans: scansOf(plan, sql.trim()),
     });
+  };
+  const plans = new WeakMap();
   const runOne = (db, statement, sql, parameters, method) => {
-    const plan = planOf(db, sql);
+    if (!plans.has(statement)) plans.set(statement, planOf(db, sql));
+    const plan = plans.get(statement);
     before(db, sql);
     const at = performance.now();
     const result = original[method].call(statement, ...parameters);
@@ -193,7 +212,7 @@ function installStageProbe({ firstPending, versions }) {
         : method === "run"
           ? { changes: Number(result.changes) }
           : { rows: result === undefined ? 0 : 1 };
-    record(db, sql, plan, ms, outcome);
+    record(db, statement, sql, plan, ms, outcome);
     after(db, sql, parameters);
     return result;
   };
@@ -235,6 +254,65 @@ function installStageProbe({ firstPending, versions }) {
 }
 
 let databasePathForWal;
+
+/*
+ * MF-C (B32 round 5): what SQLite writes to the temporary folder lies outside `max_page_count` and the upgrade's space
+ * plan (a statement journal, a sorter's runs, a temporary table). Its files have no name (O_TMPFILE, or unlinked at
+ * open), so another process samples this one's open descriptors every 2 ms and keeps the largest total size of the
+ * unnamed files (Linux; elsewhere the field is null).
+ */
+const TEMPORARY_FILE_SAMPLER = `
+const { readdirSync, readlinkSync, statSync } = require("node:fs");
+const fdDirectory = "/proc/" + process.argv[1] + "/fd";
+let peakBytes = 0;
+let peakFiles = 0;
+let peakNames = [];
+let stopping = false;
+process.on("SIGTERM", () => { stopping = true; });
+const tick = () => {
+  let bytes = 0;
+  let files = 0;
+  const names = [];
+  let descriptors = [];
+  try { descriptors = readdirSync(fdDirectory); } catch {}
+  for (const fd of descriptors) {
+    try {
+      const target = readlinkSync(fdDirectory + "/" + fd);
+      if (!target.endsWith(" (deleted)") || target.startsWith("/memfd:")) continue;
+      const size = statSync(fdDirectory + "/" + fd).size;
+      bytes += size;
+      files += 1;
+      names.push(target + " " + size);
+    } catch {}
+  }
+  if (bytes > peakBytes) { peakBytes = bytes; peakFiles = files; peakNames = names; }
+  if (stopping) { process.stdout.write(JSON.stringify({ peakBytes, peakFiles, peakNames }) + "\\n"); process.exit(0); }
+  setTimeout(tick, 2);
+};
+process.stdout.write("ready\\n");
+tick();
+`;
+
+async function watchTemporaryFiles() {
+  if (process.platform !== "linux") return undefined;
+  const sampler = spawn(process.execPath, ["-e", TEMPORARY_FILE_SAMPLER, String(process.pid)], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let output = "";
+  sampler.stdout.on("data", (chunk) => (output += chunk));
+  const exited = new Promise((resolveExit) => sampler.once("exit", resolveExit));
+  await new Promise((resolveReady) => {
+    const check = () => (output.includes("ready\n") ? resolveReady() : setTimeout(check, 5));
+    check();
+  });
+  return {
+    async stop() {
+      sampler.kill("SIGTERM");
+      await exited;
+      return JSON.parse(output.slice(output.indexOf("ready\n") + "ready\n".length));
+    },
+  };
+}
 function walBytes() {
   const wal = `${databasePathForWal}-wal`;
   return existsSync(wal) ? statSync(wal).size : 0;
@@ -258,9 +336,11 @@ async function runChild() {
     (version) => !applied.includes(version),
   );
   const stageProbe = mode === "staged" ? installStageProbe({ firstPending: versions[0], versions }) : undefined;
+  const temporaryFiles = await watchTemporaryFiles();
   const started = performance.now();
   const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
   const totalMs = performance.now() - started;
+  const temporaryFilePeak = await temporaryFiles?.stop();
   const walOpen = walBytes();
   const staged = stageProbe?.finish(totalMs);
   const db = new DatabaseSync(databasePath, { readOnly: true });
@@ -275,7 +355,7 @@ async function runChild() {
   let walAfterFirstWrite;
   let digest;
   if (mode === "digest") {
-    // The acceptance (S-1, F-1): the index after the upgrade, with what it marked rebuilt, equals a full rebuild.
+    // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
     const { SearchRepository } = await storageModule("search-repository.js");
     const writer = new DatabaseSync(databasePath);
     writer.exec("PRAGMA busy_timeout = 60000");
@@ -306,14 +386,24 @@ async function runChild() {
       relatedEqual: dirtyRelated > 0 || afterUpgrade.related === afterRebuild.related,
     };
   }
+  let hashes;
   if (mode === "plain") {
+    // S-g (B32 round 6): every hash the holders stored before the upgrade was current, so each is still current after it.
+    const { STORED_TIME_HASHES } = await storageModule("stored-time-hashes.js");
+    const reader = new DatabaseSync(databasePath);
+    const readStarted = performance.now();
+    reader.exec("BEGIN");
+    const current = STORED_TIME_HASHES.current(reader).map((keys) => keys.size);
+    reader.exec("COMMIT");
+    hashes = { currentAfterUpgrade: current, readMs: performance.now() - readStarted };
+    reader.close();
     const searchStarted = performance.now();
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
     // The first search rebuilds the marked documents: the first write after the upgrade, which truncates the WAL (#672).
     walAfterFirstWrite = walBytes();
     if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
-      throw new Error("The first search must rebuild every marked document.");
+      throw new Error("The first search must leave no document to rebuild.");
   }
   db.close();
   store.close();
@@ -325,6 +415,7 @@ async function runChild() {
       walBytesWhenOpen: walOpen,
       walBytesAfterFirstWrite: walAfterFirstWrite,
       walBytesAfterClose: walBytes(),
+      temporaryFilePeak: temporaryFilePeak ?? null,
       fromVersion: Math.max(...applied),
       versions,
       migratedTo: migrated?.version,
@@ -332,6 +423,7 @@ async function runChild() {
       dirtyBeforeUpgrade: dirtyBefore,
       dirtyAfterUpgrade: dirty,
       firstSearchMs,
+      hashes,
       digest,
       staged,
     }),
@@ -387,6 +479,25 @@ function respell(path, columns, every, copySql) {
     return counts;
   } finally {
     db.close();
+  }
+}
+
+/** The hash holders (`addHashHolders`) written by the base build into a variant, after its respelling. */
+async function writeHashHolders(baseRoot, file, workspace) {
+  const { addHashHolders } = await import("./lib/synthetic-scale.mjs");
+  const { WorkIntelligenceStore } = await import(
+    pathToFileURL(join(baseRoot, "packages", "storage", "dist", "index.js")).href
+  );
+  const store = new WorkIntelligenceStore(file, { backup: { directory: join(workspace, "holder-backups") } });
+  const database = new DatabaseSync(file, { readOnly: true });
+  try {
+    return addHashHolders(store, database);
+  } finally {
+    database.close();
+    store.close();
+    const checkpoint = new DatabaseSync(file);
+    checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    checkpoint.close();
   }
 }
 
@@ -590,9 +701,11 @@ async function runDesktop(source, workspace, term) {
   }
 }
 
-/** The F-1 check's statements (the order record before the rewrite, the compare and mark after it). */
+/** The F-1 check's statements (the read of each ordered source in its old order, before the respelling); the rebuild is not in it. */
 function eventOrderCheckMs(staged) {
-  return staged.events.filter((event) => /stored_time_order/.test(event.sql)).reduce((sum, event) => sum + event.ms, 0);
+  return staged.events
+    .filter((event) => /\bAS order_session\b/.test(event.sql))
+    .reduce((sum, event) => sum + event.ms, 0);
 }
 
 function summarizeStaged(staged) {
@@ -632,6 +745,7 @@ function summarizeStaged(staged) {
       .map((event) => ({
         sql: event.sql.slice(0, 160),
         ms: round(event.ms),
+        ...(event.calls > 1 ? { calls: event.calls } : {}),
         ...(event.rows !== undefined ? { rows: event.rows } : {}),
         ...(event.changes !== undefined ? { changes: event.changes } : {}),
         scans: event.scans.map((scan) => `${scan.table} (${scan.how}${scan.correlated ? ", per outer row" : ""})`),
@@ -714,11 +828,18 @@ async function runParent() {
       const file = join(workspace, `variant-${variant}.sqlite`);
       copyFileSync(generated.databasePath, file);
       const counts = respell(file, columns, every, copySql);
+      const hashHolders = await writeHashHolders(baseRoot, file, workspace);
       const { indexCopies, ...stored } = counts;
       const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
       const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
+      // What planUpgradeSpace counts for SQLite's temporary folder: twice the largest b-tree (temporaryBytesFor).
+      const sizes = new DatabaseSync(file, { readOnly: true });
+      const temporaryBytesCounted =
+        2 * sizes.prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1").get().largest;
+      sizes.close();
       console.error(
-        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow`,
+        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow, ` +
+          `hash holders ${hashHolders.join("/")}`,
       );
       const plainRuns = [];
       const stagedRuns = [];
@@ -729,6 +850,12 @@ async function runParent() {
           (mode === "plain" ? plainRuns : stagedRuns).push(result);
         }
       }
+      const carried = plainRuns.map((result) => result.hashes.currentAfterUpgrade);
+      console.error(
+        `variant ${variant}: hashes current after the upgrade ${carried.map((run) => run.join("/")).join(", ")}`,
+      );
+      if (carried.some((run) => run.some((count, index) => count !== hashHolders[index])))
+        throw new Error(`variant ${variant}: a hash current before the upgrade is not current after it.`);
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
         `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}, ` +
@@ -750,9 +877,16 @@ async function runParent() {
         values,
         respelled,
         indexCopiesRespelled: indexCopies.respelled,
-        rewrittenByMigration57: Object.values(plain.report ?? {}).reduce((sum, count) => sum + count, 0),
+        rewrittenByMigration57: Object.values(plain.report?.rewritten ?? {}).reduce((sum, count) => sum + count, 0),
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
-        eventOrderMarks: plain.dirtyAfterUpgrade.search - plain.dirtyBeforeUpgrade,
+        // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
+        // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
+        reindexedSessions: plain.report?.reindexedSessions,
+        // S-g: the rows holding a hash over stored times (Attention preferences, cleanup snapshot rows, review items),
+        // each current before the upgrade, how many are current after it, and one read of them on the upgraded file.
+        hashHolders,
+        hashesCurrentAfterUpgrade: carried,
+        hashReadMs: plainRuns.map((result) => round(result.hashes.readMs)),
         eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
         digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),
@@ -761,6 +895,10 @@ async function runParent() {
           coldCache: plainRuns.map((result) => result.coldCache),
           walBytesWhenOpen: plainRuns.map((result) => result.walBytesWhenOpen),
           walBytesAfterFirstWrite: plainRuns.map((result) => result.walBytesAfterFirstWrite),
+          // MF-C: the largest total of unnamed temporary files the upgrade held open (bytes), and how many.
+          temporaryFilePeakBytes: plainRuns.map((result) => result.temporaryFilePeak?.peakBytes ?? null),
+          temporaryFilePeakFiles: plainRuns.map((result) => result.temporaryFilePeak?.peakFiles ?? null),
+          temporaryBytesCounted,
           fromVersion: plain.fromVersion,
           migratedTo: plain.migratedTo,
           overHalfReadyMs: plainRuns.map((result) => result.totalMs > readyMs / 2),

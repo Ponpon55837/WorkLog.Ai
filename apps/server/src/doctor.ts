@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { commandName, isSupportedNodeVersion, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -17,10 +17,16 @@ import type {
   SystemAgentConnections,
   UserServiceStatus,
 } from "@work-intelligence/core";
-import { sqliteRuntimeStatusFromVersion } from "./sqlite-runtime.js";
+import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
+import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
-import { getUserServiceStatus } from "./user-service.js";
+import {
+  getUserServiceStatus,
+  readUserServiceNode,
+  userServiceNodeProblem,
+  type UserServiceNode,
+} from "./user-service.js";
 
 export { claudePluginEnabled, codexPluginEnabled };
 import {
@@ -565,26 +571,25 @@ function readPackageManagerVersion(): { required: string; installed?: string } {
   }
 }
 
-function versionParts(version: string): number[] | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  return match ? match.slice(1, 4).map(Number) : undefined;
+/** `>=` bounds use the same comparison as `engines.node` and the store's Node.js check; any other form must match exactly. */
+export function versionRequirementSatisfied(installed: string | undefined, required: string): boolean {
+  if (!installed) return false;
+  if (!required.trim().startsWith(">=")) return installed === required;
+  try {
+    return satisfiesNodeRange(required, installed);
+  } catch {
+    return false;
+  }
 }
 
-export function pnpmRequirementSatisfied(installed: string | undefined, required: string): boolean {
-  if (!installed) return false;
-  const minimum = /^>=\s*(\S+)$/.exec(required.trim())?.[1];
-  if (!minimum) return installed === required;
-  const have = versionParts(installed);
-  const need = versionParts(minimum);
-  if (!have || !need) return false;
-  for (let index = 0; index < 3; index += 1) {
-    if (have[index]! !== need[index]!) return have[index]! > need[index]!;
-  }
-  return true;
+interface SqliteProbe {
+  sqlite: boolean;
+  fts5: boolean;
+  version?: string;
 }
 
 /** node:sqlite is imported dynamically so a Node without it is reported, not a crash. */
-async function probeSqlite(): Promise<{ sqlite: boolean; fts5: boolean; version?: string }> {
+async function probeSqlite(): Promise<SqliteProbe> {
   try {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(":memory:");
@@ -604,21 +609,33 @@ async function probeSqlite(): Promise<{ sqlite: boolean; fts5: boolean; version?
   }
 }
 
-export function sqliteFinding(version: string, cmd: (script: string) => string): DoctorFinding {
-  const runtime = sqliteRuntimeStatusFromVersion(version);
-  const fixedIn = runtime.fixedIn;
+/**
+ * An error when Node.js cannot run the store (no node:sqlite, no FTS5, below the minimum: the store refuses to open on
+ * the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
+ * `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
+ */
+export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFinding {
+  const missing = !sqlite.sqlite
+    ? "缺少內建的 node:sqlite"
+    : !sqlite.fts5
+      ? "SQLite 缺少搜尋索引需要的 FTS5"
+      : !versionRequirementSatisfied(nodeVersion, `>=${MINIMUM_NODE_VERSION}`)
+        ? `目前版本低於 ${MINIMUM_NODE_VERSION}`
+        : undefined;
+  const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
+  const walResetAffected = walReset !== undefined && !walReset.walResetFixed;
   return {
-    // Warning, not error: the bug needs a specific WAL checkpoint/reset race. CI hard-fails on an affected SQLite
-    // separately.
-    severity: runtime.walResetFixed ? "ok" : "warning",
-    title: "SQLite",
-    detail: runtime.walResetFixed
-      ? `內建 SQLite ${runtime.version}，已包含 WAL-reset 資料庫損毀問題的修正。`
-      : `內建 SQLite ${runtime.version} 可能受 WAL-reset 資料庫損毀問題影響（修正版本：3.51.3、3.50.7、3.44.6）。` +
-        (fixedIn ? `建議升級至內建 SQLite ${fixedIn} 以上的 Node.js。` : ""),
-    recommendation: runtime.walResetFixed
-      ? undefined
-      : `請升級 Node.js，使內建 SQLite 達到 3.51.3 以上（或同系列的 3.50.7、3.44.6 以上），再重新執行 ${cmd("check")}。`,
+    severity: missing ? "error" : walResetAffected ? "warning" : "ok",
+    title: "Node.js",
+    detail:
+      `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}` +
+      `${walReset ? `，SQLite ${walReset.version}${walResetAffected ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
+      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+    recommendation: missing
+      ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：${missing}）。`
+      : walResetAffected
+        ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的官方版本，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${walReset.fixedIn ? `請讓它達到 ${walReset.fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`
+        : undefined,
   };
 }
 
@@ -766,6 +783,8 @@ export async function collectDoctorFindings(
     repositoryRoot?: string;
     environment?: NodeJS.ProcessEnv;
     userServiceStatus?: UserServiceStatus;
+    /** The Node.js the installed service runs on; null when none is installed. */
+    userServiceNode?: UserServiceNode | null;
     standalone?: boolean;
     packageRoot?: string;
     appVersion?: string;
@@ -780,27 +799,7 @@ export async function collectDoctorFindings(
   const findings: DoctorFinding[] = [];
 
   const sqlite = await probeSqlite();
-  const nodeVersion = process.versions.node;
-  const nodeSupported = isSupportedNodeVersion(nodeVersion) && sqlite.sqlite && sqlite.fts5;
-  addFinding(
-    findings,
-    nodeSupported ? "ok" : "error",
-    "Node.js",
-    "目前版本 " +
-      nodeVersion +
-      "，node:sqlite " +
-      (sqlite.sqlite ? "可用" : "無法使用") +
-      "，FTS5 " +
-      (sqlite.fts5 ? "可用" : "無法使用") +
-      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 24 以上（23.x 沒有 FTS5）。`,
-    nodeSupported
-      ? undefined
-      : `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 Node.js 24 以上；搜尋索引需要內建 SQLite 的 FTS5。`,
-  );
-
-  if (sqlite.sqlite && sqlite.version) {
-    findings.push(sqliteFinding(sqlite.version, cmd));
-  }
+  findings.push(nodeFinding(process.versions.node, sqlite));
 
   if (standalone) {
     addStandalonePackageFindings(findings, {
@@ -810,7 +809,7 @@ export async function collectDoctorFindings(
     });
   } else {
     const packageManager = readPackageManagerVersion();
-    const pnpmMatches = pnpmRequirementSatisfied(packageManager.installed, packageManager.required);
+    const pnpmMatches = versionRequirementSatisfied(packageManager.installed, packageManager.required);
     addFinding(
       findings,
       pnpmMatches ? "ok" : "warning",
@@ -879,13 +878,18 @@ export async function collectDoctorFindings(
     );
 
     // A drive-relative database path is reported as its own error below; keep the service probe from throwing on it.
-    const userService =
-      options.userServiceStatus ??
-      getUserServiceStatus({
-        homeDirectory,
-        repositoryRoot,
-        environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
-      });
+    const serviceOptions = {
+      homeDirectory,
+      repositoryRoot,
+      environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
+    };
+    const userService = options.userServiceStatus ?? getUserServiceStatus(serviceOptions);
+    // The service runs on the Node.js it was installed with, which can be below the minimum after an upgrade.
+    const userServiceNode =
+      options.userServiceNode === undefined
+        ? readUserServiceNode(serviceOptions)
+        : (options.userServiceNode ?? undefined);
+    const userServiceNodeIssue = userServiceNodeProblem(userServiceNode, cmd("service:install"));
     const userServiceLabel = {
       running: "正在執行",
       stopped: "已安裝但目前未執行",
@@ -899,14 +903,17 @@ export async function collectDoctorFindings(
       userService.state === "unsupported";
     addFinding(
       findings,
-      userServiceHealthy ? "ok" : "warning",
+      userServiceNodeIssue ? "error" : userServiceHealthy ? "ok" : "warning",
       "登入自動啟動服務",
-      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}。`,
-      userService.state === "not_installed"
-        ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
-        : userServiceHealthy
-          ? undefined
-          : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
+      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}` +
+        `${userServiceNode ? `；Node.js：${userServiceNode.executable}（${userServiceNode.version ?? "無法執行"}）` : ""}。`,
+      userServiceNodeIssue
+        ? userServiceNodeIssue
+        : userService.state === "not_installed"
+          ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
+          : userServiceHealthy
+            ? undefined
+            : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
     );
   }
 

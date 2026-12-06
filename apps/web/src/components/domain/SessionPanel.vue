@@ -6,7 +6,6 @@ import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
 import { useToast } from "../../composables/useToast";
-import { router } from "../../router";
 import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
 import UiSidePanel from "../ui/UiSidePanel.vue";
@@ -19,7 +18,7 @@ import { t } from "../../i18n";
 const route = useRoute();
 const sessionsStore = useSessionsStore();
 const { selectedDetail, position } = storeToRefs(sessionsStore);
-const { openSessionDetail, closeSessionDetail, openAdjacentSession } = sessionsStore;
+const { closeSessionDetail, openAdjacentSession } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
 const { openLinkDialog, removeLink } = useSessionLinks();
@@ -55,32 +54,17 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-watch(
-  () => route.query.session,
-  (id) => {
-    if (typeof id === "string" && id !== session.value?.id) {
-      void openSessionDetail(id);
-    } else if (!id && session.value) {
-      closeSessionDetail();
-    }
-  },
-  { immediate: true },
-);
-
+// `?session=` and the selection are kept in step by `useSessionAddress` in the app shell, not here: this panel mounts
+// lazily, after a Session may already be selected.
 watch(
   () => session.value?.id,
-  async (id) => {
-    if ((route.query.session ?? undefined) !== id) {
-      const query = { ...route.query };
-      if (id) {
-        query.session = id;
-      } else {
-        delete query.session;
-      }
-      void router.replace({ query });
-    }
+  async () => {
     await nextTick();
     body.value?.closest(".ui-side-panel__body")?.scrollTo({ top: 0 });
+    // The panel stays open while one Session replaces another; focus left on a control that went away must stay inside,
+    // or Esc and the Tab trap no longer reach the panel.
+    const dialog = body.value?.closest<HTMLElement>("[role='dialog']");
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
   },
 );
 

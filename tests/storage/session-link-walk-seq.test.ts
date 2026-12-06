@@ -244,7 +244,7 @@ describe("migration 54", () => {
     insert.run("tie-second", others[3]!, hub, "2030-01-02T00:00:00.000Z");
     const base = counter(db);
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db);
+    applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
     expect(db.prepare("SELECT id, walk_seq FROM session_links ORDER BY walk_seq").all()).toEqual([
       { id: "early", walk_seq: base + 1 },
@@ -288,7 +288,7 @@ describe("the stamp invariant", () => {
       const later = pending.slice(1);
       for (const version of later) mark.run(version);
       db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db);
+      applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
       for (const version of later) unmark.run(version);
       stepped += 1;

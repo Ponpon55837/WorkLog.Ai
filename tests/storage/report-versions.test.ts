@@ -1,14 +1,18 @@
 // Gate B rows of MF4 (report-summary version identity and head): B11, B12, B13, B17, B21, B26, B27.
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   LEGACY_OPEN_REQUEST_REASON,
+  REPORT_GROUP_COLUMNS,
   reportGroupUnreplaced,
   unreplaced,
+  type ReportGroup,
   type ReportReplacement,
 } from "../../packages/storage/src/report-versions.js";
 
@@ -115,14 +119,44 @@ function records(m: Machine): string {
   return JSON.stringify(m.db.prepare("SELECT * FROM report_summary_replacements ORDER BY id").all());
 }
 
+/**
+ * `n` versions of one group (a request of `date`), oldest first one millisecond apart, each replaced by the next
+ * `width` versions, written directly in one transaction. Returns the IDs oldest first.
+ */
+function seedGroup(m: Machine, n: number, width: number, options: { date?: string; prefix?: string } = {}): string[] {
+  clock(T0);
+  const requestId = createRequest(m, options.date ? { date: options.date } : {});
+  m.db.exec("BEGIN");
+  const version = m.db.prepare(
+    `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
+       executive_summary, generated_by_agent, prompt_version, created_at)
+     SELECT ?, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a', 'v', ?
+     FROM report_synthesis_requests r WHERE r.id = ?`,
+  );
+  const record = m.db.prepare(
+    `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
+     SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
+     FROM report_summaries s WHERE s.id = ?2`,
+  );
+  const ids = Array.from({ length: n }, (_, index) => `${options.prefix ?? "v"}${String(index).padStart(5, "0")}`);
+  ids.forEach((id, index) => {
+    version.run(id, new Date(T0 + index).toISOString(), requestId);
+    for (let back = 1; back <= width && index - back >= 0; back += 1) record.run(ids[index - back]!, id);
+  });
+  m.db.exec("COMMIT");
+  return ids;
+}
+
+// Gate B13 (head).
 describe("the head function", () => {
   const chain = (ids: string[]): ReportReplacement[] =>
     ids.slice(1).map((id, index) => ({ replaced_id: ids[index]!, replaced_by_id: id }));
+  const heads = (ids: readonly string[], records: readonly ReportReplacement[]) => unreplaced(ids, records).heads;
 
   it("follows head.mjs: cycles do not replace each other, missing IDs are passed through", () => {
     // Versions are given newest first (X at 30, Y at 20, Z at 10, P at 40).
     expect(
-      unreplaced(
+      heads(
         ["X", "Y"],
         [
           { replaced_id: "X", replaced_by_id: "Y" },
@@ -134,16 +168,16 @@ describe("the head function", () => {
       { replaced_id: "X", replaced_by_id: "Y" },
       { replaced_id: "Y", replaced_by_id: "X" },
     ];
-    expect(unreplaced(["X", "Y", "Z"], cycle)[0]).toBe("X");
+    expect(heads(["X", "Y", "Z"], cycle)[0]).toBe("X");
     const withP = [...cycle, ...["X", "Y", "Z"].map((id) => ({ replaced_id: id, replaced_by_id: "P" }))];
-    expect(unreplaced(["P", "X", "Y", "Z"], withP)).toEqual(["P"]);
+    expect(heads(["P", "X", "Y", "Z"], withP)).toEqual(["P"]);
     // P deleted: its ID is passed through and the cycle is unreplaced again.
-    expect(unreplaced(["X", "Y", "Z"], withP)[0]).toBe("X");
+    expect(heads(["X", "Y", "Z"], withP)[0]).toBe("X");
     // A self record on the latest leaves it the latest.
-    expect(unreplaced(["L", "K"], [{ replaced_id: "L", replaced_by_id: "L" }])[0]).toBe("L");
+    expect(heads(["L", "K"], [{ replaced_id: "L", replaced_by_id: "L" }])[0]).toBe("L");
     // A → gone → B: B replaces A through the missing ID.
     expect(
-      unreplaced(
+      heads(
         ["A", "B"],
         [
           { replaced_id: "A", replaced_by_id: "gone" },
@@ -173,7 +207,7 @@ describe("the head function", () => {
           id: string;
         }>
       ).map((row) => row.id);
-      const free = unreplaced(ordered, recordSet);
+      const free = heads(ordered, recordSet);
       const sqlHead = (
         m.db
           .prepare(
@@ -185,34 +219,61 @@ describe("the head function", () => {
     }
   });
 
-  it("contains no sort: the order is the SQL order", () => {
+  // #678 round 2: `steps` is counted by the pass itself, so the equation below proves only the loops it counts. Work
+  // that is not counted (a spread copy, a `for…of` lookup, `findLast`, a rescan) cannot be measured without timing, so
+  // the body is pinned to the one whose closed form was derived: any edit, of any shape, fails here until its author
+  // re-derives the step count (and the no-sort, no-linear-search reading) and records the new fingerprint.
+  it("is the pass whose step count was derived: any edit to unreplaced must re-derive 2 x (nodes + edges)", () => {
     const source = readFileSync(new URL("../../packages/storage/src/report-versions.ts", import.meta.url), "utf8");
-    const body = source.slice(source.indexOf("export function unreplaced"), source.indexOf("/** The IDs of a group"));
-    expect(body).not.toMatch(/\.sort\(|toSorted|localeCompare/);
+    const start = source.indexOf("export function unreplaced(");
+    const body = source.slice(start, source.indexOf("\n}\n", start) + 2);
+    // Comments, whitespace and trailing commas are formatting; everything else is the algorithm.
+    const normalized = body
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
+      .replace(/,(\s*[)\]}])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    const fingerprint = createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+    expect(fingerprint, "unreplaced changed: re-derive its step count, then record this fingerprint").toBe(
+      "eb316d2446b0fdd1",
+    );
   });
 
-  it("reads a 5,000-version head in under 100 ms as a chain, a star, one cycle and dense-20", () => {
-    const n = 5_000;
-    const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
-    const oldestFirst = [...ids].reverse();
-    const shapes: Record<string, ReportReplacement[]> = {
-      chain: chain(oldestFirst),
-      star: oldestFirst.slice(0, -1).map((id) => ({ replaced_id: id, replaced_by_id: oldestFirst.at(-1)! })),
-      cycle: [...chain(oldestFirst), { replaced_id: oldestFirst.at(-1)!, replaced_by_id: oldestFirst[0]! }],
-      dense: oldestFirst.flatMap((id, index) =>
-        oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
-      ),
+  // #678: work, not milliseconds. The pass counts its own steps; 2 x (nodes + edges) at 2,500 and at 5,000 is linear,
+  // where a walk per version would add a term that grows with the square and break the equation at both sizes.
+  it("finds the head of 5,000 versions in exactly 2 x (nodes + edges) steps as a chain, a star, one cycle and dense-20", () => {
+    const shapesOf = (n: number) => {
+      const ids = Array.from({ length: n }, (_, index) => `v${String(n - 1 - index).padStart(5, "0")}`);
+      const oldestFirst = [...ids].reverse();
+      const shapes: Record<string, ReportReplacement[]> = {
+        chain: chain(oldestFirst),
+        star: oldestFirst.slice(0, -1).map((id) => ({ replaced_id: id, replaced_by_id: oldestFirst.at(-1)! })),
+        cycle: [...chain(oldestFirst), { replaced_id: oldestFirst.at(-1)!, replaced_by_id: oldestFirst[0]! }],
+        dense: oldestFirst.flatMap((id, index) =>
+          oldestFirst.slice(index + 1, index + 21).map((later) => ({ replaced_id: id, replaced_by_id: later })),
+        ),
+        // Records through IDs that are not versions (deleted ones): they are nodes of the walk all the same.
+        missing: oldestFirst.flatMap((id, index) => [
+          { replaced_id: id, replaced_by_id: `gone${index}` },
+          { replaced_id: `gone${index}`, replaced_by_id: oldestFirst[index + 1] ?? `gone${index}` },
+        ]),
+      };
+      return { ids, shapes };
     };
-    for (const [shape, edges] of Object.entries(shapes)) {
-      const started = performance.now();
-      const head = unreplaced(ids, edges)[0];
-      const elapsed = performance.now() - started;
-      expect(head, shape).toBe(ids[0]);
-      expect(elapsed, shape).toBeLessThan(100);
+    const nodes = (ids: readonly string[], records: readonly ReportReplacement[]) =>
+      new Set([...ids, ...records.flatMap((record) => [record.replaced_id, record.replaced_by_id])]).size;
+    for (const n of [2_500, 5_000]) {
+      const { ids, shapes } = shapesOf(n);
+      for (const [shape, records] of Object.entries(shapes)) {
+        const { heads: found, steps } = unreplaced(ids, records);
+        expect(found[0], `${shape} ${n}`).toBe(ids[0]);
+        expect(steps, `${shape} ${n}`).toBe(2 * (nodes(ids, records) + records.length));
+      }
     }
   });
 });
 
+// Gate B13 (records).
 describe("report_summary_replacements", () => {
   it("has no foreign key, only its three data-revision triggers, and no trigger writes to it", () => {
     const m = machine(join(workspace(), "p"));
@@ -359,6 +420,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     }
   });
 
+  // Gate B26 (any version can be deleted).
   it("deletes any version: chain p1 (a year ahead) to p5 gives p5, p5, p4, p2, then an empty group", () => {
     const m = machine(join(workspace(), "p"));
     const p = [publish(m, T0 + 365 * DAY), ...[2, 3, 4, 5].map((i) => publish(m, Date.UTC(2026, 11, i)))];
@@ -377,6 +439,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(currentIds(m)).toEqual([]);
   });
 
+  // Gate B13 and B26 (cross-group records).
   it("keeps cross-group records byte-equal through deletes (RT's cases)", () => {
     const m = machine(join(workspace(), "p"));
     const g = (id: string) => [m.projectId, "day", "2026-01-02", "2026-01-02", null, id] as const;
@@ -417,34 +480,73 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     void g;
   });
 
+  // #678, the SQL half of a head read: two statements, each bounded by its group index, returning exactly the group's
+  // versions and records, with no planner statistics and after ANALYZE. A larger group of the same project sits beside
+  // them, so a read that walks the project (or the table) and filters shows in the plan and, on Node 26.8+, the VM steps.
+  it("reads a group's head with two index-bounded statements whose rows are exactly its versions and records", () => {
+    const m = machine(join(workspace(), "p"));
+    const groups = [
+      { ids: seedGroup(m, 2_500, 20, { date: "2026-01-03", prefix: "h" }), records: 20 * 2_500 - 210 },
+      { ids: seedGroup(m, 5_000, 20, { date: "2026-01-02", prefix: "f" }), records: 20 * 5_000 - 210 },
+    ];
+    seedGroup(m, 20_000, 1, { date: "2026-01-04", prefix: "u" });
+    const groupOf = (id: string): ReportGroup =>
+      m.db.prepare(`SELECT ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_summaries WHERE id = ?`).get(id) as never;
+    expect(m.db.prepare("SELECT name FROM sqlite_master WHERE name = 'sqlite_stat1'").all()).toEqual([]);
+    for (const stats of ["none", "analyzed"] as const) {
+      if (stats === "analyzed") m.db.exec("ANALYZE");
+      const work = new Map<string, Array<{ rows: number; steps: number }>>();
+      for (const { ids, records } of groups) {
+        const label = `${stats} ${ids.length}`;
+        const group = groupOf(ids[0]!);
+        const { value, totals } = withReadProbe(m.db, () => reportGroupUnreplaced(m.db, group));
+        expect(value[0], label).toBe(ids.at(-1));
+        expect(totals.executions, label).toBe(2);
+        expect(totals.rows, label).toBe(ids.length + records);
+        expect(totals.sortedRows, label).toBe(0);
+        expect(totals.unbounded, label).toEqual([]);
+        for (const sql of totals.bySql.keys()) {
+          const plan = (m.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map(
+            (row) => row.detail,
+          );
+          // Every group column is a key of the seek: no shorter prefix (the project index) and no sort.
+          expect(plan, `${label}: ${sql}`).toEqual([
+            expect.stringMatching(
+              /^SEARCH [sx] USING (?:COVERING )?INDEX idx_report_(?:summaries|summary_replacements)_group \(project_id=\? AND period=\? AND range_from=\? AND range_to=\? AND calendar_key=\?\)$/,
+            ),
+          ]);
+        }
+        for (const [sql, statement] of totals.bySql) {
+          if (statement.vmSteps === undefined) continue;
+          work.set(sql, [...(work.get(sql) ?? []), { rows: statement.rows, steps: statement.vmSteps }]);
+        }
+      }
+      // VM steps (Node 26.8+) are deterministic and, per statement, the same steps per returned row at both sizes plus a
+      // fixed setup (measured: 4 per version + 13, 6 per record + 13). Rows a statement walks without returning them
+      // (the other groups) show as a setup that is no longer small.
+      if (vmStepsAvailable()) {
+        expect(work.size, stats).toBe(2);
+        for (const [sql, [half, full]] of work) {
+          const perRow = (full!.steps - half!.steps) / (full!.rows - half!.rows);
+          const setup = half!.steps - perRow * half!.rows;
+          expect({ integer: Number.isInteger(perRow), small: setup >= 0 && setup <= 50 }, `${stats}: ${sql}`).toEqual({
+            integer: true,
+            small: true,
+          });
+        }
+      }
+    }
+  });
+
   // Bounded by work, not wall clock: each delete is one keyed row change, nothing scans or rewrites the records.
+  // Gate B13 (5,000-chain and dense-20 delete cost).
   it("deletes a 5,000 chain oldest first and a dense-20 of 2,000 in random order with keyed work per row", () => {
     for (const [shape, n] of [
       ["chain", 5_000],
       ["dense", 2_000],
     ] as const) {
       const m = machine(join(workspace(), shape));
-      clock(T0);
-      const requestId = createRequest(m);
-      m.db.exec("BEGIN");
-      const version = m.db.prepare(
-        `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
-           executive_summary, generated_by_agent, prompt_version, created_at)
-         SELECT ?, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a', 'v', ?
-         FROM report_synthesis_requests r WHERE r.id = ?`,
-      );
-      const record = m.db.prepare(
-        `INSERT INTO report_summary_replacements (id, replaced_id, replaced_by_id, project_id, period, range_from, range_to, calendar_key)
-         SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
-         FROM report_summaries s WHERE s.id = ?2`,
-      );
-      const ids = Array.from({ length: n }, (_, index) => `v${String(index).padStart(5, "0")}`);
-      ids.forEach((id, index) => {
-        version.run(id, new Date(T0 + index).toISOString(), requestId);
-        const width = shape === "chain" ? 1 : 20;
-        for (let back = 1; back <= width && index - back >= 0; back += 1) record.run(ids[index - back]!, id);
-      });
-      m.db.exec("COMMIT");
+      const ids = seedGroup(m, n, shape === "chain" ? 1 : 20);
       const count = m.db.prepare("SELECT COUNT(*) AS n FROM report_summary_replacements").get();
       let seed = 3;
       const order =
@@ -525,6 +627,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     });
   });
 
+  // Gate B13 (merge).
   it("merges two machines that completed one request: one current, detail with count 2, resend publishes nothing", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -552,6 +655,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     }
   });
 
+  // Gate B12 and B13 (format-1 file conversion).
   it("reads a 1.7 file: is_current becomes records, a calendar-less request is legacy, open ones are failed", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -589,6 +693,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(records(c)).toBe(records(a).replaceAll(a.projectId, c.projectId));
   });
 
+  // Gate B13 (stated limit of the format-1 conversion).
   it("imports a 1.7 file again after its legacy-open request was retried, reporting one content conflict (stated limit)", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
@@ -616,6 +721,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect(JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open))).toBe(before);
   });
 
+  // Gate B13 (import).
   it("publishes D over every current head after a two-way merge, and reads the same head in both after D is deleted (external review)", () => {
     const root = join(workspace(), "p");
     const one = machine(root);
@@ -716,6 +822,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     expect([others(one), others(two)]).toEqual(othersBefore);
   });
 
+  // Gate B13 (seeded random histories).
   it("keeps a version current only while no later publish that saw it exists (seeded random histories)", () => {
     const root = join(workspace(), "p");
     let seed = 20_261_203;
@@ -763,6 +870,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
 });
 
 describe("groups and calendars (B11, B12, B21, B27)", () => {
+  // Gate B11.
   it("merges zone aliases and keeps apart zones whose calendars differ", () => {
     const m = machine(join(workspace(), "p"));
     const taipei = publish(m, T0, { timeZone: "asia/taipei" });
@@ -780,6 +888,7 @@ describe("groups and calendars (B11, B12, B21, B27)", () => {
     expect(currentIds(m, { date: "2026-11-02" }).sort()).toEqual([denverDay, phoenixDay].sort());
   });
 
+  // Gate B24 (zone functions throw: context read and publish of a stored request succeed) and the B12 rule that no read calls a host-zone function.
   it("reads a request's stored calendar: no zone rule is consulted after it was created", () => {
     const m = machine(join(workspace(), "p"));
     clock(T0);
@@ -959,6 +1068,7 @@ describe("the report synthesis state: the viewer's group by its calendar (B15, B
   });
 });
 
+// Gate B14 (current-only list half: statements do not grow with groups, no sort). The import VM-step half has no test.
 describe("the current-only list reads by the page (F2)", () => {
   function seedGroups(m: Machine, groups: number): void {
     const request = m.db.prepare(

@@ -76,6 +76,7 @@ import {
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -197,7 +198,8 @@ const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
+export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
@@ -892,14 +894,21 @@ export class AgentReviewService {
     return { items, omitted: decisionTotal + candidateTotal + knowledge.length - items.length };
   }
 
+  /**
+   * The Knowledge the attention reader holds in doubt, read from its ID list like `knowledgeRows`: one primary-key seek
+   * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
+   * sort is over those IDs only.
+   */
   private knowledgeInDoubt(projectId?: string): KnowledgeInDoubt[] {
     const { items } = this.dependencies.knowledgeInDoubt(projectId);
     if (items.length === 0) return [];
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${notOverturned("knowledge", "k")}
+        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(JSON.stringify([...sessionCounts.keys()])) as KnowledgeRow[];
@@ -1499,6 +1508,30 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * Each undecided item of an open request whose source is still there, by item row id: the fingerprint it stored and
+   * the one its source has now (carried across migration 57's respelling, `stored-time-hashes.ts`).
+   */
+  public openItemFingerprints(): Map<string, { stored: string; current: string }> {
+    const itemRows = this.db
+      .prepare(
+        `SELECT i.* FROM agent_review_request_items i
+         JOIN agent_review_requests r ON r.id = i.request_id AND r.status IN (SELECT value FROM json_each(?))
+         WHERE i.outcome IS NULL`,
+      )
+      .all(JSON.stringify(OPEN_STATUS_LIST)) as ItemRow[];
+    const fingerprints = new Map<string, { stored: string; current: string }>();
+    for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
+      const items = itemRows.filter((item) => item.project_id === projectId);
+      const rows = this.currentRows(projectId, items);
+      for (const item of items) {
+        const current = currentOf(item, rows);
+        if (current) fingerprints.set(item.id, { stored: item.fingerprint, current: current.fingerprint });
+      }
+    }
+    return fingerprints;
+  }
+
   private currentRows(projectId: string, itemRows: readonly ItemRow[]): CurrentRows {
     const idsOf = (kind: AgentReviewItemKind): string[] =>
       itemRows.filter((item) => item.item_kind === kind).map((item) => item.item_id);
@@ -1527,14 +1560,21 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * One primary-key seek per ID and one for its project, in a fixed order. Written as `k.id IN (...) AND k.project_id = ?`, the planner walked
+   * the whole project's Knowledge through a project index on a file without statistics, and scanned the table when the
+   * statistics claimed one row per table.
+   */
   private knowledgeRows(projectId: string | undefined, ids: readonly string[]): KnowledgeRow[] {
     if (ids.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.id IN (SELECT value FROM json_each(?)) ${projectId ? "AND k.project_id = ?" : ""}`,
+        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         ${projectId ? "WHERE k.project_id = ?" : ""}`,
       )
-      .all(JSON.stringify(ids), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
+      .all(JSON.stringify([...new Set(ids)]), ...(projectId ? [projectId] : [])) as KnowledgeRow[];
   }
 
   private sessions(projectId: string, ids: readonly string[]): Map<string, SessionRow> {

@@ -252,30 +252,37 @@ test.describe("Knowledge reading", () => {
           ).ok(),
         ).toBeTruthy();
 
+        // Writes of other workers refresh the list, and the App aborts the request a newer one replaces (Firefox reports
+        // NS_BINDING_ABORTED) while this handler still waits on its fetch: answering it then throws "Route is already
+        // handled". Only a request the browser already failed may go unanswered.
         await page.route("**/api/knowledge?*", async (route) => {
-          const response = await route.fetch();
-          const body = (await response.json()) as { items: { title: string }[] };
-          body.items = body.items.map((item) => {
-            if (item.title === titles.unchecked || item.title === archivedTitle) {
-              return { ...item, stalenessUnchecked: true };
-            }
-            if (item.title === titles.both) {
-              return {
-                ...item,
-                stalenessUnchecked: true,
-                possiblyStale: {
-                  sessionId: "fictional-session",
-                  sessionTitle: "Fictional tide change",
-                  completedAt: "2030-01-02T00:00:00.000Z",
-                  paths: ["docs/tides.md"],
-                  sessionCount: 1,
-                  reason: "applies_to_changed",
-                },
-              };
-            }
-            return item;
-          });
-          await route.fulfill({ response, json: body });
+          try {
+            const response = await route.fetch();
+            const body = (await response.json()) as { items: { title: string }[] };
+            body.items = body.items.map((item) => {
+              if (item.title === titles.unchecked || item.title === archivedTitle) {
+                return { ...item, stalenessUnchecked: true };
+              }
+              if (item.title === titles.both) {
+                return {
+                  ...item,
+                  stalenessUnchecked: true,
+                  possiblyStale: {
+                    sessionId: "fictional-session",
+                    sessionTitle: "Fictional tide change",
+                    completedAt: "2030-01-02T00:00:00.000Z",
+                    paths: ["docs/tides.md"],
+                    sessionCount: 1,
+                    reason: "applies_to_changed",
+                  },
+                };
+              }
+              return item;
+            });
+            await route.fulfill({ response, json: body });
+          } catch (error) {
+            if (!route.request().failure()) throw error;
+          }
         });
         await page.addInitScript((value: string) => localStorage.setItem("work-intelligence:theme", value), theme);
         await page.setViewportSize({ width, height: 900 });

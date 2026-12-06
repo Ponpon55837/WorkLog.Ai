@@ -4,6 +4,8 @@ import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environme
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
 export const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqlite-timing-setup.ts", import.meta.url));
+// Fails a test in which product code prepares a statement naming an index outside NAMED_READ_INDEXES.
+const namedIndexGuardSetup = fileURLToPath(new URL("../../tests/helpers/named-index-guard.ts", import.meta.url));
 
 export const storageAliases = {
   "@work-intelligence/core": fileURLToPath(new URL("../core/src/index.ts", import.meta.url)),
@@ -36,7 +38,7 @@ export const storageTestTimeout = process.platform === "win32" ? 60_000 : 20_000
 export default defineConfig({
   resolve: { alias: storageAliases },
   test: {
-    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, isolatedEnvironmentSetup],
+    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
     include: ["tests/storage/**/*.test.ts", "tests/redesign/fixed/**/*.test.ts"],
     testTimeout: storageTestTimeout,
     // Calendar dates follow the host time zone; pin it so date fixtures behave the same on every machine.
