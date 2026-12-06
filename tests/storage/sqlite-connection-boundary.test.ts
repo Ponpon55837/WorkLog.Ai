@@ -21,14 +21,8 @@ import { openDatabaseConnection, WAL_SIZE_LIMIT_BYTES } from "../../packages/sto
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const SQLITE = "node:sqlite";
 const FACTORY = "packages/storage/src/database-connection.ts";
-/*
- * memory: only `new DatabaseSync(":memory:")`. read-only: only `new DatabaseSync(<path>, { readOnly: true })`.
- * instrument: wraps node:sqlite's methods to count the work of connections opened elsewhere; it may read a listed
- * class's `prototype` (not its `constructor`), open `:memory:`, and cast the namespace (`ns as …`) to look up a class
- * some Nodes lack. What it does with a prototype or the cast namespace afterwards is data flow, which this check does
- * not follow.
- */
-type Role = { kind: "memory" | "read-only" | "instrument"; members: readonly string[]; why: string };
+/* memory: only `new DatabaseSync(":memory:")`. read-only: only `new DatabaseSync(<path>, { readOnly: true })`. */
+type Role = { kind: "memory" | "read-only"; members: readonly string[]; why: string };
 const ROLES = new Map<string, Role>([
   [
     "apps/server/src/sqlite-runtime.ts",
@@ -53,14 +47,6 @@ const ROLES = new Map<string, Role>([
   [
     "apps/mcp/src/recall-evaluation.ts",
     { kind: "read-only", members: ["DatabaseSync", "backup"], why: "evaluation snapshot of a read-only source" },
-  ],
-  [
-    "packages/storage/src/query/read-probe.ts",
-    {
-      kind: "instrument",
-      members: ["DatabaseSync", "StatementSync"],
-      why: "the read probe counts every statement by wrapping the prototypes (docs/testing.md, 讀取工作量)",
-    },
   ],
 ]);
 /*
@@ -185,20 +171,12 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
   let expression: ts.Expression = reference;
   if (member === undefined) {
     const parent = reference.parent;
-    if (role.kind === "instrument" && ts.isAsExpression(parent) && parent.expression === reference) return undefined;
     if (!ts.isPropertyAccessExpression(parent) || parent.expression !== reference) return "namespace used whole";
     member = parent.name.text;
     expression = parent;
   }
   if (!role.members.includes(member)) return `uses ${member}`;
   const parent = expression.parent;
-  if (role.kind === "instrument" && ts.isPropertyAccessExpression(parent) && parent.expression === expression) {
-    if (parent.name.text !== "prototype") return `reads ${member}.${parent.name.text}`;
-    const next = parent.parent;
-    return ts.isPropertyAccessExpression(next) && next.name.text === "constructor"
-      ? `reads ${member}.prototype.constructor`
-      : undefined;
-  }
   if (member !== "DatabaseSync")
     return (ts.isCallExpression(parent) && parent.expression === expression) || ts.isTypeOfExpression(parent)
       ? undefined
@@ -370,7 +348,7 @@ describe("SQLite connection boundary", () => {
   // The same shapes inside listed modules, where the import itself is allowed.
   const memory = "apps/server/src/sqlite-runtime.ts";
   const readOnly = "apps/server/src/database-inspection.ts";
-  const instrument = "packages/storage/src/query/read-probe.ts";
+  const readProbe = "packages/storage/src/query/read-probe.ts";
   const inListed: Array<[string, string, string]> = [
     ["memory module opens a file", memory, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(path);`],
     [
@@ -402,23 +380,19 @@ describe("SQLite connection boundary", () => {
     ["read-only module writes", readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p);`],
     ["read-only module passes the namespace", readOnly, `const s = await import("node:sqlite"); use(s);`],
     ["read-only module unbound import", readOnly, `new (await import("node:sqlite")).DatabaseSync(p);`],
-    ["instrument module opens a file", instrument, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(p);`],
+    // #672 fourth red team (S/redesign/redteam-672d.md, M1): the read probe takes node:sqlite's prototypes from instances
+    // the factory opens, so it is an ordinary module: a value import there is refused, however it is used.
     [
-      "instrument module reads past the prototype",
-      instrument,
-      `import { DatabaseSync } from "node:sqlite"; const D = DatabaseSync.prototype.constructor;`,
+      "read probe casts the namespace",
+      readProbe,
+      `import * as ns from "node:sqlite"; export const all = ns as unknown as object;`,
     ],
     [
-      "instrument module passes a class",
-      instrument,
-      `import { StatementSync } from "node:sqlite"; use(StatementSync);`,
+      "read probe reads a prototype",
+      readProbe,
+      `import { DatabaseSync } from "node:sqlite"; export const P = DatabaseSync.prototype;`,
     ],
-    [
-      "instrument module constructs through the namespace",
-      instrument,
-      `import * as s from "node:sqlite"; new s.DatabaseSync(p);`,
-    ],
-    ["instrument module uses backup", instrument, `import { backup } from "node:sqlite"; backup(db, p);`],
+    ["read probe opens memory", readProbe, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(":memory:");`],
     [
       "type-only binding constructed",
       ordinary,
@@ -447,12 +421,6 @@ describe("SQLite connection boundary", () => {
     ).toEqual([]);
     expect(
       boundaryViolations(readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`),
-    ).toEqual([]);
-    expect(
-      boundaryViolations(
-        instrument,
-        `import * as ns from "node:sqlite"; import { DatabaseSync, StatementSync } from "node:sqlite"; const all = ns as unknown as object; const p = [DatabaseSync.prototype, StatementSync.prototype]; new DatabaseSync(":memory:");`,
-      ),
     ).toEqual([]);
   });
 
