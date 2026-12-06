@@ -17,6 +17,11 @@ import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
  * to keep the anchor waiting; on the unix VFS the anchor's read of a WAL file renamed or unlinked under it then fails
  * with SQLITE_IOERR_FSTAT before the writer is reached, so those two cases answered `missing` before the fix as well and
  * guard the answer rather than reproduce the fault (S/redesign/impl-672.md, sixth round).
+ *
+ * Seventh round (S/redesign/redteam-672f.md, L2): the writer waits for the lock, and meanwhile another database takes
+ * the path. The lock lands on the file that left; the read is of the one now there, which nobody locked. Two holders
+ * make it visible: the second keeps its own write open on the newcomer, so only a read under the newcomer's lock sees
+ * that write committed.
  */
 
 const directories: string[] = [];
@@ -37,10 +42,18 @@ process.stdout.write("locked\\n");
 process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
 `;
 
-function databaseIn(mode: "delete" | "wal"): { directory: string; path: string } {
+const WRITER = `
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(process.argv[1]);
+db.exec("BEGIN IMMEDIATE; INSERT INTO schema_migrations VALUES (" + process.argv[2] + ", 'pending', 'x');");
+process.stdout.write("locked\\n");
+process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
+`;
+
+function databaseIn(mode: "delete" | "wal", name = "work.sqlite"): { directory: string; path: string } {
   const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-preflight-move-")));
   directories.push(directory);
-  const path = join(directory, "work.sqlite");
+  const path = join(directory, name);
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode = ${mode === "wal" ? "WAL" : "DELETE"};
     CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
@@ -57,7 +70,16 @@ function databaseIn(mode: "delete" | "wal"): { directory: string; path: string }
 
 /** Holds the file's exclusive lock until the returned function is called: no timing, so a slow runner cannot reorder. */
 async function holdExclusive(path: string, mode: "delete" | "wal"): Promise<() => void> {
-  const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER, path, mode], {
+  return hold(HOLDER, path, mode);
+}
+
+/** Holds the write lock with a schema row added and not committed; the returned function commits it. */
+async function holdPendingVersion(path: string, version: number): Promise<() => void> {
+  return hold(WRITER, path, String(version));
+}
+
+async function hold(script: string, path: string, argument: string): Promise<() => void> {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script, path, argument], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   children.push(child);
@@ -93,4 +115,38 @@ describe.skipIf(process.platform === "win32")("the settled preflight's writer", 
           atTheOldName: false,
         });
       });
+
+  it("reads under the lock of the file that took the path while the writer waited, not the one that left", async () => {
+    const { directory, path } = databaseIn("delete");
+    const other = join(directory, "other.sqlite");
+    const newcomer = new DatabaseSync(other);
+    newcomer.exec(`PRAGMA journal_mode = DELETE;
+      CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+      CREATE TABLE projects (id INTEGER PRIMARY KEY);
+      INSERT INTO schema_migrations VALUES (50, 'm50', 'x');`);
+    newcomer.close();
+    // Both hold only the write lock, so the anchor reads and the preflight's writer is the one that waits.
+    const releaseFirst = await holdPendingVersion(path, 47);
+    const commitNewcomer = await holdPendingVersion(other, 51);
+    let answered = false;
+    const preflight = preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 50 });
+    void preflight.then(() => {
+      answered = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+    renameSync(path, join(directory, "left.sqlite"));
+    renameSync(other, path);
+    releaseFirst();
+    // A read of the newcomer without its lock answers at once, before its write commits.
+    await Promise.race([preflight, new Promise<void>((resolve) => setTimeout(resolve, 500))]);
+    const answeredBeforeCommit = answered;
+    commitNewcomer();
+    const settled = await preflight;
+    expect({ answeredBeforeCommit, status: settled.status, schemaVersion: settled.schemaVersion }).toEqual({
+      answeredBeforeCommit: false,
+      status: "ok",
+      schemaVersion: 51,
+    });
+    expect(settled.identity?.fileId?.inode).toBe(String(statSync(path, { bigint: true }).ino));
+  });
 });

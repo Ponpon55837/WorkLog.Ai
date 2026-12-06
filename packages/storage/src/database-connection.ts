@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
+import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 /*
  * What a connection to an existing database needs without upgrading it: the one factory that constructs SQLite
@@ -66,7 +67,10 @@ export interface DatabaseConnectionOptions {
 
 /** What a caller needs of the settled preflight's writer: the write lock, and nothing it could run a statement on. */
 export interface WriteLock {
-  /** Takes the write lock (`BEGIN IMMEDIATE`), waiting up to the open's `attemptMs`; false while another holds it. */
+  /**
+   * Takes the write lock (`BEGIN IMMEDIATE`), waiting up to the open's `attemptMs`; false while another holds it. Called
+   * until it returns true and not after.
+   */
   acquire(): boolean;
   /** Gives the lock back without writing (`ROLLBACK`) and closes the connection. */
   release(): void;
@@ -121,10 +125,12 @@ function waitMs(ms: number): number {
 /**
  * The one way product code connects to a database: `":memory:"` as it is, anything else an existing file that is never
  * created here. A new database is a file made first (`prepareDatabaseFiles`, `wx`) and opened afterwards, so SQLite
- * never makes one where a file was expected and has gone (a moved or deleted database, a journal left without its
- * file). The wait and foreign keys are constructor options, so the wait is in place before anything touches the file;
- * a writable connection then gets the WAL limit, which touches nothing, and its page cache, the one setting that reads
- * the schema. A read-only connection gets only what the caller names.
+ * never makes one here where a file was expected and has gone (a moved or deleted database, a journal left without its
+ * file). That holds for this open only: opening the store's new empty file still lets SQLite discard a journal left
+ * without its file, which #677's creation stops before the file is made. The wait and foreign keys are constructor
+ * options, so the wait is in place before anything touches the file; a writable connection then gets the WAL limit,
+ * which touches nothing, and its page cache, the one setting that reads the schema. A read-only connection gets only
+ * what the caller names.
  */
 export function openDatabaseConnection(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
   const readOnly = options.readOnly === true;
@@ -146,11 +152,6 @@ export function openDatabaseConnection(path: string, options: DatabaseConnection
   return db;
 }
 
-function isBusy(error: unknown): boolean {
-  const errcode = (error as { errcode?: unknown } | null)?.errcode;
-  return typeof errcode === "number" && ((errcode & 0xff) === 5 || (errcode & 0xff) === 6);
-}
-
 /**
  * The settled preflight's writer, and the only connection allowed to roll back a hot journal: the lock is all it
  * takes. It runs no statement until `acquire`, so opening it reads nothing, waits on nothing and leaves a hot journal
@@ -162,11 +163,10 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
   let held = false;
   return {
     acquire: () => {
-      if (held) return true;
       try {
         db.exec("BEGIN IMMEDIATE");
       } catch (error) {
-        if (isBusy(error)) return false;
+        if (isDatabaseBusyError(error)) return false;
         throw error;
       }
       held = true;

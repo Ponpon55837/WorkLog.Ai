@@ -10,7 +10,7 @@ import { initializeWorkIntelligenceDatabase } from "./database-initialization.js
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
-import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
+import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
@@ -106,13 +106,16 @@ function lockOrFileError(error: unknown): DatabaseMaintenanceError {
 
 /**
  * Opens without waiting, so another process's exclusive lock is answered at once. The connection's settings read the
- * schema, so a busy file or a file that is not a database already fails here, and is reported as the lock would be.
+ * schema, so a busy file or a file that is not a database already fails here, and is reported as the lock would be; a
+ * file SQLite cannot open is a permission question. Any other error is the factory's own answer (a file with an
+ * unfinished change, once #677 joins) and goes up unchanged.
  */
 function openForMaintenance(databasePath: string): DatabaseSync {
   try {
     return openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
   } catch (error) {
     if (isDatabaseBusyError(error) || isNotDatabaseError(error)) throw lockOrFileError(error);
+    if (!isDiskIoError(error)) throw error;
     throw new DatabaseMaintenanceError("DATABASE_INVALID", "無法開啟資料庫；檢查檔案權限後再試。", {
       cause: error,
     });

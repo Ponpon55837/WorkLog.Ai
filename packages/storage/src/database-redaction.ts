@@ -9,7 +9,7 @@ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactText } from "./secret-redaction.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
-import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
+import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseRedactionErrorCode =
   "DATABASE_MISSING" | "DATABASE_IN_USE" | "DATABASE_INVALID" | "DATABASE_BACKUP_FAILED" | "DATABASE_REDACTION_FAILED";
@@ -288,6 +288,8 @@ export function redactDatabase(options: {
         { cause: error },
       );
     }
+    // Any other error is the factory's own answer (a file with an unfinished change, once #677 joins): unchanged.
+    if (!isDiskIoError(error)) throw error;
     throw new DatabaseRedactionError("DATABASE_INVALID", "無法開啟資料庫；敏感資料整理沒有執行。", { cause: error });
   }
 

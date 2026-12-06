@@ -35,6 +35,7 @@ import { openDatabaseConnection } from "./database-connection.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
@@ -675,6 +676,10 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
   );
 }
 
+/**
+ * Only a lock means another process is using the file. Any other failure (a file with an unfinished change, once #677
+ * joins; a file that is not a database) is its own answer and goes up unchanged, never "stop the API server".
+ */
 function isInUse(databasePath: string): boolean {
   // No wait: a busy lock is the answer, whether the open's settings or the lock itself meets it.
   let probe: DatabaseSync | undefined;
@@ -682,8 +687,9 @@ function isInUse(databasePath: string): boolean {
     probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
-  } catch {
-    return true;
+  } catch (error) {
+    if (isDatabaseBusyError(error)) return true;
+    throw error;
   } finally {
     probe?.close();
   }

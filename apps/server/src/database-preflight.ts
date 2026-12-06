@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import {
+  isDatabaseBusyError,
   LATEST_SCHEMA_VERSION,
   openDatabaseConnection,
   openWriteLock,
@@ -269,11 +270,6 @@ function preflightSync(
 
 const LOCK_ATTEMPT_MS = 200;
 
-function isBusy(error: unknown): boolean {
-  const errcode = (error as { errcode?: unknown } | null)?.errcode;
-  return typeof errcode === "number" && ((errcode & 0xff) === SQLITE_BUSY || (errcode & 0xff) === SQLITE_LOCKED);
-}
-
 /**
  * Takes the database's write lock and holds it until `release`, writing nothing. A busy file means another writer is
  * still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or checkpointing the
@@ -305,7 +301,7 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
       anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
       break;
     } catch (error) {
-      if (!isBusy(error)) {
+      if (!isDatabaseBusyError(error)) {
         close();
         return undefined;
       }
@@ -322,6 +318,12 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
   return { release: close };
 }
 
+/** Another file now has the path. Unknown when either file id is (a file system without them): not replaced. */
+function replacedSince(locked: FileIdentity, read: DatabaseIdentity | undefined): boolean {
+  if (!locked.fileId || !read?.fileId) return false;
+  return !sameFileIdentity({ realPath: read.realPath, fileId: read.fileId }, locked);
+}
+
 // Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
 export async function preflightDatabase(
   path: string,
@@ -335,13 +337,18 @@ export async function preflightDatabase(
       options.busyTimeoutMs,
     );
   if (!options.settled) return read();
-  const located = readFileIdentity(path);
-  if (!located.ok) return read();
-  const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
-  try {
-    return read();
-  } finally {
-    lock?.release();
+  for (;;) {
+    const located = readFileIdentity(path);
+    if (!located.ok) return read();
+    const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
+    try {
+      const result = read();
+      // The lock is on the file that was at the path when the wait began. If another file has taken the path since
+      // (a restore's rename, a copy over it), the read was of a file nobody locked: wait again, on that file.
+      if (lock === undefined || !replacedSince(located.identity, result.identity)) return result;
+    } finally {
+      lock?.release();
+    }
   }
 }
 
