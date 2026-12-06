@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertNoUnfinishedChange } from "../../packages/storage/src/database-connection.js";
+import { assertNothingLeftAt } from "../../packages/storage/src/database-connection.js";
 
 // Listing the backups folder fails as it would without permission (or with the folder locked on Windows); root, which
 // runs these tests here, is never refused.
@@ -36,7 +36,7 @@ describe("the recovery message", () => {
     writeFileSync(`${databasePath}-journal`, Buffer.alloc(512, 7));
     let failure: unknown;
     try {
-      assertNoUnfinishedChange(databasePath, backupDirectory);
+      assertNothingLeftAt(databasePath, backupDirectory);
     } catch (error) {
       failure = error;
     }

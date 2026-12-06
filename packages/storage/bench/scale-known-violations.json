@@ -116,49 +116,135 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 764790
+            "statements": 25,
+            "vmSteps": 707998
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 699694
+            "statements": 25,
+            "vmSteps": 659237
           }
         },
         "L": {
           "no-stats": {
-            "statements": 10,
-            "vmSteps": 3394611
+            "statements": 25,
+            "vmSteps": 3109773
           },
           "analyzed": {
-            "statements": 10,
-            "vmSteps": 3067718
+            "statements": 25,
+            "vmSteps": 2865440
           }
         }
-      }
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
-      "at": {
-        "M": {
-          "no-stats": {
-            "rows": 7777
-          },
-          "analyzed": {
-            "rows": 7777
-          }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 10,
+          "to": 24,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
         },
-        "L": {
-          "no-stats": {
-            "rows": 38650
-          },
-          "analyzed": {
-            "rows": 38650
-          }
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 10,
+          "to": 24,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 10,
+          "to": 24,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 10,
+          "to": 24,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 24,
+          "to": 25,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 692592,
+          "to": 707998,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 24,
+          "to": 25,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 643831,
+          "to": 659237,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 24,
+          "to": 25,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 3033040,
+          "to": 3109773,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 24,
+          "to": 25,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 2788707,
+          "to": 2865440,
+          "issue": "#649",
+          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
         }
-      }
+      ]
     }
   ],
   "graph (path search)": [
@@ -171,11 +257,11 @@
         "M": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 306301
+            "vmSteps": 306293
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 306293
+            "vmSteps": 306285
           }
         },
         "L": {
@@ -437,22 +523,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 499,
-            "vmSteps": 137804
+            "statements": 91,
+            "vmSteps": 118920
           },
           "analyzed": {
-            "statements": 499,
-            "vmSteps": 176173
+            "statements": 91,
+            "vmSteps": 157289
           }
         },
         "L": {
           "no-stats": {
-            "statements": 618,
-            "vmSteps": 474779
+            "statements": 211,
+            "vmSteps": 459229
           },
           "analyzed": {
-            "statements": 618,
-            "vmSteps": 474779
+            "statements": 211,
+            "vmSteps": 459229
           }
         }
       }
@@ -637,6 +723,16 @@
             "statements": 4,
             "vmSteps": 663
           }
+        },
+        "M": {
+          "no-stats": {
+            "statements": 4,
+            "vmSteps": 213
+          },
+          "analyzed": {
+            "statements": 4,
+            "vmSteps": 213
+          }
         }
       }
     }
@@ -705,11 +801,11 @@
         "M": {
           "no-stats": {
             "statements": 202,
-            "vmSteps": 5294957
+            "vmSteps": 5294845
           },
           "analyzed": {
             "statements": 202,
-            "vmSteps": 7128821
+            "vmSteps": 7128709
           }
         },
         "L": {
@@ -1044,11 +1140,11 @@
         "M": {
           "no-stats": {
             "statements": 3,
-            "vmSteps": 266626
+            "vmSteps": 254849
           },
           "analyzed": {
             "statements": 3,
-            "vmSteps": 270684
+            "vmSteps": 258907
           }
         },
         "L": {
@@ -1113,60 +1209,6 @@
           "analyzed": {
             "statements": 4,
             "vmSteps": 98246
-          }
-        }
-      }
-    }
-  ],
-  "graph (next page)": [
-    {
-      "gate": "growth",
-      "phase": 2,
-      "issue": "#649",
-      "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
-      "at": {
-        "M": {
-          "no-stats": {
-            "statements": 10,
-            "vmSteps": 764878
-          },
-          "analyzed": {
-            "statements": 10,
-            "vmSteps": 699806
-          }
-        },
-        "L": {
-          "no-stats": {
-            "statements": 10,
-            "vmSteps": 3394699
-          },
-          "analyzed": {
-            "statements": 10,
-            "vmSteps": 3067830
-          }
-        }
-      }
-    },
-    {
-      "gate": "rows",
-      "phase": 1,
-      "issue": "#649",
-      "note": "Every graph page reloads Knowledge, Evidence and links (P1-4)",
-      "at": {
-        "M": {
-          "no-stats": {
-            "rows": 7777
-          },
-          "analyzed": {
-            "rows": 7777
-          }
-        },
-        "L": {
-          "no-stats": {
-            "rows": 38650
-          },
-          "analyzed": {
-            "rows": 38650
           }
         }
       }
@@ -1332,11 +1374,11 @@
         "M": {
           "no-stats": {
             "statements": 7,
-            "vmSteps": 4285
+            "vmSteps": 4208
           },
           "analyzed": {
             "statements": 7,
-            "vmSteps": 4472
+            "vmSteps": 4395
           }
         },
         "L": {
@@ -1386,22 +1428,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 491,
-            "vmSteps": 384565
+            "statements": 91,
+            "vmSteps": 366049
           },
           "analyzed": {
-            "statements": 491,
-            "vmSteps": 6611678
+            "statements": 91,
+            "vmSteps": 6593162
           }
         },
         "L": {
           "no-stats": {
-            "statements": 586,
-            "vmSteps": 1451679
+            "statements": 211,
+            "vmSteps": 1437345
           },
           "analyzed": {
-            "statements": 586,
-            "vmSteps": 1451679
+            "statements": 211,
+            "vmSteps": 1437345
           }
         }
       }
@@ -1447,21 +1489,21 @@
         "M": {
           "no-stats": {
             "rows": 109,
-            "bytes": 16960
+            "bytes": 16968
           },
           "analyzed": {
             "rows": 109,
-            "bytes": 16960
+            "bytes": 16968
           }
         },
         "L": {
           "no-stats": {
             "rows": 1009,
-            "bytes": 112142
+            "bytes": 112150
           },
           "analyzed": {
             "rows": 1009,
-            "bytes": 112142
+            "bytes": 112150
           }
         }
       },
@@ -1519,6 +1561,42 @@
           "to": 112142,
           "issue": "#659",
           "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 16960,
+          "to": 16968,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 16960,
+          "to": 16968,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "bytes",
+          "from": 112142,
+          "to": 112150,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "bytes",
+          "from": 112142,
+          "to": 112150,
+          "issue": "#649",
+          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
         }
       ]
     },

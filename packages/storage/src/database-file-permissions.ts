@@ -1,8 +1,8 @@
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { cleanupOrphanedStagingDirectories, publishDatabaseFile, stagingDirectoryName } from "./backup.js";
+import { assertNothingLeftAt, openDatabaseConnection } from "./database-connection.js";
 import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
@@ -19,13 +19,20 @@ function enforcesPosixModes(databasePath: string): boolean {
  * publish that never replaces a file (`publishDatabaseFile`). A process that loses the race to another creator (EEXIST)
  * discards its copy and opens the winner's. A failure, or a kill, before the publish leaves nothing at the database's
  * name: only the staging directory is ever removed, never a file at the target, and a staging directory left by a killed
- * process is removed by the next creation in that folder (`cleanupOrphanedStagingDirectories`). `leftoversWithoutDatabase`
- * does not look at staging directories: they are never the database and never become its side files. Returns true when
- * this call published the file, false when something was already at the name.
+ * process is removed by the next creation in that folder (`cleanupOrphanedStagingDirectories`). Files left at the name
+ * without the database stop it with `DATABASE_NEEDS_RECOVERY` (`assertNothingLeftAt`); that check does not look at
+ * staging directories: they are never the database and never become its side files. `backupDirectory` only names the
+ * backups folder in that message. Returns true when this call published the file, false when something was already at
+ * the name. SQLite never makes a database file: the file is made here (`wx`) and opened as an existing one.
  */
-export function createDatabaseFile(databasePath: string, options: DatabaseInitializationOptions = {}): boolean {
+export function createDatabaseFile(
+  databasePath: string,
+  options: DatabaseInitializationOptions = {},
+  backupDirectory?: string,
+): boolean {
   // Anything at the name, even a link to nothing, is opened where it is.
   if (lstatSync(databasePath, { throwIfNoEntry: false })) return false;
+  assertNothingLeftAt(databasePath, backupDirectory);
   const directory = dirname(databasePath);
   // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone; Windows ignores it.
   mkdirSync(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
@@ -35,7 +42,7 @@ export function createDatabaseFile(databasePath: string, options: DatabaseInitia
   try {
     const file = join(staging, basename(databasePath));
     closeSync(openSync(file, "wx", PRIVATE_FILE_MODE));
-    const db = new DatabaseSync(file);
+    const db = openDatabaseConnection(file);
     try {
       initializeWorkIntelligenceDatabase(db, file, {}, options);
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");

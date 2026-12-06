@@ -1,8 +1,8 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
-import { writeSnapshot } from "@work-intelligence/storage";
+import { openDatabaseConnection, writeSnapshot } from "@work-intelligence/storage";
 import {
   isHotJournal,
   preflightDatabase,
@@ -72,7 +72,7 @@ export async function copyDatabaseConsistently(
   let database: DatabaseSync | undefined;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    database = new DatabaseSync(source, { readOnly: true });
+    database = openDatabaseConnection(source, { readOnly: true });
     // A read first: a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which the copy's own error
     // reports only as a read-only database (#677).
     database.prepare("SELECT count(*) FROM sqlite_master").get();

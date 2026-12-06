@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -210,6 +212,30 @@ describe("a restore that cannot finish never loses data", () => {
     expect(existsSync(`${databasePath}.restoring`)).toBe(false);
   });
 
+  /*
+   * #672 N1: the connection settings read the schema, so they meet another process's exclusive lock (maintenance,
+   * redaction, an exclusive upgrade) before the probe's own lock does. The probe asks for no wait, so the answer is
+   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The bound is a fifth of
+   * that default, so a wait of any configured length fails it.
+   */
+  it("answers in use at once while another connection holds an exclusive lock", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const holder = new DatabaseSync(databasePath);
+    try {
+      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      const started = performance.now();
+      const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+      const elapsed = performance.now() - started;
+      expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(elapsed).toBeLessThan(1_000);
+    } finally {
+      holder.close();
+    }
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(existsSync(`${databasePath}.restoring`)).toBe(false);
+  });
+
   it("looks again right before emptying the WAL: a connection opened during the restore refuses it, and nothing is touched", () => {
     const { store, databasePath, snapshot } = fixture();
     closeStore(store);
@@ -381,13 +407,17 @@ describe("a restore that cannot finish never loses data", () => {
     expect(readdirSync(root).filter((name) => name.includes(".restoring") || name.startsWith(".wi-"))).toEqual([]);
   });
 
-  // An Agent that passed its own checks before the restore began creates the database while the restore builds its copy.
-  // The restore must not replace that database or empty its side files: the Agent's writes would go to a removed file.
+  // An Agent that passed its own checks before the restore began (`createDatabaseFile` refuses once the restore's
+  // ".restoring" holds the place) publishes the database while the restore builds its copy: its file is built aside and
+  // takes the name with a link, as `publishDatabaseFile` does. The restore must not replace that database or empty its
+  // side files: the Agent's writes would go to a removed file.
   it("never takes over a database another process created while it was building, and leaves that one's files alone", () => {
     const { root, store, databasePath, snapshot } = fixture();
     closeStore(store);
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    const aside = join(root, "agent-staging", basename(databasePath));
     let agent: DatabaseSync | undefined;
+    let created: bigint | undefined;
     try {
       const code = codeOf(() =>
         restoreDatabase({
@@ -395,14 +425,16 @@ describe("a restore that cannot finish never loses data", () => {
           databasePath,
           initializeStaging: (database) => {
             initializeStaging(database);
-            expect(createDatabaseFile(databasePath)).toBe(true);
+            expect(createDatabaseFile(aside)).toBe(true);
+            linkSync(aside, databasePath);
+            rmSync(dirname(aside), { recursive: true });
+            created = statSync(databasePath, { bigint: true }).ino;
             agent = new DatabaseSync(databasePath);
             agent.exec("CREATE TABLE agent_notes(note TEXT); INSERT INTO agent_notes VALUES ('during the restore')");
           },
         }),
       );
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
-      const created = statSync(databasePath).ino;
       expect(statSync(`${databasePath}-shm`).size).toBeGreaterThan(0);
       expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
       agent!.exec("INSERT INTO agent_notes VALUES ('after the restore')");
@@ -413,7 +445,8 @@ describe("a restore that cannot finish never loses data", () => {
       } finally {
         reader.close();
       }
-      expect(statSync(databasePath).ino).toBe(created);
+      expect(created).toBeDefined();
+      expect(statSync(databasePath, { bigint: true }).ino).toBe(created);
       expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
     } finally {
       agent?.close();

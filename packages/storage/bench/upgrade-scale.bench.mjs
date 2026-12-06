@@ -352,6 +352,7 @@ async function runChild() {
     relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
   };
   let firstSearchMs;
+  let walAfterFirstWrite;
   let digest;
   if (mode === "digest") {
     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
@@ -399,6 +400,8 @@ async function runChild() {
     const searchStarted = performance.now();
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
+    // The first search rebuilds the marked documents: the first write after the upgrade, which truncates the WAL (#672).
+    walAfterFirstWrite = walBytes();
     if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
       throw new Error("The first search must leave no document to rebuild.");
   }
@@ -410,6 +413,7 @@ async function runChild() {
       mode,
       totalMs,
       walBytesWhenOpen: walOpen,
+      walBytesAfterFirstWrite: walAfterFirstWrite,
       walBytesAfterClose: walBytes(),
       temporaryFilePeak: temporaryFilePeak ?? null,
       fromVersion: Math.max(...applied),
@@ -890,6 +894,7 @@ async function runParent() {
           totalMs: plainRuns.map((result) => round(result.totalMs)),
           coldCache: plainRuns.map((result) => result.coldCache),
           walBytesWhenOpen: plainRuns.map((result) => result.walBytesWhenOpen),
+          walBytesAfterFirstWrite: plainRuns.map((result) => result.walBytesAfterFirstWrite),
           // MF-C: the largest total of unnamed temporary files the upgrade held open (bytes), and how many.
           temporaryFilePeakBytes: plainRuns.map((result) => result.temporaryFilePeak?.peakBytes ?? null),
           temporaryFilePeakFiles: plainRuns.map((result) => result.temporaryFilePeak?.peakFiles ?? null),

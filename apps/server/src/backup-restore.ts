@@ -1,9 +1,10 @@
 import { lstatSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { basename, join } from "node:path";
 import {
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
+  openDatabaseConnection,
   inspectDatabaseBackup,
   listDatabaseBackups,
   restoreDatabase,
@@ -160,7 +161,7 @@ export function restoreFromBackup(request: {
 export function listBackupProjectRoots(source: string): Omit<DesktopBackupRootsResultMessage, "type"> {
   let database: DatabaseSync | undefined;
   try {
-    database = new DatabaseSync(source, { readOnly: true });
+    database = openDatabaseConnection(source, { readOnly: true });
     const rows = database
       .prepare("SELECT name, root_path AS path FROM projects WHERE root_path IS NOT NULL ORDER BY root_path LIMIT ?")
       .all(DESKTOP_MAX_BACKUP_ROOTS + 1) as Array<{ name: unknown; path: unknown }>;

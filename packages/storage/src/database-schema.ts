@@ -222,8 +222,36 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk
       ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC)`,
   },
+  idx_session_links_from_walk: {
+    table: "session_links",
+    sql: `CREATE INDEX idx_session_links_from_walk ON session_links(session_id, relation, walk_seq) WHERE removed_at IS NULL`,
+  },
+  idx_session_links_to_walk: {
+    table: "session_links",
+    sql: `CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, relation, walk_seq)
+        WHERE removed_at IS NULL`,
+  },
+  idx_knowledge_session_active: {
+    table: "knowledge",
+    sql: `CREATE INDEX idx_knowledge_session_active ON knowledge(session_id, updated_at DESC, walk_seq DESC)
+        WHERE status = 'active'`,
+  },
+  idx_evidence_session_live: {
+    table: "evidence",
+    sql: `CREATE INDEX idx_evidence_session_live ON evidence(session_id, captured_at, walk_seq) WHERE voided_at IS NULL`,
+  },
+  idx_knowledge_project_unattached: {
+    table: "knowledge",
+    sql: `CREATE INDEX idx_knowledge_project_unattached ON knowledge(project_id, updated_at DESC, walk_seq DESC)
+        WHERE status = 'active' AND session_id IS NULL`,
+  },
+  idx_sessions_project_voided_walk: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
+  },
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
+  sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
 } as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;

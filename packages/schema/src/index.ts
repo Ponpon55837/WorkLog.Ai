@@ -12,6 +12,8 @@ import {
   CHANGED_FILE_CHANGE_STATUSES,
   CHANGED_FILES_MODES,
   HOTSPOT_GROUPS,
+  KNOWLEDGE_CONVENTION_ACTORS,
+  KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
   KNOWLEDGE_FEEDBACK_KINDS,
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
@@ -77,6 +79,8 @@ import {
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
 import { reportPresentationStateSchema } from "./report-presentation.js";
+import { knowledgePageHeadingSchema, sessionReferenceSchema, storedRecordIdSchema } from "./stored-names.js";
+export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
@@ -951,8 +955,10 @@ export const cancelReportSynthesisRequestInputSchema = z.object({
 const reportSummaryBlockSchema = z.object({
   title: z.string().trim().min(1).max(300),
   detail: z.string().trim().min(1).max(8_000),
-  sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(REPORT_BLOCK_SOURCE_SESSION_LIMIT),
+  sourceSessionIds: z.array(sessionReferenceSchema).max(REPORT_BLOCK_SOURCE_SESSION_LIMIT),
 });
+/** A report summary's block field (`themes_json`, `highlights_json`, …) as stored. */
+export const storedReportBlocksSchema = z.array(reportSummaryBlockSchema);
 
 export const saveReportSummaryInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200),
@@ -1160,9 +1166,9 @@ const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
 const knowledgePageSectionSchemaFor = (maxSources: number) =>
   z
     .object({
-      heading: z.string().trim().min(1).max(120),
+      heading: knowledgePageHeadingSchema,
       content: z.string().trim().min(1).max(4_000),
-      sourceSessionIds: z.array(z.string().trim().min(1).max(200)).max(maxSources),
+      sourceSessionIds: z.array(sessionReferenceSchema).max(maxSources),
     })
     .strict()
     .refine((section) => section.sourceSessionIds.length > 0 || section.content === KNOWLEDGE_PAGE_INSUFFICIENT, {
@@ -1184,6 +1190,53 @@ const knowledgePageSectionsSchemaFor = (sectionSchema: ReturnType<typeof knowled
       },
     );
 const knowledgePageSectionSchema = knowledgePageSectionSchemaFor(KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT);
+/** `knowledge_pages.sections_json` as stored: a section may carry the time its sources were read through. */
+export const storedKnowledgePageSectionsSchema = z.array(
+  z
+    .object({
+      heading: knowledgePageHeadingSchema,
+      content: z.string().trim().min(1).max(4_000),
+      sourceSessionIds: z.array(sessionReferenceSchema),
+      sourcedThrough: z.iso.datetime({ offset: true }).nullable().optional(),
+    })
+    .strict(),
+);
+const storedTimeSchema = z.iso.datetime({ offset: true });
+/** `knowledge.review_json` as stored. */
+export const storedKnowledgeReviewSchema = z.object({
+  reason: z.literal("contradicted"),
+  sessionId: sessionReferenceSchema.optional(),
+  at: storedTimeSchema,
+});
+/** A Knowledge record as `knowledge_audit` stores it before and after a change. */
+export const storedKnowledgeSnapshotSchema = z.object({
+  id: storedRecordIdSchema,
+  projectId: storedRecordIdSchema,
+  projectName: z.string().optional(),
+  sessionId: sessionReferenceSchema.optional(),
+  idempotencyKey: storedRecordIdSchema,
+  kind: z.enum(KNOWLEDGE_KINDS),
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  references: z.array(z.string()),
+  status: z.enum(KNOWLEDGE_STATUSES),
+  createdAt: storedTimeSchema,
+  updatedAt: storedTimeSchema,
+  appliesTo: z.array(z.string()),
+  lastConfirmedAt: storedTimeSchema.optional(),
+  lastConfirmedSessionId: sessionReferenceSchema.optional(),
+  supersedesId: storedRecordIdSchema.optional(),
+  review: storedKnowledgeReviewSchema.optional(),
+  conventionConfirmedAt: storedTimeSchema.optional(),
+  conventionWithdrawal: z
+    .object({
+      at: storedTimeSchema,
+      by: z.enum(KNOWLEDGE_CONVENTION_ACTORS),
+      reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
+    })
+    .optional(),
+});
 const knowledgePageSectionsSchema = knowledgePageSectionsSchemaFor(knowledgePageSectionSchema);
 const agentKnowledgePageSectionSchema = knowledgePageSectionSchemaFor(AGENT_SAVE_SOURCE_INPUT_MAX);
 

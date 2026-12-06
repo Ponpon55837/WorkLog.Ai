@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectDatabaseReadOnly } from "../../apps/server/src/doctor.js";
@@ -115,6 +116,22 @@ describe("database maintenance", () => {
     }
   });
 
+  // #672 N1: the open's settings read the schema, so an exclusive lock is met there, and answered without the 5 s wait.
+  it("refuses at once while another connection holds an exclusive lock", () => {
+    const { databasePath, store } = setup();
+    store.close();
+    const holder = new DatabaseSync(databasePath);
+    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+    try {
+      const started = performance.now();
+      const failure = maintenanceFailure({ databasePath });
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(failure).toMatchObject({ code: "DATABASE_IN_USE" });
+    } finally {
+      holder.close();
+    }
+  });
+
   it("refuses maintenance while another Work Intelligence store is open", () => {
     const { databasePath, store } = setup();
     try {
@@ -174,6 +191,9 @@ describe("database maintenance", () => {
     expect(failure).toBeInstanceOf(DatabaseMaintenanceError);
     expect(failure).toMatchObject({ code: "DATABASE_INVALID" });
     expect((failure as Error).message).not.toMatch(/sqlite|not a database/i);
+    // #672 N5: the open's settings meet the bad file first; the answer still names the file, not its permissions.
+    expect((failure as Error).message).toMatch(/不是 Work Intelligence 資料庫或已損壞/);
+    expect((failure as Error).message).not.toMatch(/權限/);
     expect(fileHash(databasePath)).toBe(before);
     expect(existsSync(join(directory, "backups"))).toBe(false);
   });

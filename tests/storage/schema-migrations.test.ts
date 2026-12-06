@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applySchemaMigrations as applyRuntimeMigrations,
   LATEST_SCHEMA_VERSION,
+  SCHEMA_MIGRATION_VERSIONS,
   schemaMigrationSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
@@ -166,12 +167,31 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (56, 'report-summary-versions', 'fixture')",
   ).run();
-  // Migration 58 indexes the `walk_seq` column migration 55 adds; its own test covers it.
+  // Migrations 58 and 59 index `walk_seq` columns these partial fixtures lack (59 also stamps Evidence from that
+  // counter); their own tests cover them.
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (58, 'page-version-list-index', 'fixture')",
   ).run();
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (59, 'graph-walk', 'fixture')",
+  ).run();
+  // Migration 61 reads `knowledge.session_id`, which some of these partial fixtures lack; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (61, 'knowledge-own-session', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
+
+describe("the migration list", () => {
+  it("runs in strictly increasing version order and ends at the latest version", () => {
+    // The write gate and the backup check compare a database's newest migration with the list's last; a merge that put
+    // a migration before a lower number would refuse every write on a database that has it (graph red team r8 L3).
+    for (const [index, version] of SCHEMA_MIGRATION_VERSIONS.entries()) {
+      if (index > 0) expect(version, `migration ${version}`).toBeGreaterThan(SCHEMA_MIGRATION_VERSIONS[index - 1]!);
+    }
+    expect(LATEST_SCHEMA_VERSION).toBe(Math.max(...SCHEMA_MIGRATION_VERSIONS));
+  });
+});
 
 describe("related work file posting migration", () => {
   it("upgrades 27, schedules existing Sessions and creates a covering seek", () => {

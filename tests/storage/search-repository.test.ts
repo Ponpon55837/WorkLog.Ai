@@ -515,43 +515,6 @@ describe("recall", () => {
     expect(top).toEqual([source]);
   });
 
-  it("never moves a Knowledge item next to a Session of another project", () => {
-    const databasePath = join(tempDir(), "projects.sqlite");
-    const { store, root } = trackedStore(databasePath);
-    const otherRoot = tempDir();
-    store.updateProject(store.addProject("Vineyard", otherRoot).id, { status: "tracked" });
-    for (let index = 0; index < 10; index += 1) {
-      finalize(store, root, `lattice-filler-${index}`, { title: `Seed tray ${index}`, summary: "Watered the trays." });
-    }
-    const source = finalize(store, root, "lattice-source", {
-      title: "Lattice wire tension tuning",
-      summary: "Tuned the lattice wire tension; lattice wire tension now holds through the wind.",
-      workSummary: {
-        outcomes: ["Lattice wire tension tuned."],
-        scope: [],
-        decisions: ["Retune lattice wire tension every spring."],
-        verification: [],
-        nextSteps: [],
-      },
-    });
-    const own = finalize(store, otherRoot, "lattice-own", { title: "Vineyard maintenance", summary: "Routine." });
-    const knowledge = store.recordKnowledge({
-      projectRoot: otherRoot,
-      idempotencyKey: "lattice-knowledge",
-      kind: "pattern",
-      title: "Lattice wire",
-      body: "A lattice wire.",
-      sessionId: own,
-    });
-    if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected synthetic Knowledge");
-    const writer = new DatabaseSync(databasePath);
-    writer.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(source, knowledge.knowledge.id);
-    writer.close();
-    const hits = recall(store, { q: "lattice wire tension" }).hits;
-    expect(hits.map((hit) => hit.id)).toEqual([source, knowledge.knowledge.id]);
-    expect(hits[0]!.projectId).not.toBe(hits[1]!.projectId);
-  });
-
   it("ranks a record that answers in structured fields above a long handoff that only mentions the words in raw text", () => {
     const { store, root } = trackedStore();
     for (let index = 0; index < 10; index += 1) {

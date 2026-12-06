@@ -549,9 +549,10 @@ describe("Agent setup", () => {
     expect(componentIds).not.toContain("codexMcp");
   });
 
-  it("keeps a direct Codex registration it cannot rewrite safely and says so", () => {
+  it("upgrades a direct Codex registration by its value even when a comment repeats the path", () => {
     const fixture = createFixture();
     const serverPath = join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "index.js");
+    const launcherPath = join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "launcher.js");
     mkdirSync(fixture.paths.codexHome, { recursive: true });
     const config = [
       `# was ${JSON.stringify(serverPath)}`,
@@ -563,9 +564,13 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, config);
     const plan = createAgentSetupPlan(fixture.options);
     expect(plan.conflicts).toEqual([]);
-    expect(plan.actions.some((action) => action.startsWith("保留既有 Codex MCP 註冊：直接執行 server"))).toBe(true);
+    expect(plan.actions).toContain(
+      "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。",
+    );
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
-    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(config);
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(
+      config.replace(`args = [${JSON.stringify(serverPath)}]`, `args = [${JSON.stringify(launcherPath)}]`),
+    );
   });
 
   it("recognises Windows-style separators and node.exe in MCP registrations", () => {
@@ -628,7 +633,7 @@ describe("Agent setup", () => {
     expect(plan.actions).not.toContain("更新既有 Codex PostToolUse hook 的 matcher，其餘自訂設定保留。");
     expect(plan.actions).not.toContain("保留既有 Codex Stop hook：已指向這個 Work Intelligence，不修改。");
     expect(plan.conflicts).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
-    expect(plan.conflicts).toContain("Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
+    expect(plan.conflicts).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
     expect(plan.conflicts).toContain("Claude Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
     expect(plan.conflicts).toContain("Codex PostToolUse hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
     expect(plan.conflicts).toContain("Codex Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
@@ -647,7 +652,7 @@ describe("Agent setup", () => {
     });
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toContain("Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
+    expect(plan.conflicts).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
     expect(plan.conflicts).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
   });
 
@@ -822,33 +827,33 @@ describe("Agent setup", () => {
     expect(createAgentSetupPlan(fixture.options).actions.some((action) => action.includes("無法安全判斷"))).toBe(false);
   });
 
-  it("moves Codex tool approval tables out of the owned block instead of refusing it", () => {
+  it("leaves config.toml alone when Codex added tool approvals and keys inside or after the registration", () => {
     const fixture = createFixture();
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
-    const approval = '[mcp_servers.work-intelligence.tools.work_write_overwrite]\napproval_mode = "approve"\n';
     const installed = readFileSync(fixture.paths.codexConfig, "utf8");
-    const blockEnd = "# <<< Work Intelligence setup:agents <<<\n";
-    // Codex appends per-tool approvals after the last table, which is inside the block when it ends the file.
-    writeFileSync(fixture.paths.codexConfig, installed.replace(blockEnd, `\n${approval}${blockEnd}`));
+    const approval = '[mcp_servers.work-intelligence.tools.work_write_overwrite]\napproval_mode = "approve"\n';
+    const edited = installed.replace(
+      "[mcp_servers.work-intelligence]\n",
+      "[mcp_servers.work-intelligence]\nstartup_timeout_sec = 20.0\n",
+    );
+    writeFileSync(fixture.paths.codexConfig, `${edited}\n${approval}`);
 
     const plan = createAgentSetupPlan(fixture.options);
     expect(plan.conflicts).toEqual([]);
-    expect(applyAgentSetupPlan(plan).applied).toBe(true);
-    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(installed + approval);
-
-    const rerun = createAgentSetupPlan(fixture.options);
-    expect(rerun.conflicts).toEqual([]);
-    expect(rerun.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
+    expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
   });
 
-  it("still refuses an owned Codex block whose own registration was edited", () => {
+  it("still refuses a registration whose owned command was edited, and names the key", () => {
     const fixture = createFixture();
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
     const installed = readFileSync(fixture.paths.codexConfig, "utf8");
     writeFileSync(fixture.paths.codexConfig, installed.replace('command = "node"', 'command = "fixture-node"'));
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts.some((conflict) => conflict.includes("安裝區塊已被修改"))).toBe(true);
+    expect(plan.conflicts).toContain(
+      "Codex config.toml 的 mcp_servers.work-intelligence.command 已在設定後被修改；保留且拒絕覆寫。",
+    );
+    expect(applyAgentSetupPlan(plan).applied).toBe(false);
   });
 
   it("keeps canonical Codex skill in home with custom legacy Codex and Claude config roots", () => {

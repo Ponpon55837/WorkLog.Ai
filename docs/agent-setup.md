@@ -10,7 +10,7 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 
 - **只看不寫**：打開分頁不會寫入任何檔案。「預覽變更」會逐檔列出差異，家目錄一律顯示為 `~`。
 - **套用**：「套用變更」只套用剛才預覽的那份計畫，並把這次變更記錄下來；計畫有衝突時無法套用。
-- **復原**：「復原上次變更」依記錄把檔案還原成套用前的樣子。若檔案在套用後又被 Agent 改寫，App 只撤銷它自己加入的部分，其他內容保留。
+- **復原**：「復原上次變更」依記錄把檔案還原成套用前的樣子。若檔案在套用後又被 Agent 改寫，App 只撤銷它自己加入的部分，其他內容保留。Codex 的 `config.toml` 例外：檔案在套用後沒有再被改過時，逐位元組還原成套用前的樣子；被 Codex 改寫過時，只有在套用前還沒有這個 MCP 伺服器的情況下，才依下一節「移除」的同一條規則拿掉整個伺服器。套用前就已有這個伺服器（例如 App 更新了路徑、接手了手動設定，或補上只剩工具核准的伺服器表），App 不會刪掉它，會回報需要手動處理，套用前的內容在備份裡。
 - **測試連線**：卡片可以測試 MCP 伺服器能否啟動並回應。
 - **移除**：「移除 Agent 設定」使用與設定相同的預覽與確認步驟，只移除 App 加入的內容。
 - **使用的資料庫**：App 寫入的設定會指向 App 管理的 launcher。App 換資料庫時，MCP 與 hook 會一起跟著換。
@@ -27,6 +27,25 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 | 需要信任／授權 | Agent 還需要你先信任或授權 Work Intelligence | 依 Agent 的提示完成信任或授權 |
 | 執行環境不相容 | 本機的執行環境版本不符合要求 | 依卡片說明更新執行環境，再預覽並套用 |
 | 尚未設定 | 還沒有寫入 | 按「預覽變更」再「套用變更」 |
+
+### App 在 Codex 設定檔裡管理的內容
+
+Codex 的 MCP 註冊寫在 `~/.codex/config.toml` 的 `[mcp_servers.work-intelligence]`。App 只管理其中 `command` 與 `args` 兩個值，判斷時看的是值本身，不看寫法。
+
+- Codex 改寫 `config.toml` 時會重新排列內容：換引號、陣列換行、調整鍵的順序、刪掉註解，或在後面加上自己的表格（例如工具核准或 `marketplaces`）。只要這兩個值沒變，App 就不會改動這個檔案，也不會回報衝突。
+- 你或 Codex 在這個伺服器底下加的其他設定（例如 `startup_timeout_sec`、`enabled`、`env`、工具核准）一律保留。
+- App 更新路徑時，只替換這兩個值，其他文字原樣保留。
+- `command` 或 `args` 被改成 App 沒有寫過的值時，App 不會覆蓋，衝突訊息會指出是哪一個值。
+- 沒有安裝紀錄時，App 只在這個伺服器不存在，或底下只有 Codex 的工具核准（`[mcp_servers.work-intelligence.tools.…]`）時補上這兩個值。伺服器表裡有其他設定（例如 `enabled`、`env`）卻沒有 `command`，是你或其他工具寫的，App 不會接手，衝突訊息會寫「缺少 command」。有 `url` 時也是衝突，App 不會在旁邊再加 `command`。
+- `env` 裡的 `WORK_INTELLIGENCE_DB`、`WORK_INTELLIGENCE_HOME` 或 `WORK_INTELLIGENCE_CONFIG_DIR` 會讓 MCP 不使用 App 的資料庫，而 hook 仍然使用 App 的資料庫。這個伺服器由 App 管理時，這三個變數不能有值；有值時是衝突，訊息會指出是哪一個。
+- 例外是 App 自己的 `WORK_INTELLIGENCE_DB`，有兩種：
+  - 安裝紀錄顯示這個值是 App 寫的。1.6.54 到 1.6.60 的「改由桌面 App 管理…」會寫入這一行，App 把當時寫的值留在安裝紀錄裡。之後 App 換了資料庫、舊檔案已刪除，或 App 還沒有資料庫設定，這一行仍算 App 的。
+  - 值就是 App 目前的資料庫（以檔案本身比對，不比路徑字串；路徑結尾多一個 `/` 也算同一個檔案）。
+  
+  這兩種情況，App 只刪掉這一行，`env` 被清空時一起刪掉，其他內容不動；預覽會列出這項變更。不刪的話，App 換資料庫時 MCP 會留在舊檔案。
+- 「移除 Agent 設定」或「復原上次變更」拿掉這個伺服器時，前後的空行保留原狀，例如 Codex 在自己的表格前加的空行。檔案在套用後被改過時，復原不會補回套用前就落單的舊註解標記行；那一行沒有作用。
+- 「移除 Agent 設定」與「復原上次變更」用同一條規則：還在的值都是 App 寫入的值時（被刪掉的值不算被改過），移除整個 `[mcp_servers.work-intelligence]`，包含它底下的工具核准與 Codex 之後加的設定。只拿掉這兩個值會留下沒有 `command` 的伺服器表，Codex 可能無法載入。這兩個值被改過，或 App 無法確認已經移除乾淨時，保留不動並回報。
+- 1.7.29 以前的版本在這段設定前後加了 `# >>> Work Intelligence setup:agents >>>` 與 `# <<< … <<<` 兩行註解。1.7.30 起不再寫入，也不再用來判斷；App 改寫這個檔案時會順手刪掉這兩行，不需要改寫時就留著，沒有影響。
 
 ### 手動加入的設定
 
@@ -60,6 +79,16 @@ Web 介面的「系統狀態」頁會顯示 MCP 連線數，並在數字是 0 �
 - **Claude Code**：`Stop` 事件為主，另有選用的 `PreToolUse`、`PreCompact` 與 `SessionStart`（matcher `compact`）。
 - **Codex**：`PostToolUse` 與 `Stop` 為主，另有選用的 `PreToolUse`、`UserPromptSubmit` 與 `SessionStart`（matcher `compact`）。Codex 會略過尚未信任的 hook，需要在 `/hooks` 中檢查並信任。
 - 只有在記錄中的專案內改過檔案才會觸發；只用 Bash 改檔的情況，hook 看不到。
+
+### 路徑含特殊字元時
+
+hook 指令是一行文字，在 Windows 上可能由 Git Bash、PowerShell 或 cmd.exe 執行，三者會改寫不同的字元，沒有共通的跳脫方式。所以路徑含有會被改寫的字元時，App 不寫入設定，卡片顯示「設定衝突」：
+
+- App 管理的 launcher 位於使用者資料夾底下。Windows 使用者名稱或資料夾名稱含 `$`、`` ` ``、`%`、雙引號（`"` 或排版用的 `“ ” „`）、`!`、`^`、`&` 時（例如 `Tom & Ann`），App 無法設定 Agent，衝突代碼是 `launcher-shim-unsafe-characters`。目前沒有替代做法。
+- 已知問題，尚未修正：launcher 的路徑同時含空白與 `(`、`)` 或 `@` 時（例如使用者資料夾 `John Smith (Contoso)`），Git Bash 與不加 `/s` 的 `cmd /c` 會在第一個空白把路徑斷開，hook 不會執行，App 目前不會把這種路徑列為衝突。PowerShell 要在指令前加上 `& ` 才能執行 launcher hook。兩者由 #695 處理。
+- 從 checkout 安裝（`pnpm setup:agents`）時，Windows 上 hook 指令稿的路徑含 `$`、`` ` ``、`%`、雙引號（`"` 或 `“ ” „`，PowerShell 把後三個也當成雙引號）或控制字元，或不是 `X:\` 開頭的磁碟路徑（例如 `\\server\share` 這類網路路徑），預覽會列出衝突 `hook-script-unsafe-characters` 或 `hook-script-not-drive-path`，不寫入任何檔案。請把 checkout 搬到名稱不含這些字元的資料夾。路徑含空白、`&`、括號或撇號可以安裝。macOS 與 Linux 的 hook 指令用單引號包住路徑，不受影響。
+
+已經寫入的舊設定仍然可以移除。
 
 ## Plugin 與命令列（進階）
 

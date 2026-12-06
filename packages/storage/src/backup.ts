@@ -16,7 +16,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type {
   DatabaseBackup,
   DatabaseBackupCreated,
@@ -38,9 +38,11 @@ import {
   SQLITE_SIDE_FILE_SUFFIXES,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { openDatabaseConnection } from "./database-connection.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
@@ -144,7 +146,7 @@ export function databaseBackupList(databasePath: string, options: BackupRetentio
 }
 
 function assertHealthy(path: string, label: string): void {
-  const check = new DatabaseSync(path, { readOnly: true });
+  const check = openDatabaseConnection(path, { readOnly: true });
   try {
     const result = check.prepare("PRAGMA quick_check").get() as { quick_check?: string } | undefined;
     if (result?.quick_check !== "ok") {
@@ -684,7 +686,7 @@ export function inspectDatabaseBackup(
 ): BackupInspection {
   let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(source, { readOnly: true });
+    db = openDatabaseConnection(source, { readOnly: true });
     const tables = new Set(
       (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
         (row) => row.name,
@@ -735,30 +737,29 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
   );
 }
 
-const SQLITE_LOCKED = 6;
-
-/** Only a lock means another program has the file open; any other failure is the file's own (#677). */
-function isLockError(error: unknown): boolean {
-  const code = sqliteResultCode(error);
-  return code === SQLITE_BUSY || code === SQLITE_LOCKED;
-}
-
 const IN_USE_MESSAGE = "The database is in use. Stop the API server and close Agents first.";
 
 function inUseError(): RestoreDatabaseError {
   return new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE);
 }
 
+/**
+ * Only a lock means another program has the file open (`isDatabaseBusyError`). Any other failure is the file's own and
+ * goes up unchanged, never "stop the API server": a file with an unfinished change (`DATABASE_NEEDS_RECOVERY`, from the
+ * factory's look before it opens for writing), a file that is not a database (#677).
+ */
 function isInUse(databasePath: string): boolean {
-  const probe = new DatabaseSync(databasePath);
+  // No wait: a busy lock is the answer, whether the open's settings or the lock itself meets it.
+  let probe: DatabaseSync | undefined;
   try {
+    probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
   } catch (error) {
-    if (isLockError(error)) return true;
+    if (isDatabaseBusyError(error)) return true;
     throw error;
   } finally {
-    probe.close();
+    probe?.close();
   }
 }
 
@@ -800,10 +801,10 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
 function readCurrentRevisions(databasePath: string): { dataRevision: number; auditRevision: number } | undefined {
   let reader: DatabaseSync | undefined;
   try {
-    reader = new DatabaseSync(databasePath, { readOnly: true });
+    reader = openDatabaseConnection(databasePath, { readOnly: true });
     return readChangeRevisions(reader);
   } catch (error) {
-    if (isLockError(error)) throw inUseError();
+    if (isDatabaseBusyError(error)) throw inUseError();
     return undefined;
   } finally {
     try {
@@ -934,34 +935,36 @@ export function restoreDatabase(options: {
   let safetyBackup: string | undefined;
   const previousRevisions = current ?? { dataRevision: 0, auditRevision: 0 };
   if (current) {
-    const writer = new DatabaseSync(databasePath);
+    let writer: DatabaseSync | undefined;
     try {
+      // No wait: a reader that keeps the checkpoint from finishing means the database is in use.
+      writer = openDatabaseConnection(databasePath, { busyTimeoutMs: 0, backupDirectory: options.backupDirectory });
       safetyBackup = backupDatabase(writer, databasePath, { directory: options.backupDirectory }).created.fileName;
       // Everything the WAL holds goes into the database file, so the WAL beside it can be emptied before the replacement.
       const checkpoint = writer.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
       if (checkpoint?.busy) throw inUseError();
     } catch (error) {
       // A file damaged past its first pages reads its revisions and then fails its backup: it is kept whole instead.
-      if (isLockError(error)) throw inUseError();
+      if (isDatabaseBusyError(error)) throw inUseError();
       const code = sqliteResultCode(error);
       if (code !== SQLITE_CORRUPT && code !== SQLITE_NOTADB) throw error;
       unreadable = true;
     } finally {
-      writer.close();
+      writer?.close();
     }
   }
 
   const staging = `${databasePath}${RESTORE_STAGING_MARK}`;
   for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
   // Copying through SQLite, not the file system, includes writes still in the source's WAL.
-  const reader = new DatabaseSync(source, { readOnly: true });
+  const reader = openDatabaseConnection(source, { readOnly: true });
   try {
     writeSnapshot(reader, staging);
   } finally {
     reader.close();
   }
   const remapped = { projects: 0, handoffSnapshots: 0 };
-  const db = new DatabaseSync(staging);
+  const db = openDatabaseConnection(staging);
   let restoreFailed = false;
   let restoreError: unknown;
   try {
@@ -1050,8 +1053,14 @@ export function restoreDatabase(options: {
       const where = setAside ? putBack(databasePath, setAside) : "back";
       throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
     }
-    // A hard link leaves the staging name beside the published file; it goes now.
-    rmSync(staging, { force: true });
+    // A hard link leaves the staging name beside the published file; it goes now. Once published, the restore has
+    // happened: a staging name that cannot go (Windows, the file just opened) never changes that answer, and the next
+    // restore removes it first.
+    try {
+      rmSync(staging, { force: true });
+    } catch {
+      // Kept as a second name of the restored file until the next restore.
+    }
     if (!published) {
       throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE, {
         ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),

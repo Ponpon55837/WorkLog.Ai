@@ -47,7 +47,12 @@ function sensitivePaths(): string[] {
   return paths;
 }
 
-function fingerprint(path: string): string {
+/**
+ * Names, sizes and mtimes. One level for the home paths (~/.claude is large); `recursive` for the checkout's data/, where a
+ * test writing into an existing backups/ or transfer folder would not change the top level.
+ * @internal test-only
+ */
+export function fingerprint(path: string, recursive = false): string {
   if (!existsSync(path)) {
     return "absent";
   }
@@ -58,7 +63,7 @@ function fingerprint(path: string): string {
   const entries = readdirSync(path, { withFileTypes: true })
     .map((entry) => {
       if (entry.isDirectory()) {
-        return `${entry.name}/`;
+        return recursive ? `${entry.name}/{${fingerprint(join(path, entry.name), true)}}` : `${entry.name}/`;
       }
       try {
         const child = statSync(join(path, entry.name));
@@ -72,7 +77,7 @@ function fingerprint(path: string): string {
 }
 
 function snapshotRealHome(): Map<string, string> {
-  return new Map(sensitivePaths().map((path) => [path, fingerprint(path)]));
+  return new Map(sensitivePaths().map((path) => [path, fingerprint(path, path === CHECKOUT_DATA)]));
 }
 
 function isolatedValues(): Record<string, string> {
@@ -170,7 +175,7 @@ afterAll(() => {
     );
   }
   for (const [path, previous] of before) {
-    if (fingerprint(path) !== previous) {
+    if (fingerprint(path, path === CHECKOUT_DATA) !== previous) {
       violations.push(`${path} changed while the tests ran.`);
     }
   }
@@ -185,5 +190,11 @@ afterAll(() => {
   // Locally a real Agent session may legitimately touch these paths; only report homedir problems as errors.
   if (violations.some((violation) => violation.startsWith("os.homedir()"))) {
     throw new Error(message);
+  }
+  // Home paths stay silent: a local Agent rewrites them all the time, so every test file would warn.
+  if (violations.some((violation) => violation.startsWith(CHECKOUT_DATA))) {
+    console.warn(
+      `Test isolation: ${CHECKOUT_DATA} changed while the tests ran. Unless a Work Intelligence server or MCP on this checkout was running, a test wrote there.`,
+    );
   }
 });

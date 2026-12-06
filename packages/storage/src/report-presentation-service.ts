@@ -18,7 +18,8 @@ import {
   updateReportPresentationSchema,
 } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { redactValue } from "./secret-redaction.js";
+import { redactFields } from "./secret-redaction.js";
+import { reportBlockShapes, redactStored } from "./stored-json-shapes.js";
 import { reportPresentationMarkdown } from "./report-presentation-export.js";
 import { readPresentationHistoryPage } from "./report-presentation-history.js";
 import { runReadTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
@@ -68,7 +69,8 @@ export class ReportPresentationService {
       )
     )
       throw new ReportPresentationError("not_found");
-    return redactValue(summary).value;
+    // Each field was stored, and is masked, as its own document.
+    return redactFields(summary, reportBlockShapes()).value;
   }
 
   public get(summaryId: string): ReportPresentation {
@@ -114,7 +116,9 @@ export class ReportPresentationService {
   }): ReportPresentation {
     const parsed = updateReportPresentationSchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
-    const sanitized = reportPresentationStateSchema.safeParse(redactValue(parsed.data.state).value);
+    const sanitized = reportPresentationStateSchema.safeParse(
+      redactStored("report_presentations", "state_json", parsed.data.state).value,
+    );
     if (!sanitized.success) throw new ReportPresentationError("invalid_input");
     const state = sanitized.data;
     return runImmediateTransaction(this.db, () => {

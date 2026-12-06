@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
 import type {
   ChangedFileChange,
@@ -77,6 +77,7 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import {
   replaceSessionDecisions,
@@ -145,8 +146,8 @@ export class SessionRecordService {
 
     const project = decision.project;
     const previousInput = parseJson<VerificationSummary | undefined>(row.verification_json, undefined);
-    const previousResult = previousInput ? redactValue(previousInput) : undefined;
-    const nextResult = redactValue(normalizeVerification(verification));
+    const previousResult = previousInput ? redactStored("sessions", "verification_json", previousInput) : undefined;
+    const nextResult = redactStored("sessions", "verification_json", normalizeVerification(verification));
     const previous = previousResult?.value;
     const next = nextResult.value;
     const redactions = combineRedactionSummaries(
@@ -399,9 +400,11 @@ export class SessionRecordService {
         (input.changedFileChanges?.length ?? 0) > 0 ||
         isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed);
     const updatedAt = nowIso();
-    const previousVerificationResult = current.verification ? redactValue(current.verification) : undefined;
+    const previousVerificationResult = current.verification
+      ? redactStored("sessions", "verification_json", current.verification)
+      : undefined;
     const nextVerificationResult = input.verification
-      ? redactValue(normalizeVerification(input.verification))
+      ? redactStored("sessions", "verification_json", normalizeVerification(input.verification))
       : undefined;
     const nextVerification = nextVerificationResult?.value ?? previousVerificationResult?.value;
     const timestampWarnings: string[] = [];
@@ -871,10 +874,13 @@ export class SessionRecordService {
       const previousWorkSummaryResult = parseWorkSummarySections(currentRow.work_summary_json ?? null);
       const sanitizedPrevious = previousWorkSummaryResult ? redactValue(previousWorkSummaryResult) : undefined;
       const previousWorkSummary = sanitizedPrevious?.value;
-      const appliedWorkSummary = replacement ?? mergeWorkSummary(previousWorkSummary, normalizedPatch);
+      // The merged work summary is one stored field: masked as one document, as export reads it.
+      const appliedResult = redactValue(replacement ?? mergeWorkSummary(previousWorkSummary, normalizedPatch));
+      const appliedWorkSummary = appliedResult.value;
       const redactions = combineRedactionSummaries(
         normalizedPatchResult.redactions,
         sanitizedPrevious?.redactions ?? { total: 0, byKind: {} },
+        appliedResult.redactions,
       );
       const createdAt = nowIso();
       this.db

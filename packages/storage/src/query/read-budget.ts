@@ -62,10 +62,26 @@ export const READ_BUDGETS = {
   },
   // A later page of the timeline stream of every tracked project: per item a stream or link row and at most one link
   // candidate (the page's meter is its limit); per partition (four sources per project) at most one head row; fixed
-  // the project list, the database id, the cursor's Session and the look-ahead rows. Measured 21 rows and 3,066 bytes
-  // for 10 items and 20 partitions at 40 and 400 Sessions with no links (57 rows with a page per partition); times 1.5
-  // on the fixed part. `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
+  // the project list, the database id, the cursor's Session, the look-ahead rows and, as the candidates come from one
+  // anchored read of four ranges, at most one head row in each of the three ranges past the last decided candidate.
+  // Measured 22 rows and 3,374 bytes for 10 items and 20 partitions at 40 and 400 Sessions with no links, before and
+  // after the anchored read (57 rows with a page per partition); the three heads fit the fixed part.
+  // `timeline-links.test.ts` measures the candidates at degree 10 and 1,000.
   timeline: { rowsPerItem: 2, rowsPerPartition: 1, rowsFixed: 8, bytesPerItem: 150, bytesFixed: 2400 },
+  // A later page of one project's graph walk, inside its Sessions: per item (Session) its key row and its body row, and
+  // one row per Knowledge, Evidence and link candidate it has (the fixture's Sessions have none: `graph-walk.test.ts`
+  // measures those). Fixed: the project and scope checks, the database id, the cursor's Session and the look-ahead
+  // key. Measured 2n + 5 rows and about 211n + 780 bytes for n = 5, 10, 20 at 40 and 400 Sessions; times 1.5.
+  "graph.page": { rowsPerItem: 2, rowsFixed: 8, bytesPerItem: 320, bytesFixed: 1200 },
+  // The same page of every tracked project's walk: per partition (project) at most one head key row. Measured 2n + 11
+  // rows and about 181n + 1,650 bytes for n = 5, 10, 20 and five projects; times 1.5.
+  "graph.page (all projects)": {
+    rowsPerItem: 2,
+    rowsPerPartition: 1,
+    rowsFixed: 9,
+    bytesPerItem: 320,
+    bytesFixed: 2500,
+  },
   // A first page of one Knowledge page's version summaries, read from the version list's covering index: no page
   // record, so no freshness derivation and no Session row. Per item one index entry (about 78 bytes). Fixed: the page's
   // project and version, the two project-row reads of the scope check, the database id and the look-ahead row; no

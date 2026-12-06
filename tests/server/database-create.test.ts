@@ -54,7 +54,7 @@ describe("createDatabaseIfMissing", () => {
       const directory = tempDir();
       const path = join(directory, "work.sqlite");
       writeFileSync(`${path}${suffix}`, Buffer.alloc(4096, 5));
-      expect(createDatabaseIfMissing(path)).toEqual({ status: "unreadable", detail: "EEXIST" });
+      expect(createDatabaseIfMissing(path)).toEqual({ status: "unreadable", detail: "DATABASE_NEEDS_RECOVERY" });
       expect(readdirSync(directory)).toEqual([`work.sqlite${suffix}`]);
       expect(readFileSync(`${path}${suffix}`).equals(Buffer.alloc(4096, 5))).toBe(true);
     },
@@ -67,7 +67,7 @@ describe("createDatabaseIfMissing", () => {
       writeFileSync(join(directory, name), "kept");
       expect(createDatabaseIfMissing(join(directory, "work.sqlite"))).toEqual({
         status: "unreadable",
-        detail: "EEXIST",
+        detail: "DATABASE_NEEDS_RECOVERY",
       });
       expect(readdirSync(directory)).toEqual([name]);
     },

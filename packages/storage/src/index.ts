@@ -73,6 +73,11 @@ export {
   assertNodeSqliteSupported,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
+  type DatabaseConnectionOptions,
+  openDatabaseConnection,
+  openWriteLock,
+  WAL_SIZE_LIMIT_BYTES,
+  type WriteLock,
 } from "./database-connection.js";
 export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 export { createDatabaseFile } from "./database-file-permissions.js";

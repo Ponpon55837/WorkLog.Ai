@@ -139,8 +139,12 @@ export const useGraphStore = defineStore("graph", () => {
 
     const pages = [firstPage, ...graphExtraPages.value];
     const lastPage = pages.at(-1) ?? firstPage;
+    // Totals come with the first page only: a later page answers with its own items and the cursor.
     return {
       ...lastPage,
+      totalNodes: firstPage.totalNodes,
+      totalEdges: firstPage.totalEdges,
+      totalNodesByKind: firstPage.totalNodesByKind,
       nodes: uniqueById(pages.flatMap((page) => page.nodes)),
       edges: uniqueById(pages.flatMap((page) => page.edges)),
       projects: firstPage.projects,
@@ -240,7 +244,8 @@ export const useGraphStore = defineStore("graph", () => {
       const result = await graphPageQuery.refetch(true);
       if (generation !== graphGeneration.value || result.status !== "success") return;
       if (result.data.outcome !== "graph") {
-        graphRequestError.value = result.data.reason;
+        graphRequestError.value =
+          result.data.outcome === "invalid_cursor" ? t("graph.graphChangedReload") : result.data.reason;
         return;
       }
       graphExtraPages.value = [...graphExtraPages.value, result.data];

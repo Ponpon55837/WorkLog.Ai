@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
+import { parseTomlDocument } from "./toml.js";
 
 const JSON_OBJECT_SCHEMA = z.record(z.string(), z.unknown());
 
@@ -39,7 +39,7 @@ export function readClaudePluginEnabled(claudeConfigDirectory: string): boolean 
 export function readCodexPluginEnabled(codexHomeDirectory: string): boolean {
   try {
     const text = readFileSync(join(codexHomeDirectory, "config.toml"), "utf8");
-    return codexPluginEnabled(parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw" }));
+    return codexPluginEnabled(parseTomlDocument(text));
   } catch {
     return false;
   }
@@ -48,7 +48,7 @@ export function readCodexPluginEnabled(codexHomeDirectory: string): boolean {
 export function readCodexPluginHooksPresent(codexHomeDirectory: string): boolean {
   try {
     const text = readFileSync(join(codexHomeDirectory, "config.toml"), "utf8");
-    return codexPluginHooksPresent(parseToml(text, { maxDepth: 128, unsafeKeyBehaviour: "throw" }));
+    return codexPluginHooksPresent(parseTomlDocument(text));
   } catch {
     return false;
   }

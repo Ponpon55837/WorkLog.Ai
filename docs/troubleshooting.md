@@ -40,6 +40,7 @@
 
   Work Intelligence 建立新的資料庫時，先在旁邊的暫存資料夾（名稱像 `.wi-<數字>-<亂碼>.tmp`）裡建好、已經是 WAL 模式，才放到資料庫的位置，所以建立途中被中斷不會在資料庫的位置留下任何東西；被中斷時留下的暫存資料夾，下一次建立資料庫時會自動清掉。這種情況通常來自從備份或匯出複製來的檔案（還不是 WAL 模式）第一次開啟時被中斷、1.7 的資料庫檔案更新到一半被中斷，或其他程式寫過的檔案。資料庫的位置沒有資料庫檔案、只留著「-journal」等檔案或還原改名保留的檔案（名稱含「.replaced-」或「.restoring」）時，Agent 與命令列同樣停下，不會在那裡建立新的資料庫；要找回資料時，請照上面的步驟從備份還原。如果你確定不需要那些檔案、要從空的資料庫重新開始，可以自己把它們移到別的資料夾（Agent 不會替你移動它們），下一次開啟就會建立新的資料庫。這段期間「資料」分頁的「整理資料庫…」與「檢查完整性」會停用，因為整理要以寫入方式開啟資料庫。「從備份還原」不會備份讀不出來的資料庫，而是把它連同「-journal」原樣改名（名稱含「.replaced-」）留在同一個資料夾。還原失敗、這些檔案又沒能改回原本的名稱時，它們通常會一起留在那個名稱下，App 會寫出那個名稱；連把它們搬到一起也失敗時（例如防毒軟體一直鎖住檔案），App 會分別寫出主檔的名稱和還留在原名的側檔。請不要刪除或移動名稱以資料庫檔名開頭的檔案，關閉鎖住它們的程式後再還原一次。
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
+- **更新資料庫、匯入大量資料、專案改名或搬移專案位置後，資料庫旁的 `-wal` 檔很大**：這是那次寫入的暫存。之後的寫入（例如 Agent 存入一個 Session）會讓檔案縮回 16 MiB 以內，不需要結束 App 或 Agent。更新後的第一次寫入通常是重建搜尋索引，它本身可能比 16 MiB 大，這時檔案只縮到那次寫入的大小，要到再下一次寫入才回到 16 MiB 以內。備份、匯出或其他程式正在讀取資料庫時，檔案不會縮小，要等讀取結束後的第二次寫入。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
 
 - **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
@@ -138,6 +139,15 @@ App 無法安全地改寫現有的設定。卡片會用白話說明衝突的原�
 - **有手動加入的 Work Intelligence 註冊**：按「改由桌面 App 管理…」。App 會先顯示差異，確認後把註冊改由 App 管理；復原後檔案會與接手前完全相同。
 - **註冊指向另一份資料庫**：App 不會悄悄換成另一份資料庫。卡片會列出那份資料庫，並提供「改用這份資料庫」，由你決定。
 - **設定檔已被其他工具改寫**：App 不會覆蓋不認得的內容。依卡片說明手動整理該段設定後，在 App 的 Agent 分頁按「預覽變更」，再按「套用變更」。
+- **「Codex config.toml 的 mcp_servers.work-intelligence.command（或 .args）已在設定後被修改」**：這個值不是 App 寫入的值，App 不會覆蓋。若改動不是你要的，把 `~/.codex/config.toml` 裡 `[mcp_servers.work-intelligence]` 的這個值刪掉，App 會在下次「套用變更」時補回；若是你刻意改的，保留即可。Codex 自己換引號、調整排版、加上工具核准或其他表格，都不會造成這個衝突。
+- **「……寫法無法安全改寫」或「……無法解析」**：App 找不到唯一的一處可以只替換這個值，或整個 `config.toml` 不是有效的 TOML（例如這個伺服器寫成同一行的 `{ … }` 而且需要更新）。把 `[mcp_servers.work-intelligence]` 改寫成一般的表格形式，或修正檔案的語法後，再預覽並套用。
+- **「Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中……」**：沒有安裝紀錄，而 `config.toml` 裡已經有你或其他工具寫的這個伺服器（有 `command`，或有 `enabled`、`env` 等設定卻沒有 `command`）。訊息會寫明哪個值與 App 的設定不同、哪個值缺少。若這個註冊是舊的手動設定，按「改由桌面 App 管理…」；若不需要它，把 `[mcp_servers.work-intelligence]` 整段刪掉，再預覽並套用。
+- **「……mcp_servers.work-intelligence 用 url 連線」**：這個伺服器設成透過網路位址連線，不是 App 設定的本機程序。App 不會覆蓋。若要改回由 App 管理，刪掉 `url` 這一行（或整段 `[mcp_servers.work-intelligence]`），再預覽並套用。
+- **「……env.WORK_INTELLIGENCE_DB（或 WORK_INTELLIGENCE_HOME、WORK_INTELLIGENCE_CONFIG_DIR）讓 MCP 不使用 App 的資料庫」**：這個伺服器的 `env` 指定了別的資料庫或設定位置，MCP 會讀寫那裡，hook 仍然寫進 App 的資料庫。若要由 App 管理，刪掉訊息指出的那一行，再預覽並套用；MCP 之後跟隨 App 的資料庫。App 管理的 MCP 與 hook 一律使用 App 的資料庫，不支援只讓 MCP 換到另一個資料庫。`WORK_INTELLIGENCE_DB` 若是 App 自己的值，App 會自己刪掉這一行，不會出現這則訊息：指向 App 目前的資料庫，或是 1.6.54 到 1.6.60 接手手動註冊時寫入、安裝紀錄留有原值的那一行（即使 App 之後換了資料庫或舊檔案已刪除）。
+- **「……mcp_servers.work-intelligence 不是表格」**：`mcp_servers.work-intelligence` 被寫成一般的值或 `[[mcp_servers.work-intelligence]]`，不是一張表。把它改成 `[mcp_servers.work-intelligence]` 表格，或整段刪掉，再預覽並套用。
+- **「……寫法無法安全移除」**：「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
+- **「Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取」**：家目錄的 `.work-intelligence-agent-setup.json` 被改壞，App 讀不出它當初寫進 `config.toml` 的值，所以不修改任何設定。從備份還原這個檔案；或刪掉這個檔案裡 `codexMcp` 那一項，App 之後會把 `config.toml` 裡的註冊當成手動寫的處理。
+- **「Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。」**：這是 1.7.29 以前的訊息。那些版本用註解標記判斷這段設定，Codex 改寫檔案時刪掉標記就會誤報。更新到 1.7.30 以上後重新預覽即可，`config.toml` 不需要手動修改。
 
 ### Agent 卡片顯示「已設定，待確認」
 
@@ -273,6 +283,30 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 - PowerShell：`$env:WORK_INTELLIGENCE_DB = 'C:\Users\example\data.sqlite'`
 
 現在的版本遇到磁碟相對路徑會拒絕啟動並說明原因，不會悄悄建立新檔。`pnpm check` 會列出 checkout 頂層的 `*.sqlite` 檔名（唯讀）。
+
+### Linux 登入服務的設定檔已寫入，但沒有啟動
+
+**症狀**：`pnpm service:install` 寫入設定檔後，啟動服務時出現錯誤，或服務一直沒有執行。`systemctl --user status work-intelligence.service` 顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute` 與 `Unit configuration has fatal error`。1.7.31 以上的 `pnpm service:status` 顯示「已安裝，但服務設定無法載入」。
+
+**原因**：1.7.30 以前在 systemd 設定檔的 `WorkingDirectory=` 路徑加上了引號，systemd 不接受，整個設定檔無法載入。
+
+**修正**：更新到 1.7.31 以上，重新執行 `pnpm service:install` 並確認預覽。`pnpm service:restart` 不改寫設定檔，對這個狀態會拒絕並提示改用 `service:install`；`pnpm bootstrap` 也會詢問是否重新寫入。如果安裝時說明 Node.js 或 repo 路徑無法寫進 systemd 設定檔，請依訊息改用一般路徑。細節見[登入自動啟動服務](service.md#安裝前)。
+
+### Windows 登入服務已安裝，但沒有執行
+
+**症狀**：`pnpm service:install` 成功，`pnpm service:status` 卻一直顯示已安裝、未執行；或服務用了另一個 checkout 或資料庫。路徑含成對 `%` 時服務日誌通常沒有新內容；pnpm 路徑含 `&` 時日誌有「Starting pnpm start」與「stopped (code=…)」，但 server 沒有起來。
+
+**原因**：1.7.31 以前有兩種情況會這樣。一是 repo、資料庫或其他路徑含有成對的 `%名稱%`（例如資料夾叫 `%OS%` 或 `%APPDATA%`），工作排程器在啟動時把它展開成另一個路徑，設定檔看不出來。二是 pnpm 裝在名稱含 `&` 的使用者資料夾（例如 `Tom & Ann`），舊的 runner 經由 PowerShell 與 cmd.exe 執行 `pnpm.cmd`，在 `&` 處斷開。
+
+**修正**：更新 repo、執行 `pnpm build`，再重新執行 `pnpm service:install` 並確認預覽。第二種情況更新後就能啟動，現在的 runner 直接用 Node.js 啟動 server。
+
+第一種情況 `service:install` 會拒絕並指出是哪一個路徑的哪一段文字。這時舊服務可能還在用展開後的路徑執行，`service:uninstall` 與 `service:restart` 用原本的路徑尋找程序，找不到它，舊的 server 會繼續占用連接埠。請依序處理：
+
+1. 執行 `pnpm service:uninstall`，移除排程工作。
+2. 登出 Windows 再登入（或重新開機），讓舊的 server 結束。
+3. 把 repo 或資料搬到名稱不含成對 `%` 的資料夾，再執行 `pnpm service:install`。
+
+舊服務實際使用的資料庫是展開後的路徑，不一定是設定檔裡寫的那一個。搬移前先確認資料在哪一個資料夾。細節見[登入自動啟動服務](service.md#安裝前)。
 
 ### 還原或維護時資料庫仍被開著（命令列）
 

@@ -42,7 +42,7 @@ const BACKFILLED_COLUMNS = [
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
   "knowledge_audit.sequence",
-  // Every existing row of a stamped table is numbered (migrations 54 and 55).
+  // Every existing row of a stamped table is numbered (migrations 54, 55 and 59).
   ...[
     "session_links",
     "sessions",
@@ -53,6 +53,7 @@ const BACKFILLED_COLUMNS = [
     "knowledge_feedback",
     "knowledge_page_versions",
     "outstanding_items",
+    "evidence",
   ].map((table) => `${table}.walk_seq`),
 ];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */

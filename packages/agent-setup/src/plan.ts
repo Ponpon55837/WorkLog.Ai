@@ -8,9 +8,8 @@ import {
   MCP_LAUNCHER_RELATIVE_PATH,
   MCP_SERVER_RELATIVE_PATH,
   SKILL_SOURCE_RELATIVE_PATH,
-  TOML_BLOCK_END,
-  TOML_BLOCK_START,
 } from "./constants.js";
+import { codexDesiredValues, planCodexMcpInstall, planCodexMcpRemoval } from "./codex-mcp.js";
 import {
   displayPath,
   backupPathFor,
@@ -21,20 +20,11 @@ import {
 } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { inspectAgentRegistrations } from "./inspect.js";
-import { parseJsonFile, removeJsonSpec, addJsonSpec, serializeJson } from "./json-config.js";
+import { parseJsonFile, removeJsonSpec, addJsonSpec, serializeJson, equalValue } from "./json-config.js";
 import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
-import {
-  codexHooksFeatureFromToml,
-  codexTomlBlock,
-  codexWorkIntelligenceServer,
-  insertCodexBlockBeforeToolApprovals,
-  moveCodexToolTablesOutOfBlock,
-  removeCodexBlockWithToolApprovals,
-  tomlHasUnsupportedMcpEntry,
-  upgradeDirectCodexRegistration,
-} from "./toml.js";
+import { codexHooksFeatureFromToml } from "./toml.js";
 import type {
   AgentSetupComponentId,
   AgentSetupFileMutation,
@@ -123,8 +113,19 @@ export function stageMutation(
 }
 
 /**
- * These characters still break or inject under cmd.exe (`%`, `^`, `&`, `!`, `"`) and Git Bash or sh (`$`, a backtick);
- * a newline ends the command line.
+ * A hook command's path sits inside double quotes, and on Windows the hook may be run by Git Bash, PowerShell or cmd.exe,
+ * which share no escape: `$` and a backtick expand under Git Bash and PowerShell, `%NAME%` under cmd.exe, `"` ends the
+ * quotes, PowerShell (Windows only) also ends them at the typographic U+201C, U+201D and U+201E, and a control character
+ * ends the command line.
+ */
+function unsafeInDoubleQuotes(value: string, platform: NodeJS.Platform): boolean {
+  const quotes = platform === "win32" ? /[$`%"\u201c\u201d\u201e]/ : /[$`%"]/;
+  return quotes.test(value) || [...value].some((char) => char <= "\u001f" || char === "\u007f");
+}
+
+/**
+ * The launcher command starts with a quoted `.cmd` path, so cmd.exe's quote stripping also makes `^`, `&` and `!` unsafe
+ * there; a plain `node "…"` command does not meet that rule.
  */
 function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): string | undefined {
   const windows = platform === "win32";
@@ -134,13 +135,29 @@ function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): stri
   if (windows && !/^[A-Za-z]:[\\/]/.test(shimPath)) {
     return "launcher-shim-not-drive-path：launcher shim 路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑；保留且拒絕修改。";
   }
-  if (/[$`%"!^&]/.test(shimPath) || [...shimPath].some((char) => char <= "\u001f" || char === "\u007f")) {
+  if (unsafeInDoubleQuotes(shimPath, platform) || /[!^&]/.test(shimPath)) {
     return "launcher-shim-unsafe-characters：launcher shim 路徑含有會破壞或注入 hook 指令的字元；保留且拒絕修改。";
   }
   const name = (windows ? win32 : posix).basename(shimPath);
   const allowed = [...LAUNCHER_SHIM_BASENAMES].filter((basename) => basename.endsWith(".cmd") === windows);
   if (!allowed.includes(windows ? name.toLowerCase() : name)) {
     return "launcher-shim-name-invalid：launcher shim 檔名不是固定的 work-intelligence-launcher shim；保留且拒絕修改。";
+  }
+  return undefined;
+}
+
+/**
+ * Windows only: a checkout hook runs `node "<script>"`. On POSIX the path is single-quoted, where every character is
+ * literal. A UNC path is refused because Git Bash reads the leading `\\\\` inside double quotes as one `\\`.
+ * @internal test-only
+ */
+export function checkoutHookScriptConflict(scriptPath: string, platform: NodeJS.Platform): string | undefined {
+  if (platform !== "win32") return undefined;
+  if (!/^[A-Za-z]:[\\/]/.test(scriptPath)) {
+    return `hook-script-not-drive-path：hook 指令稿路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑（${scriptPath}）；保留且拒絕修改。`;
+  }
+  if (unsafeInDoubleQuotes(scriptPath, platform)) {
+    return `hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、雙引號（" 或 “ ” „）或控制字元，執行 hook 的 shell 會改寫路徑（${scriptPath}）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。`;
   }
   return undefined;
 }
@@ -171,6 +188,13 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     if (shimConflict) addConflict(plan, shimConflict);
   } else {
     if (options.adopt) addConflict(plan, ADOPT_REQUIRES_LAUNCHER);
+    for (const script of ["finalize-reminder.js", "codex-finalize-reminder.js"]) {
+      const conflict = checkoutHookScriptConflict(
+        join(repositoryRoot, "apps", "mcp", "dist", script),
+        options.platform ?? process.platform,
+      );
+      if (conflict) addConflict(plan, conflict);
+    }
     for (const relativePath of [
       MCP_SERVER_RELATIVE_PATH,
       MCP_LAUNCHER_RELATIVE_PATH,
@@ -273,17 +297,6 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const tomlFile: ReadFileResult = skipCodex ? { bytes: null, mode: 0o600 } : readRegularFile(tomlPath);
   if (tomlFile.conflict) addConflict(plan, tomlFile.conflict);
   const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
-  const tomlNewline = tomlText.includes("\r\n") ? "\r\n" : "\n";
-  const desiredBlock = codexTomlBlock(options, tomlNewline);
-  const tomlEntryIndex = entryIndex(components, "codexMcp");
-  const tomlOwned = tomlEntryIndex >= 0 ? components[tomlEntryIndex] : undefined;
-  const tomlOwnedExpected = tomlOwned?.kind === "toml-block" ? tomlOwned.expected : undefined;
-  const codexRegistration = registrationKind(codexWorkIntelligenceServer(tomlText), options);
-  const stageToolApprovalBlock = (): void => {
-    const next = insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) ?? tomlText;
-    stageMutation(plan, options, tomlPath, "Codex MCP 註冊", tomlFile.bytes, Buffer.from(next, "utf8"), tomlFile.mode);
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  };
   const adoptedToml = !skipCodex && adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
   if (skipCodex) {
     // A plugin registers the MCP server, or Codex was not selected; leave config.toml alone.
@@ -297,88 +310,49 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       Buffer.from(adoptedToml, "utf8"),
       tomlFile.mode,
     );
-  } else if (tomlText.includes(desiredBlock)) {
-    if (tomlOwned?.kind === "toml-block" && tomlOwned.expected !== desiredBlock)
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  } else if (
-    tomlOwned?.adopted &&
-    tomlOwnedExpected &&
-    tomlText.includes(tomlOwnedExpected) &&
-    codexRegistration === "launcher"
-  ) {
-    // An adopted block already points at the launcher and keeps the hand-written keys inside it.
-  } else if (tomlOwnedExpected && tomlText.includes(tomlOwnedExpected)) {
-    const next = tomlText.replace(tomlOwnedExpected, desiredBlock);
-    stageMutation(plan, options, tomlPath, "Codex MCP 註冊", tomlFile.bytes, Buffer.from(next, "utf8"), tomlFile.mode);
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-  } else if (!tomlOwned && codexRegistration === "launcher") {
-    plan.actions.push("保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。");
-  } else if (!tomlOwned && codexRegistration === "direct") {
-    const upgraded = upgradeDirectCodexRegistration(tomlText, repositoryRoot);
-    if (upgraded) {
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(upgraded, "utf8"),
-        tomlFile.mode,
-      );
-      plan.actions.push("更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。");
-    } else {
-      plan.actions.push(
-        "保留既有 Codex MCP 註冊：直接執行 server，無法安全改寫；建置更新後需重新連線，可手動把 args 改成 apps/mcp/dist/launcher.js。",
-      );
-    }
-  } else if (tomlOwned && !tomlText.includes(tomlOwnedExpected ?? "")) {
-    const moved = moveCodexToolTablesOutOfBlock(tomlText, tomlOwnedExpected ?? "", desiredBlock, tomlNewline);
-    if (moved) {
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(moved, "utf8"),
-        tomlFile.mode,
-      );
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-    } else if (tomlText.includes(TOML_BLOCK_START) || tomlText.includes(TOML_BLOCK_END)) {
-      addConflict(plan, "Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。");
-    } else if (insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) !== undefined) {
-      stageToolApprovalBlock();
-    } else if (!tomlHasUnsupportedMcpEntry(tomlText)) {
-      const prefix = tomlText && !tomlText.endsWith("\n") ? tomlText + tomlNewline : tomlText;
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        "Codex MCP 註冊",
-        tomlFile.bytes,
-        Buffer.from(prefix + desiredBlock, "utf8"),
-        tomlFile.mode,
-      );
-      setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
-    } else {
-      addConflict(plan, "Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
-    }
-  } else if (insertCodexBlockBeforeToolApprovals(tomlText, desiredBlock) !== undefined) {
-    stageToolApprovalBlock();
-  } else if (tomlHasUnsupportedMcpEntry(tomlText)) {
-    addConflict(plan, "Codex config.toml 已有未支援的 mcp_servers 結構；保留且拒絕修改。");
   } else {
-    const prefix = tomlText && !tomlText.endsWith("\n") ? tomlText + tomlNewline : tomlText;
-    stageMutation(
-      plan,
-      options,
-      tomlPath,
-      "Codex MCP 註冊",
-      tomlFile.bytes,
-      Buffer.from(prefix + desiredBlock, "utf8"),
-      tomlFile.mode,
+    const recordedEntry = components[entryIndex(components, "codexMcp")];
+    const recorded = recordedEntry?.kind === "toml-keys" ? recordedEntry.expected : undefined;
+    const desired = codexDesiredValues(options);
+    // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
+    const followsApp =
+      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
+        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
+        : undefined;
+    const step = planCodexMcpInstall(
+      tomlText,
+      recorded,
+      desired,
+      (server) => registrationKind(server, options),
+      repositoryRoot,
+      followsApp,
     );
-    setEntry(components, { id: "codexMcp", kind: "toml-block", expected: desiredBlock });
+    if (step.kind === "conflict") addConflict(plan, step.message);
+    if (step.kind === "write") {
+      stageMutation(
+        plan,
+        options,
+        tomlPath,
+        "Codex MCP 註冊",
+        tomlFile.bytes,
+        Buffer.from(step.next, "utf8"),
+        tomlFile.mode,
+      );
+    }
+    if (step.kind !== "conflict") {
+      plan.actions.push(...step.actions);
+      // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
+      // in both, so the record still proves the App wrote it.
+      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      if (step.owned && !equalValue(recorded, expected)) {
+        setEntry(components, {
+          id: "codexMcp",
+          kind: "toml-keys",
+          expected,
+          ...(recordedEntry?.adopted ? { adopted: true } : {}),
+        });
+      }
+    }
   }
 
   const codexFeature = skipCodex ? "enabled" : codexHooksFeatureFromToml(tomlText);
@@ -508,29 +482,31 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       }
       continue;
     }
-    if (entry.kind === "toml-block") {
+    if (entry.kind === "toml-keys") {
       const current = readRegularFile(target);
-      if (current.conflict) addConflict(plan, current.conflict);
-      const text = current.bytes?.toString("utf8") ?? "";
-      const openCount = text.split(TOML_BLOCK_START).length - 1;
-      const closeCount = text.split(TOML_BLOCK_END).length - 1;
-      const removed = removeCodexBlockWithToolApprovals(text, entry.expected, text.includes("\r\n") ? "\r\n" : "\n");
-      if (!current.bytes || (openCount === 0 && closeCount === 0)) {
-        removeEntry(remaining, entry.id);
-      } else if (openCount === 1 && closeCount === 1 && removed !== undefined) {
+      if (current.conflict) {
+        addConflict(plan, current.conflict);
+        continue;
+      }
+      const step = current.bytes
+        ? planCodexMcpRemoval(current.bytes.toString("utf8"), entry.expected)
+        : ({ kind: "gone" } as const);
+      if (step.kind === "keep") {
+        addConflict(plan, step.message);
+        continue;
+      }
+      if (step.kind === "remove") {
         stageMutation(
           plan,
           options,
           target,
           "Codex MCP 註冊",
           current.bytes,
-          Buffer.from(removed, "utf8"),
+          Buffer.from(step.next, "utf8"),
           current.mode,
         );
-        removeEntry(remaining, entry.id);
-      } else {
-        addConflict(plan, "Codex MCP 的安裝區塊已在安裝後修改；保留且不解除安裝。");
       }
+      removeEntry(remaining, entry.id);
       continue;
     }
     if (entry.kind === "json-property") {

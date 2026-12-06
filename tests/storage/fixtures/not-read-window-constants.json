@@ -37,6 +37,9 @@
       "RELEVANT_LIMIT": "ranked-top-n",
       "SEARCH_LIMIT": "ranked-top-n"
     },
+    "packages/storage/src/diagram-source-redaction.ts": {
+      "DIAGRAM_LIMITS": "text"
+    },
     "packages/storage/src/file-history-service.ts": {
       "ATTENTION_LIMIT": "display-cap-with-count",
       "DEFAULT_SESSION_LIMIT": "input-cap",

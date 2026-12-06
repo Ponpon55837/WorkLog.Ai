@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
+import { fingerprint, FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -63,6 +63,14 @@ describe("test isolation guard (runtime)", () => {
     expect(process.env.WORK_INTELLIGENCE_BACKUP_DIR).toBeUndefined();
     expect(process.env.WORK_INTELLIGENCE_PORT).toBe(SENTINEL_PORT);
     expect(Number(SENTINEL_PORT)).not.toBe(FORBIDDEN_PORT);
+  });
+
+  it("notices a file written into an existing subfolder of the checkout's data/ (recursive fingerprint)", () => {
+    const data = mkdtempSync(join(isolatedEnvironment.root, "checkout-data-"));
+    mkdirSync(join(data, "backups"));
+    const before = fingerprint(data, true);
+    writeFileSync(join(data, "backups", "snapshot.sqlite"), "synthetic");
+    expect(fingerprint(data, true)).not.toBe(before);
   });
 
   it("lets child processes inherit the isolated home", () => {

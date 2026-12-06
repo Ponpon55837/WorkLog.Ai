@@ -1,25 +1,32 @@
 import { parseArchitectureDiagram } from "@work-intelligence/schema";
-import { redactText, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 
+/** The schema's limits; masking keeps a value within its limit by turning its tail into one marker. */
+const DIAGRAM_LIMITS: Readonly<Record<string, number>> = { label: 200, description: 1_000 };
+const STRIPPED_PATH = Symbol("stripped source path");
+
+/**
+ * Every string of a diagram is its own text field, as it always was: ids and references are structure, so a match
+ * never runs from one string into the next.
+ */
 export function redactArchitectureDiagramSource(source: string) {
   const diagram = parseArchitectureDiagram(source);
   if (!diagram) throw new Error("Invalid architecture diagram.");
-  const masked = redactValue(diagram);
-  for (const [index, node] of masked.value.nodes.entries()) {
-    node.label = node.label.slice(0, 200);
-    if (node.description) node.description = node.description.slice(0, 1_000);
-    // A masked path no longer identifies a source file; omit it rather than expose a fabricated location.
-    if (node.source && redactText(diagram.nodes[index]!.source!.path).redactions.total > 0) delete node.source;
-  }
-  for (const group of masked.value.groups) {
-    group.label = group.label.slice(0, 200);
-    if (group.description) group.description = group.description.slice(0, 1_000);
-  }
-  for (const edge of masked.value.edges) if (edge.label) edge.label = edge.label.slice(0, 200);
-  for (const path of masked.value.paths) path.label = path.label.slice(0, 200);
-  const value = JSON.stringify(masked.value);
+  const found: Array<ReturnType<typeof redactText>["redactions"]> = [];
+  const masked: unknown = JSON.parse(JSON.stringify(diagram), (key, value: unknown) => {
+    if (typeof value === "string") {
+      const result = redactText(value, Object.hasOwn(DIAGRAM_LIMITS, key) ? DIAGRAM_LIMITS[key] : undefined);
+      // A masked path no longer identifies a source file; the node goes without it.
+      if (key === "path" && result.value !== value) return STRIPPED_PATH;
+      found.push(result.redactions);
+      return result.value;
+    }
+    if (key === "source" && (value as { path?: unknown } | null)?.path === STRIPPED_PATH) return undefined;
+    return value;
+  });
+  const value = JSON.stringify(masked);
   if (!parseArchitectureDiagram(value)) throw new Error("Invalid masked architecture diagram.");
-  return { value, redactions: masked.redactions };
+  return { value, redactions: combineRedactionSummaries(...found) };
 }
 
 export function redactDiagramSource(source: string, kind: string) {

@@ -228,18 +228,25 @@ describe("schema 31 to 33 upgrade", () => {
     expect(counterAfter?.rows).toBe(counterBefore?.rows);
     const reading = new DatabaseSync(location.databasePath, { readOnly: true });
     try {
-      // Then migration 56 writes each report request once (its zone is no longer recorded), one step per row.
-      expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(
-        reading
-          .prepare(
-            `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS data_revision FROM (${stampedTables(
-              reading,
-            )
-              .map((table) => `SELECT walk_seq FROM ${table}`)
-              .join(" UNION ALL ")})`,
+      // Then migration 56 writes each report request once (its zone is no longer recorded), one step per row, and
+      // migration 59 numbers the Evidence above that, in rowid order.
+      const { highest } = reading
+        .prepare(
+          `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS highest FROM (${stampedTables(
+            reading,
           )
-          .get(),
-      );
+            .filter((table) => table !== "evidence")
+            .map((table) => `SELECT walk_seq FROM ${table}`)
+            .join(" UNION ALL ")})`,
+        )
+        .get() as { highest: number };
+      const evidence = (
+        reading.prepare("SELECT walk_seq FROM evidence ORDER BY rowid").all() as Array<{ walk_seq: number }>
+      ).map((row) => row.walk_seq);
+      expect(evidence).toEqual(evidence.map((_, index) => highest + 1 + index));
+      expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual({
+        data_revision: highest + evidence.length,
+      });
     } finally {
       reading.close();
     }

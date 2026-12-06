@@ -26,6 +26,7 @@ import {
   maintainDatabase,
   redactDatabase,
   repairStoredTimes,
+  openDatabaseConnection,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -376,7 +377,8 @@ describe("database initialization", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
     removePendingMigration(paths.databasePath);
-    const db = new DatabaseSync(paths.databasePath);
+    // The factory's 5 s wait is what the upgrade must give back after its own lock wait.
+    const db = openDatabaseConnection(paths.databasePath);
     const racing = new Proxy(db, {
       get(target, property) {
         const value = Reflect.get(target, property, target) as unknown;
@@ -467,7 +469,7 @@ describe("database initialization", () => {
 
     const lock = holdWriteLock(paths.databasePath);
     let busy: unknown;
-    const waiting = new DatabaseSync(paths.databasePath);
+    const waiting = openDatabaseConnection(paths.databasePath);
     try {
       busy = openFailure(() =>
         initializeWorkIntelligenceDatabase(

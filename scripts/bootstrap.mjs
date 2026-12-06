@@ -13,6 +13,9 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const SERVICE_RESTART_REMINDER = "更新後請執行 pnpm service:restart 重啟服務，讓新版生效。";
 
+const SERVICE_REINSTALL_REMINDER =
+  "登入自動啟動服務的設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），pnpm service:restart 修不好；請執行 pnpm service:install 重新寫入。";
+
 const FLAGS = new Set(["--yes", "--skip-agents", "--service", "--help"]);
 
 const USAGE = [
@@ -63,14 +66,13 @@ export function parseBootstrapArguments(argv) {
   };
 }
 
-/** Any failure counts as "not installed", which falls back to asking. */
-async function readServiceInstalled() {
+/** The login service state from the built server; any failure counts as "not_installed", which falls back to asking. */
+async function readServiceState() {
   try {
     const module = await import(pathToFileURL(resolve(repositoryRoot, "apps/server/dist/user-service.js")).href);
-    const state = module.getUserServiceStatus({ repositoryRoot }).state;
-    return state === "running" || state === "stopped";
+    return module.getUserServiceStatus({ repositoryRoot }).state;
   } catch {
-    return false;
+    return "not_installed";
   }
 }
 
@@ -83,7 +85,7 @@ export function defaultBootstrapDependencies() {
     pnpmVersion: readPnpmVersion,
     requiredPnpm: readRequiredPnpm(engines),
     interactive,
-    serviceInstalled: readServiceInstalled,
+    serviceState: readServiceState,
     log: (message) => consoleLog(message),
     error: (message) => consoleError(message),
     async ask(question) {
@@ -175,10 +177,18 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   }
 
   if (!runService) {
-    if (await dependencies.serviceInstalled()) {
+    const serviceState = await dependencies.serviceState();
+    if (serviceState === "running" || serviceState === "stopped") {
       // service:restart stops the old server (on Windows its whole runner tree) and starts the rebuilt one.
       log("\n登入自動啟動服務已安裝，不再詢問是否設定。");
       log(SERVICE_RESTART_REMINDER);
+    } else if (serviceState === "invalid") {
+      // restart never rewrites the config, so only service:install repairs one the service manager cannot load.
+      log(`\n${SERVICE_REINSTALL_REMINDER}`);
+      if (dependencies.interactive) {
+        const answer = await dependencies.ask("要現在重新寫入登入自動啟動服務嗎？[Y/n] ");
+        runService = answer !== "n" && answer !== "no";
+      }
     } else if (dependencies.interactive) {
       const answer = await dependencies.ask("要設定登入自動啟動嗎？[y/N] ");
       runService = answer === "y" || answer === "yes";

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   CALENDAR_RANGE_RULES,
   isCalendarRangeIssue,
@@ -270,9 +270,10 @@ import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
-  assertNoUnfinishedChange,
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
+  DEFAULT_BUSY_TIMEOUT_MS,
+  DEFAULT_CACHE_SIZE_KIB,
+  openDatabaseConnection,
 } from "./database-connection.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
@@ -326,7 +327,14 @@ import type {
 } from "./agent-read-audit-service.js";
 import { ProjectDeletionService } from "./project-deletion-service.js";
 import { SessionDeletionService } from "./session-deletion-service.js";
-import { combineRedactionSummaries, redactPrivateBlocksText, redactText, redactValue } from "./secret-redaction.js";
+import {
+  combineRedactionSummaries,
+  redactFields,
+  redactPrivateBlocksText,
+  redactText,
+  redactValue,
+} from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -583,18 +591,24 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    if (!readOnly) assertNoUnfinishedChange(databasePath, this.backupOptions.directory);
     const initialization = {
       ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
       ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
     };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
-    if (!existingOnly && databasePath !== ":memory:") createDatabaseFile(databasePath, initialization);
+    if (!existingOnly && databasePath !== ":memory:") {
+      createDatabaseFile(databasePath, initialization, this.backupOptions.directory);
+    }
 
-    this.db = new DatabaseSync(databasePath, readOnly ? { readOnly: true } : {});
+    // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
+    this.db = openDatabaseConnection(
+      databasePath,
+      readOnly
+        ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
+        : { backupDirectory: this.backupOptions.directory },
+    );
     try {
       if (existingOnly) {
-        configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, initialization);
@@ -672,11 +686,10 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
     });
     this.graphBuilder = new GraphBuilder(this.db, {
-      listProjects: () => this.listProjects(),
+      listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      toKnowledge,
     });
     this.reportSynthesis = new ReportSynthesisService(
       this.db,
@@ -2025,8 +2038,15 @@ export class WorkIntelligenceStore {
     const sanitizedTitle = redactText(input.title);
     const sanitizedSummary = redactText(input.summary);
     const sanitizedWorkSummary = redactValue(normalizedWorkSummary ?? {});
-    const sanitizedVerification = input.verification ? redactValue(input.verification) : undefined;
-    const sanitizedEvents = redactValue(input.events ?? []);
+    const sanitizedVerification = input.verification
+      ? redactStored("sessions", "verification_json", input.verification)
+      : undefined;
+    // Each event's summary and details are stored apart, so each is masked apart.
+    const eventResults = (input.events ?? []).map((event) => redactFields(event));
+    const sanitizedEvents = {
+      value: eventResults.map((event) => event.value),
+      redactions: combineRedactionSummaries(...eventResults.map((event) => event.redactions)),
+    };
     const capturedHandoff = this.captureHandoff(project.rootPath, input);
     const sanitizedHandoff = capturedHandoff ? redactText(capturedHandoff.content) : undefined;
     const redactions = combineRedactionSummaries(

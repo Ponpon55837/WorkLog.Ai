@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
@@ -36,9 +36,9 @@ import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import {
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
+  openDatabaseConnection,
 } from "./database-connection.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
@@ -379,9 +379,11 @@ function backupInsideMigrationLock(
   backupOptions: BackupRetentionOptions,
 ): PendingMigrationBackup {
   try {
-    const snapshotSource = new DatabaseSync(databasePath, { readOnly: true });
+    const snapshotSource = openDatabaseConnection(databasePath, {
+      readOnly: true,
+      busyTimeoutMs: BACKUP_CONNECTION_BUSY_TIMEOUT_MS,
+    });
     try {
-      snapshotSource.prepare(`PRAGMA busy_timeout = ${BACKUP_CONNECTION_BUSY_TIMEOUT_MS}`).run();
       return backupDatabaseBeforeMigration(snapshotSource, databasePath, schemaVersion, backupOptions);
     } finally {
       snapshotSource.close();
@@ -819,7 +821,6 @@ export function initializeWorkIntelligenceDatabase(
     ...readings
   } = options;
   const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES };
-  configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;

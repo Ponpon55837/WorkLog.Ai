@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import {
+  isDatabaseBusyError,
+  LATEST_SCHEMA_VERSION,
+  openDatabaseConnection,
+  openWriteLock,
+  type WriteLock,
+} from "@work-intelligence/storage";
 import {
   normalizePathForCompare,
   readFileIdentity,
@@ -118,14 +123,7 @@ const READ_BUSY_TIMEOUT_MS = 5_000;
 
 /** Opens the file read-only. Never `immutable`: that would ignore a live WAL and show stale, possibly torn, data. */
 function openReadOnly(path: string, busyTimeoutMs = READ_BUSY_TIMEOUT_MS): ReadOnlySqliteDatabase {
-  const database = new DatabaseSync(path, { readOnly: true });
-  try {
-    database.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
-  } catch (error) {
-    database.close();
-    throw error;
-  }
-  return database as unknown as ReadOnlySqliteDatabase;
+  return openDatabaseConnection(path, { readOnly: true, busyTimeoutMs }) as unknown as ReadOnlySqliteDatabase;
 }
 
 /** True when the OS refuses read access to the file; SQLite's CANTOPEN message ("unable to open database file") omits why. */
@@ -306,32 +304,28 @@ function preflightSync(
 
 const LOCK_ATTEMPT_MS = 200;
 
-function isBusy(error: unknown): boolean {
-  const errcode = (error as { errcode?: unknown } | null)?.errcode;
-  return typeof errcode === "number" && ((errcode & 0xff) === SQLITE_BUSY || (errcode & 0xff) === SQLITE_LOCKED);
-}
-
 /**
  * Takes the database's write lock and holds it until `release`, writing nothing of its own. A busy file means another
  * writer is still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or
- * checkpointing the WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so every
- * step, opening the read-only anchor as much as taking the lock, waits without a limit. Each attempt waits `attemptMs`
- * and then lets the event loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened
- * before the writable connection and closed after it, so the writable one is never the last to close and never
- * checkpoints the file on its way out.
+ * checkpointing the WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so reading
+ * the read-only anchor and taking the lock wait without a limit. Each attempt waits `attemptMs` and then lets the event
+ * loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened before the writer and
+ * closed after it, so the writable connection is never the last to close and never checkpoints the file on its way out.
+ * The writer is `openWriteLock`, opened once: it runs nothing before the lock, so its open cannot be busy, and it opens
+ * only an existing file, so a database moved or deleted while the anchor waited is never recreated at its path.
  * A hot journal is a writer that began and died. The anchor cannot read past it (776), so the lock is taken first:
- * SQLite undoes the journal as it takes it, the one way it is ever undone (#677), and the anchor opens after. Stopped
- * halfway, the journal stays beside the file and the next lock undoes it from the start.
- * `undefined` when the file cannot be opened for writing (read-only, denied) or the anchor cannot read it: then no writer
- * of this user can be in a transaction on it either, and the plain read stands.
+ * SQLite undoes the journal as `acquire` takes it, the one way it is ever undone (#677), and the anchor opens after.
+ * Stopped halfway, the journal stays beside the file and the next lock undoes it from the start.
+ * `undefined` when the file cannot be opened for writing (missing, read-only, denied) or the anchor cannot read it: then
+ * no writer of this user can be in a transaction on it either, and the plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
-  let writer: DatabaseSync | undefined;
+  let writer: WriteLock | undefined;
   const close = () => {
-    for (const database of [writer, anchor]) {
+    for (const end of [() => writer?.release(), () => anchor?.close()]) {
       try {
-        database?.close();
+        end();
       } catch {
         // Nothing was written; a close failure changes no answer.
       }
@@ -351,7 +345,7 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
         hotJournal = true;
         break;
       }
-      if (!isBusy(error)) {
+      if (!isDatabaseBusyError(error)) {
         close();
         return undefined;
       }
@@ -359,42 +353,27 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
     }
   }
   try {
-    writer = new DatabaseSync(path);
-    writer.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(attemptMs))}`);
+    writer = openWriteLock(path, attemptMs);
+    while (!writer.acquire()) await new Promise<void>((resolve) => setImmediate(resolve));
   } catch {
     close();
     return undefined;
-  }
-  for (;;) {
-    try {
-      writer.exec("BEGIN IMMEDIATE");
-      break;
-    } catch (error) {
-      if (!isBusy(error)) {
-        close();
-        return undefined;
-      }
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
   }
   if (hotJournal) {
     try {
       anchor = openReadOnly(path, attemptMs);
     } catch {
-      // The journal is undone and the lock is held; without an anchor the writable connection closes last, which
-      // checkpoints a WAL at most: nothing of anyone's is lost.
+      // The journal is undone and the lock is held; without an anchor the writer closes last, which checkpoints a WAL
+      // at most: nothing of anyone's is lost.
     }
   }
-  const held = writer;
-  return {
-    release: () => {
-      try {
-        held.exec("ROLLBACK");
-      } finally {
-        close();
-      }
-    },
-  };
+  return { release: close };
+}
+
+/** Another file now has the path. Unknown when either file id is (a file system without them): not replaced. */
+function replacedSince(locked: FileIdentity, read: DatabaseIdentity | undefined): boolean {
+  if (!locked.fileId || !read?.fileId) return false;
+  return !sameFileIdentity({ realPath: read.realPath, fileId: read.fileId }, locked);
 }
 
 /**
@@ -415,13 +394,18 @@ export async function preflightDatabase(
       options.busyTimeoutMs,
     );
   if (!options.settled) return read();
-  const located = readFileIdentity(path);
-  if (!located.ok) return read();
-  const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
-  try {
-    return read();
-  } finally {
-    lock?.release();
+  for (;;) {
+    const located = readFileIdentity(path);
+    if (!located.ok) return read();
+    const lock = await waitForWriteLock(located.identity.realPath, options.lockAttemptMs ?? LOCK_ATTEMPT_MS);
+    try {
+      const result = read();
+      // The lock is on the file that was at the path when the wait began. If another file has taken the path since
+      // (a restore's rename, a copy over it), the read was of a file nobody locked: wait again, on that file.
+      if (lock === undefined || !replacedSince(located.identity, result.identity)) return result;
+    } finally {
+      lock?.release();
+    }
   }
 }
 
