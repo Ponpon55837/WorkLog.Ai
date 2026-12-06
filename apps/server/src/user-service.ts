@@ -391,8 +391,8 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
       "請改用名稱不含控制字元或無效 Unicode 字元的資料夾。",
     );
   }
-  // Only `$(Arg0)`…`$(Arg32)` are documented; any `$(` followed by `arg` is refused so an undocumented spelling such as
-  // `$( Arg0 )` cannot slip through.
+  // Only `$(Arg0)`…`$(Arg32)` are documented, and Windows CI saw `$(ARG0)` kept, but which other spellings Task
+  // Scheduler accepts is not documented, so any `$(` followed by `arg`, in any case or spacing, is refused.
   const argument = /\$\(\s*arg[^)]*\)?/i.exec(text);
   if (argument) {
     const field = fieldOf(argument[0]);

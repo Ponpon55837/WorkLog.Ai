@@ -27,7 +27,7 @@ Linux 有兩點要注意：
 
 Windows 有三點要注意：
 
-- 工作排程器在啟動服務時會展開路徑裡成對的 `%名稱%`（例如 `D:\work\%OS%\repo` 會變成 `D:\work\Windows_NT\repo`），也會替換 `$(Arg0)`…`$(Arg32)`，兩者都沒有跳脫寫法。設定檔裡看起來是原本的路徑，實際執行的卻是另一個路徑。所以 Node.js、repo、資料庫、備份、pnpm 或日誌路徑含有兩個 `%` 且中間沒有 `\` 或 `/`、含有 `$(Arg` 加數字加 `)`，或含有控制字元時，`service:install` 會在寫入任何檔案、呼叫 `schtasks` 之前拒絕，並指出是哪一個路徑、哪一段文字。請把 repo 或資料搬到名稱不含這些文字的資料夾後再安裝。路徑含空白、`&`、`^`、`!`、括號、撇號（`'`、`’`）或單獨一個 `%`（例如 `D:\100%\repo`）可以正常安裝。
+- 工作排程器在啟動服務時會展開路徑裡成對的 `%名稱%`（例如 `D:\work\%OS%\repo` 會變成 `D:\work\Windows_NT\repo`），沒有跳脫寫法。設定檔裡看起來是原本的路徑，實際執行的卻是另一個路徑。`$(Arg0)`…`$(Arg32)` 在工作以參數啟動時會被替換；登入時與 `schtasks /Run` 啟動不帶參數，會原樣保留，但同樣沒有跳脫寫法。所以 Node.js、repo、資料庫、備份、pnpm 或日誌路徑含有兩個 `%` 且中間沒有 `\` 或 `/`、含有 `$(` 後面接 `arg`（不分大小寫，例如 `$(Arg0)`、`$( Arg0 )`），或含有 XML 無法表示的字元（控制字元、U+FFFE、U+FFFF、不成對的 surrogate）時，`service:install` 會在寫入任何檔案、呼叫 `schtasks` 之前拒絕，並指出是哪一個路徑、哪一段文字。pnpm 路徑雖然不再執行，仍寫在設定檔裡，所以一樣會檢查。請把 repo 或資料搬到名稱不含這些文字的資料夾後再安裝。路徑含空白、`&`、`^`、`!`、括號、撇號（`'`、`’`）或單獨一個 `%`（例如 `D:\100%\repo`）可以正常安裝。
 - service runner 直接用 Node.js 執行 `scripts/start.mjs`，不經過 PowerShell 或 `pnpm.cmd`。1.7.31 以前的 runner 經由 PowerShell 執行 `pnpm.cmd`，pnpm 路徑含 `&`（例如使用者資料夾 `Tom & Ann`）時服務啟動不了。更新 repo 並執行 `pnpm build` 後即可啟動，不需要重新安裝；設定檔仍會記錄 pnpm 路徑，讓舊的設定檔與桌面 App 的舊服務偵測照常運作。
 - `service:restart` 等指令會用 PowerShell 尋找這個 repo 的 runner 程序。路徑寫進 PowerShell 字串時，`'` 與排版用的 `‘ ’ ‚ ‛` 都會寫成兩個，路徑含 `John’s` 這類撇號也找得到程序。
 
@@ -92,8 +92,8 @@ pnpm service:uninstall
 - **狀態是「無法判定」**：確認目前使用者的服務管理器可用，再執行 `pnpm service:status` 和 `pnpm check`。Linux 請在已登入的使用者 session 中執行 `systemctl --user status work-intelligence.service`；macOS 可用 `launchctl print gui/$(id -u)/ai.workintelligence.server`；Windows 可在工作排程器查看 `Work Intelligence`。
 - **已安裝但沒有執行**：查看上表的服務日誌。也可檢查預設連接埠 `3210` 是否被另一個 Work Intelligence 或其他程式占用；先停止衝突的程序，再執行 `pnpm service:restart`。
 - **Linux 的設定檔已寫入，但服務無法啟動**：1.7.30 以前寫入的設定檔無法載入，`systemctl --user status work-intelligence.service` 會顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute`，`pnpm service:status` 顯示「已安裝，但服務設定無法載入」。更新後重新執行 `pnpm service:install`；`service:restart` 不改寫設定，修不好這個狀態。
-- **Windows 服務已安裝但沒有執行，日誌也沒有新內容**：1.7.31 以前安裝時，路徑若含成對的 `%名稱%`，工作排程器執行的是展開後的路徑；pnpm 路徑含 `&` 時 runner 無法啟動 server。更新 repo、執行 `pnpm build` 後重新執行 `pnpm service:install`；路徑被拒絕時，依訊息把 repo 或資料搬到其他資料夾。
+- **Windows 服務已安裝但沒有執行，日誌也沒有新內容**：1.7.31 以前安裝時，路徑若含成對的 `%名稱%`，工作排程器執行的是展開後的路徑；pnpm 路徑含 `&` 時 runner 無法啟動 server。更新 repo、執行 `pnpm build` 後重新執行 `pnpm service:install`；路徑被拒絕時，依[疑難排解](troubleshooting.md#windows-登入服務已安裝但沒有執行)先移除舊服務，再把 repo 或資料搬到其他資料夾。
 - **找不到 pnpm 或執行檔**：在安裝 pnpm 的終端機重新執行 `pnpm build` 與 `pnpm service:install`，並確認預覽列出的 Node.js、pnpm 與 repo 路徑存在。
 - **不支援的作業系統**：登入自動啟動目前支援 macOS、Windows 與 Linux；其他平台仍可從終端機執行 `pnpm start`。
 
-CI 只在暫存目錄產生設定檔並以假服務管理器驗證；Linux 另用 `systemd-analyze verify` 檢查設定檔能被 systemd 載入；Windows 另把產生的工作排程器設定登錄成一個暫時的工作並實際執行一次（只換掉觸發條件與執行身分，換成假的 runner），確認路徑原樣傳到程序，以及 `%OS%`、`$(Arg0)` 確實會被改寫，測試結束後刪除這個工作。CI 不會安裝或啟動 Work Intelligence 的 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。
+CI 只在暫存目錄產生設定檔並以假服務管理器驗證；Linux 另用 `systemd-analyze verify` 檢查設定檔能被 systemd 載入；Windows 另把產生的工作排程器設定原樣登錄一次，確認 `schtasks` 接受；再換掉觸發條件與執行身分（改成 SYSTEM、手動啟動），搭配假的 runner 實際執行，確認路徑原樣傳到程序、`%OS%` 會被展開、`$(Arg0)` 只在帶參數啟動時被替換，測試結束後刪除這些工作。CI 不會安裝或啟動 Work Intelligence 的 OS 服務。Windows、macOS、Linux 的實機安裝仍需依 [發行驗收清單](release-checklist.md) 由使用者本人驗收。
