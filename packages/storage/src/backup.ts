@@ -22,6 +22,7 @@ import type {
   DatabaseBackupCreated,
   DatabaseBackupDeleteResult,
   DatabaseBackupKind,
+  DatabaseBackupList,
 } from "@work-intelligence/core";
 import {
   backupPrefix,
@@ -30,7 +31,12 @@ import {
   type BackupNameKind,
   toLocalCalendarDate,
 } from "@work-intelligence/shared";
-import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import {
+  KEPT_SET_MARK,
+  leftoversWithoutDatabase,
+  RESTORE_STAGING_MARK,
+  SQLITE_SIDE_FILE_SUFFIXES,
+} from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
@@ -38,7 +44,7 @@ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
-export const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
+const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
 /** @internal test-only */
 export const SESSION_DELETION_BACKUP_KEEP = 3;
 /**
@@ -125,6 +131,16 @@ export function listDatabaseBackups(
           : -1,
     )
     .map((entry) => entry.backup);
+}
+
+/** The backups and how many of each are kept: read from the folder alone, so it needs no connection to the database. */
+export function databaseBackupList(databasePath: string, options: BackupRetentionOptions = {}): DatabaseBackupList {
+  return {
+    outcome: "database_backups",
+    keep: options.keep ?? DEFAULT_BACKUP_KEEP,
+    automaticKeep: options.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP,
+    backups: listDatabaseBackups(databasePath, options.directory ?? defaultBackupDirectory(databasePath)),
+  };
 }
 
 function assertHealthy(path: string, label: string): void {
@@ -818,11 +834,12 @@ function keptError(databasePath: string, kept: string, where: "kept" | "split", 
 /**
  * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
  * set stays whole and unchanged and nothing is copied. A rename that fails puts the set back, before anything was
- * replaced. A stop between two renames (microseconds) can still leave the journal at the old name without its file;
- * nothing records that, and the next restore keeps that journal under a name of its own.
+ * replaced. A stop between two renames can still leave the journal at the old name without its file: usually for
+ * microseconds, but up to about 0.75 s while `renameSyncWithRetry` waits out a lock (an antivirus scanner on Windows).
+ * Nothing records that, and the next restore keeps that journal under a name of its own.
  */
 function setAsideUnreadable(databasePath: string): string {
-  const kept = `${databasePath}.replaced-${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
+  const kept = `${databasePath}${KEPT_SET_MARK}${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
   if (moveSet(databasePath, kept, SET_FORWARD)) return kept;
   const where = putBack(databasePath, kept);
   if (where === "back") throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
@@ -877,9 +894,7 @@ export function restoreDatabase(options: {
   const present = existsSync(databasePath);
   const current = present ? readCurrentRevisions(databasePath) : undefined;
   // Side files with no database file beside them (a stray rollback journal) leave with it too, never emptied unseen.
-  let unreadable =
-    (present && current === undefined) ||
-    (!present && SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => existsSync(`${databasePath}${suffix}`)));
+  let unreadable = (present && current === undefined) || leftoversWithoutDatabase(databasePath) === "side-files";
   if (current && isInUse(databasePath)) throw inUseError();
 
   let safetyBackup: string | undefined;
@@ -902,7 +917,7 @@ export function restoreDatabase(options: {
     }
   }
 
-  const staging = `${databasePath}.restoring`;
+  const staging = `${databasePath}${RESTORE_STAGING_MARK}`;
   for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
   // Copying through SQLite, not the file system, includes writes still in the source's WAL.
   const reader = new DatabaseSync(source, { readOnly: true });

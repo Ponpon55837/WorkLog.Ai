@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -360,6 +369,26 @@ describe("a restore that cannot finish never loses data", () => {
     const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  // A set an earlier restore could not put back holds the place: no database is made there, but a restore fills it and
+  // leaves that set as it is.
+  it("fills the place a kept set left empty and leaves that set as it is", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const kept = `${databasePath}.replaced-20260101T000000Z-0a1b2c3d`;
+    renameSync(databasePath, kept);
+    rmSync(`${databasePath}-wal`, { force: true });
+    rmSync(`${databasePath}-shm`, { force: true });
+    const before = readFileSync(kept);
+    expect(codeOf(() => new WorkIntelligenceStore(databasePath).close())).toBe("DATABASE_NEEDS_RECOVERY");
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(result.previousKeptAs).toBeUndefined();
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(readFileSync(kept).equals(before)).toBe(true);
+    expect(readdirSync(root).filter((name) => name.includes(".replaced-"))).toEqual([basename(kept)]);
   });
 
   /** Kills a writer inside its transaction, leaving the hot rollback journal of that write beside `databasePath`. */

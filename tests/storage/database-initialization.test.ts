@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -1035,9 +1035,10 @@ describe("database initialization", () => {
   });
 });
 
-// A writable connection makes SQLite apply a hot rollback journal, or delete one beside a missing or empty file, and
-// nothing shows whether that journal belongs to the file. Every writer outside the App's own undo looks read-only first
-// and stops; the App's database is in WAL mode, so a write cut off there leaves no "-journal" and opens as before.
+// A writable connection makes SQLite apply a hot rollback journal, and nothing shows whether that journal belongs to the
+// file. Every writer outside the App's own undo looks read-only first and stops where SQLite itself calls the journal
+// hot. A journal SQLite does not call hot (beside an empty file, as a new database's first write leaves it) is no stop;
+// files left where there is no database file at all are.
 describe("writers stop at an unfinished change they cannot attribute", () => {
   function filesOf(root: string): Record<string, string> {
     return Object.fromEntries(
@@ -1085,19 +1086,91 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     expect(filesOf(root)).toEqual(before);
   });
 
-  it.each(["missing", "empty"] as const)(
-    "does not create a database where a journal is left without its %s file",
-    (state) => {
-      const { root, databasePath } = createDatabasePaths();
-      writeFileSync(`${databasePath}-journal`, Buffer.alloc(4096, 7));
-      if (state === "empty") writeFileSync(databasePath, "");
-      const before = filesOf(root);
-      const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close());
-      expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
-      expect((failure as Error).message).toContain("沒有建立新的資料庫");
-      expect(filesOf(root)).toEqual(before);
-    },
-  );
+  it("names the newest pre-upgrade backup and the command that restores it", () => {
+    const { root, databasePath, backupDirectory } = createDatabasePaths();
+    hotJournal(databasePath);
+    mkdirSync(backupDirectory, { recursive: true });
+    const older = "work-intelligence-pre-migration-v40-20260101T000000Z.sqlite";
+    const newest = "work-intelligence-pre-migration-v41-20260201T000000Z.sqlite";
+    for (const name of [older, newest, "work-intelligence-manual-20260301T000000Z.sqlite"]) {
+      writeFileSync(join(backupDirectory, name), "");
+    }
+    const before = filesOf(root);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect(failure.message).toContain(`db:restore "${join(backupDirectory, newest)}"`);
+    expect(failure.message).not.toContain(older);
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  it("names no backup when there is no pre-upgrade backup", () => {
+    const { databasePath } = createDatabasePaths();
+    hotJournal(databasePath);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect(failure.message).not.toContain("更新前備份");
+  });
+
+  it.each([
+    ["a journal", "work-intelligence.sqlite-journal"],
+    ["a set a restore kept aside", "work-intelligence.sqlite.replaced-20260101T000000Z-0a1b2c3d"],
+    ["a restore's staging copy", "work-intelligence.sqlite.restoring"],
+  ])("does not create a database where %s is left without its file", (_label, name) => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(join(root, name), Buffer.alloc(4096, 7));
+    const before = filesOf(root);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close());
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect((failure as Error).message).toContain("沒有建立");
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  // SQLite does not count a journal beside an empty file as hot: a new database cut off in its first write left that.
+  it("opens where a journal is left beside an empty file", () => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(databasePath, "");
+    writeFileSync(`${databasePath}-journal`, Buffer.alloc(512));
+    new WorkIntelligenceStore(databasePath).close();
+    expect(readdirSync(root).filter((name) => name.endsWith("-journal"))).toEqual([]);
+  });
+
+  // The header page says WAL before the first migration writes anything, so a stop there never leaves a "-journal".
+  it("switches a new database to WAL before its first migration", () => {
+    const { databasePath } = createDatabasePaths();
+    let header: Buffer | undefined;
+    new WorkIntelligenceStore(databasePath, {
+      upgradeFence: () => {
+        header = readFileSync(databasePath);
+        return "allowed";
+      },
+    }).close();
+    expect(header?.length).toBe(4096);
+    expect([header?.[18], header?.[19]]).toEqual([2, 2]);
+  });
+
+  // A second writer that opens while another is creating the database waits for its lock instead of stopping.
+  it("waits for a live writer creating the database", async () => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(databasePath, "");
+    const creator = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(${JSON.stringify(databasePath)});
+       db.exec("PRAGMA journal_mode = DELETE; BEGIN IMMEDIATE; CREATE TABLE being_created (v)");
+       process.stdout.write("writing");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+       db.exec("ROLLBACK");`,
+    ]);
+    const exited = new Promise((resolve) => creator.once("exit", resolve));
+    await new Promise((resolve, reject) => {
+      creator.stdout.once("data", resolve);
+      creator.once("exit", reject);
+    });
+    expect(readdirSync(root).sort()).toEqual(["work-intelligence.sqlite", "work-intelligence.sqlite-journal"]);
+    expect(readFileSync(databasePath)).toHaveLength(0);
+    new WorkIntelligenceStore(databasePath).close();
+    await exited;
+  });
 
   it("opens the App's WAL database after a writer was killed in its transaction", () => {
     const { root, databasePath } = createDatabasePaths();

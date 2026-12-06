@@ -270,7 +270,7 @@ export function redactDatabase(options: {
     throw new DatabaseRedactionError("DATABASE_MISSING", "找不到已建立的資料庫；敏感資料整理沒有執行。");
   }
 
-  if (apply) assertNoUnfinishedChange(options.databasePath);
+  if (apply) assertNoUnfinishedChange(options.databasePath, options.backup?.directory);
   let database: DatabaseSync;
   try {
     database = apply

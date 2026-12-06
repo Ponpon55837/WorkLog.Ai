@@ -60,6 +60,19 @@ describe("createDatabaseIfMissing", () => {
     },
   );
 
+  it.each(["work.sqlite.replaced-20260101T000000Z-0a1b2c3d", "work.sqlite.restoring"])(
+    "creates nothing while a restore's %s holds the place",
+    (name) => {
+      const directory = tempDir();
+      writeFileSync(join(directory, name), "kept");
+      expect(createDatabaseIfMissing(join(directory, "work.sqlite"))).toEqual({
+        status: "unreadable",
+        detail: "EEXIST",
+      });
+      expect(readdirSync(directory)).toEqual([name]);
+    },
+  );
+
   it("never touches an existing non-database file", async () => {
     const path = join(tempDir(), "notes.sqlite");
     writeFileSync(path, "not a database");

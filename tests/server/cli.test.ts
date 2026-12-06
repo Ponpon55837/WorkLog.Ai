@@ -264,7 +264,10 @@ describe("database maintenance CLI", () => {
       throw new Error("Expected a disk backup");
     }
     const messages = { log: [] as string[], error: [] as string[] };
-    const deps = dependencies(store, root, messages);
+    const deps = {
+      ...dependencies(store, root, messages),
+      backupLocation: { databasePath: join(root, "work-intelligence.sqlite") },
+    };
 
     expect(await runDatabaseCli(["backups"], deps)).toBe(0);
     expect(messages.log.join("\n")).toContain("手動");
@@ -300,6 +303,33 @@ describe("database maintenance CLI", () => {
     ).toBe(0);
     expect(existsSync(join(root, "backups", created.created.fileName))).toBe(false);
     expect(messages.log.join("\n")).toContain("已刪除");
+  });
+
+  // The list is what a restore needs while the database itself cannot be opened for writing (an unfinished change).
+  it("lists and deletes backups from the folder alone, without opening the database", async () => {
+    const root = createRoot();
+    const databasePath = join(root, "work-intelligence.sqlite");
+    const store = new WorkIntelligenceStore(databasePath);
+    const created = store.createBackup();
+    store.close();
+    if (created.outcome !== "database_backups") throw new Error("Expected a disk backup");
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps: DatabaseCliDependencies = {
+      invocationDirectory: root,
+      withStore: () => {
+        throw new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", "synthetic unfinished change");
+      },
+      backupLocation: { databasePath },
+      log: (message) => messages.log.push(message),
+      error: (message) => messages.error.push(message),
+      confirmBackupDeletion: async () => true,
+    };
+
+    expect(await runDatabaseCli(["backups"], deps)).toBe(0);
+    expect(messages.log.join("\n")).toContain(created.created.fileName);
+    expect(await runDatabaseCli(["backups", "--delete", created.created.fileName], deps)).toBe(0);
+    expect(existsSync(join(root, "backups", created.created.fileName))).toBe(false);
+    expect(messages.error).toEqual([]);
   });
 
   it("exports all projects and a selected project to portable JSON", async () => {

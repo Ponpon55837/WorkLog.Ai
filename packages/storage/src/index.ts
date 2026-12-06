@@ -34,6 +34,7 @@ export type { SessionDigest } from "@work-intelligence/core";
 export { omitWhenComplete } from "@work-intelligence/core";
 export { backupOptionsFromEnvironment } from "./backup-environment.js";
 export {
+  databaseBackupList,
   DEFAULT_BACKUP_KEEP,
   defaultBackupDirectory,
   deleteDatabaseBackup,

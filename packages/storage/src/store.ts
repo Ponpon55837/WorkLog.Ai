@@ -225,13 +225,11 @@ import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@
 import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   backupDatabase,
-  DEFAULT_AUTOMATIC_BACKUP_KEEP,
-  DEFAULT_BACKUP_KEEP,
+  databaseBackupList,
   deleteDatabaseBackup,
   defaultBackupDirectory,
   exportDatabase,
   isBackupDue,
-  listDatabaseBackups,
   type BackupRetentionOptions,
   type ExportOptions,
 } from "./backup.js";
@@ -585,7 +583,7 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    if (!readOnly) assertNoUnfinishedChange(databasePath);
+    if (!readOnly) assertNoUnfinishedChange(databasePath, this.backupOptions.directory);
     if (!existingOnly && databasePath !== ":memory:") {
       prepareDatabaseFiles(databasePath);
     }
@@ -870,13 +868,7 @@ export class WorkIntelligenceStore {
     if (unavailable) {
       return unavailable;
     }
-    const directory = this.backupOptions.directory ?? defaultBackupDirectory(this.databasePath);
-    return {
-      outcome: "database_backups",
-      keep: this.backupOptions.keep ?? DEFAULT_BACKUP_KEEP,
-      automaticKeep: this.backupOptions.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP,
-      backups: listDatabaseBackups(this.databasePath, directory),
-    };
+    return databaseBackupList(this.databasePath, this.backupOptions);
   }
 
   public deleteBackup(fileName: string): DatabaseBackupDeleteResult {

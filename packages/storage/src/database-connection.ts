@@ -1,9 +1,10 @@
-import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { UpgradeStop } from "@work-intelligence/schema";
-import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
-import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
+import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
 
 /*
@@ -53,33 +54,39 @@ const SQLITE_READONLY_ROLLBACK = 776;
 
 const UNFINISHED_CHANGE_MESSAGE =
   "資料庫旁有一筆沒有完成的變更（檔名結尾是「-journal」的檔案），無法確認它屬於這個資料庫，所以 Work Intelligence 沒有以寫入方式開啟它，也沒有寫入任何東西。請開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」；沒有 App 時，用命令列的 db:restore 從備份還原（目前的檔案會原樣改名保留）。";
-const LEFTOVER_SIDE_FILES_MESSAGE =
-  "資料庫的位置沒有資料庫檔案（或是空檔），旁邊卻有殘留的「-journal」等檔案。以寫入方式開啟會讓 SQLite 刪除或套用它們，所以 Work Intelligence 沒有開啟，也沒有建立新的資料庫。請開啟桌面 App 按「從備份還原」，或用命令列的 db:restore（這些檔案會原樣改名保留）；確定不需要它們時，也可以先把它們移走再試。";
+const LEFTOVER_FILES_MESSAGE =
+  "資料庫的位置沒有資料庫檔案，旁邊卻留著它的「-journal」等檔案，或還原時改名保留的檔案（名稱含「.replaced-」或「.restoring」）。在這裡建立新的資料庫會讓 SQLite 刪除或套用那些檔案，或占住還原要放回的位置，所以 Work Intelligence 沒有建立。請開啟桌面 App 按「從備份還原」，或用命令列的 db:restore 從備份還原（殘留的檔案會原樣改名保留）。";
 
-function fileSize(path: string): number | undefined {
-  try {
-    return statSync(path).size;
-  } catch (error) {
-    return (error as { code?: unknown } | null)?.code === "ENOENT" ? 0 : undefined;
-  }
+/** The newest pre-upgrade backup, named with the command that restores it, for a stop the App may not be there to undo. */
+function restoreHint(databasePath: string, backupDirectory: string | undefined): string {
+  const directory = backupDirectory ?? defaultBackupDirectory(databasePath);
+  const newest = listDatabaseBackups(databasePath, directory).find((backup) => backup.kind === "migration");
+  if (!newest) return "";
+  const path = join(directory, newest.fileName);
+  return `最新的更新前備份是「${path}」；還原它的指令：${commandName("db:restore")} "${path}"`;
+}
+
+function needsRecovery(message: string, databasePath: string, backupDirectory: string | undefined) {
+  const hint = restoreHint(databasePath, backupDirectory);
+  return new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", hint ? `${message}${hint}。` : message);
 }
 
 /**
  * The rule every writer follows except the desktop App's undo (its settled preflight): a writable connection makes
- * SQLite apply a hot rollback journal beside the file, or delete one beside a missing or empty file, and nothing can
- * tell whether that journal belongs to this file. So a read-only look comes first. A hot journal (776), or side files
- * beside a missing or empty file, stop the open with `DATABASE_NEEDS_RECOVERY` and nothing written. Any other failure of
- * the look is left to the writable open, which reports it as before. The App's own database is in WAL mode, so a write
- * cut off there leaves no "-journal" and this never stops normal work.
+ * SQLite apply a hot rollback journal beside the file, and nothing can tell whether that journal belongs to this file.
+ * So SQLite decides, on a read-only look first: a hot journal (776) stops the open with `DATABASE_NEEDS_RECOVERY` and
+ * nothing written. A journal SQLite does not count as hot (beside an empty file, or with nothing recorded in it, as a
+ * new database's first write leaves while it runs or when it is cut off) is not a stop: the writable open waits for a
+ * live writer's lock, or SQLite discards it. With no database file at all, the files left at its name stop it too
+ * (`leftoversWithoutDatabase`), since a new file would take them over. Any other failure of the look is left to the
+ * writable open, which reports it as before. A write cut off in WAL mode leaves no "-journal", so this stops only a file
+ * still in rollback-journal mode (a 1.7 file whose upgrade was cut off) or one a program other than Work Intelligence
+ * was writing.
  */
-export function assertNoUnfinishedChange(databasePath: string): void {
+export function assertNoUnfinishedChange(databasePath: string, backupDirectory?: string): void {
   if (databasePath === ":memory:") return;
-  const size = fileSize(databasePath);
-  if (size === 0) {
-    if (SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => existsSync(`${databasePath}${suffix}`))) {
-      throw new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", LEFTOVER_SIDE_FILES_MESSAGE);
-    }
-    return;
+  if (leftoversWithoutDatabase(databasePath)) {
+    throw needsRecovery(LEFTOVER_FILES_MESSAGE, databasePath, backupDirectory);
   }
   let reader: DatabaseSync | undefined;
   try {
@@ -89,7 +96,7 @@ export function assertNoUnfinishedChange(databasePath: string): void {
     reader.prepare("PRAGMA schema_version").get();
   } catch (error) {
     if ((error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK) {
-      throw new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", UNFINISHED_CHANGE_MESSAGE);
+      throw needsRecovery(UNFINISHED_CHANGE_MESSAGE, databasePath, backupDirectory);
     }
   } finally {
     try {

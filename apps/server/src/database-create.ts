@@ -1,6 +1,6 @@
 import { closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { leftoversWithoutDatabase, SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { classifyFileError } from "@work-intelligence/shared/file-identity";
 import type { DatabasePreflightResult } from "./database-preflight.js";
@@ -31,17 +31,17 @@ function removeCreated(path: string): void {
 }
 
 // Returns undefined only when THIS call created the database (the App may then remove it after a failed start);
-// anything already at the path, even one that appears before the exclusive create, is reported as EEXIST. So is a
-// side file left there without its database: SQLite would delete or apply a leftover "-journal" beside a new file.
+// anything already at the path, even one that appears before the exclusive create, is reported as EEXIST. So are files
+// left at its name without it (`leftoversWithoutDatabase`), checked before the empty file is made: a failed start
+// would otherwise remove a leftover "-journal" with it.
 export function createDatabaseIfMissing(path: string): DatabasePreflightResult | undefined {
-  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
-    try {
-      lstatSync(path + suffix);
-      return ALREADY_THERE;
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") return failureFor(error, path);
-    }
+  try {
+    lstatSync(path);
+    return ALREADY_THERE;
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") return failureFor(error, path);
   }
+  if (leftoversWithoutDatabase(path)) return ALREADY_THERE;
 
   try {
     mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });

@@ -132,7 +132,7 @@ export function maintainDatabase(options: {
     );
   }
 
-  assertNoUnfinishedChange(databasePath);
+  assertNoUnfinishedChange(databasePath, options.backup?.directory);
   let database: DatabaseSync;
   try {
     database = new DatabaseSync(databasePath);
@@ -328,7 +328,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
-  assertNoUnfinishedChange(databasePath);
+  assertNoUnfinishedChange(databasePath, options.backup?.directory);
   const database = new DatabaseSync(databasePath);
   try {
     acquireExclusiveLock(database);

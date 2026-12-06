@@ -3,7 +3,7 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
 import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
-import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import {
   buildSetupState,
@@ -90,16 +90,14 @@ interface SourceEntry {
 
 const MAX_PROJECT_NAMES = 5;
 
-/** No database file and none of its side files: a new database there would delete or apply a leftover "-journal". */
+/** No database file and nothing left at its name (`leftoversWithoutDatabase`), where a new database would take over. */
 function nothingExistsAt(path: string): boolean {
-  return ["", ...SQLITE_SIDE_FILE_SUFFIXES].every((suffix) => {
-    try {
-      lstatSync(`${path}${suffix}`);
-      return false;
-    } catch (error) {
-      return (error as { code?: unknown } | null)?.code === "ENOENT";
-    }
-  });
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code === "ENOENT" && !leftoversWithoutDatabase(path);
+  }
 }
 
 function probeResultFrom(result: DatabasePreviewResult | undefined): DbProbeResult {
