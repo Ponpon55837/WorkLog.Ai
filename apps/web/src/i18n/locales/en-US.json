@@ -1644,7 +1644,7 @@
     "theTitleCannotBeEmpty": "The title cannot be empty.",
     "deletePermanently": "Delete permanently",
     "deleteSessionPermanently": "Permanently delete this Session?",
-    "deleteSessionPermanentlyMessage": "“{title}” and its events, Evidence, diagrams, edit history, and outstanding items will be deleted and cannot be restored. A database backup is created first.",
+    "deleteSessionPermanentlyMessage": "“{title}” and its events, Evidence, diagrams, edit history, and outstanding items will be deleted and cannot be restored. Knowledge it confirmed stays but loses its last confirmation time. A database backup is created first.",
     "sessionDeleted": "Session permanently deleted; pre-deletion backup: {backupFileName}",
     "couldNotDeleteSession": "Could not delete the Session.",
     "expandDiagram": "Expand diagram",

@@ -11,6 +11,7 @@ import {
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
@@ -353,14 +354,18 @@ describe("importing project data with cross-project references", () => {
     // A manual confirmation beside a removed origin is in the matrix (red team r10 M1's missing row).
     expect(expected[`rule-${projectIds[0]}-1-3-0`]).toEqual([null, null, at]);
 
-    const imported = (file: ProjectDataExport, count: number) => {
-      const destination = openStore(":memory:");
-      const preview = destination.previewProjectDataImport({ bundle: file });
-      expect(total(preview.conflicts)).toBe(0);
-      expect(preview.knowledgeSessionCleared).toBe(count);
-      destination.importProjectData({ bundle: file, expectedPlanDigest: preview.planDigest });
-      return ruleRows(destination.exportProjectData({ type: "all" }).tables.knowledge);
-    };
+    // Each file goes through both readers: the App and the CLI stream it, which keeps only the planner's columns on a
+    // row and spills the rest to a file (graph red team r11 L2).
+    const imported = (file: ProjectDataExport, count: number) =>
+      IMPORT_PATHS.map((path) => {
+        const destination = openStore(":memory:");
+        const input = importInputThrough(path, file);
+        const preview = destination.previewProjectDataImport(input);
+        expect(total(preview.conflicts)).toBe(0);
+        expect(preview.knowledgeSessionCleared).toBe(count);
+        destination.importProjectData(input);
+        return ruleRows(destination.exportProjectData({ type: "all" }).tables.knowledge);
+      });
     const all = store.exportProjectData({ type: "all" });
     const perProject = projectIds.map((projectId) => store.exportProjectData({ type: "project", projectId }));
     const removedIn = (projectId: string) =>
@@ -370,11 +375,12 @@ describe("importing project data with cross-project references", () => {
           JSON.stringify(expected[id]) !== JSON.stringify(ruleRows(all.tables.knowledge)[id]),
       ).length;
 
-    expect(imported(all, removed)).toEqual(expected);
+    expect(imported(all, removed)).toEqual([expected, expected]);
     perProject.forEach((file, index) => {
-      expect(imported(file, removedIn(projectIds[index]!))).toEqual(
-        Object.fromEntries(Object.entries(expected).filter(([id]) => id.startsWith(`rule-${projectIds[index]}-`))),
+      const own = Object.fromEntries(
+        Object.entries(expected).filter(([id]) => id.startsWith(`rule-${projectIds[index]}-`)),
       );
+      expect(imported(file, removedIn(projectIds[index]!))).toEqual([own, own]);
     });
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
@@ -410,6 +416,37 @@ describe("importing project data with cross-project references", () => {
     const result = destination.importProjectData({ bundle: newer, strategy: "newer-wins" });
     expect(result.knowledgeSessionCleared).toBe(1);
     expect(citations(destination.exportProjectData({ type: "all" }))[cleared[1]!]).toBeNull();
+  });
+
+  it("changes only the column whose citation it removes: a column it keeps keeps the file's text (graph red team r11 L1)", () => {
+    // A hand-edited file: Beta's Session id holds a lone surrogate, which SQLite stores as U+FFFD whether the id is a
+    // Session's or a citation's. The row's origin cites Alpha (removed); its last confirmation cites that Beta Session
+    // (kept). Writing back what SQLite returns for the kept column, rather than leaving it, made it name no Session.
+    const { store, projectIds, sessionIds } = seedWorld();
+    const file = structuredClone(store.exportProjectData({ type: "all" }));
+    const odd = `s\ud800x-${sessionIds[1][0]}`;
+    for (const rows of Object.values(file.tables)) {
+      for (const row of rows) {
+        for (const column of Object.keys(row)) if (row[column] === sessionIds[1][0]) row[column] = odd;
+      }
+    }
+    const item = file.tables.knowledge.find((row) => row.project_id === projectIds[1]);
+    if (!item) throw new Error("The fixture has Beta Knowledge.");
+    const at = "2026-01-01T00:00:00.000Z";
+    Object.assign(item, { session_id: sessionIds[0][0], last_confirmed_session_id: odd, last_confirmed_at: at });
+    const destination = openStore(":memory:");
+    const preview = destination.previewProjectDataImport({ bundle: file });
+    expect(preview.conflictDetails).toEqual([]);
+    expect(preview.knowledgeSessionCleared).toBe(1);
+    destination.importProjectData({ bundle: file });
+    expect(
+      destination.databaseHandle
+        .prepare(
+          `SELECT k.session_id, k.last_confirmed_at, s.project_id
+             FROM knowledge k LEFT JOIN sessions s ON s.id = k.last_confirmed_session_id WHERE k.id = ?`,
+        )
+        .get(String(item.id)),
+    ).toEqual({ session_id: null, last_confirmed_at: at, project_id: projectIds[1] });
   });
 
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {

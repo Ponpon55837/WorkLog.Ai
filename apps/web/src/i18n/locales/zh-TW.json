@@ -1644,7 +1644,7 @@
     "theTitleCannotBeEmpty": "標題不能留白。",
     "deletePermanently": "永久刪除",
     "deleteSessionPermanently": "永久刪除這個 Session？",
-    "deleteSessionPermanentlyMessage": "「{title}」與它的事件、Evidence、圖表、修改紀錄和未結項都會一起刪除，無法還原。刪除前會先建立資料庫備份。",
+    "deleteSessionPermanentlyMessage": "「{title}」與它的事件、Evidence、圖表、修改紀錄和未結項都會一起刪除，無法還原。它確認過的 Knowledge 會保留，但會移除最後確認時間。刪除前會先建立資料庫備份。",
     "sessionDeleted": "已永久刪除 Session；刪除前備份：{backupFileName}",
     "couldNotDeleteSession": "無法刪除 Session。",
     "expandDiagram": "展開閱讀",

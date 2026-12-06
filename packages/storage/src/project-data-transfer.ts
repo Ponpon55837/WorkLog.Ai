@@ -70,7 +70,7 @@ import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
-import { clearFileForeignSessionCitations } from "./knowledge-own-session.js";
+import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -239,6 +239,8 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   report_synthesis_requests: ["time_zone", "calendar_json", "calendar_key", "failure_reason"],
   report_summaries: ["calendar_key"],
   report_summary_replacements: ["calendar_key"],
+  // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
+  knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
