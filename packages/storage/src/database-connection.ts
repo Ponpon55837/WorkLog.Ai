@@ -1,3 +1,4 @@
+import * as nodePath from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
@@ -40,8 +41,8 @@ export class DatabaseInitializationError extends Error {
   }
 }
 
-const DEFAULT_CACHE_SIZE_KIB = 16_000;
-const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
+export const DEFAULT_CACHE_SIZE_KIB = 16_000;
+export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 
 /*
  * After a checkpoint has copied every frame back, the connection that starts the next write rewinds the WAL and, at
@@ -59,7 +60,16 @@ export interface DatabaseConnectionOptions {
    * wait. A read-only connection waits only when this is given.
    */
   busyTimeoutMs?: number;
+  /** A writable connection's page cache is 16 MB unless given; a read-only connection sets one only when given. */
   cacheSizeKib?: number;
+}
+
+/** What a caller needs of the settled preflight's writer: the write lock, and nothing it could run a statement on. */
+export interface WriteLock {
+  /** Takes the write lock (`BEGIN IMMEDIATE`), waiting up to the open's `attemptMs`; false while another holds it. */
+  acquire(): boolean;
+  /** Gives the lock back without writing (`ROLLBACK`) and closes the connection. */
+  release(): void;
 }
 
 /**
@@ -83,40 +93,94 @@ export function assertNodeSqliteSupported(): void {
   );
 }
 
+type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
+
 /**
- * The page cache is malloc memory that stays resident after close, so a read-once connection passes a smaller one.
- * The busy timeout comes first: `cache_size` reads the schema, so it waits on another connection's exclusive lock, and
- * it must wait only as long as the caller asked. Each pragma runs as a prepared statement so a read probe counts it.
+ * The `file:` URI SQLite opens for a path. `mode` is part of the name SQLite opens, so `rw` cannot create a file the
+ * way a plain path does: a missing file answers SQLITE_CANTOPEN (14) and leaves the folder as it was. Built by hand,
+ * not by `pathToFileURL`, which turns a Windows UNC path into a URI authority SQLite refuses: every segment is
+ * percent-encoded (a name with `?`, `#`, `%` or `&` stays a name), a drive letter stays as SQLite's own examples write
+ * it (`file:///C:/…`), a UNC path keeps its two leading slashes as part of the path (`file:////server/share/…`), and a
+ * `\\?\` prefix is dropped because it is a Win32 escape, not part of the path SQLite resolves.
+ * @internal test-only `paths` lets the Windows forms be checked on any platform.
  */
-export function configureWorkIntelligenceDatabaseConnection(
-  db: DatabaseSync,
-  cacheSizeKib = DEFAULT_CACHE_SIZE_KIB,
-  busyTimeoutMs = DEFAULT_BUSY_TIMEOUT_MS,
-): void {
-  db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`).run();
-  db.prepare("PRAGMA foreign_keys = ON").run();
-  db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
+export function databaseFileUri(path: string, mode: "ro" | "rw", paths: UriPaths = nodePath): string {
+  let absolute = paths.resolve(path);
+  if (paths.sep === "\\") absolute = absolute.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+  const encoded = absolute
+    .split(paths.sep)
+    .map((segment, index) => (index === 0 && /^[A-Za-z]:$/.test(segment) ? segment : encodeURIComponent(segment)))
+    .join("/");
+  return `file:${encoded.startsWith("/") ? "//" : "///"}${encoded}?mode=${mode}`;
+}
+
+function waitMs(ms: number): number {
+  return Math.max(0, Math.trunc(ms));
 }
 
 /**
- * A writable connection is configured and given the WAL limit before it is returned; the limit is set here, not in
- * `configureWorkIntelligenceDatabaseConnection`, because a read-only connection never rewinds the WAL and the store
- * configures its read-only connections too. A read-only one opened here gets only the wait the caller names, if any.
+ * The one way product code connects to a database: `":memory:"` as it is, anything else an existing file that is never
+ * created here. A new database is a file made first (`prepareDatabaseFiles`, `wx`) and opened afterwards, so SQLite
+ * never makes one where a file was expected and has gone (a moved or deleted database, a journal left without its
+ * file). The wait and foreign keys are constructor options, so the wait is in place before anything touches the file;
+ * a writable connection then gets the WAL limit, which touches nothing, and its page cache, the one setting that reads
+ * the schema. A read-only connection gets only what the caller names.
  */
 export function openDatabaseConnection(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
-  const db = options.readOnly ? new DatabaseSync(path, { readOnly: true }) : new DatabaseSync(path);
+  const readOnly = options.readOnly === true;
+  const busyTimeoutMs = options.busyTimeoutMs ?? (readOnly ? 0 : DEFAULT_BUSY_TIMEOUT_MS);
+  // #677 joins here: before a writable connection exists, a read-only look refuses a file with an unfinished change.
+  const db = new DatabaseSync(path === ":memory:" ? path : databaseFileUri(path, readOnly ? "ro" : "rw"), {
+    readOnly,
+    timeout: waitMs(busyTimeoutMs),
+    enableForeignKeyConstraints: true,
+  });
   try {
-    if (!options.readOnly) {
-      configureWorkIntelligenceDatabaseConnection(db, options.cacheSizeKib, options.busyTimeoutMs);
-      db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
-    } else if (options.busyTimeoutMs !== undefined) {
-      db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(options.busyTimeoutMs))}`).run();
-    }
+    if (!readOnly) db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
+    const cacheSizeKib = options.cacheSizeKib ?? (readOnly ? undefined : DEFAULT_CACHE_SIZE_KIB);
+    if (cacheSizeKib !== undefined) db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
   } catch (error) {
     db.close();
     throw error;
   }
   return db;
+}
+
+function isBusy(error: unknown): boolean {
+  const errcode = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof errcode === "number" && ((errcode & 0xff) === 5 || (errcode & 0xff) === 6);
+}
+
+/**
+ * The settled preflight's writer, and the only connection allowed to roll back a hot journal: the lock is all it
+ * takes. It runs no statement until `acquire`, so opening it reads nothing, waits on nothing and leaves a hot journal
+ * as it is; the journal is rolled back when `acquire` takes the lock. It opens only an existing file. No connection is
+ * returned, so nothing that reads the schema can run on it. Throws when the file cannot be opened for writing.
+ */
+export function openWriteLock(path: string, attemptMs: number): WriteLock {
+  const db = new DatabaseSync(databaseFileUri(path, "rw"), { timeout: waitMs(attemptMs) });
+  let held = false;
+  return {
+    acquire: () => {
+      if (held) return true;
+      try {
+        db.exec("BEGIN IMMEDIATE");
+      } catch (error) {
+        if (isBusy(error)) return false;
+        throw error;
+      }
+      held = true;
+      return true;
+    },
+    release: () => {
+      try {
+        if (held) db.exec("ROLLBACK");
+      } finally {
+        held = false;
+        db.close();
+      }
+    },
+  };
 }
 
 export function assertDatabaseSchemaVersion(db: DatabaseSync, expectedSchemaVersion: number): void {

@@ -35,7 +35,6 @@ import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import {
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
   type DatabaseInitializationErrorCode,
   openDatabaseConnection,
@@ -777,7 +776,6 @@ export function initializeWorkIntelligenceDatabase(
     ...readings
   } = options;
   const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES };
-  configureWorkIntelligenceDatabaseConnection(db);
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;

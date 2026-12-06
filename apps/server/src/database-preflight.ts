@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
-import { LATEST_SCHEMA_VERSION, openDatabaseConnection } from "@work-intelligence/storage";
+import {
+  LATEST_SCHEMA_VERSION,
+  openDatabaseConnection,
+  openWriteLock,
+  type WriteLock,
+} from "@work-intelligence/storage";
 import {
   normalizePathForCompare,
   readFileIdentity,
@@ -273,20 +277,22 @@ function isBusy(error: unknown): boolean {
 /**
  * Takes the database's write lock and holds it until `release`, writing nothing. A busy file means another writer is
  * still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or checkpointing the
- * WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so every step, opening the
- * read-only anchor and the writer as much as taking the lock, waits without a limit. Each attempt waits `attemptMs` and then lets the
- * event loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed
- * last, so the writable connection is never the last to close and never checkpoints the file on its way out.
- * `undefined` when the file cannot be opened for writing (read-only, denied): then no writer of this user can be in a
- * transaction on it either, and the plain read stands.
+ * WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so reading the read-only
+ * anchor and taking the lock wait without a limit. Each attempt waits `attemptMs` and then lets the event loop run, so
+ * the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed last, so the
+ * writable connection is never the last to close and never checkpoints the file on its way out. The writer is
+ * `openWriteLock`, opened once: it runs nothing before the lock, so its open cannot be busy, and it opens only an
+ * existing file, so a database moved or deleted while the anchor waited is never recreated at its path.
+ * `undefined` when the file cannot be opened for writing (missing, read-only, denied): then no writer of this user can
+ * be in a transaction on it either, and the plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
-  let writer: DatabaseSync | undefined;
+  let writer: WriteLock | undefined;
   const close = () => {
-    for (const database of [writer, anchor]) {
+    for (const end of [() => writer?.release(), () => anchor?.close()]) {
       try {
-        database?.close();
+        end();
       } catch {
         // Nothing was written; a close failure changes no answer.
       }
@@ -306,30 +312,14 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
       await pause();
     }
   }
-  for (;;) {
-    try {
-      // The factory's settings read the schema, so on a rollback-journal file the open itself can be busy.
-      writer ??= openDatabaseConnection(path, { busyTimeoutMs: attemptMs });
-      writer.exec("BEGIN IMMEDIATE");
-      break;
-    } catch (error) {
-      if (!isBusy(error)) {
-        close();
-        return undefined;
-      }
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
+  try {
+    writer = openWriteLock(path, attemptMs);
+    while (!writer.acquire()) await new Promise<void>((resolve) => setImmediate(resolve));
+  } catch {
+    close();
+    return undefined;
   }
-  const held = writer;
-  return {
-    release: () => {
-      try {
-        held.exec("ROLLBACK");
-      } finally {
-        close();
-      }
-    },
-  };
+  return { release: close };
 }
 
 // Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.

@@ -1065,7 +1065,7 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 278,
+      "executions": 273,
       "rows": 32720,
       "bytes": 2436850,
       "vmSteps": 3461387,
@@ -2777,7 +2777,7 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 278,
+      "executions": 273,
       "rows": 32755,
       "bytes": 2443192,
       "vmSteps": 3515620,

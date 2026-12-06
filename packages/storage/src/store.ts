@@ -272,8 +272,9 @@ import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
+  DEFAULT_BUSY_TIMEOUT_MS,
+  DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
@@ -589,10 +590,13 @@ export class WorkIntelligenceStore {
       prepareDatabaseFiles(databasePath);
     }
 
-    this.db = openDatabaseConnection(databasePath, { readOnly });
+    // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
+    this.db = openDatabaseConnection(
+      databasePath,
+      readOnly ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : {},
+    );
     try {
       if (existingOnly) {
-        if (readOnly) configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {

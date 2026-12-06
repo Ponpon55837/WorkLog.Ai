@@ -15,17 +15,18 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * Makes the folder and, if there is none, the empty database file on every platform: the connection factory opens only
+ * an existing file, so a new database is always a file made here first.
+ */
 export function prepareDatabaseFiles(databasePath: string): void {
-  const directory = dirname(databasePath);
-  if (!enforcesPosixModes(databasePath)) {
-    mkdirSync(directory, { recursive: true });
-    return;
-  }
+  if (databasePath === ":memory:") return;
+  const posix = enforcesPosixModes(databasePath);
   // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone.
-  mkdirSync(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  mkdirSync(dirname(databasePath), posix ? { recursive: true, mode: PRIVATE_DIRECTORY_MODE } : { recursive: true });
   try {
     // Created private up front, so there is no window where it is readable under a permissive umask.
-    closeSync(openSync(databasePath, "wx", PRIVATE_FILE_MODE));
+    closeSync(openSync(databasePath, "wx", posix ? PRIVATE_FILE_MODE : undefined));
   } catch (error) {
     if (errorCode(error) !== "EEXIST") throw error;
   }

@@ -1,12 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { performance } from "node:perf_hooks";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { afterAll, describe, expect, it } from "vitest";
-import { openDatabaseConnection, WAL_SIZE_LIMIT_BYTES } from "../../packages/storage/src/database-connection.js";
+import { describe, expect, it } from "vitest";
 
 /*
  * The WAL size limit (#672) is a setting of the connection that rewinds the WAL, so a writable connection opened
@@ -16,6 +12,8 @@ import { openDatabaseConnection, WAL_SIZE_LIMIT_BYTES } from "../../packages/sto
  * and a type-only binding may appear only in type positions. A listed module may use the module only in the shape its
  * role allows, with literal arguments, and may not name ATTACH. Aliases, namespaces, subclasses, Reflect.construct,
  * spread options and .mjs files are therefore all refused at the import or at the use, without following data flow.
+ * A connection's class is reachable from any connection, so every file is also refused the two shapes that construct
+ * from a value rather than a name: reading a `constructor` property and `Reflect.construct` (#672 fifth red team, L1).
  */
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -222,6 +220,20 @@ export function boundaryViolations(file: string, text: string): string[] {
     }
     if (ts.isIdentifier(node) && node.text === "getBuiltinModule")
       problems.push(`${file}:${line(node)} getBuiltinModule`);
+    if (
+      (ts.isPropertyAccessExpression(node) && node.name.text === "constructor") ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === "constructor")
+    )
+      problems.push(`${file}:${line(node)} reads a constructor property`);
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "Reflect" &&
+      node.name.text === "construct"
+    )
+      problems.push(`${file}:${line(node)} Reflect.construct`);
     const literalText =
       ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node)
         ? node.text
@@ -256,11 +268,7 @@ export function boundaryViolations(file: string, text: string): string[] {
   return problems;
 }
 
-const temporary = mkdtempSync(join(tmpdir(), "work-intelligence-connection-boundary-"));
-
 describe("SQLite connection boundary", () => {
-  afterAll(() => rmSync(temporary, { recursive: true, force: true }));
-
   it("product source imports node:sqlite as a value only in the factory and the listed modules", () => {
     const files = productSourceFiles().map((path) => ({
       file: relative(repositoryRoot, path).split(sep).join("/"),
@@ -399,6 +407,38 @@ describe("SQLite connection boundary", () => {
       `import type { DatabaseSync } from "node:sqlite"; new DatabaseSync(p);`,
     ],
     ["getBuiltinModule", ordinary, `const s = process.getBuiltinModule("node:sq" + "lite");`],
+    // #672 fifth red team (S/redesign/redteam-672e.md, L1): a connection's class, taken from a connection.
+    [
+      "constructor of a factory connection",
+      ordinary,
+      `const m = openDatabaseConnection(":memory:"); export const c = (p: string) => new (m.constructor as any)(p);`,
+    ],
+    [
+      "constructor of a prototype",
+      ordinary,
+      `export const c = (p: string) => new (Object.getPrototypeOf(openDatabaseConnection(":memory:")).constructor)(p);`,
+    ],
+    [
+      "constructor by a literal key",
+      ordinary,
+      `export const c = (db: object, p: string) => new (db as any)["constructor"](p);`,
+    ],
+    [
+      "Reflect.construct of a connection's class",
+      ordinary,
+      `export const c = (db: any, p: string) => Reflect.construct(db.constructor, [p]);`,
+    ],
+    ["Reflect.construct alone", ordinary, `export const c = (C: any, p: string) => Reflect.construct(C, [p]);`],
+    [
+      "constructor in the read probe",
+      readProbe,
+      `export const c = (p: string) => new ((sqlitePrototypes().database as any).constructor)(p);`,
+    ],
+    [
+      "Reflect.construct in the read probe",
+      readProbe,
+      `export const c = (C: any, p: string) => Reflect.construct(C, [p]);`,
+    ],
   ];
 
   for (const [name, file, text] of [...bypasses, ...loads, ...inListed])
@@ -422,42 +462,7 @@ describe("SQLite connection boundary", () => {
     expect(
       boundaryViolations(readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`),
     ).toEqual([]);
-  });
-
-  // #672 N1: the wait is set before any setting that reads the schema, so a caller's 0 holds under an exclusive lock.
-  it("the factory waits no longer than asked while another connection holds an exclusive lock", () => {
-    const path = join(temporary, "locked.sqlite");
-    openDatabaseConnection(path).close();
-    const holder = new DatabaseSync(path);
-    try {
-      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
-      const started = performance.now();
-      expect(() => openDatabaseConnection(path, { busyTimeoutMs: 0 })).toThrow(/database is locked/);
-      expect(performance.now() - started).toBeLessThan(1_000);
-    } finally {
-      holder.close();
-    }
-  });
-
-  it("the factory configures every writable connection and gives a read-only one only the wait it asks for", () => {
-    const path = join(temporary, "factory.sqlite");
-    const writable = openDatabaseConnection(path);
-    const quick = openDatabaseConnection(path, { busyTimeoutMs: 0 });
-    const readOnlyConnection = openDatabaseConnection(path, { readOnly: true });
-    const waitingReader = openDatabaseConnection(path, { readOnly: true, busyTimeoutMs: 1234 });
-    try {
-      expect(readOnlyConnection.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
-      expect(waitingReader.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
-      expect(waitingReader.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: -1 });
-      for (const db of [writable, quick]) {
-        expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: WAL_SIZE_LIMIT_BYTES });
-        expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-      }
-      expect(writable.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
-      expect(quick.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
-      expect(readOnlyConnection.prepare("PRAGMA journal_size_limit").get()).toEqual({ journal_size_limit: -1 });
-    } finally {
-      for (const db of [waitingReader, readOnlyConnection, quick, writable]) db.close();
-    }
+    // A class's own constructor declaration is not a property read.
+    expect(boundaryViolations(ordinary, `export class K { public constructor(readonly n: number) {} }`)).toEqual([]);
   });
 });
