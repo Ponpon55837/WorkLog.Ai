@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
 import type {
   ChangedFileChange,

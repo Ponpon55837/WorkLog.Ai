@@ -1065,9 +1065,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 274,
-      "rows": 32728,
-      "bytes": 2437770,
+      "executions": 273,
+      "rows": 32731,
+      "bytes": 2437794,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1176,6 +1176,34 @@
           "to": 32728,
           "issue": "#649",
           "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 278,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32717,
+          "to": 32720,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2436826,
+          "to": 2436850,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32728,
+          "to": 32731,
+          "issue": "#649",
+          "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
         }
       ]
     },
@@ -2830,9 +2858,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 274,
-      "rows": 32763,
-      "bytes": 2444112,
+      "executions": 273,
+      "rows": 32766,
+      "bytes": 2444136,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2941,6 +2969,34 @@
           "to": 32763,
           "issue": "#649",
           "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 278,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32752,
+          "to": 32755,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2443168,
+          "to": 2443192,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32763,
+          "to": 32766,
+          "issue": "#649",
+          "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
         }
       ]
     },

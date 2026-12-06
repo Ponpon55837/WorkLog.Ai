@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   CALENDAR_RANGE_RULES,
   isCalendarRangeIssue,
@@ -272,8 +272,10 @@ import { walkSessionIds, type SessionWalkOptions } from "./session-walk.js";
 import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
-  configureWorkIntelligenceDatabaseConnection,
   DatabaseInitializationError,
+  DEFAULT_BUSY_TIMEOUT_MS,
+  DEFAULT_CACHE_SIZE_KIB,
+  openDatabaseConnection,
 } from "./database-connection.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
@@ -588,10 +590,13 @@ export class WorkIntelligenceStore {
       prepareDatabaseFiles(databasePath);
     }
 
-    this.db = new DatabaseSync(databasePath, readOnly ? { readOnly: true } : {});
+    // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
+    this.db = openDatabaseConnection(
+      databasePath,
+      readOnly ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : {},
+    );
     try {
       if (existingOnly) {
-        configureWorkIntelligenceDatabaseConnection(this.db);
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {

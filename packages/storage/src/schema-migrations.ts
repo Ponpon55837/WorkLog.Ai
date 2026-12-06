@@ -1932,6 +1932,21 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL;`,
   },
   {
+    version: 60,
+    name: "related-work-project-inputs",
+    // A project's related-work postings are derived from its Sessions' paths normalized by the project's root path and
+    // name (`normalizePath` strips the root and a leading `<name>/`), so only a change of either value can change them.
+    // The trigger from version 28 fired on every UPDATE that set root_path, name or status, and `updateProject` sets name
+    // and status on every call, so saving a repository URL or the same status marked every Session of the project for
+    // rebuilding: one transaction the size of the project (#672 N2). Status is not an input: postings are rebuilt and
+    // read only for tracked projects, and a paused project's postings stay valid until it is tracked again.
+    sql: `DROP TRIGGER trg_related_work_project_update;
+      CREATE TRIGGER trg_related_work_project_update AFTER UPDATE OF root_path,name ON projects
+      WHEN OLD.name IS NOT NEW.name OR OLD.root_path IS NOT NEW.root_path BEGIN
+        INSERT OR IGNORE INTO related_work_dirty SELECT id,project_id FROM sessions WHERE project_id=NEW.id;
+      END;`,
+  },
+  {
     version: 61,
     name: "knowledge-own-session",
     // A Knowledge item cites a Session of its own project or none, through `session_id` and
@@ -1944,7 +1959,7 @@ const MIGRATIONS: SchemaMigration[] = [
     // predicate (`citesForeignSessionSql`), so the rule is written once. The triggers refuse a new one from any
     // path, so every reader may rely on it: the graph walk lists an item under its Session or its project node and needs
     // no step for items whose Session is in another project. The report is the number of Knowledge items whose
-    // citation was removed. (Number 60 is the wal stream's.)
+    // citation was removed.
     sql: `CREATE TRIGGER trg_knowledge_session_project_insert BEFORE INSERT ON knowledge
         WHEN (${citesForeignSessionSql("NEW", "session_id")})
           OR (${citesForeignSessionSql("NEW", "last_confirmed_session_id")})

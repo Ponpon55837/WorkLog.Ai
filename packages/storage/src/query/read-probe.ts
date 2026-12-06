@@ -1,5 +1,5 @@
-import * as nodeSqlite from "node:sqlite";
-import { DatabaseSync, StatementSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+import { openDatabaseConnection } from "../database-connection.js";
 
 export interface ReadProbeSqlTotals {
   executions: number;
@@ -212,12 +212,9 @@ function planSteps(probe: Probe, prepare: (sql: string) => StatementSync, sql: s
 
 type CountedStatement = StatementSync & { stat(name: "vmStep"): number; resetStats(): void };
 
-let vmStepsKnown: boolean | undefined;
-
 /** @internal test-only. Whether this Node reports per-statement VM steps (`StatementSync.stat`, Node 26.8 and later). */
 export function vmStepsAvailable(): boolean {
-  vmStepsKnown ??= typeof (StatementSync.prototype as Partial<CountedStatement>).stat === "function";
-  return vmStepsKnown;
+  return typeof (sqlitePrototypes().statement as Partial<CountedStatement>).stat === "function";
 }
 
 function wrapStatement(
@@ -378,25 +375,42 @@ function beginProbe(): Probe {
 
 type Method = (...args: unknown[]) => unknown;
 
-let tagStorePrototype: object | null | undefined;
+interface SqlitePrototypes {
+  database: DatabaseSync;
+  statement: StatementSync;
+  /** Shared by every tag store (`createTagStore`); null where stores do not share one (Node 24 gives each its own). */
+  tagStore: object | null;
+  session: object | undefined;
+}
+
+let prototypes: SqlitePrototypes | undefined;
 
 /**
- * The prototype every tag store (`createTagStore`) shares, which node:sqlite does not export; null where stores do not
- * share one (Node 24 gives each store its own) or there are none.
+ * The prototypes the probe wraps, taken from a `:memory:` connection the factory opens, so this module imports
+ * node:sqlite only as a type (tests/storage/sqlite-connection-boundary.test.ts). A connection's prototype is its class's
+ * (the storage tests' subclass, tests/helpers/sqlite-no-flush.ts, included), and a tag store's and a session's are
+ * reached only from an instance. First read as a probe begins (`emptyTotals`), before any hook is live: the factory's
+ * settings are statements of their own.
  */
-function tagStore(): object | null {
-  if (tagStorePrototype !== undefined) return tagStorePrototype;
-  const db = new DatabaseSync(":memory:");
+function sqlitePrototypes(): SqlitePrototypes {
+  if (prototypes) return prototypes;
+  const db = openDatabaseConnection(":memory:");
   try {
     const create = (db as unknown as { createTagStore?: () => object }).createTagStore;
     const [first, second] = create
-      ? [create.call(db), create.call(db)].map((store) => Object.getPrototypeOf(store))
+      ? [create.call(db), create.call(db)].map((store) => Object.getPrototypeOf(store) as object)
       : [];
-    tagStorePrototype = first !== undefined && first === second ? (first as object) : null;
+    prototypes = {
+      database: Object.getPrototypeOf(db) as DatabaseSync,
+      statement: Object.getPrototypeOf(db.prepare("SELECT 1")) as StatementSync,
+      tagStore: first !== undefined && first === second ? first : null,
+      session:
+        typeof db.createSession === "function" ? (Object.getPrototypeOf(db.createSession()) as object) : undefined,
+    };
   } finally {
     db.close();
   }
-  return tagStorePrototype;
+  return prototypes;
 }
 
 /**
@@ -412,20 +426,15 @@ function tagStore(): object | null {
  * recall evaluator needs (docs/testing.md, "讀取工作量").
  */
 function uncountedRoutes(): Array<{ name: string; prototype: object | undefined; methods: string[] }> {
-  const sqlite = nodeSqlite as unknown as Record<string, { prototype: object } | undefined>;
+  const { database, tagStore, session } = sqlitePrototypes();
   return [
     {
       name: "DatabaseSync",
-      prototype: DatabaseSync.prototype,
+      prototype: database,
       methods: ["createTagStore", "applyChangeset", "serialize", "deserialize"],
     },
-    { name: "tag store", prototype: tagStore() ?? undefined, methods: ["all", "get", "iterate", "run"] },
-    // `in`, not a read: vitest's module mock throws on a name the real module does not export (Node 24.7 has no Session).
-    {
-      name: "Session",
-      prototype: "Session" in sqlite ? sqlite.Session?.prototype : undefined,
-      methods: ["changeset", "patchset"],
-    },
+    { name: "tag store", prototype: tagStore ?? undefined, methods: ["all", "get", "iterate", "run"] },
+    { name: "Session", prototype: session, methods: ["changeset", "patchset"] },
   ];
 }
 
@@ -463,14 +472,14 @@ function guardUncounted(probe: Probe): () => void {
   const undo: Array<() => void> = [];
   for (const method of ["all", "get", "iterate", "run"])
     undo.push(
-      guardMethod(probe, StatementSync.prototype, method, (self) =>
+      guardMethod(probe, sqlitePrototypes().statement, method, (self) =>
         probe.owned.has(self as StatementSync)
           ? undefined
           : `prepared outside the probe: ${excerpt((self as StatementSync).sourceSQL)}`,
       ),
     );
   undo.push(
-    guardMethod(probe, DatabaseSync.prototype, "exec", (_self, [sql]) =>
+    guardMethod(probe, sqlitePrototypes().database, "exec", (_self, [sql]) =>
       TRANSACTION_CONTROL.test(String(sql)) ? undefined : `exec: ${excerpt(String(sql))}`,
     ),
   );
@@ -505,7 +514,7 @@ function changeLedger(probe: Probe, prepareOn: (db: DatabaseSync, sql: string) =
     totals.changes += written;
     if (written > 0) totals.writers.push(db);
   };
-  const prototype = DatabaseSync.prototype as unknown as Record<string | symbol, Method>;
+  const prototype = sqlitePrototypes().database as unknown as Record<string | symbol, Method>;
   const closers = ["close", Symbol.dispose].filter((key) => typeof prototype[key] === "function");
   const originals = closers.map((key) => prototype[key]!);
   closers.forEach((key, index) => {
@@ -583,7 +592,7 @@ export async function withProcessReadProbe<T>(
 ): Promise<{ value: T; totals: ReadProbeTotals }> {
   const probe = beginProbe();
   const { totals } = probe;
-  const prototype = DatabaseSync.prototype;
+  const prototype = sqlitePrototypes().database;
   const original = prototype.prepare;
   const restoreGuards = guardUncounted(probe);
   const ledger = changeLedger(probe, (db, sql) => original.call(db, sql));

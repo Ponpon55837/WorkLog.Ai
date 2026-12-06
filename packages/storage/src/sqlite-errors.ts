@@ -105,6 +105,18 @@ export function isDatabaseBusyError(error: unknown): boolean {
   return databaseUnavailableReason(error) === "busy";
 }
 
+const NOT_DATABASE: ErrorClassifier = {
+  // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26): the file opened, but its contents are not a usable SQLite database.
+  primaryCodes: [11, 26],
+  codes: ["SQLITE_CORRUPT", "SQLITE_NOTADB"],
+  text: /\b(?:file is not a database|database disk image is malformed)\b/i,
+};
+
+/** The file is not a SQLite database or is damaged; permissions and locks are other causes and other answers. */
+export function isNotDatabaseError(error: unknown): boolean {
+  return someInErrorChain(error, NOT_DATABASE);
+}
+
 export function databaseUnavailableMessage(reason: DatabaseUnavailableReason): string {
   switch (reason) {
     case "busy":

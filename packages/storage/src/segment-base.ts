@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { BaselineEvent } from "./baseline-reattribution.js";
 import { isCommitSha } from "./session-record-codecs.js";
 

@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { parseInstant, type ChangedFileChange } from "@work-intelligence/core";
 import {
   MAX_BASELINE_FINGERPRINT_PATHS,
