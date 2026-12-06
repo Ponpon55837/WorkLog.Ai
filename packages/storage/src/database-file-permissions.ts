@@ -1,6 +1,14 @@
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import {
+  cleanupOrphanedStagingDirectories,
+  publishNoClobber,
+  SnapshotTargetExistsError,
+  stagingDirectoryName,
+} from "./backup.js";
+import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
@@ -9,25 +17,49 @@ function enforcesPosixModes(databasePath: string): boolean {
   return process.platform !== "win32" && databasePath !== ":memory:";
 }
 
-function errorCode(error: unknown): string | undefined {
-  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
-    ? error.code
-    : undefined;
-}
-
-export function prepareDatabaseFiles(databasePath: string): void {
+/**
+ * Creates a new database where none is, so that no other process ever sees it half made. The file is built in a private
+ * staging directory beside the target (same volume): created private, schema migrated, switched to WAL and checkpointed
+ * empty, then closed, so it has no "-journal", "-wal" or "-shm" left. Only then does it take the database's name, with a
+ * publish that never replaces a file (`publishNoClobber`). A process that loses the race to another creator (EEXIST)
+ * discards its copy and opens the winner's. A failure, or a kill, before the publish leaves nothing at the database's
+ * name: only the staging directory is ever removed, never a file at the target, and a staging directory left by a killed
+ * process is removed by the next creation in that folder (`cleanupOrphanedStagingDirectories`). `leftoversWithoutDatabase`
+ * does not look at staging directories: they are never the database and never become its side files. Returns true when
+ * this call published the file, false when something was already at the name.
+ */
+export function createDatabaseFile(databasePath: string, options: DatabaseInitializationOptions = {}): boolean {
+  // Anything at the name, even a link to nothing, is opened where it is.
+  if (lstatSync(databasePath, { throwIfNoEntry: false })) return false;
   const directory = dirname(databasePath);
-  if (!enforcesPosixModes(databasePath)) {
-    mkdirSync(directory, { recursive: true });
-    return;
-  }
-  // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone.
+  // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone; Windows ignores it.
   mkdirSync(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  cleanupOrphanedStagingDirectories(directory);
+  const staging = join(directory, stagingDirectoryName());
+  mkdirSync(staging, { mode: PRIVATE_DIRECTORY_MODE });
   try {
-    // Created private up front, so there is no window where it is readable under a permissive umask.
-    closeSync(openSync(databasePath, "wx", PRIVATE_FILE_MODE));
-  } catch (error) {
-    if (errorCode(error) !== "EEXIST") throw error;
+    const file = join(staging, basename(databasePath));
+    closeSync(openSync(file, "wx", PRIVATE_FILE_MODE));
+    const db = new DatabaseSync(file);
+    try {
+      initializeWorkIntelligenceDatabase(db, file, {}, options);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      db.close();
+    }
+    try {
+      publishNoClobber(file, databasePath);
+      return true;
+    } catch (error) {
+      if (error instanceof SnapshotTargetExistsError) return false;
+      throw error;
+    }
+  } finally {
+    try {
+      rmSync(staging, { recursive: true, force: true });
+    } catch {
+      // A staging directory is never read as a database; the next creation here removes it once its process is gone.
+    }
   }
 }
 

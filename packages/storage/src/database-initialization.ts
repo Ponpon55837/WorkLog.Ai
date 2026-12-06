@@ -261,16 +261,11 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
 }
 
 /**
- * Switches to WAL: once the upgrade is written, or, for a file with no pages yet, before anything else, so a new
- * database never has a "-journal" (a stop in its first migration would leave one a later open must stop at). The switch
- * writes the header page through a rollback journal; a file with no pages has nothing for it to undo, so that one
- * write goes without the journal file. A connection joins the WAL index only at its next read, and until then another
- * process cannot see it holding the database (a restore's in-use check would pass), so it reads once here.
+ * Switches to WAL once the upgrade is written. A connection joins the WAL index only at its next read, and until then
+ * another process cannot see it holding the database (a restore's in-use check would pass), so it reads once here.
  */
 function useWriteAheadLog(db: DatabaseSync): void {
   if (usesWriteAheadLog(db)) return;
-  const { page_count: pages } = db.prepare("PRAGMA page_count").get() as { page_count: number };
-  if (pages === 0) db.prepare("PRAGMA journal_mode = MEMORY").get();
   db.prepare("PRAGMA journal_mode = WAL").get();
   db.prepare("SELECT count(*) FROM sqlite_master").get();
 }
@@ -807,7 +802,8 @@ function readMaxPageCount(db: DatabaseSync): number {
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
  * lost the race finds the database current once it has the lock and writes no second backup. Nothing is written to the
  * file before the stored-time preflight has passed: the switch to WAL, which rewrites a rollback-journal file's header,
- * comes after the upgrade commits. A new database (no tables yet) has nothing to keep, so it switches first.
+ * comes after the upgrade commits. A new database runs this on a private staging file (`createDatabaseFile`), so its
+ * first migration and switch are never seen at the database's name.
  */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
@@ -849,12 +845,6 @@ export function initializeWorkIntelligenceDatabase(
     }
     before = { versions: getAppliedSchemaVersions(db).join(","), writeAheadLog: usesWriteAheadLog(db) };
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
-    if (state.isFreshDatabase && databasePath !== ":memory:") {
-      // The switch answers busy at once rather than wait, so the wait for another writer (one creating the same file)
-      // comes first, as any write's would.
-      db.exec("BEGIN IMMEDIATE; ROLLBACK");
-      useWriteAheadLog(db);
-    }
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
     if (waitsForMigrationLock) {

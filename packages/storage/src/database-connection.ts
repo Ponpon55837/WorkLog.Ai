@@ -1,7 +1,8 @@
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
@@ -53,35 +54,65 @@ const DEFAULT_CACHE_SIZE_KIB = 16_000;
 const SQLITE_READONLY_ROLLBACK = 776;
 
 const UNFINISHED_CHANGE_MESSAGE =
-  "資料庫旁有一筆沒有完成的變更（檔名結尾是「-journal」的檔案），無法確認它屬於這個資料庫，所以 Work Intelligence 沒有以寫入方式開啟它，也沒有寫入任何東西。請開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」；沒有 App 時，用命令列的 db:restore 從備份還原（目前的檔案會原樣改名保留）。";
+  "資料庫旁有一筆沒有完成的變更（檔名結尾是「-journal」的檔案），無法確認它屬於這個資料庫，所以 Work Intelligence 沒有以寫入方式開啟它，也沒有寫入任何東西。請開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」；還原時目前的檔案會原樣改名保留。";
 const LEFTOVER_FILES_MESSAGE =
-  "資料庫的位置沒有資料庫檔案，旁邊卻留著它的「-journal」等檔案，或還原時改名保留的檔案（名稱含「.replaced-」或「.restoring」）。在這裡建立新的資料庫會讓 SQLite 刪除或套用那些檔案，或占住還原要放回的位置，所以 Work Intelligence 沒有建立。請開啟桌面 App 按「從備份還原」，或用命令列的 db:restore 從備份還原（殘留的檔案會原樣改名保留）。";
+  "資料庫的位置沒有資料庫檔案，旁邊卻留著它的「-journal」等檔案，或還原時改名保留的檔案（名稱含「.replaced-」或「.restoring」）。在這裡建立新的資料庫會讓 SQLite 刪除或套用那些檔案，或占住還原要放回的位置，所以 Work Intelligence 沒有建立。要找回資料時，請開啟桌面 App 按「從備份還原」（殘留的檔案會原樣改名保留）；確定不需要那些檔案、要從空的資料庫重新開始時，可以自己把它們移到別的資料夾（Agent 不會替你移動）。";
 
-/** The newest pre-upgrade backup, named with the command that restores it, for a stop the App may not be there to undo. */
-function restoreHint(databasePath: string, backupDirectory: string | undefined): string {
+/**
+ * How to restore without the App, as prose: `db:restore` has no option that picks the database, so it restores the one
+ * WORK_INTELLIGENCE_DB names, which an Agent's MCP settings may set while the terminal does not. A plugin or `.mcpb`
+ * install is built like the standalone package but has no command line.
+ */
+function restoreWithoutApp(): string {
+  const restore = commandName("db:restore");
+  const where = STANDALONE
+    ? `執行 ${restore}，後面接要還原的備份檔路徑`
+    : `在 Work Intelligence checkout 的根目錄執行 ${restore}，後面接要還原的備份檔路徑`;
+  const plugin = STANDALONE ? "只安裝 plugin 或 .mcpb 時沒有這個命令列，請用桌面 App。" : "";
+  return `沒有桌面 App 時，關閉開著 Work Intelligence MCP 的 Agent 對話，${where}。db:restore 沒有選擇資料庫的選項，它還原的是環境變數 WORK_INTELLIGENCE_DB 指向的資料庫，沒有設定時是預設位置的資料庫，不一定是這一個；所以執行前要把 WORK_INTELLIGENCE_DB 設成上面「停下的資料庫」的完整路徑。${commandName("db:backups")} 在同樣的設定下列出其他備份。${plugin}`;
+}
+
+/**
+ * The stopped database and the newest pre-upgrade backup, each on a line of its own with nothing after it, then how to
+ * restore. Data, not a command: a composed command line would be rewritten by the shell (`$`, `%`, backquotes) and
+ * pick up the punctuation after it when copied. Reading the backups folder never decides the stop: a folder that
+ * cannot be listed only leaves the backup line out.
+ */
+function recoveryDetails(databasePath: string, backupDirectory: string | undefined): string {
   const directory = backupDirectory ?? defaultBackupDirectory(databasePath);
-  const newest = listDatabaseBackups(databasePath, directory).find((backup) => backup.kind === "migration");
-  if (!newest) return "";
-  const path = join(directory, newest.fileName);
-  return `最新的更新前備份是「${path}」；還原它的指令：${commandName("db:restore")} "${path}"`;
+  let newest: string | undefined;
+  try {
+    const backup = listDatabaseBackups(databasePath, directory).find((entry) => entry.kind === "migration");
+    if (backup) newest = resolve(directory, backup.fileName);
+  } catch {
+    newest = undefined;
+  }
+  return [
+    "停下的資料庫：",
+    resolve(databasePath),
+    ...(newest ? ["最新的更新前備份：", newest] : []),
+    restoreWithoutApp(),
+  ].join("\n");
 }
 
 function needsRecovery(message: string, databasePath: string, backupDirectory: string | undefined) {
-  const hint = restoreHint(databasePath, backupDirectory);
-  return new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", hint ? `${message}${hint}。` : message);
+  return new DatabaseInitializationError(
+    "DATABASE_NEEDS_RECOVERY",
+    `${message}\n${recoveryDetails(databasePath, backupDirectory)}`,
+  );
 }
 
 /**
  * The rule every writer follows except the desktop App's undo (its settled preflight): a writable connection makes
  * SQLite apply a hot rollback journal beside the file, and nothing can tell whether that journal belongs to this file.
  * So SQLite decides, on a read-only look first: a hot journal (776) stops the open with `DATABASE_NEEDS_RECOVERY` and
- * nothing written. A journal SQLite does not count as hot (beside an empty file, or with nothing recorded in it, as a
- * new database's first write leaves while it runs or when it is cut off) is not a stop: the writable open waits for a
- * live writer's lock, or SQLite discards it. With no database file at all, the files left at its name stop it too
- * (`leftoversWithoutDatabase`), since a new file would take them over. Any other failure of the look is left to the
- * writable open, which reports it as before. A write cut off in WAL mode leaves no "-journal", so this stops only a file
- * still in rollback-journal mode (a 1.7 file whose upgrade was cut off) or one a program other than Work Intelligence
- * was writing.
+ * nothing written. A journal SQLite does not count as hot (beside an empty file, or with nothing recorded in it) is not
+ * a stop: the writable open waits for a live writer's lock, or SQLite discards it. With no database file at all, the
+ * files left at its name stop it too (`leftoversWithoutDatabase`), since a new file would take them over. Any other
+ * failure of the look is left to the writable open, which reports it as before. A new database is built aside and
+ * published in WAL (`createDatabaseFile`), and a write cut off in WAL mode leaves no "-journal", so this stops only a
+ * file still in rollback-journal mode: a 1.7 file whose upgrade was cut off, a copied backup or export whose first open
+ * was cut off while it migrated or switched to WAL, or one a program other than Work Intelligence was writing.
  */
 export function assertNoUnfinishedChange(databasePath: string, backupDirectory?: string): void {
   if (databasePath === ":memory:") return;

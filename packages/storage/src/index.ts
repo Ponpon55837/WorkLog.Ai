@@ -75,6 +75,7 @@ export {
   type DatabaseInitializationErrorCode,
 } from "./database-connection.js";
 export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+export { createDatabaseFile } from "./database-file-permissions.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
   DatabaseSchemaChangedError,

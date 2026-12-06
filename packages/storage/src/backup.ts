@@ -178,7 +178,7 @@ function pathExists(path: string): boolean {
 const SNAPSHOT_TARGET_EXISTS_MESSAGE = "The snapshot target already exists.";
 const MAX_SNAPSHOT_TARGET_ATTEMPTS = 5;
 
-/** @internal test-only */
+/** A publish found a file at its target name (`publishNoClobber`). */
 export class SnapshotTargetExistsError extends Error {
   public constructor(options?: ErrorOptions) {
     super(SNAPSHOT_TARGET_EXISTS_MESSAGE, options);
@@ -186,7 +186,15 @@ export class SnapshotTargetExistsError extends Error {
   }
 }
 
-function publishSnapshotNoClobber(staging: string, target: string): void {
+/**
+ * Gives `staging` the name `target` without ever replacing a file there: a hard link publishes the whole file at once
+ * or fails with EEXIST (`SnapshotTargetExistsError`): link(2) on Linux and macOS, CreateHardLinkW on Windows (NTFS,
+ * ReFS) all refuse an existing name. Node has no no-replace rename (its rename replaces on every platform, MoveFileEx
+ * with REPLACE_EXISTING on Windows). Where the file system has no hard links (FAT, exFAT, some network shares), the
+ * target is reserved as an empty file first and the staging file renamed over it, so for that moment an empty file is
+ * visible under the target name.
+ */
+export function publishNoClobber(staging: string, target: string): void {
   try {
     // linkSync atomically publishes without replacing a target created by another process.
     linkSync(staging, target);
@@ -228,8 +236,13 @@ function publishSnapshotNoClobber(staging: string, target: string): void {
   }
 }
 
-/** @internal test-only */
-export function cleanupOrphanedBackupStagingDirectories(
+/** A private staging directory's name in the folder a file is published to; `cleanupOrphanedStagingDirectories` reads it. */
+export function stagingDirectoryName(): string {
+  return `.wi-${process.pid}-${randomUUID()}.tmp`;
+}
+
+/** Removes the staging directories (`stagingDirectoryName`) in `directory` whose process is gone. */
+export function cleanupOrphanedStagingDirectories(
   directory: string,
   isProcessAlive: (processId: number) => boolean = processIsAlive,
 ): void {
@@ -278,8 +291,8 @@ export function writeSnapshot(
     moveToNextTarget(new SnapshotTargetExistsError());
   }
   const targetDirectory = dirname(published);
-  cleanupOrphanedBackupStagingDirectories(targetDirectory);
-  const stagingDirectory = join(targetDirectory, `.wi-${process.pid}-${randomUUID()}.tmp`);
+  cleanupOrphanedStagingDirectories(targetDirectory);
+  const stagingDirectory = join(targetDirectory, stagingDirectoryName());
   mkdirSync(stagingDirectory, { mode: 0o700 });
   const staging = join(stagingDirectory, "snapshot.sqlite");
   try {
@@ -290,7 +303,7 @@ export function writeSnapshot(
     for (;;) {
       try {
         // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
-        publishSnapshotNoClobber(staging, published);
+        publishNoClobber(staging, published);
         return published;
       } catch (error) {
         if (!(error instanceof SnapshotTargetExistsError)) throw error;
@@ -835,7 +848,9 @@ function keptError(databasePath: string, kept: string, where: "kept" | "split", 
  * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
  * set stays whole and unchanged and nothing is copied. A rename that fails puts the set back, before anything was
  * replaced. A stop between two renames can still leave the journal at the old name without its file: usually for
- * microseconds, but up to about 0.75 s while `renameSyncWithRetry` waits out a lock (an antivirus scanner on Windows).
+ * microseconds, but each rename can wait out a lock for the sum of `renameSyncWithRetry`'s delays (about 0.75 s, an
+ * antivirus scanner on Windows), and a failure passes several in a row (the journal's, the database file's way back,
+ * then the side files' move to the kept name): about 1.5 s when the file goes back, 2.25 s or more when it does not.
  * Nothing records that, and the next restore keeps that journal under a name of its own.
  */
 function setAsideUnreadable(databasePath: string): string {

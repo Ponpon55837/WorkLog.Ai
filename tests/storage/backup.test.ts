@@ -22,7 +22,7 @@ import {
   backupDatabaseBeforeMigration,
   backupDatabaseBeforeProjectDeletion,
   backupDatabaseBeforeSessionDeletion,
-  cleanupOrphanedBackupStagingDirectories,
+  cleanupOrphanedStagingDirectories,
   exportDatabase,
   isBackupDue,
   listDatabaseBackups,
@@ -415,7 +415,7 @@ describe("database backups", () => {
     const unrelatedName = ".wi-2147483647-not-a-uuid.tmp";
     for (const name of [activeName, orphanName, unrelatedName]) mkdirSync(join(root, name));
 
-    cleanupOrphanedBackupStagingDirectories(root, (processId) => processId === process.pid);
+    cleanupOrphanedStagingDirectories(root, (processId) => processId === process.pid);
 
     expect(existsSync(join(root, activeName))).toBe(true);
     expect(existsSync(join(root, orphanName))).toBe(false);

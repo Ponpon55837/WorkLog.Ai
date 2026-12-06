@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -1037,8 +1038,8 @@ describe("database initialization", () => {
 
 // A writable connection makes SQLite apply a hot rollback journal, and nothing shows whether that journal belongs to the
 // file. Every writer outside the App's own undo looks read-only first and stops where SQLite itself calls the journal
-// hot. A journal SQLite does not call hot (beside an empty file, as a new database's first write leaves it) is no stop;
-// files left where there is no database file at all are.
+// hot. A journal SQLite does not call hot (beside an empty file) is no stop; files left where there is no database file
+// at all are.
 describe("writers stop at an unfinished change they cannot attribute", () => {
   function filesOf(root: string): Record<string, string> {
     return Object.fromEntries(
@@ -1086,7 +1087,7 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     expect(filesOf(root)).toEqual(before);
   });
 
-  it("names the newest pre-upgrade backup and the command that restores it", () => {
+  it("gives the stopped database and the newest pre-upgrade backup each on a line of its own", () => {
     const { root, databasePath, backupDirectory } = createDatabasePaths();
     hotJournal(databasePath);
     mkdirSync(backupDirectory, { recursive: true });
@@ -1098,8 +1099,14 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     const before = filesOf(root);
     const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
     expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
-    expect(failure.message).toContain(`db:restore "${join(backupDirectory, newest)}"`);
+    const lines = failure.message.split("\n");
+    expect(lines[lines.indexOf("停下的資料庫：") + 1]).toBe(databasePath);
+    expect(lines[lines.indexOf("最新的更新前備份：") + 1]).toBe(join(backupDirectory, newest));
     expect(failure.message).not.toContain(older);
+    // Data, not a command: no command line is composed around a path a shell could rewrite.
+    expect(failure.message).not.toMatch(/db:restore "/);
+    // db:restore restores what WORK_INTELLIGENCE_DB names, so the message says to set it to this database.
+    expect(failure.message).toContain("WORK_INTELLIGENCE_DB");
     expect(filesOf(root)).toEqual(before);
   });
 
@@ -1109,6 +1116,8 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
     expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
     expect(failure.message).not.toContain("更新前備份");
+    const lines = failure.message.split("\n");
+    expect(lines[lines.indexOf("停下的資料庫：") + 1]).toBe(databasePath);
   });
 
   it.each([
@@ -1134,18 +1143,56 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     expect(readdirSync(root).filter((name) => name.endsWith("-journal"))).toEqual([]);
   });
 
-  // The header page says WAL before the first migration writes anything, so a stop there never leaves a "-journal".
-  it("switches a new database to WAL before its first migration", () => {
-    const { databasePath } = createDatabasePaths();
-    let header: Buffer | undefined;
+  // A new database is built aside and takes its name whole: no process sees it half made, and none is left there.
+  it("publishes a new database whole, already in WAL, with nothing beside it", () => {
+    const { root, databasePath } = createDatabasePaths();
+    let atNameDuringMigration: string[] | undefined;
     new WorkIntelligenceStore(databasePath, {
       upgradeFence: () => {
-        header = readFileSync(databasePath);
+        atNameDuringMigration = readdirSync(root).filter((name) => !name.startsWith(".wi-"));
         return "allowed";
       },
     }).close();
-    expect(header?.length).toBe(4096);
-    expect([header?.[18], header?.[19]]).toEqual([2, 2]);
+    expect(atNameDuringMigration).toEqual([]);
+    const header = readFileSync(databasePath);
+    expect([header[18], header[19]]).toEqual([2, 2]);
+    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
+  });
+
+  // The loser of a creation race discards its own copy and opens the file another process published; that file is
+  // never replaced or removed.
+  it("leaves a database another process published first in place and opens it", () => {
+    const { root, databasePath } = createDatabasePaths();
+    let winner: DatabaseSync | undefined;
+    let winnerInode: number | undefined;
+    try {
+      new WorkIntelligenceStore(databasePath, {
+        upgradeFence: () => {
+          if (!winner) {
+            new WorkIntelligenceStore(databasePath).close();
+            winner = new DatabaseSync(databasePath);
+            winner.exec("CREATE TABLE synthetic_winner (v); INSERT INTO synthetic_winner VALUES ('kept')");
+            winnerInode = statSync(databasePath).ino;
+          }
+          return "allowed";
+        },
+      }).close();
+      expect(statSync(databasePath).ino).toBe(winnerInode);
+      expect(winner?.prepare("SELECT v FROM synthetic_winner").get()).toEqual({ v: "kept" });
+    } finally {
+      winner?.close();
+    }
+    expect(readdirSync(root).filter((name) => name.startsWith(".wi-"))).toEqual([]);
+  });
+
+  // A creation killed before it published leaves only its staging directory; the next creation there removes it.
+  it("removes a killed creation's staging directory when it creates the database", () => {
+    const { root, databasePath } = createDatabasePaths();
+    const orphan = join(root, ".wi-4194305-00000000-0000-4000-8000-000000000000.tmp");
+    mkdirSync(orphan);
+    writeFileSync(join(orphan, "work-intelligence.sqlite-journal"), Buffer.alloc(512, 7));
+    new WorkIntelligenceStore(databasePath).close();
+    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
   });
 
   // A second writer that opens while another is creating the database waits for its lock instead of stopping.
