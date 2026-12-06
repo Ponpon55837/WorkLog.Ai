@@ -29,12 +29,12 @@ afterEach(() => {
 
 const HOLDER = `
 import { DatabaseSync } from "node:sqlite";
-const [path, walMode, ms] = process.argv.slice(1);
+const [path, walMode] = process.argv.slice(1);
 const db = new DatabaseSync(path);
 if (walMode === "wal") db.exec("PRAGMA locking_mode = EXCLUSIVE");
 db.exec("BEGIN EXCLUSIVE; UPDATE filler SET b = b;");
 process.stdout.write("locked\\n");
-setTimeout(() => { db.exec("COMMIT"); db.close(); }, Number(ms));
+process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
 `;
 
 function databaseIn(mode: "delete" | "wal"): { directory: string; path: string } {
@@ -55,33 +55,38 @@ function databaseIn(mode: "delete" | "wal"): { directory: string; path: string }
   return { directory, path };
 }
 
-async function holdExclusive(path: string, mode: "delete" | "wal", ms: number): Promise<void> {
-  const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER, path, mode, String(ms)], {
-    stdio: ["ignore", "pipe", "inherit"],
+/** Holds the file's exclusive lock until the returned function is called: no timing, so a slow runner cannot reorder. */
+async function holdExclusive(path: string, mode: "delete" | "wal"): Promise<() => void> {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER, path, mode], {
+    stdio: ["pipe", "pipe", "inherit"],
   });
   children.push(child);
   await new Promise<void>((resolve, reject) => {
     child.once("error", reject);
     child.stdout!.once("data", () => resolve());
   });
+  return () => child.stdin!.write("release\n");
 }
 
-describe("the settled preflight's writer", () => {
+// Windows opens a database without FILE_SHARE_DELETE, so a file another process has open cannot be moved or deleted.
+describe.skipIf(process.platform === "win32")("the settled preflight's writer", () => {
   for (const mode of ["delete", "wal"] as const)
     for (const action of ["moved", "deleted"] as const)
       it(`answers missing and creates nothing when the file is ${action} while it waits (${mode})`, async () => {
         const { directory, path } = databaseIn(mode);
-        await holdExclusive(path, mode, 500);
-        setTimeout(
-          () => (action === "moved" ? renameSync(path, join(directory, "moved.sqlite")) : unlinkSync(path)),
-          150,
-        );
-        const settled = await preflightDatabase(path, {
+        const releaseHolder = await holdExclusive(path, mode);
+        const preflight = preflightDatabase(path, {
           supportedSchemaVersion: 57,
           settled: true,
           lockAttemptMs: 50,
           busyTimeoutMs: 200,
         });
+        // The anchor is waiting on the holder's lock by now; the file goes first, and only then is the lock released.
+        await new Promise<void>((resolve) => setTimeout(resolve, 150));
+        if (action === "moved") renameSync(path, join(directory, "moved.sqlite"));
+        else unlinkSync(path);
+        releaseHolder();
+        const settled = await preflight;
         const files = readdirSync(directory).map((name) => `${name}:${statSync(join(directory, name)).size}`);
         expect({ status: settled.status, atTheOldName: existsSync(path) }, files.join(" ")).toEqual({
           status: "missing",

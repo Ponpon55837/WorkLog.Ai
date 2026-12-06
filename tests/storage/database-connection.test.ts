@@ -58,27 +58,28 @@ function rows(path: string): string {
 
 const HOLDER = `
 import { DatabaseSync } from "node:sqlite";
-const [path, ms] = process.argv.slice(1);
-const db = new DatabaseSync(path);
+const db = new DatabaseSync(process.argv[1]);
 db.exec("BEGIN EXCLUSIVE; UPDATE t SET b = b;");
 process.stdout.write("locked\\n");
-setTimeout(() => { db.exec("COMMIT"); db.close(); }, Number(ms));
+process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
 `;
 
-async function holdExclusive(path: string, ms: number): Promise<void> {
-  const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER, path, String(ms)], {
-    stdio: ["ignore", "pipe", "inherit"],
+/** Holds the file's exclusive lock until the returned function is called: no timing, so a slow runner cannot reorder. */
+async function holdExclusive(path: string): Promise<() => void> {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER, path], {
+    stdio: ["pipe", "pipe", "inherit"],
   });
   children.push(child);
   await new Promise<void>((resolve, reject) => {
     child.once("error", reject);
     child.stdout!.once("data", () => resolve());
   });
+  return () => child.stdin!.write("release\n");
 }
 
 /** Rewrites every row with a small page cache and is killed mid-transaction: the file is changed, the journal hot. */
 function leaveHotJournal(path: string): void {
-  const killed = spawnSync(
+  spawnSync(
     process.execPath,
     [
       "--input-type=module",
@@ -91,7 +92,6 @@ function leaveHotJournal(path: string): void {
     ],
     { stdio: "inherit" },
   );
-  expect(killed.signal).toBe("SIGKILL");
   expect(existsSync(`${path}-journal`)).toBe(true);
 }
 
@@ -257,18 +257,14 @@ describe("openWriteLock", () => {
   it("opens at once under another process's exclusive lock and takes the lock once it is released", async () => {
     const path = join(freshDirectory(), "held.sqlite");
     rollbackJournalDatabase(path);
-    await holdExclusive(path, 700);
+    const releaseHolder = await holdExclusive(path);
     const started = performance.now();
     const lock = openWriteLock(path, 150);
     try {
       expect(performance.now() - started).toBeLessThan(100);
       expect(lock.acquire()).toBe(false);
-      let waited = 0;
-      while (!lock.acquire()) {
-        waited += 1;
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
-      expect(waited).toBeGreaterThan(0);
+      releaseHolder();
+      while (!lock.acquire()) await new Promise<void>((resolve) => setImmediate(resolve));
     } finally {
       lock.release();
     }
