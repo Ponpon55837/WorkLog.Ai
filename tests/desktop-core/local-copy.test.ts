@@ -29,6 +29,9 @@ describe("the name of the copy", () => {
     taken.add(name("work-intelligence-local-2.sqlite-wal"));
     taken.add(name("work-intelligence-local-3.sqlite-shm"));
     expect(uniqueCopyTarget(folder, (path) => taken.has(path))).toBe(name("work-intelligence-local-4.sqlite"));
+    // issue 677: a rollback journal left there would be applied to the new copy on its first writable open.
+    taken.add(name("work-intelligence-local-4.sqlite-journal"));
+    expect(uniqueCopyTarget(folder, (path) => taken.has(path))).toBe(name("work-intelligence-local-5.sqlite"));
   });
 });
 
@@ -141,7 +144,7 @@ function copyHarness(options: { running: boolean; switchOutcome: { ok: false; co
       },
       presenter: () => ({
         clear: () => events.push("clear"),
-        present: (code: string) => events.push(`present ${code}`),
+        present: ({ code }: { code: string }) => events.push(`present ${code}`),
       }),
     } as never,
     supervisor: {
@@ -162,7 +165,7 @@ function copyHarness(options: { running: boolean; switchOutcome: { ok: false; co
             reason: "failed",
             failure: "start-failed",
             errorCode: "COPY_START_FAILED",
-            backendCode: outcome.code,
+            backend: { code: outcome.code },
           };
     },
     stopForCopy: async () => true,

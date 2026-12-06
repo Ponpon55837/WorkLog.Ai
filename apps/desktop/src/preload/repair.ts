@@ -23,6 +23,7 @@ const channels: typeof REPAIR_CHANNELS = {
   setupUseSource: "setup:use-source",
   setupChooseFile: "setup:choose-file",
   setupCopyToLocal: "setup:copy-to-local",
+  setupUndoUnfinishedChange: "setup:undo-unfinished-change",
   setupLater: "setup:later",
   showView: "app:show-view",
   agentsGetState: "agents:get-state",
@@ -38,6 +39,7 @@ const channels: typeof REPAIR_CHANNELS = {
   legacyStartNow: "legacy:start-now",
   portChange: "port:change",
   copyToLocal: "repair:copy-to-local",
+  undoUnfinishedChange: "repair:undo-unfinished-change",
   loginItemSet: "login-item:set",
   languageSet: "language:set",
   maintenanceRun: "maintenance:run",
@@ -64,6 +66,8 @@ const api: RepairApi = {
     }),
   copyToLocal: (candidateId) =>
     ipcRenderer.invoke(channels.copyToLocal, candidateId === undefined ? {} : { candidateId }),
+  undoUnfinishedChange: (candidateId) =>
+    ipcRenderer.invoke(channels.undoUnfinishedChange, candidateId === undefined ? {} : { candidateId }),
   openFolder: (target) => ipcRenderer.invoke(channels.openFolder, { target }),
   previewDiagnostics: () => ipcRenderer.invoke(channels.previewDiagnostics, {}),
   saveDiagnostics: (previewId) => ipcRenderer.invoke(channels.saveDiagnostics, { previewId }),
@@ -93,6 +97,7 @@ const api: RepairApi = {
       sourceId,
       ...(launchAtLogin === undefined ? {} : { launchAtLogin }),
     }),
+  setupUndoUnfinishedChange: (sourceId) => ipcRenderer.invoke(channels.setupUndoUnfinishedChange, { sourceId }),
   setupLater: () => ipcRenderer.invoke(channels.setupLater, {}),
   showAgents: () => ipcRenderer.invoke(channels.showView, { view: "agents" }),
   agentsGetState: () => ipcRenderer.invoke(channels.agentsGetState),

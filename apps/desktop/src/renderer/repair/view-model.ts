@@ -1,5 +1,5 @@
 import type { AppTab, RepairRecoveryNotice, RepairState } from "@work-intelligence/desktop-core";
-import { formatMessage, type ShellMessages } from "@work-intelligence/desktop-core/shell/i18n";
+import { formatMessage, type ShellMessages, type UpdateButton } from "@work-intelligence/desktop-core/shell/i18n";
 
 export interface RecoveryBannerText {
   readonly message: string;
@@ -41,7 +41,7 @@ export function isBlockingDatabase(state: Pick<RepairState, "owner" | "database"
   return state.database.status !== "ok" || state.candidates.length > 0 || state.database.storageRisk !== undefined;
 }
 
-export function migrationOffer(state: Pick<RepairState, "database" | "actions">): "approve" | "copy" | null {
+export function migrationOffer(state: Pick<RepairState, "database" | "actions">): UpdateButton {
   if (state.database.status !== "needs-migration") return null;
   if (state.actions.some((action) => action.id === "approve-migration")) return "approve";
   return state.database.storageRisk?.canCopyToLocal ? "copy" : null;

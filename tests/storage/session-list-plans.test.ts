@@ -259,6 +259,15 @@ describe("Sessions list query plans", () => {
         title: "Named index gotcha",
         body: "A listed Knowledge item.",
       });
+      // A live Session, so the graph page reads its Knowledge, Evidence and links.
+      const finalized = store.finalizeSession({
+        projectRoot,
+        idempotencyKey: "named-indexes-session",
+        title: "Named index Session",
+        summary: "A listed Session.",
+        completedAt: "2026-01-02T00:00:00.000Z",
+      });
+      if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       store.close();
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
@@ -281,6 +290,12 @@ describe("Sessions list query plans", () => {
         idx_knowledge_project_status_updated_walk: (opened) =>
           opened.getAttention({ projectId: project.id, kind: "knowledge" }),
         idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
+        idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
       const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));

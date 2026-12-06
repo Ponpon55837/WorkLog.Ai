@@ -8,13 +8,6 @@ import { vmStepsAvailable, withProcessReadProbe, withReadProbe } from "../../pac
 
 const opened: DatabaseSync[] = [];
 
-// Node 24.7.0 has none of these routes (no tag store, no serialize, no exported Session), so there is nothing to refuse.
-const database = DatabaseSync.prototype as unknown as Record<string, unknown>;
-const hasTagStore = typeof database.createTagStore === "function";
-const hasSerialize = ["serialize", "deserialize", "createSession", "applyChangeset"].every(
-  (name) => typeof database[name] === "function",
-);
-
 afterEach(() => {
   for (const db of opened.splice(0)) if (db.isOpen) db.close();
 });
@@ -42,23 +35,20 @@ async function probed(run: () => unknown) {
 }
 
 describe("read probe escapes", () => {
-  it.skipIf(!hasTagStore)(
-    "refuses a tag store's statements, from a store made before (Node 26) or inside the probe",
-    async () => {
-      const db = setup();
-      type TagStore = { all(strings: TemplateStringsArray, ...values: unknown[]): unknown };
-      const before = (db as unknown as { createTagStore(): TagStore }).createTagStore();
-      before.all`SELECT 1`;
-      // Node 24 gives each tag store its own prototype, so a store made before the probe is not seen there.
-      if (Object.getPrototypeOf(before) === Object.getPrototypeOf(db.createTagStore()))
-        expect(
-          await probed(() => before.all`SELECT COUNT(*) AS n FROM t a, t b WHERE a.v = b.v AND a.id < ${300}`),
-        ).toMatchObject({ refused: true });
+  it("refuses a tag store's statements, from a store made before (Node 26) or inside the probe", async () => {
+    const db = setup();
+    type TagStore = { all(strings: TemplateStringsArray, ...values: unknown[]): unknown };
+    const before = (db as unknown as { createTagStore(): TagStore }).createTagStore();
+    before.all`SELECT 1`;
+    // Node 24 gives each tag store its own prototype, so a store made before the probe is not seen there.
+    if (Object.getPrototypeOf(before) === Object.getPrototypeOf(db.createTagStore()))
       expect(
-        await probed(() => (db as unknown as { createTagStore(): TagStore }).createTagStore().all`SELECT ${1}`),
+        await probed(() => before.all`SELECT COUNT(*) AS n FROM t a, t b WHERE a.v = b.v AND a.id < ${300}`),
       ).toMatchObject({ refused: true });
-    },
-  );
+    expect(
+      await probed(() => (db as unknown as { createTagStore(): TagStore }).createTagStore().all`SELECT ${1}`),
+    ).toMatchObject({ refused: true });
+  });
 
   it("counts an iterate() pulled by hand and never returned, with the rows it pulled", async () => {
     const db = setup();
@@ -118,7 +108,7 @@ describe("read probe escapes", () => {
     ).toThrow(expect.objectContaining({ name: "ReadProbeUncountedError" }));
   });
 
-  it.skipIf(!hasSerialize)("refuses serialize, deserialize, a changeset and a session's changeset", async () => {
+  it("refuses serialize, deserialize, a changeset and a session's changeset", async () => {
     const db = setup();
     const copy = db.serialize();
     expect(await probed(() => db.serialize())).toMatchObject({ refused: true });
@@ -176,10 +166,8 @@ describe("read probe escapes", () => {
     const prototypes: Record<string, object> = {
       DatabaseSync: DatabaseSync.prototype,
       StatementSync: StatementSync.prototype,
-      ...(hasTagStore ? { "tag store": Object.getPrototypeOf(db.createTagStore()) as object } : {}),
-      ...(typeof db.createSession === "function"
-        ? { Session: Object.getPrototypeOf(db.createSession()) as object }
-        : {}),
+      "tag store": Object.getPrototypeOf(db.createTagStore()) as object,
+      Session: Object.getPrototypeOf(db.createSession()) as object,
     };
     // Node 26 exports Database and Statement as the same classes as DatabaseSync and StatementSync; a separate class
     // would be a route the probe does not watch.
@@ -188,7 +176,7 @@ describe("read probe escapes", () => {
       DatabaseSync,
       Object.getPrototypeOf(DatabaseSync),
       StatementSync,
-      "Session" in nodeSqlite ? (nodeSqlite as Record<string, unknown>).Session : undefined,
+      (nodeSqlite as Record<string, unknown>).Session,
     ]);
     const classes = Object.entries(nodeSqlite).filter(
       ([, value]) => typeof value === "function" && value !== nodeSqlite.backup,

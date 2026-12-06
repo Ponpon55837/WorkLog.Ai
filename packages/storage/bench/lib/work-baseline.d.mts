@@ -25,5 +25,7 @@ export declare function measureCaseWork(options: {
   probe: (run: () => unknown) => Promise<{
     totals: { executions: number; rows: number; bytes: number; vmSteps?: number; changes: number; writers: unknown[] };
   }>;
-  setAppliesToBudgetProbe: (budgets: Array<{ units: number }> | undefined) => void;
+  // Method syntax: the store's setter takes its own budget type, which has `units`.
+  setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void;
+  clearAppliesToCaches: () => void;
 }): Promise<WorkValues>;

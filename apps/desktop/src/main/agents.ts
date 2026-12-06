@@ -125,8 +125,9 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       target: { kind: "launcher", shimPath, skillSourcePath: options.skillSourcePath },
       platform,
       ...(selected ? { agents: selected } : {}),
+      ...(databasePath ? { appDatabasePath: databasePath } : {}),
       // Only entries on the App's own database are taken over: one Agent must not end up writing to two databases.
-      ...(adopt && databasePath ? { adopt: { repositoryRoots: roots, databasePath } } : {}),
+      ...(adopt && databasePath ? { adopt: { repositoryRoots: roots } } : {}),
     };
   }
 

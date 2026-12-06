@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import type { ApiHealth } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { errorMessage } from "../utils/format";
+import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -23,14 +24,10 @@ export const useAppStore = defineStore("app", () => {
 
   async function loadHealth(): Promise<void> {
     try {
-      await healthQuery.refetch(true);
-    } catch (error) {
-      if (!useApi().isAbortError(error)) {
-        healthEnabled.value = true;
-        throw error;
-      }
+      await queryAnswer(healthQuery);
+    } finally {
+      healthEnabled.value = true;
     }
-    healthEnabled.value = true;
   }
 
   function abortPendingRequests(): void {

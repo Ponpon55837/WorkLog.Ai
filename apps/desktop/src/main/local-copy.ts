@@ -3,6 +3,7 @@ import { stat, statfs } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dialog } from "electron";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import {
   COPY_PATH_DETAIL,
   errorMessageFor,
@@ -67,7 +68,8 @@ export function uniqueCopyTarget(directory: string, exists: (path: string) => bo
   for (let index = 1; ; index += 1) {
     const name = index === 1 ? `${COPY_BASE_NAME}.sqlite` : `${COPY_BASE_NAME}-${index}.sqlite`;
     const candidate = join(directory, name);
-    if (!exists(candidate) && !exists(`${candidate}-wal`) && !exists(`${candidate}-shm`)) return candidate;
+    // A leftover side file would be applied to the copy written under this name, so every name of the set must be free.
+    if (["", ...SQLITE_SIDE_FILE_SUFFIXES].every((suffix) => !exists(`${candidate}${suffix}`))) return candidate;
   }
 }
 
@@ -230,20 +232,20 @@ export function createLocalCopy(
       await restorePrevious();
       return { ok: false, reason: result.reason };
     }
-    if (result.backendCode === undefined) {
+    if (result.backend === undefined) {
       await restorePrevious();
       return { ok: false, reason: "failed", errorCode: result.errorCode, message: text.copyErrors[result.failure] };
     }
     // The start on the copy failed: its real code is recorded and shown, as for a failed 「改用這個資料庫」, together with
     // the reassurance that the settings and the original are unchanged.
-    success.finish({ ok: false, code: result.backendCode }, opensAtStart);
-    const message = `${errorMessageFor(shellMessages(state.locale), result.backendCode).title} ${text.copyErrors["start-failed"]}`;
+    success.finish({ ok: false, ...result.backend }, opensAtStart);
+    const message = `${errorMessageFor(shellMessages(state.locale), result.backend).title} ${text.copyErrors["start-failed"]}`;
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
     if (await restorePrevious()) {
       log("[shell] copy to local disk: the previous database is serving again");
-      return { ok: false, reason: "failed", errorCode: result.backendCode, message };
+      return { ok: false, reason: "failed", errorCode: result.backend.code, message };
     }
-    backend.presenter().present(result.backendCode);
-    return { ok: false, reason: "failed", errorCode: result.backendCode, message };
+    backend.presenter().present(result.backend);
+    return { ok: false, reason: "failed", errorCode: result.backend.code, message };
   };
 }

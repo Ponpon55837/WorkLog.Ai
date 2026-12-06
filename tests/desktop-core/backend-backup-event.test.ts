@@ -255,6 +255,13 @@ describe("preview of a candidate database", () => {
     expect(harness.children[0]?.sent[0]).toEqual({ type: "preflight", path: "/synthetic/a.sqlite" });
   });
 
+  // issue 677: the settled read sends nothing else; whether SQLite may undo a hot journal is the App's question.
+  it("a settled preview sends only settled", async () => {
+    const harness = makeHarness();
+    await harness.supervisor.preview("/synthetic/a.sqlite", { settled: true });
+    expect(harness.children[0]?.sent[0]).toEqual({ type: "preflight", path: "/synthetic/a.sqlite", settled: true });
+  });
+
   it("createDatabase answers failed on a silent child and is serialized with other previews", async () => {
     const harness = makeHarness({ scripts: [{}, { preflight: false }], timeouts: { preflightMs: 50 } });
     const first = harness.supervisor.preview("/synthetic/a.sqlite");

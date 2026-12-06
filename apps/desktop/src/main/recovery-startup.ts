@@ -16,11 +16,14 @@ import {
 import type { Logger } from "./log.js";
 import { defaultSettings, type SettingsLoad } from "./settings.js";
 import type { ShellState } from "./state.js";
+import type { StorageRiskService } from "./storage-risk.js";
+import { settledPreview, verdictFor } from "./unfinished-change.js";
 
 export interface StartupRecoveryOptions {
   readonly journal: OperationJournal;
   readonly state: ShellState;
   readonly supervisor: Pick<BackendSupervisor, "running" | "preview">;
+  readonly storage: Pick<StorageRiskService, "classify" | "last">;
   readonly detectLegacy: () => Promise<LegacyServiceDetection>;
   readonly prepareRuntime: () => Promise<unknown>;
   readonly platform: NodeJS.Platform;
@@ -69,38 +72,31 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     if (path !== undefined) {
       await options.prepareRuntime();
       if (run && settings !== null) upgradeTargetInSettings = samePath(run.databasePath, settings.desired.databasePath);
-      // The read-only child opens the file without writing; `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
-      const read = async (previewOptions: { quickCheck?: boolean; settled?: boolean }) => {
-        const preview = await supervisor.preview(path, previewOptions);
+      const take = (preview: Awaited<ReturnType<typeof supervisor.preview>>) => {
         if (preview.outcome === "failed") throw new Error(`the database check could not run (${preview.code})`);
         dbIdentity = preview.preflight.status === "ok" ? (preview.preflight.identity ?? null) : null;
         dbSchemaVersion = preview.preflight.status === "ok" ? (preview.preflight.schemaVersion ?? null) : null;
         return preview.preflight.status;
       };
-      // A read under the file's write lock, waiting for it without a limit, which the tray says; quitting is the way out.
-      const settledRead = async (previewOptions: { quickCheck?: boolean }) => {
-        state.waitingForDatabaseWriter = true;
-        state.touch();
-        try {
-          await read({ ...previewOptions, settled: true });
-        } finally {
-          state.waitingForDatabaseWriter = false;
-          state.touch();
-        }
-      };
-      if (awaitsUpgradeEnding(record)) {
-        // The upgrade fence (M-1): the run is revoked in the journal first, then the version is read under the file's
-        // write lock. A child that took the lock earlier has committed or rolled back once the read gets it; one that
-        // takes it later reads the revocation and changes nothing. A writer that keeps the lock (the interrupted update
-        // or another program) makes the read wait.
-        if (run && !run.revoked) await journal.revokeUpgradeRun(record.operationId);
-        await settledRead({});
-      } else {
-        const previewOptions = record.kind === "legacy-disable" ? { quickCheck: true } : {};
-        // A lock kept past the plain read's bounded wait means another writer is still at work: not known yet, never a
-        // file problem (graph red team M1), so the read waits for that writer as the fence's read does.
-        if ((await read(previewOptions)) === "busy") await settledRead(previewOptions);
-      }
+      const fence = awaitsUpgradeEnding(record);
+      // The upgrade fence (M-1): the run is revoked in the journal first, then the version is read under the file's
+      // write lock. A child that took the lock earlier has committed or rolled back once the read gets it; one that
+      // takes it later reads the revocation and changes nothing. A writer that keeps the lock (the interrupted update or
+      // another program) makes the read wait.
+      if (fence && run && !run.revoked) await journal.revokeUpgradeRun(record.operationId);
+      // `quickCheck` only for the old service's disable, which may have ended a writer mid-transaction.
+      const quickCheck = record.kind === "legacy-disable";
+      const status = take(await supervisor.preview(path, quickCheck ? { quickCheck } : {}));
+      // Outside the fence, a lock kept past the plain read's bounded wait means another writer is still at work: not
+      // known yet, never a file problem (graph red team M1), so the read waits for that writer as the fence's does.
+      // A hot journal is a write the App's own operation left halfway (the update, or the old service it stopped). The
+      // read under the lock makes SQLite undo it, which is the App's to decide here only because its journal records it
+      // was at work on this very file (#677), and only where `settleVerdict` allows it.
+      const settle =
+        status === "needs-recovery"
+          ? (await verdictFor(options.storage, path)) === "allowed"
+          : fence || status === "busy";
+      if (settle) take(await settledPreview(options, path, quickCheck));
     }
     return {
       oldServiceRegistered: legacy.kind === "found",

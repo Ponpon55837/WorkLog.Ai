@@ -16,6 +16,9 @@ export const storageAliases = {
     new URL("../shared/src/sqlite-version.ts", import.meta.url),
   ),
   "@work-intelligence/shared/database-path": fileURLToPath(new URL("../shared/src/database-path.ts", import.meta.url)),
+  "@work-intelligence/shared/sqlite-side-files": fileURLToPath(
+    new URL("../shared/src/sqlite-side-files.ts", import.meta.url),
+  ),
   "@work-intelligence/shared/database-location": fileURLToPath(
     new URL("../shared/src/database-location.ts", import.meta.url),
   ),

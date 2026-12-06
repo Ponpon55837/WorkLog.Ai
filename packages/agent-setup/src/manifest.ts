@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { JSON_OBJECT } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";
-import type { AgentSetupComponentId, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
+import { codexOwnedValuesOf, codexServer, parseTomlDocument } from "./toml.js";
+import type { AgentSetupComponentId, CodexMcpRecord, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
 
 const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookComponentId>([
   "claudeStopHook",
@@ -14,6 +15,34 @@ const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookCompo
   "codexPreToolUseHook",
   "codexSessionStartHook",
 ]);
+
+const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
+
+/** `command` and `args`, plus `env` only when it is exactly the one App-written database path. */
+function codexRecordOf(value: unknown): CodexMcpRecord | undefined {
+  const owned = codexOwnedValuesOf(value);
+  const env = JSON_OBJECT(value) ? value.env : undefined;
+  if (!owned || env === undefined) return owned;
+  const keys = JSON_OBJECT(env) ? Object.keys(env) : [];
+  const database = JSON_OBJECT(env) ? env[DATABASE_ENV] : undefined;
+  return keys.length === 1 && typeof database === "string"
+    ? { ...owned, env: { [DATABASE_ENV]: database } }
+    : undefined;
+}
+
+/**
+ * Records written before 1.7.30 held the whole marked block. Its `command` and `args` are setup's, and so is a
+ * `WORK_INTELLIGENCE_DB` in it: an old adoption wrote that value into the block the record holds, so the record keeps
+ * it as the App's rather than leaving the next setup to guess from the App's current database.
+ */
+function ownedValuesFromBlock(block: string): CodexMcpRecord | undefined {
+  const config = parseTomlDocument(block);
+  const server = config ? codexServer(config) : undefined;
+  const owned = codexOwnedValuesOf(server);
+  const env = JSON_OBJECT(server) ? server.env : undefined;
+  const database = JSON_OBJECT(env) ? env[DATABASE_ENV] : undefined;
+  return owned && typeof database === "string" ? { ...owned, env: { [DATABASE_ENV]: database } } : owned;
+}
 
 export function manifestPath(homeDirectory: string): string {
   return join(homeDirectory, MANIFEST_FILENAME);
@@ -57,6 +86,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
         ((id === "codexSkill" || id === "codexLegacySkill" || id === "claudeSkill") &&
           item.kind === "file" &&
           typeof item.expected === "string") ||
+        (id === "codexMcp" && item.kind === "toml-keys" && codexRecordOf(item.expected) !== undefined) ||
         (id === "codexMcp" && item.kind === "toml-block" && typeof item.expected === "string") ||
         (id === "claudeMcp" && item.kind === "json-property" && "expected" in item) ||
         (HOOK_COMPONENT_IDS.has(id) && item.kind === "json-array-item" && "expected" in item);
@@ -65,6 +95,20 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
           manifest: { version: 2, components: [] },
           conflict: "Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。",
         };
+      }
+      if (id === "codexMcp") {
+        // Like any other entry that cannot be read: an old block with no readable values is refused, not dropped,
+        // because dropping it would quietly leave setup's registration behind on uninstall.
+        const expected =
+          item.kind === "toml-block" ? ownedValuesFromBlock(item.expected as string) : codexRecordOf(item.expected);
+        if (!expected) {
+          return {
+            manifest: { version: 2, components: [] },
+            conflict: "Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。",
+          };
+        }
+        components.push({ id, kind: "toml-keys", expected, ...(item.adopted === true ? { adopted: true } : {}) });
+        continue;
       }
       components.push({ ...item, id } as ManagedEntry);
     }

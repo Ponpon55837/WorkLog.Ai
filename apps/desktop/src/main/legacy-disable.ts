@@ -115,7 +115,7 @@ export function createLegacyDisable(options: LegacyDisableOptions): LegacyDisabl
       return "unverified";
     }
     log("[shell] legacy disable: the database check after the old service stopped did not pass");
-    state.recentErrors.record("DB_INTEGRITY_CHECK_FAILED", new Date());
+    state.recentErrors.record({ code: "DB_INTEGRITY_CHECK_FAILED" }, new Date());
     const id = state.candidates.add(database);
     state.candidates.setPreview(id, candidate);
     state.touch();
@@ -236,8 +236,8 @@ export function createLegacyDisable(options: LegacyDisableOptions): LegacyDisabl
         return { ok: true };
       }
       if (outcome.busy) return { ok: false, reason: "busy" };
-      backend.recovery.handleFailure(outcome.code);
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      backend.recovery.handleFailure(outcome);
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     },
   };
 }

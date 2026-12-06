@@ -1,10 +1,18 @@
 import { basename, dirname, resolve } from "node:path";
-import { MANIFEST_FILENAME, TOML_BLOCK_END, TOML_BLOCK_START } from "./constants.js";
+import { planCodexMcpRemoval } from "./codex-mcp.js";
+import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
 import { parseManifest } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
+import {
+  CODEX_SERVER_PATH,
+  codexOwnedValuesOf,
+  codexWorkIntelligenceServer,
+  parseTomlDocument,
+  tomlValueAt,
+} from "./toml.js";
 import type { AgentSetupPlanOptions, ManagedEntry } from "./types.js";
 
 export interface EntryUndoItem {
@@ -130,20 +138,34 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
   return "restored";
 }
 
-function undoToml(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "toml-block" }>): EntryUndoOutcome {
+/**
+ * Undo returns to the state before setup. Removing the server is that state only when the server did not exist before
+ * setup; otherwise what the user had is only in the backup, and the edited file is left for a manual fix.
+ */
+function undoToml(
+  item: EntryUndoItem,
+  entry: Extract<ManagedEntry, { kind: "toml-keys" }>,
+  loadBefore: () => Buffer | null,
+): EntryUndoOutcome {
   const bytes = readCurrent(item.path);
   if (bytes === null) return "unsafe";
-  const text = bytes.toString("utf8");
-  const open = text.split(TOML_BLOCK_START).length - 1;
-  const close = text.split(TOML_BLOCK_END).length - 1;
-  if (open !== 1 || close !== 1 || !text.includes(entry.expected)) return "unsafe";
-  const next = text.replace(entry.expected, "");
+  const before = loadBefore();
+  if (before !== null) {
+    const config = parseTomlDocument(before.toString("utf8"));
+    if (!config || tomlValueAt(config, CODEX_SERVER_PATH) !== undefined) return "unsafe";
+  }
+  // The same rule as uninstall; anything but a proven removal is left for a manual fix.
+  const step = planCodexMcpRemoval(bytes.toString("utf8"), entry.expected);
+  if (step.kind !== "remove") return "unsafe";
+  const next = step.next;
   const createdByUs = item.beforeFingerprint === "absent" && next.trim() === "";
   const expected = fingerprintOf(bytes);
   if (createdByUs) removeAtomically(item.path, expected);
   else writeAtomically(item.path, Buffer.from(next, "utf8"), item.mode, expected);
   const after = readCurrent(item.path);
-  return after === null || !after.toString("utf8").includes(TOML_BLOCK_START) ? "restored" : "unsafe";
+  return after === null || codexOwnedValuesOf(codexWorkIntelligenceServer(after.toString("utf8"))) === undefined
+    ? "restored"
+    : "unsafe";
 }
 
 function undoFile(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "file" }>): EntryUndoOutcome {
@@ -157,6 +179,7 @@ function undoFile(item: EntryUndoItem, entry: Extract<ManagedEntry, { kind: "fil
 // All or nothing per file: what cannot be removed without guessing is `unsafe` and nothing is written.
 export function undoOwnedEntries(
   item: EntryUndoItem,
+  loadBefore: () => Buffer | null,
   manifestItem: EntryUndoManifestItem | undefined,
 ): EntryUndoOutcome {
   if (!manifestItem || basename(item.path) === MANIFEST_FILENAME) return "unsafe";
@@ -166,7 +189,7 @@ export function undoOwnedEntries(
     const first = owned.entries[0];
     if (!first) return "unsafe";
     if (first.kind === "file") return owned.entries.length === 1 ? undoFile(item, first) : "unsafe";
-    if (first.kind === "toml-block") return owned.entries.length === 1 ? undoToml(item, first) : "unsafe";
+    if (first.kind === "toml-keys") return owned.entries.length === 1 ? undoToml(item, first, loadBefore) : "unsafe";
     return undoJson(item, owned.entries, owned.options);
   } catch {
     return "unsafe";

@@ -56,7 +56,7 @@ const {
   deleteReportSynthesisVersion,
 } = reportsStore;
 const sessionsStore = useSessionsStore();
-const { openSessionDetail, setSessionSequence } = sessionsStore;
+const { openSessionDetail } = sessionsStore;
 const { showToast } = useToast();
 
 useActiveRequestWatch({
@@ -103,8 +103,7 @@ const pendingMessage = computed(() => {
 });
 
 function openSources(sessionIds: string[]): void {
-  setSessionSequence(sessionIds);
-  void openSessionDetail(sessionIds[0]);
+  void openSessionDetail(sessionIds[0], { sequence: sessionIds });
 }
 
 /** A version of the viewer's group needs no zone; another calendar's version is named by its label. */

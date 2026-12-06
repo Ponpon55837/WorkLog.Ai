@@ -1,11 +1,13 @@
 import type { DesktopCopyResultMessage, DesktopDatabaseIdentity } from "@work-intelligence/schema";
 import type { RestartOutcome } from "./backend-recovery.js";
+import type { ShellFailure } from "./recent-errors.js";
 
 export const COPY_TO_LOCAL_FAILURES = [
   "no-space",
   "target-exists",
   "target-risky",
   "integrity-failed",
+  "needs-recovery",
   "copy-failed",
   "start-failed",
 ] as const;
@@ -27,7 +29,8 @@ export type CopyToLocalResult =
       readonly reason: "failed";
       readonly failure: CopyToLocalFailure;
       readonly errorCode: string;
-      readonly backendCode?: string;
+      /** The start on the copy failed: its code, with facts about the original file (`copyStartFailure`). */
+      readonly backend?: ShellFailure;
     };
 
 export interface CopyToLocalDeps {
@@ -54,17 +57,33 @@ const COPY_STATUS_FAILURE: Record<Exclude<DesktopCopyResultMessage["status"], "o
   "no-space": "no-space",
   "target-exists": "target-exists",
   "integrity-failed": "integrity-failed",
+  "needs-recovery": "needs-recovery",
   failed: "copy-failed",
 };
 
-function failed(deps: CopyToLocalDeps, failure: CopyToLocalFailure, backendCode?: string): CopyToLocalResult {
-  deps.log(`[shell] copy to local disk failed: ${failure}${backendCode ? ` (${backendCode})` : ""}`);
+function failed(deps: CopyToLocalDeps, failure: CopyToLocalFailure, backend?: ShellFailure): CopyToLocalResult {
+  deps.log(`[shell] copy to local disk failed: ${failure}${backend ? ` (${backend.code})` : ""}`);
   return {
     ok: false,
     reason: "failed",
     failure,
     errorCode: copyFailureCode(failure),
-    ...(backendCode ? { backendCode } : {}),
+    ...(backend ? { backend } : {}),
+  };
+}
+
+/**
+ * The start on the copy failed, and the copy is removed: the database the App goes on to speak of is the original,
+ * which this flow never opened for writing, so an upgrade stop's facts say `unchanged` (#677 L1). A pre-update backup
+ * the copy's update kept stays in the backups folder, so the backup fact is the copy's.
+ */
+function copyStartFailure(outcome: {
+  readonly code: string;
+  readonly upgrade?: ShellFailure["upgrade"];
+}): ShellFailure {
+  return {
+    code: outcome.code,
+    ...(outcome.upgrade ? { upgrade: { database: "unchanged", backup: outcome.upgrade.backup } } : {}),
   };
 }
 
@@ -91,7 +110,7 @@ export async function runCopyToLocal(deps: CopyToLocalDeps): Promise<CopyToLocal
     if (!outcome.ok) {
       deps.removeCopy(target, identity);
       if (outcome.busy) return { ok: false, reason: "busy" };
-      return failed(deps, "start-failed", outcome.code);
+      return failed(deps, "start-failed", copyStartFailure(outcome));
     }
     deps.log("[shell] copy to local disk: switched to the copy");
     return { ok: true, target };

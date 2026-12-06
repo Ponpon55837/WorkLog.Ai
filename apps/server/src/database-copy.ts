@@ -1,10 +1,16 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { writeSnapshot } from "@work-intelligence/storage";
-import { preflightDatabase, type DatabaseIdentity } from "./database-preflight.js";
+import type { DatabaseSync } from "node:sqlite";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { openDatabaseConnection, writeSnapshot } from "@work-intelligence/storage";
+import {
+  isHotJournal,
+  preflightDatabase,
+  UNFINISHED_CHANGE_DETAIL,
+  type DatabaseIdentity,
+} from "./database-preflight.js";
 
-export type DatabaseCopyStatus = "ok" | "no-space" | "target-exists" | "integrity-failed" | "failed";
+export type DatabaseCopyStatus = "ok" | "no-space" | "target-exists" | "integrity-failed" | "needs-recovery" | "failed";
 
 export interface DatabaseCopyResult {
   status: DatabaseCopyStatus;
@@ -36,6 +42,8 @@ function outOfSpace(error: unknown): boolean {
 }
 
 function describeFailure(error: unknown): DatabaseCopyResult {
+  // The source is read only, so a hot journal beside it stays as it is, and so does the source (#677).
+  if (isHotJournal(error)) return { status: "needs-recovery", detail: UNFINISHED_CHANGE_DETAIL };
   if (outOfSpace(error)) return { status: "no-space", detail: "the target disk is full" };
   const message = error instanceof Error ? error.message : "";
   if (/integrity check/i.test(message))
@@ -45,7 +53,7 @@ function describeFailure(error: unknown): DatabaseCopyResult {
 }
 
 function removeBestEffort(path: string): void {
-  for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
     try {
       rmSync(`${path}${suffix}`, { force: true });
     } catch {
@@ -64,7 +72,10 @@ export async function copyDatabaseConsistently(
   let database: DatabaseSync | undefined;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    database = new DatabaseSync(source, { readOnly: true });
+    database = openDatabaseConnection(source, { readOnly: true });
+    // A read first: a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which the copy's own error
+    // reports only as a read-only database (#677).
+    database.prepare("SELECT count(*) FROM sqlite_master").get();
     writeSnapshot(database, target, options.verifySnapshot);
   } catch (error) {
     return describeFailure(error);

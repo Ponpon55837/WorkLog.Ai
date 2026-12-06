@@ -72,7 +72,7 @@ export function createChangePort(options: ChangePortOptions): ChangePortControll
       return failureOf(code, true);
     }
     // Not even the old port starts: the repair state shows it, and its port section stays usable.
-    if (!restored.busy) backend.recovery.handleFailure(restored.code);
+    if (!restored.busy) backend.recovery.handleFailure(restored);
     return failureOf(code, false);
   }
 

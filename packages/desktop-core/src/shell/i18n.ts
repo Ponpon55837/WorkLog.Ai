@@ -1,6 +1,9 @@
+import type { UpgradeStop } from "@work-intelligence/schema";
 import type { BackendErrorCode } from "../backend/errors.js";
+import type { SettleVerdict } from "../db-source/storage-policy.js";
 import type { OperationKind, RecoveryNoticeKind } from "../operations/journal-record.js";
 import type { AppTab } from "./app-tabs.js";
+import type { ShellFailure } from "./recent-errors.js";
 import type { RepairBusyReason, RepairBusyWhat } from "./repair-busy.js";
 
 export type ShellLocale = "zh-TW" | "en";
@@ -18,6 +21,33 @@ export type ShellErrorCode =
 export interface ErrorMessage {
   readonly title: string;
   readonly hint: string;
+}
+
+/**
+ * What the App offers after a failure: `update` is the "Back up and update database" button, `retry` points at "Retry
+ * start" (the file is not shown to be as before, so it is never updated again from here), `none` adds no step.
+ */
+export type FailureOffer = "update" | "retry" | "none";
+
+export interface FailureMessage extends ErrorMessage {
+  readonly offer: FailureOffer;
+}
+
+/** The stops whose title names what became of the database. */
+type TitledUpgradeStop = "SCHEMA_MIGRATION_BLOCKED" | "DB_DISK_FULL" | "DB_BUSY";
+/** Codes that are an upgrade stop only when they carry its facts; with facts their reason is `reasons[code]`. */
+type FactsOnlyUpgradeStop = "DB_BUSY";
+type DatabaseTitles = Readonly<Record<UpgradeStop["database"], string>>;
+
+/** Sentences of an upgrade stop's hint, one per fact storage reported (`UpgradeStop`). */
+export interface UpgradeStopMessages {
+  readonly titles: Readonly<Record<TitledUpgradeStop, DatabaseTitles>>;
+  readonly reasons: Readonly<Record<FactsOnlyUpgradeStop, string>>;
+  readonly database: Readonly<Record<UpgradeStop["database"], string>>;
+  readonly backup: Readonly<Record<UpgradeStop["backup"], string>>;
+  /** `copy` replaces `update` where the database cannot be updated in place (`UpdateButton`). */
+  readonly offers: Readonly<Record<Exclude<FailureOffer, "none"> | "copy", string>>;
+  readonly separator: string;
 }
 
 export interface ShellMessages {
@@ -83,6 +113,13 @@ export interface ShellMessages {
   readonly repairOwnMigrationCopyNote: string;
   readonly actionApproveMigration: string;
   readonly actionCopyAndMigrate: string;
+  readonly actionUndoUnfinishedChange: string;
+  readonly actionUndoAndCheck: string;
+  readonly unfinishedChangeUndone: string;
+  /** The database card's words on `needs-recovery`, by `settleVerdict` (#677); a button only with `allowed`. */
+  readonly unfinishedChange: Readonly<Record<SettleVerdict, string>>;
+  /** The same for a found or chosen database, which 「從備份還原」 does not replace. */
+  readonly candidateUnfinishedChange: Readonly<Record<SettleVerdict, string>>;
   readonly migrationWorking: string;
   readonly migrationDone: string;
   readonly repairCandidateNotUsable: string;
@@ -115,7 +152,43 @@ export interface ShellMessages {
   readonly backends: Readonly<Record<string, string>>;
   readonly databaseStatuses: Readonly<Record<string, string>>;
   readonly errors: Readonly<Record<BackendErrorCode | ShellErrorCode, ErrorMessage>>;
+  readonly upgradeStop: UpgradeStopMessages;
 }
+
+interface UpgradeStopRow {
+  /** Before the database fact: a file not shown unchanged turns `update` into `retry`. */
+  readonly offer: "update" | "none";
+  /**
+   * The code also names a failure that is no upgrade stop (`DB_BUSY`: a plain read that met a lock for a moment), so it
+   * is one only when it carries facts; without them its fixed text stands.
+   */
+  readonly factsOnly?: true;
+}
+
+/**
+ * Which update button the App shows for the database in use: `approve` (「先備份再更新資料庫」), `copy` (「複製到本機
+ * 資料夾後更新」, where the storage forbids an update in place) or none. The `update` offer names the one shown.
+ */
+export type UpdateButton = "approve" | "copy" | null;
+
+/**
+ * The one table of the failures that stopped a database upgrade (or the open before it): it decides, with the facts the
+ * failure carries, the title, the hint and whether the App offers the update. A failure without facts is read as
+ * `unconfirmed`, which claims nothing about the file. The fixed text of these codes (`errors[code]`) says why the update
+ * stopped and never what state the database is in: only the database sentence chosen by the facts says that.
+ */
+const UPGRADE_STOPS: Readonly<Partial<Record<BackendErrorCode | ShellErrorCode, UpgradeStopRow>>> = {
+  SCHEMA_UPDATE_NOT_APPROVED: { offer: "update" },
+  SCHEMA_MIGRATION_BACKUP_FAILED: { offer: "update" },
+  SCHEMA_MIGRATION_BLOCKED: { offer: "update" },
+  SCHEMA_UPGRADE_REVOKED: { offer: "update" },
+  SCHEMA_UPGRADE_UNCONFIRMED: { offer: "update" },
+  SCHEMA_TIMES_UNREADABLE: { offer: "none" },
+  SCHEMA_TEXT_ENCODING_UNSUPPORTED: { offer: "none" },
+  DB_DISK_FULL: { offer: "update" },
+  // The upgrade waited for another program's lock and did not get it (storage `DATABASE_BUSY`, with facts).
+  DB_BUSY: { offer: "update", factsOnly: true },
+};
 
 const zhTW: ShellMessages = {
   appName: "Work Intelligence",
@@ -206,7 +279,7 @@ const zhTW: ShellMessages = {
   journalNewerVersion:
     "這個資料夾的操作紀錄是由較新版本的 Work Intelligence 寫入的，這個版本無法讀取。為了不影響資料，App 沒有自動啟動服務，也沒有改動任何資料。請先更新 App，再開啟一次。",
   notifyBody: "{title}。請開啟 App 的「狀態」分頁。",
-  repairIntro: "服務沒有正常執行。你的資料沒有被改動；下面列出目前的狀況和可以做的事。",
+  repairIntro: "服務沒有正常執行。下面列出目前的狀況和可以做的事。",
   repairServiceHeading: "服務",
   repairDatabaseHeading: "資料庫",
   repairErrorsHeading: "最近的錯誤",
@@ -239,6 +312,23 @@ const zhTW: ShellMessages = {
     "資料庫需要更新才能在這個版本使用，但它所在的位置不能直接更新。App 會先把它複製到本機資料夾，更新複本後改用它；原本的檔案不會被改動。",
   actionApproveMigration: "先備份再更新資料庫",
   actionCopyAndMigrate: "複製到本機資料夾後更新",
+  actionUndoUnfinishedChange: "撤銷沒有完成的變更",
+  actionUndoAndCheck: "撤銷沒有完成的變更後重新檢查",
+  unfinishedChangeUndone: "已撤銷那筆沒有完成的變更。資料庫是那次寫入開始之前的狀態。",
+  unfinishedChange: {
+    allowed:
+      "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個資料庫檔案（例如把備份複製到這個位置），這個檔案就不屬於現在的資料庫，請不要撤銷，改按「從備份還原」。",
+    wal: "資料庫旁同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於現在的資料庫。App 不會撤銷它，也沒有寫入任何東西。請按「從備份還原」；目前這組檔案會改名保留在同一個資料夾。",
+    location:
+      "資料庫旁有一筆沒有完成的變更。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入這個資料庫的那台電腦上開啟一次，或按「從備份還原」。",
+  },
+  candidateUnfinishedChange: {
+    allowed:
+      "旁邊有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到它的內容，也沒有寫入任何東西。按「撤銷沒有完成的變更後重新檢查」，SQLite 會把它恢復到那次寫入開始之前的狀態。如果你在那之後手動換過這個檔案，這個「-journal」就不屬於它，請不要撤銷。",
+    wal: "旁邊同時有「-journal」和「-wal」兩個檔案，SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於這個資料庫。App 不會撤銷它，也沒有寫入任何東西，所以不能使用這個檔案。",
+    location:
+      "旁邊有一筆沒有完成的變更（-journal 檔）。在這個位置，它可能是另一台電腦或同步工具留下的，所以 App 不會在這裡撤銷它，也沒有寫入任何東西。請在平常寫入它的那台電腦上開啟一次，再回來重新檢查。",
+  },
   migrationWorking:
     "正在備份並更新資料庫。資料多時可能要幾分鐘，請讓 App 繼續執行。更新在最後一步一次存入：存入之前結束 App，資料庫維持更新前的版本，下次開啟可以再更新；存入之後結束 App，資料庫保留新版本，不需要再更新一次。",
   migrationDone: "資料庫已更新，更新前的備份放在備份資料夾。",
@@ -287,8 +377,10 @@ const zhTW: ShellMessages = {
     denied: "沒有讀取權限",
     unreadable: "無法讀取",
     busy: "另一個程式正在使用",
+    "needs-recovery": "有沒有完成的變更",
     "unsupported-schema": "版本不支援",
     "needs-migration": "需要更新資料庫",
+    "update-unfinished": "更新沒有完成",
     unknown: "尚未檢查",
   },
   errors: {
@@ -303,12 +395,16 @@ const zhTW: ShellMessages = {
     DB_OFFLINE: { title: "資料庫所在的儲存位置離線", hint: "請接上外接硬碟或網路磁碟後重試。" },
     DB_BUSY: {
       title: "另一個程式正在使用資料庫",
-      hint: "資料庫沒有問題，也沒有被改動：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
+      hint: "資料庫沒有問題：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
     },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
+    DB_NEEDS_RECOVERY: {
+      title: "資料庫旁有一筆沒有完成的變更",
+      hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。可以怎麼做，見「資料庫」卡片的說明。",
+    },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
-      hint: "你的資料沒有遺失：更新是一次存入的，空間不夠時會整個取消。更新需要放得下一份會保留的備份，以及更新過程的暫存（完成或取消後歸還）。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉；磁碟在最後存入時滿了而無法確認，或更新已經存入、只差切換寫入模式時，備份會留在備份資料夾，大小和資料庫一樣。資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份來釋放空間。釋放磁碟空間後，在「狀態」分頁按「先備份再更新資料庫」。",
+      hint: "更新需要放得下一份會保留的更新前備份，以及更新過程的暫存（完成或取消後歸還）。請先釋放資料庫、備份資料夾與 SQLite 暫存資料夾所在磁碟的空間。",
     },
     DB_IDENTITY_CHANGED: { title: "資料庫已不是先前確認的那一份", hint: "檔案可能被取代。請重新選擇並確認資料庫。" },
     DB_INTEGRITY_CHECK_FAILED: {
@@ -324,9 +420,33 @@ const zhTW: ShellMessages = {
       hint: "最後的檢查仍發現可能的個人資訊或授權碼，為了安全沒有產生檔案。請回報這個代碼，不要附上原始記錄。",
     },
     SCHEMA_TOO_NEW: { title: "資料庫比這個版本新", hint: "請更新 Work Intelligence 後重試。" },
+    SCHEMA_UPDATE_NOT_APPROVED: {
+      title: "資料庫需要更新",
+      hint: "這個版本要先更新資料庫的結構才能使用。",
+    },
     SCHEMA_MIGRATION_BLOCKED: {
-      title: "資料庫需要更新但沒有完成",
-      hint: "你的資料沒有被改動。請在「狀態」分頁按「先備份再更新資料庫」；更新前會自動備份。",
+      title: "資料庫更新沒有完成",
+      hint: "更新時發生錯誤。請確認資料庫所在的磁碟正常，檔案沒有被其他程式（例如防毒軟體）鎖住；重試仍然失敗時，請更新 Work Intelligence，或在「診斷」分頁匯出診斷資訊回報。",
+    },
+    SCHEMA_MIGRATION_BACKUP_FAILED: {
+      title: "更新前的備份沒有寫成",
+      hint: "備份沒有寫成時，App 不會更新資料庫。請在「資料」分頁按「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠；也可以在「設定」分頁更換備份位置。",
+    },
+    SCHEMA_TIMES_UNREADABLE: {
+      title: "資料庫裡有這個版本讀不懂的時間",
+      hint: "有些時間值這個版本無法保存，所以更新停下了。App 內沒有修正它們的操作，再更新一次也會在同一處停下。修正方式見說明文件「疑難排解」的「升級停在「The database upgrade stopped …」」一節，需要開發者工具；也可以在「診斷」分頁匯出診斷資訊回報。",
+    },
+    SCHEMA_TEXT_ENCODING_UNSUPPORTED: {
+      title: "這個版本不支援這份資料庫的文字編碼",
+      hint: "資料庫的文字不是以 UTF-8 儲存，這個版本無法更新它。App 內沒有可以處理的操作；請在「資料」分頁選擇其他資料庫，或在「診斷」分頁匯出診斷資訊回報。",
+    },
+    SCHEMA_UPGRADE_REVOKED: {
+      title: "這次資料庫更新已撤回",
+      hint: "App 啟動時的復原撤回了這次資料庫更新。",
+    },
+    SCHEMA_UPGRADE_UNCONFIRMED: {
+      title: "無法確認這次資料庫更新是否仍要進行",
+      hint: "App 讀不到自己的操作紀錄，無法確認這次更新仍然有效，所以停下了更新。",
     },
     PORT_OCCUPIED_BY_OTHER: {
       title: "連接埠被其他程式占用",
@@ -403,6 +523,45 @@ const zhTW: ShellMessages = {
     CHILD_PROTOCOL_ERROR: { title: "服務回應異常", hint: "請重試；若持續發生請匯出診斷資訊。" },
     CHILD_EXITED: { title: "服務意外結束", hint: "請重試；若持續發生請匯出診斷資訊。" },
     REPAIR_REQUIRED: { title: "需要修復", hint: "請匯出診斷資訊，或重新選擇資料庫。" },
+  },
+  upgradeStop: {
+    titles: {
+      SCHEMA_MIGRATION_BLOCKED: {
+        unchanged: "資料庫更新失敗，已整個取消",
+        unconfirmed: "資料庫更新失敗，無法確認是否已還原",
+        upgraded: "資料庫已是新版本，還沒完成最後一步",
+      },
+      DB_DISK_FULL: {
+        unchanged: "磁碟空間不夠，資料庫更新已整個取消",
+        unconfirmed: "磁碟空間不夠，無法確認資料庫更新是否已還原",
+        upgraded: "磁碟空間不夠，資料庫已是新版本但還沒完成最後一步",
+      },
+      DB_BUSY: {
+        unchanged: "另一個程式鎖住了資料庫，更新已整個取消",
+        unconfirmed: "另一個程式鎖住了資料庫，無法確認更新是否已還原",
+        upgraded: "另一個程式鎖住了資料庫，資料庫已是新版本但還沒完成最後一步",
+      },
+    },
+    reasons: {
+      DB_BUSY:
+        "另一個程式（例如 Agent 的 MCP）一直鎖住資料庫，App 等不到更新需要的寫入權。請等那個程式結束，或先關閉它。",
+    },
+    database: {
+      unchanged: "你的資料沒有被改動，資料庫仍是更新前的版本。",
+      unconfirmed:
+        "無法確認資料庫是否仍是更新前的版本。重新開啟時，SQLite 會先還原沒有完成的變更；仍然無法開啟時，請到「資料」分頁 →「從備份還原」。",
+      upgraded: "資料庫已經是新版本，只差最後切換寫入模式；重新開啟時 App 會接著完成，不會再更新一次。",
+    },
+    backup: {
+      none: "",
+      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份。",
+    },
+    offers: {
+      update: "請在「狀態」分頁按「先備份再更新資料庫」；更新前會自動備份。",
+      retry: "請在「狀態」分頁按「重試啟動」。",
+      copy: "這份資料庫所在的位置不能直接更新：請按「複製到本機資料夾後更新」，App 會更新複本後改用它。",
+    },
+    separator: "",
   },
 };
 
@@ -513,8 +672,7 @@ const en: ShellMessages = {
   journalNewerVersion:
     "The App's record of operations was written by a newer version of Work Intelligence, which this version cannot read. To protect your data, the App did not start the service by itself and did not change any data. Update the App, then open it again.",
   notifyBody: "{title}. Open the Status tab in the App.",
-  repairIntro:
-    "The service is not running normally. Your data was not changed; below is what is going on and what you can do.",
+  repairIntro: "The service is not running normally. Below is what is going on and what you can do.",
   repairServiceHeading: "Service",
   repairDatabaseHeading: "Database",
   repairErrorsHeading: "Recent errors",
@@ -550,6 +708,23 @@ const en: ShellMessages = {
     "The database needs an update before this version can use it, but it cannot be updated where it is stored. The App copies it to a local folder, updates the copy and switches to it; the original file is not changed.",
   actionApproveMigration: "Back up and update database",
   actionCopyAndMigrate: "Copy to a local folder and update",
+  actionUndoUnfinishedChange: "Undo the unfinished change",
+  actionUndoAndCheck: "Undo the unfinished change and check again",
+  unfinishedChangeUndone: "The unfinished change was undone. The database is as it was before that write began.",
+  unfinishedChange: {
+    allowed:
+      "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. Choose “Undo the unfinished change” and SQLite returns the database to how it was before that write began. If you replaced the database file by hand after that (for example by copying a backup to this location), the file does not belong to the current database: do not undo it; choose “Restore from backup” instead.",
+    wal: "Both a “-journal” and a “-wal” file are beside the database. SQLite never leaves that combination itself, so at least one of the two does not belong to the current database. The App will not undo it and has written nothing. Choose “Restore from backup”; the current files are renamed and kept in the same folder.",
+    location:
+      "An unfinished change is beside the database. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open the database once on the computer that normally writes to it, or choose “Restore from backup”.",
+  },
+  candidateUnfinishedChange: {
+    allowed:
+      "A file whose name ends in “-journal” is beside it, left by a write that was cut off. Until that change is undone the App cannot read it, and it has written nothing. Choose “Undo the unfinished change and check again” and SQLite returns it to how it was before that write began. If you replaced this file by hand after that, the “-journal” does not belong to it: do not undo it.",
+    wal: "Both a “-journal” and a “-wal” file are beside it. SQLite never leaves that combination itself, so at least one of the two does not belong to this database. The App will not undo it and has written nothing, so this file cannot be used.",
+    location:
+      "An unfinished change (a -journal file) is beside it. In this location it may have been left by another computer or by the sync tool, so the App will not undo it here and has written nothing. Open it once on the computer that normally writes to it, then check again.",
+  },
   migrationWorking:
     "Backing up and updating the database. With a lot of data this can take several minutes; keep the App running. The update is saved in one final step: if you quit before it is saved, the database stays at the version from before the update and you can update it next time; if you quit after it is saved, the new version is kept and does not need another update.",
   migrationDone: "The database was updated. The backup made before the update is in the backups folder.",
@@ -599,8 +774,10 @@ const en: ShellMessages = {
     denied: "No read permission",
     unreadable: "Cannot be read",
     busy: "In use by another program",
+    "needs-recovery": "Has an unfinished change",
     "unsupported-schema": "Unsupported version",
     "needs-migration": "Needs update",
+    "update-unfinished": "Update not finished",
     unknown: "Not checked yet",
   },
   errors: {
@@ -618,12 +795,16 @@ const en: ShellMessages = {
     },
     DB_BUSY: {
       title: "Another program is using the database",
-      hint: "Nothing is wrong with the database and nothing was changed: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
+      hint: "Nothing is wrong with the database: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
+    DB_NEEDS_RECOVERY: {
+      title: "An unfinished change is beside the database",
+      hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. What you can do is on the Database card.",
+    },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",
-      hint: "None of your data is lost: the update is saved in one step and is cancelled whole when space runs out. The update needs room for a backup copy it keeps and for its temporary data, which it gives back when it finishes or is cancelled. The pre-update backup it wrote is removed only when the database is confirmed to be at the version it had. If the disk filled at the final save and that cannot be confirmed, or the update was saved and only the switch of the write mode is left, the backup stays in the backups folder and is as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard to free the space. Free disk space, then choose “Back up and update database” on the Status tab.",
+      hint: "The update needs room for a pre-update backup it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free space on the disks that hold the database, the backups folder and SQLite's temporary folder first.",
     },
     DB_IDENTITY_CHANGED: {
       title: "The database is no longer the one you confirmed",
@@ -642,9 +823,33 @@ const en: ShellMessages = {
       hint: "A final check still found what may be personal information or a secret, so no file was made. Report this code, and do not attach raw logs.",
     },
     SCHEMA_TOO_NEW: { title: "The database is newer than this version", hint: "Update Work Intelligence and retry." },
+    SCHEMA_UPDATE_NOT_APPROVED: {
+      title: "The database needs an update",
+      hint: "This version can use the database only after its structure is updated.",
+    },
     SCHEMA_MIGRATION_BLOCKED: {
-      title: "The database needed an update that did not finish",
-      hint: "Your data was not changed. Choose “Back up and update database” on the Status tab; a backup is made before the update.",
+      title: "The database update did not finish",
+      hint: "An error stopped the update. Check that the disk holding the database works and that no other program (such as antivirus software) locks the file. If retrying keeps failing, update Work Intelligence, or export diagnostics on the Diagnostics tab and report it.",
+    },
+    SCHEMA_MIGRATION_BACKUP_FAILED: {
+      title: "The pre-update backup could not be written",
+      hint: "The App does not update the database without that backup. On the Data tab, choose “Open backups folder” and check that the folder exists, can be written to and has room; you can also change the backup location on the Settings tab.",
+    },
+    SCHEMA_TIMES_UNREADABLE: {
+      title: "The database holds times this version cannot read",
+      hint: "Some time values cannot be kept by this version, so the update stopped. The App has no step to fix them, and updating again would stop at the same place. The troubleshooting guide explains the fix, which needs developer tools, in the section “升級停在「The database upgrade stopped …」”; you can also export diagnostics on the Diagnostics tab and report it.",
+    },
+    SCHEMA_TEXT_ENCODING_UNSUPPORTED: {
+      title: "This version does not support the database's text encoding",
+      hint: "The database text is not stored as UTF-8, so this version cannot update it. The App has no step for this. Choose another database on the Data tab, or export diagnostics on the Diagnostics tab and report it.",
+    },
+    SCHEMA_UPGRADE_REVOKED: {
+      title: "This database update was withdrawn",
+      hint: "The App's start-up recovery withdrew this database update.",
+    },
+    SCHEMA_UPGRADE_UNCONFIRMED: {
+      title: "It is not known whether this database update is still wanted",
+      hint: "The App could not read its own operation record to confirm this update was still wanted, so it stopped the update.",
     },
     PORT_OCCUPIED_BY_OTHER: {
       title: "Another program is using the port",
@@ -737,6 +942,47 @@ const en: ShellMessages = {
     },
     REPAIR_REQUIRED: { title: "Repair is needed", hint: "Export diagnostics, or choose the database again." },
   },
+  upgradeStop: {
+    titles: {
+      SCHEMA_MIGRATION_BLOCKED: {
+        unchanged: "The database update failed and was cancelled whole",
+        unconfirmed: "The database update failed, and it is not known whether it was rolled back",
+        upgraded: "The database has the new version, but the last step did not finish",
+      },
+      DB_DISK_FULL: {
+        unchanged: "Not enough disk space; the database update was cancelled whole",
+        unconfirmed: "Not enough disk space; it is not known whether the database update was rolled back",
+        upgraded: "Not enough disk space; the database has the new version, but the last step did not finish",
+      },
+      DB_BUSY: {
+        unchanged: "Another program has the database locked; the update was cancelled whole",
+        unconfirmed: "Another program has the database locked; it is not known whether the update was rolled back",
+        upgraded:
+          "Another program has the database locked; the database has the new version, but the last step did not finish",
+      },
+    },
+    reasons: {
+      DB_BUSY:
+        "Another program (such as an Agent's MCP) kept the database locked, and the App could not get the write access the update needs. Wait for that program to finish, or close it first.",
+    },
+    database: {
+      unchanged: "Your data was not changed; the database is still at its earlier version.",
+      unconfirmed:
+        "It could not be confirmed that the database is still at its earlier version. When it is opened again, SQLite first rolls back the unfinished change; if it still cannot be opened, use the Data tab → “Restore from backup”.",
+      upgraded:
+        "The database already has the new version; only the final switch of its write mode is left. The App finishes it on the next start without updating again.",
+    },
+    backup: {
+      none: "",
+      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard.",
+    },
+    offers: {
+      update: "Choose “Back up and update database” on the Status tab; a backup is made before the update.",
+      retry: "Choose “Retry start” on the Status tab.",
+      copy: "The database is in a place where it cannot be updated directly: choose “Copy to a local folder and update”, and the App updates a copy and switches to it.",
+    },
+    separator: " ",
+  },
 };
 
 export function resolveShellLocale(systemLocale: string | undefined): ShellLocale {
@@ -751,13 +997,70 @@ export function formatMessage(template: string, values: Readonly<Record<string, 
   return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
-export function errorHintFor(messages: ShellMessages, code: string, startAnywayAvailable: boolean): string {
-  if (code === "LEGACY_SERVICE_ACTIVE" && !startAnywayAvailable) return messages.legacyActiveNoOverrideHint;
-  return errorMessageFor(messages, code).hint;
+function asFailure(failure: ShellFailure | string): ShellFailure {
+  return typeof failure === "string" ? { code: failure } : failure;
 }
 
-export function errorMessageFor(messages: ShellMessages, code: string): ErrorMessage {
-  return (messages.errors as Readonly<Record<string, ErrorMessage>>)[code] ?? messages.errors.REPAIR_REQUIRED;
+function upgradeStopRow({ code, upgrade }: ShellFailure): UpgradeStopRow | undefined {
+  const row = (UPGRADE_STOPS as Readonly<Partial<Record<string, UpgradeStopRow>>>)[code];
+  return row?.factsOnly && !upgrade ? undefined : row;
+}
+
+function offerOf(row: UpgradeStopRow, database: UpgradeStop["database"]): FailureOffer {
+  return row.offer === "update" && database !== "unchanged" ? "retry" : row.offer;
+}
+
+/** What the App offers after this failure; `undefined` when the failure is not an upgrade stop. */
+export function failureOffer(failure: ShellFailure | string): FailureOffer | undefined {
+  const stop = asFailure(failure);
+  const row = upgradeStopRow(stop);
+  return row ? offerOf(row, stop.upgrade?.database ?? "unconfirmed") : undefined;
+}
+
+export function errorHintFor(
+  messages: ShellMessages,
+  failure: ShellFailure | string,
+  startAnywayAvailable: boolean,
+  updateButton: UpdateButton = "approve",
+): string {
+  if (asFailure(failure).code === "LEGACY_SERVICE_ACTIVE" && !startAnywayAvailable) {
+    return messages.legacyActiveNoOverrideHint;
+  }
+  return errorMessageFor(messages, failure, updateButton).hint;
+}
+
+function offerSentence(text: UpgradeStopMessages, offer: FailureOffer, updateButton: UpdateButton): string {
+  if (offer === "none") return "";
+  if (offer === "retry") return text.offers.retry;
+  if (updateButton === null) return "";
+  return text.offers[updateButton === "copy" ? "copy" : "update"];
+}
+
+/** `updateButton`: the update button the App shows now; the `update` offer names that one, or none when none is shown. */
+export function errorMessageFor(
+  messages: ShellMessages,
+  failure: ShellFailure | string,
+  updateButton: UpdateButton = "approve",
+): FailureMessage {
+  const stop = asFailure(failure);
+  const { code, upgrade } = stop;
+  const entry = (messages.errors as Readonly<Record<string, ErrorMessage>>)[code] ?? messages.errors.REPAIR_REQUIRED;
+  const row = upgradeStopRow(stop);
+  if (!row) return { title: entry.title, hint: entry.hint, offer: "none" };
+  const text = messages.upgradeStop;
+  const database = upgrade?.database ?? "unconfirmed";
+  const offer = offerOf(row, database);
+  const sentences = [
+    row.factsOnly ? text.reasons[code as FactsOnlyUpgradeStop] : entry.hint,
+    text.database[database],
+    upgrade ? text.backup[upgrade.backup] : "",
+    offerSentence(text, offer, updateButton),
+  ];
+  return {
+    title: (text.titles as Partial<Record<string, DatabaseTitles>>)[code]?.[database] ?? entry.title,
+    hint: sentences.filter((sentence) => sentence.length > 0).join(text.separator),
+    offer,
+  };
 }
 
 export function busyReasonText(messages: ShellMessages, reason: RepairBusyReason | undefined): string {

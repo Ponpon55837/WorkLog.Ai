@@ -1,10 +1,9 @@
 import { lstatSync, rmSync, rmdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { readFileIdentity } from "@work-intelligence/shared/file-identity";
 import { compareDatabaseIdentity } from "./identity-compare.js";
 import type { DatabaseIdentity } from "./types.js";
-
-const SIDECAR_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
 
 function lstatMissing(path: string): boolean {
   try {
@@ -41,7 +40,7 @@ export function removeCreatedDatabase(
   } catch {
     return false;
   }
-  for (const suffix of SIDECAR_SUFFIXES) {
+  for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) {
     try {
       rmSync(path + suffix, { force: true });
     } catch {

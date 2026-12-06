@@ -1,13 +1,19 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, posix, resolve, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { databasePathFor } from "@work-intelligence/shared/database-location";
-import { windowsPowerShell, windowsSystemTool } from "@work-intelligence/shared/windows-system-tool";
+import {
+  powerShellSingleQuoted,
+  windowsPowerShell,
+  windowsSystemTool,
+} from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
+import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 
 /** @internal test-only */
 export type UserServicePlatform = "darwin" | "linux" | "win32" | "unsupported";
@@ -34,6 +40,14 @@ export interface UserServicePlan {
   files: UserServiceFile[];
 }
 
+/** The Node.js an installed service's configuration names: the service runs on it, not on the shell's Node.js. */
+export interface UserServiceNode {
+  executable: string;
+  /** Null when the executable no longer runs (moved, or removed by a version manager). */
+  version: string | null;
+  supported: boolean;
+}
+
 export interface UserServiceOptions {
   platform?: UserServicePlatform;
   homeDirectory?: string;
@@ -48,6 +62,11 @@ export interface UserServiceOptions {
 }
 
 type SupportedPlatform = Exclude<UserServicePlatform, "unsupported">;
+/** What restart and uninstall act on: the registered service and its config file, never newly generated contents. */
+type UserServiceTarget = Pick<
+  UserServicePlan,
+  "platform" | "serviceName" | "serviceTarget" | "configPath" | "repositoryRoot"
+>;
 type PathApi = typeof posix | typeof win32;
 type RenderServicePlan = Omit<UserServicePlan, "files" | "directories">;
 
@@ -244,8 +263,41 @@ function quoteWindowsArgument(value: string): string {
   return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
-function quoteSystemdArgument(value: string): string {
-  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("$", "$$").replaceAll("%", "%%")}"`;
+/**
+ * systemd reads each field differently, so each has its own writer. Paths a field cannot represent are refused before any
+ * file is written. `$` is replaced with a function: in a replacement string "$$" means a single "$".
+ */
+function systemdWorkingDirectory(value: string): string {
+  // Not unquoted by systemd: a quoted value is read as a relative path and the unit fails to load. systemd trims only
+  // ASCII whitespace (space, tab, CR, LF), so other Unicode spaces at either end are kept and allowed.
+  if (/[\r\n]/.test(value) || /^[ \t]|[ \t]$/.test(value) || value.endsWith("\\")) {
+    throw new Error(
+      `無法為 systemd 寫入工作目錄：路徑含換行、開頭或結尾有空白，或以反斜線結尾（${JSON.stringify(value)}）。請把 checkout 移到一般路徑後再安裝。`,
+    );
+  }
+  return value.replaceAll("%", "%%");
+}
+
+function systemdExecutable(value: string): string {
+  // The executable is not variable-expanded, so "$" stays single; systemd rejects quotes, backslashes and control characters in it.
+  if (/["'\\\p{Cc}]/u.test(value)) {
+    throw new Error(
+      `無法為 systemd 寫入 Node 路徑：systemd 不接受執行檔路徑含引號、反斜線或控制字元（${JSON.stringify(value)}）。請改用一般路徑下的 Node 後再安裝。`,
+    );
+  }
+  return `"${value.replaceAll("%", "%%")}"`;
+}
+
+function systemdArgument(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`無法為 systemd 寫入服務參數：路徑不能含換行（${JSON.stringify(value)}）。`);
+  }
+  const escaped = value
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("%", "%%")
+    .replaceAll("$", () => "$$");
+  return `"${escaped}"`;
 }
 
 function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string {
@@ -274,8 +326,13 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
     `  <string>${escapeXml(plan.repositoryRoot)}</string>`,
     "  <key>RunAtLoad</key>",
     "  <true/>",
+    // Restarted only after a failure, as systemd's Restart=on-failure: the runner exits 0 when it refuses an unsupported
+    // Node.js, so a refusal is not restarted every 10 seconds.
     "  <key>KeepAlive</key>",
-    "  <true/>",
+    "  <dict>",
+    "    <key>SuccessfulExit</key>",
+    "    <false/>",
+    "  </dict>",
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(plan.logPath)}</string>`,
     "  <key>StandardErrorPath</key>",
@@ -288,7 +345,6 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
 
 function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string {
   const argumentsList = [
-    plan.nodeExecutable,
     runnerPath,
     plan.repositoryRoot,
     plan.databasePath,
@@ -296,7 +352,8 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     plan.packageManagerExecutable,
     plan.logPath,
   ];
-  const command = argumentsList.map(quoteSystemdArgument).join(" ");
+  const workingDirectory = systemdWorkingDirectory(plan.repositoryRoot);
+  const command = [systemdExecutable(plan.nodeExecutable), ...argumentsList.map(systemdArgument)].join(" ");
   return [
     "[Unit]",
     "Description=Work Intelligence local server",
@@ -304,7 +361,7 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     "",
     "[Service]",
     "Type=simple",
-    `WorkingDirectory=${quoteSystemdArgument(plan.repositoryRoot)}`,
+    `WorkingDirectory=${workingDirectory}`,
     `ExecStart=${command}`,
     "Restart=on-failure",
     "RestartSec=5",
@@ -315,19 +372,87 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
   ].join("\n");
 }
 
+/**
+ * Task Scheduler expands `%NAME%` in an Exec action's Arguments and WorkingDirectory when the task starts, and replaces
+ * `$(Arg0)`…`$(Arg32)` there when the task is started with parameters (Windows CI saw `schtasks /Run`, which passes
+ * none, leave it as written; the logon trigger passes none either, so the same is inferred). Neither has an escape, so a
+ * path it could rewrite is refused before any file is written. The final Arguments string is checked because a `%` pair
+ * can span two arguments; it holds the repository path, which is also the WorkingDirectory. Two `%` with a `\` or `/`
+ * between them are allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working.
+ * Characters XML 1.0 cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so no invalid file is
+ * written.
+ */
+function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string }>, text: string): void {
+  const refuse = (label: string, value: string, reason: string, advice: string): never => {
+    throw new Error(`無法為 Windows 工作排程器寫入服務設定：${label}${reason}（${JSON.stringify(value)}）。${advice}`);
+  };
+  // The shortest path holding the text names its source: the runner path also holds the repository path.
+  const fieldOf = (segment: string) =>
+    fields
+      .filter((field) => field.value.includes(segment))
+      .reduce<{ label: string; value: string } | undefined>(
+        (shortest, field) => (shortest && shortest.value.length <= field.value.length ? shortest : field),
+        undefined,
+      ) ?? { label: "相鄰兩個路徑", value: segment };
+  // Iterating by code point leaves a lone surrogate as its own one-unit string; a valid pair is one code point.
+  const unrepresentable = [...text].find(
+    (char) => char <= "\u001f" || char === "\ufffe" || char === "\uffff" || /\p{Cs}/u.test(char),
+  );
+  if (unrepresentable !== undefined) {
+    const field = fieldOf(unrepresentable);
+    const code = `U+${unrepresentable.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+    refuse(
+      field.label,
+      field.value,
+      `含有 ${code}，工作排程器的設定檔（XML）無法表示`,
+      "請改用名稱不含控制字元或無效 Unicode 字元的資料夾。",
+    );
+  }
+  // Only `$(Arg0)`…`$(Arg32)` are documented. Windows CI saw `$(ARG0)` kept, but which other spellings Task Scheduler
+  // accepts is not documented, so other letter cases and spacing are refused too, with a message that says only "may".
+  const argument = /\$\(\s*arg\s*\d*\s*\)/i.exec(text);
+  if (argument) {
+    const field = fieldOf(argument[0]);
+    refuse(
+      field.label,
+      field.value,
+      /^\$\(Arg([0-9]|[12][0-9]|3[0-2])\)$/.test(argument[0])
+        ? `中的 ${argument[0]} 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法`
+        : `中的 ${argument[0]} 可能被工作排程器當成參數變數（文件沒有寫明接受哪些寫法），沒有跳脫寫法`,
+      "請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。",
+    );
+  }
+  let previous = text.indexOf("%");
+  while (previous !== -1) {
+    const next = text.indexOf("%", previous + 1);
+    if (next === -1) break;
+    const segment = text.slice(previous, next + 1);
+    if (!/[\\/]/.test(segment)) {
+      const field = fieldOf(segment);
+      refuse(
+        field.label,
+        field.value,
+        `中的 ${segment} 會被當成環境變數展開，沒有跳脫寫法`,
+        "請把 repo 或資料搬到名稱不含成對 % 的資料夾後再安裝。",
+      );
+    }
+    previous = next;
+  }
+}
+
 function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: string): string {
   // A console app started at logon gets a visible window that stops the server when closed; conhost --headless hides it.
-  const argumentsList = [
-    "--headless",
-    plan.nodeExecutable,
-    runnerPath,
-    plan.repositoryRoot,
-    plan.databasePath,
-    plan.backupDirectory,
-    plan.packageManagerExecutable,
-    plan.logPath,
+  const fields = [
+    { label: "Node.js 路徑", value: plan.nodeExecutable },
+    { label: "service runner 路徑", value: runnerPath },
+    { label: "repo 路徑", value: plan.repositoryRoot },
+    { label: "資料庫路徑", value: plan.databasePath },
+    { label: "備份資料夾", value: plan.backupDirectory },
+    { label: "pnpm 路徑", value: plan.packageManagerExecutable },
+    { label: "日誌路徑", value: plan.logPath },
   ];
-  const argumentsXml = argumentsList.map(quoteWindowsArgument).join(" ");
+  const argumentsXml = ["--headless", ...fields.map((field) => field.value)].map(quoteWindowsArgument).join(" ");
+  assertTaskSchedulerLiteral(fields, argumentsXml);
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
@@ -366,6 +491,82 @@ function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: 
   ].join("\n");
 }
 
+function unescapeXml(value: string): string {
+  return value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) =>
+    name === "amp" ? "&" : name === "lt" ? "<" : name === "gt" ? ">" : name === "quot" ? '"' : "'",
+  );
+}
+
+/**
+ * The Node.js executable a configuration written by buildPlan starts (the first program argument).
+ * @internal test-only
+ */
+export function configuredNodeExecutable(platform: SupportedPlatform, contents: string): string | undefined {
+  if (platform === "darwin") {
+    const first = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(contents)?.[1];
+    return first === undefined ? undefined : unescapeXml(first);
+  }
+  if (platform === "linux") {
+    // As systemd reads the executable: quoted, `%%` for `%`, and never variable-expanded, so `$` stays as written.
+    // Units from 1.7.30 and earlier escaped it as an argument; their backslash escapes are undone the same way.
+    const first = /^ExecStart="((?:[^"\\]|\\.)*)"/m.exec(contents)?.[1];
+    return first?.replace(/\\(.)|%%/g, (match: string, escaped?: string) => escaped ?? match[0]!);
+  }
+  // After conhost's --headless; a Windows path cannot contain a double quote, so quoteWindowsArgument only wraps it.
+  const line = /<Arguments>([^<]*)<\/Arguments>/.exec(contents)?.[1];
+  const node = line === undefined ? undefined : /^--headless\s+(?:"([^"]*)"|(\S+))/.exec(unescapeXml(line));
+  return node ? (node[1] ?? node[2]) : undefined;
+}
+
+function runExecutable(executable: string, args: string[]): string {
+  return execFileSync(executable, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 10_000,
+    windowsHide: true,
+  });
+}
+
+/** The comparison the store, bootstrap, the standalone launcher and doctor use for the Node.js minimum. */
+export function meetsNodeMinimum(version: string): boolean {
+  return satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, version);
+}
+
+/**
+ * The Node.js an installed service starts, read from its configuration and asked for its version. Installation pins
+ * process.execPath, so a service installed on an older Node.js keeps it after the checkout moves on; undefined when no
+ * configuration is installed or it names no executable.
+ */
+export function readUserServiceNode(options: UserServiceOptions = {}): UserServiceNode | undefined {
+  const paths = resolveServicePaths(options);
+  if (paths.platform === "unsupported" || !paths.configPath) return undefined;
+  let contents: string;
+  try {
+    const bytes = readFileSync(paths.configPath);
+    // A Windows task file is UTF-16LE with a BOM (installUserService).
+    contents = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString("utf16le") : bytes.toString("utf8");
+  } catch {
+    return undefined;
+  }
+  const executable = configuredNodeExecutable(paths.platform, contents);
+  if (!executable) return undefined;
+  let output = "";
+  try {
+    output = (options.runCommand ?? runExecutable)(executable, ["--version"]);
+  } catch {
+    // A moved or removed executable reports no version.
+  }
+  const version = /^v?(\d+\.\d+\.\d+\S*)/.exec(output.trim())?.[1] ?? null;
+  return { executable, version, supported: version !== null && meetsNodeMinimum(version) };
+}
+
+/** What to tell the user about the Node.js a service runs on, or undefined when it meets the minimum. */
+export function userServiceNodeProblem(node: UserServiceNode | undefined, installCommand: string): string | undefined {
+  if (!node || node.supported) return undefined;
+  const found = node.version === null ? "無法執行" : `是 ${node.version}`;
+  return `登入啟動服務使用的 Node.js（${node.executable}）${found}，需要 Node.js ${MINIMUM_NODE_VERSION} 以上；服務會在啟動時停止。請在 Node.js ${MINIMUM_NODE_VERSION} 以上的終端機重新執行 ${installCommand}。`;
+}
+
 function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceOptions): string {
   if (options.userId) return options.userId;
   if (platform !== "win32") return String(process.getuid?.() ?? 0);
@@ -375,11 +576,18 @@ function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceO
   return userId;
 }
 
-function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
+function supportedServicePaths(
+  options: UserServiceOptions,
+): ServicePaths & { platform: SupportedPlatform; manager: UserServiceManager; configPath: string } {
   const paths = resolveServicePaths(options);
   if (paths.platform === "unsupported" || !paths.manager || !paths.configPath) {
     throw new Error("開機自動啟動目前支援 macOS、Windows 與 Linux。");
   }
+  return { ...paths, platform: paths.platform, manager: paths.manager, configPath: paths.configPath };
+}
+
+function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
+  const paths = supportedServicePaths(options);
   const environment = options.environment ?? process.env;
   const path = pathApi(paths.platform);
   const repositoryRoot = options.repositoryRoot ?? resolve(ROOT_DIRECTORY);
@@ -422,15 +630,15 @@ function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
 }
 
 function findWindowsRunnerProcesses(
-  plan: UserServicePlan,
+  plan: UserServiceTarget,
   runCommand: (command: string, args: string[]) => string,
 ): string[] {
-  const runnerPath = win32.join(plan.repositoryRoot, RUNNER_RELATIVE_PATH).toLowerCase().replaceAll("'", "''");
+  const runnerPath = powerShellSingleQuoted(win32.join(plan.repositoryRoot, RUNNER_RELATIVE_PATH).toLowerCase());
   const output = runCommand("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains('${runnerPath}') } | ForEach-Object { $_.ProcessId }`,
+    `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains(${runnerPath}) } | ForEach-Object { $_.ProcessId }`,
   ]);
   return output
     .split(/\r?\n/)
@@ -439,7 +647,7 @@ function findWindowsRunnerProcesses(
 }
 
 /** schtasks /End only stops the task's own conhost, so the runner trees are ended too or the old server keeps the port. */
-function stopWindowsTask(plan: UserServicePlan, runCommand: (command: string, args: string[]) => string): void {
+function stopWindowsTask(plan: UserServiceTarget, runCommand: (command: string, args: string[]) => string): void {
   try {
     runCommand("schtasks.exe", ["/End", "/TN", plan.serviceTarget]);
   } catch {
@@ -502,15 +710,29 @@ function serviceState(
   installed: boolean,
   running: boolean | null,
   unavailable: boolean,
+  unloadable = false,
 ): UserServiceState {
   if (!supported) return "unsupported";
   if (running === true) return "running";
   if (unavailable) return "unavailable";
+  if (unloadable) return "invalid";
   return installed ? "stopped" : "not_installed";
 }
 
 export function createUserServicePlan(options: UserServiceOptions = {}): UserServicePlan {
   return buildPlan(options);
+}
+
+/** Resolves the registered service without generating its config, so a path the writer refuses can still be removed. */
+export function resolveUserServiceTarget(options: UserServiceOptions = {}): UserServiceTarget {
+  const paths = supportedServicePaths(options);
+  return {
+    platform: paths.platform,
+    serviceName: paths.serviceName,
+    serviceTarget: paths.serviceTarget,
+    configPath: paths.configPath,
+    repositoryRoot: options.repositoryRoot ?? resolve(ROOT_DIRECTORY),
+  };
 }
 
 /** @internal test-only */
@@ -520,7 +742,7 @@ export function formatUserServicePreview(plan: UserServicePlan): string {
     .join("\n");
   return [
     `服務管理器：${plan.manager}`,
-    "執行命令：pnpm start（正式模式）",
+    "執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）",
     `專案目錄：${plan.repositoryRoot}`,
     `資料庫：${plan.databasePath}`,
     `備份目錄：${plan.backupDirectory}`,
@@ -543,10 +765,11 @@ export async function installUserServiceWithConfirmation(
   return true;
 }
 
-export function formatUserServiceStatus(status: UserServiceStatus): string {
+export function formatUserServiceStatus(status: UserServiceStatus, node?: UserServiceNode): string {
   const stateLabel = {
     running: "執行中",
     stopped: "已安裝，未執行",
+    invalid: "已安裝，但服務設定無法載入；請執行 pnpm service:install 重新寫入",
     not_installed: "尚未安裝",
     unavailable: "無法判定",
     unsupported: "此平台不支援",
@@ -559,6 +782,10 @@ export function formatUserServiceStatus(status: UserServiceStatus): string {
     `備份：${status.backupDirectory}`,
     `日誌：${status.logPath}`,
     ...(status.configPath ? [`服務設定：${status.configPath}`] : []),
+    ...(node ? [`Node.js：${node.executable}（${node.version ?? "無法執行"}）`] : []),
+    ...(userServiceNodeProblem(node, "pnpm service:install")
+      ? [`注意：${userServiceNodeProblem(node, "pnpm service:install")}`]
+      : []),
   ].join("\n");
 }
 
@@ -573,7 +800,7 @@ export function installUserService(plan: UserServicePlan, runCommand = runSystem
   managerCommand(plan, runCommand);
 }
 
-export function restartUserService(plan: UserServicePlan, runCommand = runSystemCommand): void {
+export function restartUserService(plan: UserServiceTarget, runCommand = runSystemCommand): void {
   if (plan.platform === "darwin") {
     runCommand("launchctl", ["kickstart", "-k", plan.serviceTarget]);
     return;
@@ -586,7 +813,7 @@ export function restartUserService(plan: UserServicePlan, runCommand = runSystem
   runCommand("schtasks.exe", ["/Run", "/TN", plan.serviceTarget]);
 }
 
-export function uninstallUserService(plan: UserServicePlan, runCommand = runSystemCommand): void {
+export function uninstallUserService(plan: UserServiceTarget, runCommand = runSystemCommand): void {
   if (plan.platform === "darwin") {
     try {
       runCommand("launchctl", ["bootout", plan.serviceTarget]);
@@ -603,7 +830,7 @@ export function uninstallUserService(plan: UserServicePlan, runCommand = runSyst
     stopWindowsTask(plan, runCommand);
     runCommand("schtasks.exe", ["/Delete", "/TN", plan.serviceTarget, "/F"]);
   }
-  for (const file of plan.files) rmSync(file.path, { force: true });
+  rmSync(plan.configPath, { force: true });
   if (plan.platform === "linux") runCommand("systemctl", ["--user", "daemon-reload"]);
 }
 
@@ -617,6 +844,7 @@ function* inspectUserServiceStatus(
   let enabled: boolean | null = installedFromFile ? true : false;
   let running: boolean | null = installedFromFile ? false : false;
   let unavailable = false;
+  let unloadable = false;
 
   if ((paths.platform === "darwin" || paths.platform === "linux") && !installedFromFile) {
     return {
@@ -652,6 +880,9 @@ function* inspectUserServiceStatus(
       ];
       const values = parseKeyValues(output);
       if (values.LoadState !== "not-found") installed = true;
+      // A unit file systemd cannot parse (for example the quoted WorkingDirectory written before 1.7.31) is not a stopped
+      // service: restarting it fails until the file is rewritten.
+      unloadable = values.LoadState === "bad-setting" || values.LoadState === "error";
       enabled = values.UnitFileState
         ? values.UnitFileState === "enabled" || values.UnitFileState === "enabled-runtime"
         : null;
@@ -680,7 +911,7 @@ function* inspectUserServiceStatus(
     }
   }
 
-  const state = serviceState(supported, installed, running, unavailable);
+  const state = serviceState(supported, installed, running, unavailable, unloadable);
   return {
     supported,
     state,

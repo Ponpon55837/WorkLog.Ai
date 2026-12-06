@@ -7,7 +7,9 @@ import type { GraphQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Fictional fixtures only. The golden file was produced by the implementation that loaded every Session with
-// all columns (before the candidate-window change); regenerate it with UPDATE_GRAPH_GOLDEN=1 only on purpose.
+// all columns (before the candidate-window change) and regenerated for the keyset walk (graph cursor version 3): a
+// request without a cursor is now the walk's first page, and the cursor chain's nodes and edges are unchanged. Regenerate
+// it with UPDATE_GRAPH_GOLDEN=1 only on purpose.
 const GOLDEN_PATH = join(import.meta.dirname, "fixtures", "graph-candidates.golden.json");
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -24,10 +26,13 @@ function seed() {
   const store = new WorkIntelligenceStore(databasePath);
   const roots = [join(root, "alpha"), join(root, "beta"), join(root, "gamma")];
   for (const projectRoot of roots) mkdirSync(projectRoot);
+  // Fixed IDs: projects are walked in ID order, and the golden's order (beta, then alpha) predates that rule.
+  const fixedIds = ["p2-alpha", "p1-beta", "p3-gamma"];
   const projects = roots.map((projectRoot, index) => {
     const project = store.addProject(["alpha", "beta", "gamma"][index]!, projectRoot);
-    store.updateProject(project.id, { status: "tracked" });
-    return project;
+    store.databaseHandle.prepare("UPDATE projects SET id = ? WHERE id = ?").run(fixedIds[index]!, project.id);
+    store.updateProject(fixedIds[index]!, { status: "tracked" });
+    return { ...project, id: fixedIds[index]! };
   });
   const sessions: Array<{ id: string; title: string; projectId: string }> = [];
   for (let index = 0; index < 23; index += 1) {
@@ -104,6 +109,8 @@ function normalize(value: unknown, idNames: Map<string, string>): unknown {
   // appended last) follow the random link ids; sort them by edge id to compare the rest in order.
   return JSON.parse(text, (key, item) => {
     if (key === "createdAt" || key === "updatedAt" || key === "lastIngestedAt") return "<time>";
+    // A cursor names its database (a random id per fixture); the chain below proves the cursors resume.
+    if ((key === "nextCursor" || key === "cursor") && typeof item === "string") return "<cursor>";
     if (key === "edges" && Array.isArray(item)) {
       const links = item.filter((edge) => edge.kind === "session_link");
       links.sort((left, right) => (left.id < right.id ? -1 : 1));

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionLinkRelation } from "@work-intelligence/core";
+import { throughIndex } from "../database-schema.js";
+import { mergedInKeyOrder } from "./keyset.js";
 import { LIVE_LINK_SQL } from "./validity.js";
 
 /**
@@ -23,6 +25,28 @@ export interface LinkCandidate {
   project_status: string | null;
 }
 
+/** One live link of an anchor Session of a timeline page, with what the timeline decides on. */
+export interface AnchoredLinkCandidate {
+  /** The place of the anchor Session in the list the read was given. */
+  anchor: number;
+  walk_seq: number;
+  relation: SessionLinkRelation;
+  direction: 0 | 1;
+  other_id: string | null;
+  other_walk_seq: number | null;
+  started_at: string | null;
+  completed_at: string | null;
+  voided_at: string | null;
+  project_id: string | null;
+}
+
+/** The anchored links still to be read: the next one without taking it, taking it, and closing the statements. */
+export interface AnchoredLinks {
+  peek(): AnchoredLinkCandidate | undefined;
+  take(): void;
+  close(): void;
+}
+
 /** The raw rows a request may still read. Created by the request and passed to every read it opens. */
 export interface ReadMeter {
   remaining: number;
@@ -41,14 +65,18 @@ export type BoundedRead<Row, Item> =
 type LinkRange = readonly [direction: 0 | 1, relation: SessionLinkRelation];
 
 const SIDES = [
-  { side: "session_id", other: "related_session_id" },
-  { side: "related_session_id", other: "session_id" },
+  { side: "session_id", other: "related_session_id", index: "idx_session_links_from_walk" },
+  { side: "related_session_id", other: "session_id", index: "idx_session_links_to_walk" },
 ] as const;
+
+const NO_ANCHORED_LINKS: AnchoredLinks = { peek: () => undefined, take: () => undefined, close: () => undefined };
 
 /**
  * One link range with its other Session and that Session's project. The project's name and status are scalar
  * subqueries on its primary key: a single-table key equality, which SQLite plans without statistics. As a LEFT JOIN,
- * after ANALYZE of a file with few projects the planner scanned the projects table once per link.
+ * after ANALYZE of a file with few projects the planner scanned the projects table once per link. The other Session is
+ * read through its primary key by name: with statistics claiming one row per table, a LEFT JOIN on it scanned the
+ * Sessions table once per link.
  */
 function range([index, relation]: LinkRange): string {
   const { side, other } = SIDES[index];
@@ -58,8 +86,52 @@ function range([index, relation]: LinkRange): string {
        (SELECT p.name FROM projects p WHERE p.id = s.project_id) AS project_name,
        (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
   FROM session_links l
-  LEFT JOIN sessions s ON s.id = l.${other}
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
  WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
+}
+
+/**
+ * One range for a list of anchor Sessions, in (list place, `walk_seq`) order through the range's own index. Only
+ * `ORDER BY a.rowid` (the list order) is declared: adding `l.walk_seq` costs a temporary B-tree over every anchor's
+ * links, so the order within an anchor comes from the index range (`throughIndex` names it, so a missing index fails
+ * instead of reading another way) and `inAnchorOrder` checks it. Parameters: the anchor IDs as a JSON array, after, the
+ * row limit.
+ */
+function anchoredRange([index, relation]: LinkRange): string {
+  const { side, other, index: name } = SIDES[index];
+  return `SELECT a.key AS anchor, l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id,
+       s.walk_seq AS other_walk_seq, s.started_at, s.completed_at, s.voided_at, s.project_id
+  FROM json_each(?1) a
+  CROSS JOIN ${throughIndex(name, "l")}
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
+ WHERE l.${side} = a.value AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?2
+ ORDER BY a.rowid LIMIT ?3`;
+}
+
+/**
+ * Throws when a range's rows leave (anchor, `walk_seq`) order. SQL does not promise the order within an anchor without
+ * an ORDER BY on it, and the merge would silently build a wrong page from unordered input: this makes it loud.
+ */
+function inAnchorOrder(stream: Iterator<AnchoredLinkCandidate>): Iterator<AnchoredLinkCandidate> {
+  let previous: AnchoredLinkCandidate | undefined;
+  return {
+    next() {
+      const result = stream.next();
+      if (!result.done) {
+        const row = result.value;
+        if (
+          previous !== undefined &&
+          (row.anchor < previous.anchor || (row.anchor === previous.anchor && row.walk_seq <= previous.walk_seq))
+        )
+          throw new Error("An anchored link range left its key order.");
+        previous = row;
+      }
+      return result;
+    },
+    return() {
+      return stream.return?.() ?? { done: true, value: undefined };
+    },
+  };
 }
 
 function rangesSql(ranges: readonly LinkRange[]): string {
@@ -104,6 +176,12 @@ export const LINK_READS: Readonly<Record<LinkRead, string>> = {
 };
 
 /**
+ * The ranges of the `all` read for a list of anchor Sessions, one statement each. @internal test-only: exported for the
+ * plan test and the VM-step bench.
+ */
+export const ANCHORED_LINK_READS: readonly string[] = LINK_RANGES.all.map(anchoredRange);
+
+/**
  * The parameters of `LINK_READS[read]`: endpoint and after for each of its ranges. @internal test-only: exported for
  * the plan and row-conservation tests and the VM-step bench.
  */
@@ -123,6 +201,47 @@ export function linkCandidates(
   after: number,
 ): Iterator<LinkCandidate> {
   return db.prepare(LINK_READS[read]).iterate(...linkReadParameters(read, endpoint, after)) as Iterator<LinkCandidate>;
+}
+
+/**
+ * The live links of the Sessions `anchorIds` after position `after`, in (list place, `walk_seq`) order, pulled one row
+ * at a time across the four ranges of `all` (four statements, however many anchors). Preconditions: `after` applies to
+ * every anchor, so a caller passes a non-zero `after` only with one anchor; `limit` is the rows the caller can still
+ * decide plus one, which tells "ended" from "more"; the list holds only Sessions the page can list. A range stops at
+ * `limit` rows, so a consumer that stops has pulled its rows and at most one head per range.
+ */
+export function anchoredLinkCandidates(
+  db: DatabaseSync,
+  anchorIds: readonly string[],
+  after: number,
+  limit: number,
+): AnchoredLinks {
+  if (anchorIds.length === 0) return NO_ANCHORED_LINKS;
+  const anchors = JSON.stringify(anchorIds);
+  const ranges = ANCHORED_LINK_READS.map((sql) =>
+    inAnchorOrder(db.prepare(sql).iterate(anchors, after, limit) as Iterator<AnchoredLinkCandidate>),
+  );
+  const merged = mergedInKeyOrder(ranges, (a, b) => a.anchor - b.anchor || a.walk_seq - b.walk_seq);
+  let head: AnchoredLinkCandidate | undefined;
+  let ended = false;
+  return {
+    peek() {
+      if (head === undefined && !ended) {
+        const next = merged.next();
+        if (next.done) ended = true;
+        else head = next.value;
+      }
+      return head;
+    },
+    take() {
+      head = undefined;
+    },
+    close() {
+      merged.return();
+      // A merge that never started runs no `finally`.
+      for (const range of ranges) range.return?.();
+    },
+  };
 }
 
 /** The `limit` of a read that wants every row the meter allows: no row limit, only the request's meter bounds it. */

@@ -67,6 +67,7 @@ describe("a successful start", () => {
     expect(options.env).toEqual({ HOME: "/synthetic/home", PATH: "/usr/bin:/bin" });
 
     const [preflight, start] = harness.children[0]?.sent ?? [];
+    // The start's read is a plain one: it neither waits for the write lock nor lets SQLite undo a hot journal (issue 677).
     expect(preflight).toEqual({ type: "preflight", path: DB_PATH });
     expect(start).toEqual({
       type: "start",
@@ -361,6 +362,7 @@ describe("the database preflight", () => {
     ["denied", {}, "DB_PERMISSION"],
     ["unreadable", {}, "REPAIR_REQUIRED"],
     ["busy", {}, "DB_BUSY"],
+    ["needs-recovery", {}, "DB_NEEDS_RECOVERY"],
     ["unsupported-schema", { compatibility: "newer-unsupported" }, "SCHEMA_TOO_NEW"],
     ["unsupported-schema", { detail: "not-work-intelligence" }, "REPAIR_REQUIRED"],
   ])("maps a %s preflight (%j) to %s and never sends start", async (status, extra, code) => {
@@ -407,7 +409,8 @@ describe("schema migration consent", () => {
       const beforeStart = vi.fn(async () => undefined);
       const { harness, result } = await failedStart({ preflight: { compatibility } }, startRequest({ beforeStart }));
 
-      expect(result.code).toBe("SCHEMA_MIGRATION_BLOCKED");
+      expect(result.code).toBe("SCHEMA_UPDATE_NOT_APPROVED");
+      expect(result).toMatchObject({ upgrade: { database: "unchanged", backup: "none" } });
       expect(beforeStart).not.toHaveBeenCalled();
       expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(false);
     },
@@ -719,6 +722,19 @@ describe("HTTP readiness when the child ends", () => {
       code: "SCHEMA_MIGRATION_BLOCKED",
     });
     expect(harness.fetchHealth).not.toHaveBeenCalled();
+  });
+
+  it("carries what the child reported became of the file, for the App's one failure table (#677)", async () => {
+    const upgrade = { database: "unconfirmed", backup: "kept" } as const;
+    const harness = makeHarness({
+      scripts: [{ afterReady: { exit: 1, failed: { code: "SCHEMA_MIGRATION_BLOCKED", detail: "failed", upgrade } } }],
+    });
+
+    expect(await harness.supervisor.start(startRequest())).toMatchObject({
+      status: "failed",
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      upgrade,
+    });
   });
 
   it("does not ask a child that already ended for a proof", async () => {

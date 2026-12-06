@@ -160,7 +160,7 @@ export class ChildChannel {
       return;
     }
     if (message.type === "failed") {
-      this.lastReportedFailure = new BackendFailure(message.code, message.detail);
+      this.lastReportedFailure = new BackendFailure(message.code, message.detail, { upgrade: message.upgrade });
       this.end(this.lastReportedFailure);
       return;
     }

@@ -1,9 +1,10 @@
 import { lstatSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { basename, join } from "node:path";
 import {
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
+  openDatabaseConnection,
   inspectDatabaseBackup,
   listDatabaseBackups,
   restoreDatabase,
@@ -139,6 +140,7 @@ export function restoreFromBackup(request: {
     return {
       status: "ok",
       ...(result.safetyBackup ? { safetyBackup: result.safetyBackup } : {}),
+      ...(result.previousKeptAs ? { previousKeptAs: result.previousKeptAs } : {}),
       schemaVersion: result.schemaVersion,
       projects: result.projects,
       sessions: result.sessions,
@@ -146,14 +148,20 @@ export function restoreFromBackup(request: {
     };
   } catch (error) {
     const status = classifyRestoreFailure(error);
-    return { status, detail: `the restore did not replace the database (${status})` };
+    // The database could not be put back under its own name: where it is now is the one thing the user must hear.
+    const keptAs = error instanceof RestoreDatabaseError ? error.previousKeptAs : undefined;
+    return {
+      status,
+      ...(keptAs ? { previousKeptAs: keptAs } : {}),
+      detail: `the restore did not replace the database (${status})`,
+    };
   }
 }
 
 export function listBackupProjectRoots(source: string): Omit<DesktopBackupRootsResultMessage, "type"> {
   let database: DatabaseSync | undefined;
   try {
-    database = new DatabaseSync(source, { readOnly: true });
+    database = openDatabaseConnection(source, { readOnly: true });
     const rows = database
       .prepare("SELECT name, root_path AS path FROM projects WHERE root_path IS NOT NULL ORDER BY root_path LIMIT ?")
       .all(DESKTOP_MAX_BACKUP_ROOTS + 1) as Array<{ name: unknown; path: unknown }>;

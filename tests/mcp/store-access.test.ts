@@ -64,8 +64,9 @@ describe("MCP store access", () => {
     expect(open).toHaveBeenCalledTimes(4);
   });
 
-  it("retries read-only and disk-full startups, which the user can fix without a restart", () => {
-    for (const code of ["DATABASE_READ_ONLY", "DATABASE_DISK_FULL"] as const) {
+  it("retries read-only, disk-full and unfinished-change startups, which the user can fix without a restart", () => {
+    // An unfinished change is undone or restored in the desktop App while the Agent stays open.
+    for (const code of ["DATABASE_READ_ONLY", "DATABASE_DISK_FULL", "DATABASE_NEEDS_RECOVERY"] as const) {
       const clock = manualClock();
       const store = fakeStore();
       const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(failing(code));

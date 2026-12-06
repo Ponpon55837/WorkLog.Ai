@@ -1,3 +1,4 @@
+import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import type { OperationKind } from "../operations/journal-record.js";
 import { formatMessage, type ShellLocale } from "./i18n.js";
 import type {
@@ -50,8 +51,16 @@ export interface RestoreMessages {
   readonly dataIntact: string;
   readonly outcomeUnknown: string;
   readonly startFailed: string;
+  /** The previous database could not be read and was renamed, unchanged, instead of backed up (#677). */
+  readonly startFailedKept: string;
+  /** Only side files were at the database's name, and they were renamed, unchanged. */
+  readonly startFailedKeptSideFiles: string;
+  /** The restore was refused and the files moved aside could not go back under their own name. */
+  readonly failedKept: string;
   readonly done: string;
   readonly doneNoSafety: string;
+  readonly doneKept: string;
+  readonly doneKeptSideFiles: string;
   readonly pickTitle: string;
   readonly pickFilter: string;
   readonly confirmTitle: string;
@@ -76,7 +85,7 @@ export interface RestoreMessages {
 const zhTW: RestoreMessages = {
   heading: "從備份還原",
   intro:
-    "用一份備份取代目前的資料。還原前 App 會先自動備份目前的資料；如果還原沒有成功，目前的資料庫維持原樣。還原時服務會短暫重新啟動。",
+    "用一份備份取代目前的資料。還原前 App 會先自動備份目前的資料；目前的資料庫讀不出來時（例如旁邊有沒有完成的變更），改成把它原樣改名保留在同一個資料夾。如果還原沒有成功，目前的資料庫會留在原位；萬一沒能放回原位，App 會告訴你它現在的檔名。還原時服務會短暫重新啟動。",
   listHeading: "可用的備份",
   loading: "正在讀取備份…",
   noBackups: "這個資料庫還沒有備份。你也可以選擇其他位置的備份檔。",
@@ -140,17 +149,27 @@ const zhTW: RestoreMessages = {
   notRunning: "服務目前沒有執行。請到「狀態」分頁按「重試」，或再試一次還原。",
   dataIntact: "原本的資料庫沒有任何變更。",
   outcomeUnknown:
-    "還原沒有回報結果，無法確定資料庫目前是原本的資料還是還原後的資料。還原前 App 會先自動備份目前的資料，那份備份應該在備份資料夾中（可在這一頁的清單看到最新的備份）。請先確認資料是否正常，需要的話可以再選一份備份重新還原。",
+    "還原沒有回報結果，無法確定資料庫目前是原本的資料還是還原後的資料。還原前 App 會先自動備份目前的資料，那份備份應該在備份資料夾中（可在這一頁的清單看到最新的備份）。目前的資料庫讀不出來時不會有這份備份：它會原樣改名，留在資料庫旁，名稱含「.replaced-」。請先確認資料是否正常，需要的話可以再選一份備份重新還原。",
   startFailed:
     "備份已還原，但服務沒能用還原後的資料啟動。還原前的資料已備份為「{safety}」，仍在備份資料夾中。請到「狀態」分頁查看，或選擇另一份備份還原。",
+  startFailedKept:
+    "備份已還原，但服務沒能用還原後的資料啟動。原本的資料庫讀不出來，或旁邊有沒有完成的變更，所以沒有另外備份；它已原樣改名為「{kept}」，留在同一個資料夾。請到「狀態」分頁查看，或選擇另一份備份還原。",
+  startFailedKeptSideFiles:
+    "備份已還原，但服務沒能用還原後的資料啟動。原本資料庫的位置沒有資料庫檔案，只有殘留的「-journal」等檔案；它們已原樣改名（例如「{kept}」），留在同一個資料夾。請到「狀態」分頁查看，或選擇另一份備份還原。",
+  failedKept:
+    "還原沒有完成，而且原本在資料庫位置的檔案沒能改回原本的名稱（可能被防毒軟體等程式鎖住）。這些檔案沒有被更動，現在以「{kept}」這個名稱留在同一個資料夾。請不要刪除或移動這個資料夾裡名稱以資料庫檔名開頭的檔案；暫時關閉這些程式後再還原一次。",
   done: "已還原：{projects} 個專案、{sessions} 筆 Session。還原前的資料已備份為「{safety}」。",
   doneNoSafety: "已還原：{projects} 個專案、{sessions} 筆 Session。",
+  doneKept:
+    "已還原：{projects} 個專案、{sessions} 筆 Session。原本的資料庫讀不出來，或旁邊有沒有完成的變更，所以沒有另外備份；它已原樣改名為「{kept}」，留在同一個資料夾。",
+  doneKeptSideFiles:
+    "已還原：{projects} 個專案、{sessions} 筆 Session。原本資料庫的位置沒有資料庫檔案，只有殘留的「-journal」等檔案；它們已原樣改名（例如「{kept}」），留在同一個資料夾。",
   pickTitle: "選擇備份檔",
   pickFilter: "資料庫備份",
   confirmTitle: "從備份還原",
   confirmMessage: "要用這份備份取代目前的資料嗎？",
   confirmDetail:
-    "將被覆蓋的資料庫：\n{database}\n\n使用的備份：{time}，{size}\n\n還原前 App 會先自動備份目前的資料。還原時服務會短暫重新啟動；如果還原失敗，目前的資料庫維持原樣。",
+    "將被覆蓋的資料庫：\n{database}\n\n使用的備份：{time}，{size}\n\n還原前 App 會先自動備份目前的資料；讀不出來的資料庫不會備份，改成原樣改名保留在同一個資料夾。還原時服務會短暫重新啟動；如果還原失敗，目前的資料庫會留在原位，萬一沒能放回，App 會告訴你它現在的檔名。",
   confirmDetailNoDatabase:
     "目前找不到資料庫檔案，不會有資料被覆蓋。\n\n使用的備份：{time}，{size}\n\n還原後服務會用這份備份啟動。",
   confirmButton: "還原",
@@ -172,7 +191,7 @@ const zhTW: RestoreMessages = {
 const en: RestoreMessages = {
   heading: "Restore from backup",
   intro:
-    "Replace the current data with a backup. Before it does, the App makes an automatic backup of the current data; if the restore does not succeed, the current database stays exactly as it was. The service restarts briefly.",
+    "Replace the current data with a backup. Before it does, the App makes an automatic backup of the current data; when the current database cannot be read (for example, an unfinished change is beside it), the App renames it, unchanged, in the same folder instead. If the restore does not succeed, the current database stays where it was; if it cannot be put back, the App tells you its new name. The service restarts briefly.",
   listHeading: "Available backups",
   loading: "Reading backups…",
   noBackups: "This database has no backups yet. You can also choose a backup file from another location.",
@@ -243,17 +262,27 @@ const en: RestoreMessages = {
   notRunning: "The service is not running. Open the Status tab and press Retry, or try the restore again.",
   dataIntact: "The original database was not changed.",
   outcomeUnknown:
-    "The restore did not report a result, so it is not certain whether the database now holds the original data or the restored data. Before replacing anything the App makes an automatic backup of the current data; it should be in the backup folder (the newest backup in the list on this page). Check that your data looks right, and restore a backup again if you need to.",
+    "The restore did not report a result, so it is not certain whether the database now holds the original data or the restored data. Before replacing anything the App makes an automatic backup of the current data; it should be in the backup folder (the newest backup in the list on this page). A database that cannot be read gets no such backup: it is renamed, unchanged, beside the database, with “.replaced-” in its name. Check that your data looks right, and restore a backup again if you need to.",
   startFailed:
     "The backup was restored, but the service could not start on the restored data. The data from before the restore was backed up as “{safety}” and is still in the backup folder. Check the Status tab, or restore another backup.",
+  startFailedKept:
+    "The backup was restored, but the service could not start on the restored data. The previous database could not be read, or had an unfinished change beside it, so no backup of it was made; it was renamed, unchanged, to “{kept}” in the same folder. Check the Status tab, or restore another backup.",
+  startFailedKeptSideFiles:
+    "The backup was restored, but the service could not start on the restored data. There was no database file at the database's location, only leftover files such as a “-journal”; they were renamed, unchanged, in the same folder (for example “{kept}”). Check the Status tab, or restore another backup.",
+  failedKept:
+    "The restore did not finish, and the files at the database's location could not be renamed back (another program, such as antivirus, may be holding them). They are unchanged and are now in the same folder as “{kept}”. Do not delete or move the files in that folder whose names start with the database's file name. Close those programs for a moment and restore again.",
   done: "Restored: {projects} projects, {sessions} sessions. The data from before the restore was backed up as “{safety}”.",
   doneNoSafety: "Restored: {projects} projects, {sessions} sessions.",
+  doneKept:
+    "Restored: {projects} projects, {sessions} sessions. The previous database could not be read, or had an unfinished change beside it, so no backup of it was made; it was renamed, unchanged, to “{kept}” in the same folder.",
+  doneKeptSideFiles:
+    "Restored: {projects} projects, {sessions} sessions. There was no database file at the database's location, only leftover files such as a “-journal”; they were renamed, unchanged, in the same folder (for example “{kept}”).",
   pickTitle: "Choose a backup file",
   pickFilter: "Database backup",
   confirmTitle: "Restore from backup",
   confirmMessage: "Replace the current data with this backup?",
   confirmDetail:
-    "Database that will be overwritten:\n{database}\n\nBackup used: {time}, {size}\n\nBefore restoring, the App makes an automatic backup of the current data. The service restarts briefly; if the restore fails, the current database stays as it was.",
+    "Database that will be overwritten:\n{database}\n\nBackup used: {time}, {size}\n\nBefore restoring, the App makes an automatic backup of the current data; a database that cannot be read is not backed up but renamed, unchanged, in the same folder. The service restarts briefly; if the restore fails, the current database stays where it was, and if it cannot be put back, the App tells you its new name.",
   confirmDetailNoDatabase:
     "No database file was found, so no data will be overwritten.\n\nBackup used: {time}, {size}\n\nAfter the restore the service starts on this backup.",
   confirmButton: "Restore",
@@ -321,6 +350,9 @@ export function pickFailureText(messages: RestoreMessages, result: Extract<Resto
 
 export function runFailureText(messages: RestoreMessages, result: Extract<RestoreRunResult, { ok: false }>): string {
   const tail = result.backendRunning ? "" : ` ${messages.notRunning}`;
+  if (result.previousKeptAs && result.reason !== "start-failed") {
+    return `${formatMessage(messages.failedKept, { kept: result.previousKeptAs })}${tail}`;
+  }
   switch (result.reason) {
     case "expired":
       return messages.expired;
@@ -348,7 +380,12 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
     case "outcome-unknown":
       return `${messages.outcomeUnknown}${tail}`;
     case "start-failed":
-      return formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
+      return result.previousKeptAs
+        ? formatMessage(
+            isSideFileName(result.previousKeptAs) ? messages.startFailedKeptSideFiles : messages.startFailedKept,
+            { kept: result.previousKeptAs },
+          )
+        : formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
     default:
       return `${messages.failed}${tail}`;
   }
@@ -359,8 +396,16 @@ export function runSuccessText(messages: RestoreMessages, result: Extract<Restor
     projects: String(result.projects),
     sessions: String(result.sessions),
     safety: result.safetyBackup ?? "",
+    kept: result.previousKeptAs ?? "",
   };
-  const base = formatMessage(result.safetyBackup ? messages.done : messages.doneNoSafety, values);
+  const template = result.previousKeptAs
+    ? isSideFileName(result.previousKeptAs)
+      ? messages.doneKeptSideFiles
+      : messages.doneKept
+    : result.safetyBackup
+      ? messages.done
+      : messages.doneNoSafety;
+  const base = formatMessage(template, values);
   return result.remapped
     ? `${base} ${formatMessage(messages.doneRemapped, { mapped: String(result.remapped) })}`
     : base;

@@ -17,6 +17,7 @@ export * from "./project-data-columns.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
 export * from "./usage.js";
 
@@ -852,7 +853,8 @@ export const KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS = [
   "import_changed",
 ] as const;
 export type KnowledgeConventionWithdrawalReason = (typeof KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS)[number];
-export type KnowledgeConventionActor = "user" | "agent" | "system";
+export const KNOWLEDGE_CONVENTION_ACTORS = ["user", "agent", "system"] as const;
+export type KnowledgeConventionActor = (typeof KNOWLEDGE_CONVENTION_ACTORS)[number];
 
 export interface KnowledgeConventionWithdrawal {
   at: string;
@@ -1221,8 +1223,9 @@ export type GraphPathResult =
 
 export interface GraphPageInfo {
   unit: "sessions";
-  phase?: "projects" | "sessions" | "project_knowledge";
-  offset: number;
+  /** The part of the walk the next page resumes in (the last part when there is none). */
+  phase: "projects" | "sessions" | "project_knowledge";
+  /** The most Sessions a page starts. */
   pageSize: number;
   hasNext: boolean;
 }
@@ -1234,19 +1237,27 @@ export interface GraphTruncation {
   edgesTruncated: boolean;
 }
 
+/**
+ * One page of the graph walk: projects, then Sessions newest first (each with its files, Knowledge, Evidence and
+ * links), then Knowledge without a Session in the scope. A request without a cursor is the first page.
+ */
 export interface GraphResult {
   outcome: "graph";
   project?: ProjectRecord;
   projects: ProjectRecord[];
   nodes: GraphNode[];
   edges: GraphEdge[];
-  totalNodes: number;
-  totalEdges: number;
-  totalNodesByKind: GraphNodeTotals;
+  /** First page only (no cursor): counts over the whole scope, not the page. */
+  totalNodes?: number;
+  totalEdges?: number;
+  totalNodesByKind?: GraphNodeTotals;
   sourceProjectIds: string[];
   sourceSessionIds: string[];
+  /** Either flag is set exactly when `completeness` is partial: the walk continues on a later page. */
   truncation: GraphTruncation;
-  pageInfo?: GraphPageInfo;
+  pageInfo: GraphPageInfo;
+  /** `partial` with `nextCursor` while the walk has more pages; a page may be short, even empty, and still carry one. */
+  completeness: Completeness;
   cursor?: string;
   nextCursor?: string;
 }
@@ -1258,7 +1269,7 @@ export interface GraphSkippedResult {
   reason: string;
 }
 
-export type GraphQueryResult = GraphResult | GraphSkippedResult;
+export type GraphQueryResult = GraphResult | GraphSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 export interface DashboardSummary {
   trackedProjects: number;
@@ -4177,7 +4188,8 @@ export interface SystemAgentConnections {
   };
 }
 
-export type UserServiceState = "running" | "stopped" | "not_installed" | "unavailable" | "unsupported";
+/** `invalid`: a config file exists but the service manager cannot load it; only rewriting it (service:install) helps. */
+export type UserServiceState = "running" | "stopped" | "invalid" | "not_installed" | "unavailable" | "unsupported";
 export type UserServiceManager = "LaunchAgent" | "Task Scheduler" | "systemd --user";
 
 export interface UserServiceStatus {
@@ -4403,6 +4415,13 @@ export interface ProjectDataImportPreview {
   conventionsWithdrawn?: number;
   /** Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form. */
   instantsRewritten?: number;
+  /**
+   * Knowledge whose Session citation is removed because the Session is another project's or does not exist in the file
+   * (a file of 1.4 through 1.7.x; migration 61 removes the same citations on upgrade). The item itself is imported.
+   * Counted when the import takes a citation away here: every such item added, and an item updated whose row here cites
+   * a Session in a column the rule emptied.
+   */
+  knowledgeSessionCleared?: number;
 }
 
 export interface ProjectDataImportStagedHeader {

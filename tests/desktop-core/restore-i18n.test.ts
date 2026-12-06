@@ -10,6 +10,7 @@ import {
   runSuccessText,
 } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import type { RestoreFailureReason } from "../../packages/desktop-core/src/shell/restore-types.js";
+import { formatMessage } from "../../packages/desktop-core/src/shell/i18n.js";
 
 const LOCALES = ["zh-TW", "en"] as const;
 
@@ -120,6 +121,62 @@ describe("runFailureText", () => {
       expect(runFailureText(m, failure(reason, {}, true))).not.toContain(m.notRunning);
       expect(runFailureText(m, failure(reason, {}, false))).toContain(m.notRunning);
     }
+  });
+});
+
+describe("restore texts where the previous database was kept under another name", () => {
+  it.each(LOCALES)(
+    "names where the files are when they could not go back, instead of calling them unchanged (%s)",
+    (locale) => {
+      const m = restoreMessages(locale);
+      const kept = "work.sqlite.replaced-20260101T000000Z-0a1b2c3d";
+      const text = runFailureText(m, {
+        ok: false,
+        reason: "locked",
+        dataIntact: false,
+        backendRunning: false,
+        previousKeptAs: kept,
+      });
+      expect(text).toContain(kept);
+      expect(text).not.toContain(m.locked);
+      expect(text).not.toContain(m.dataIntact);
+      expect(text).toContain(m.notRunning);
+      // The location may hold files again (a leftover side file, or a new database an Agent made): never called empty.
+      expect(text).not.toMatch(/目前沒有檔案|no file at the database's location/);
+    },
+  );
+
+  it.each(LOCALES)("says only leftover files were there when no database file was (%s)", (locale) => {
+    const m = restoreMessages(locale);
+    const kept = "work.sqlite.replaced-20260101T000000Z-0a1b2c3d-journal";
+    const done = runSuccessText(m, {
+      ok: true,
+      projects: 1,
+      sessions: 2,
+      previousKeptAs: kept,
+    });
+    expect(done).toContain(kept);
+    expect(done).toBe(formatMessage(m.doneKeptSideFiles, { projects: "1", sessions: "2", kept }));
+    const startFailed = runFailureText(m, {
+      ok: false,
+      reason: "start-failed",
+      dataIntact: false,
+      backendRunning: false,
+      previousKeptAs: kept,
+    });
+    expect(startFailed).toBe(formatMessage(m.startFailedKeptSideFiles, { kept }));
+    // The kept database file itself reads as a database file, from its name alone.
+    const keptFile = kept.replace(/-journal$/, "");
+    expect(runSuccessText(m, { ok: true, projects: 1, sessions: 2, previousKeptAs: keptFile })).toBe(
+      formatMessage(m.doneKept, { projects: "1", sessions: "2", kept: keptFile }),
+    );
+  });
+
+  it.each(LOCALES)("does not promise a backup of a database that cannot be read (%s)", (locale) => {
+    const m = restoreMessages(locale);
+    for (const text of [m.intro, m.confirmDetail, m.outcomeUnknown])
+      expect(text).toMatch(/replaced-|改名|renames|renamed/);
+    expect(m.outcomeUnknown).toContain(".replaced-");
   });
 });
 

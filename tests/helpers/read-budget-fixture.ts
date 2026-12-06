@@ -45,6 +45,10 @@ export interface ReadBudgetFixture {
   allReviewedKnowledgeCursor: string;
   /** The second page of the timeline stream of every tracked project over the days of the history's Sessions. */
   timelineCursor: string;
+  /** The second page of the graph walk of "Apiary" (inside its Sessions). */
+  graphCursor: string;
+  /** The second page of the graph walk of every tracked project (inside the Sessions). */
+  allGraphCursor: string;
   close(): void;
 }
 
@@ -58,6 +62,8 @@ export interface ReadBudgetPath {
 
 const TRACKED_PROJECTS = 1 + READ_BUDGET_SIBLING_PROJECTS;
 const TIMELINE_SOURCES = 4;
+/** A graph page of ten Sessions; nodes and edges have room for all of them, so the Session limit ends the page. */
+const GRAPH_PAGE = { limit: READ_BUDGET_PAGE_SIZE, pageSize: 200, maxEdges: 400 };
 
 export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number })[] = [
   {
@@ -180,6 +186,17 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     partitions: TRACKED_PROJECTS * TIMELINE_SOURCES,
     run: ({ store, timelineCursor }) =>
       store.getTimeline({ ...TIMELINE_RANGE, limit: READ_BUDGET_PAGE_SIZE, cursor: timelineCursor }),
+  },
+  {
+    name: "graph.page",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId, graphCursor }) => store.getGraph({ projectId, ...GRAPH_PAGE, cursor: graphCursor }),
+  },
+  {
+    name: "graph.page (all projects)",
+    items: READ_BUDGET_PAGE_SIZE,
+    partitions: TRACKED_PROJECTS,
+    run: ({ store, allGraphCursor }) => store.getGraph({ ...GRAPH_PAGE, cursor: allGraphCursor }),
   },
   {
     // The first page.
@@ -479,6 +496,8 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
       ? firstTimeline.completeness.nextCursor
       : undefined;
   if (!timelineCursor) throw new Error("Expected a second timeline page");
+  const graphCursor = secondPageCursor(store.getGraph({ projectId: project.id, ...GRAPH_PAGE }));
+  const allGraphCursor = secondPageCursor(store.getGraph(GRAPH_PAGE));
   // Pending candidates in proportion to the history size, under one completed request.
   store.databaseHandle
     .prepare(
@@ -523,6 +542,8 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     allCandidateCursor,
     allReviewedKnowledgeCursor,
     timelineCursor,
+    graphCursor,
+    allGraphCursor,
     close() {
       store.close();
     },

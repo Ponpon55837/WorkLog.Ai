@@ -52,7 +52,7 @@ export function createRepairSuccess(options: RepairSuccessOptions): RepairSucces
       );
       return;
     }
-    if (!outcome.busy) recordRepairFailure(state.recentErrors, outcome.code, new Date());
+    if (!outcome.busy) recordRepairFailure(state.recentErrors, outcome, new Date());
   }
 
   return { opens: dashboard.opens, finish };

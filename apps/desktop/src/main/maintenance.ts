@@ -75,6 +75,8 @@ export function maintenanceFailureOf(outcome: DatabaseMaintainOutcome): Maintena
       return "integrity-failed";
     case "backup-failed":
       return "backup-failed";
+    case "needs-recovery":
+      return "needs-recovery";
     default:
       return "failed";
   }
@@ -147,7 +149,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
       backend.presenter().clear();
       return true;
     }
-    if (!restored.busy) backend.recovery.handleFailure(restored.code);
+    if (!restored.busy) backend.recovery.handleFailure(restored);
     return false;
   }
 
@@ -213,7 +215,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     if (child?.outcome === "checked" && child.result.status === "ok") {
       // The work finished but the service did not start again.
       log(`[shell] database did not start after maintenance (${outcome.code})`);
-      backend.presenter().present(outcome.code);
+      backend.presenter().present(outcome);
       return failure("maintain", "start-failed", {
         dataIntact: false,
         backendRunning: false,

@@ -1,6 +1,18 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,12 +21,20 @@ import {
   restoreDatabase,
   RestoreDatabaseError,
 } from "../../packages/storage/src/backup.js";
+import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const failures = vi.hoisted(() => ({
   rename: undefined as { code: string; message: string; times: number } | undefined,
+  /** Renames from a kept `.replaced-` name back to the database's own name are refused with this code. */
+  renameBack: undefined as string | undefined,
+  /** Only the database file is refused on its way back; its side files go back. */
+  renameBackMainOnly: false,
+  /** A side file that went back is refused when it moves under the kept name again. */
+  moveAgainRefused: false,
+  returned: [] as string[],
   locked: [] as string[],
   removed: [] as string[],
   unremovable: [] as string[],
@@ -49,7 +69,18 @@ vi.mock("node:fs", async (importOriginal) => {
         if (failure.times <= 0) failures.rename = undefined;
         throw Object.assign(new Error(failure.message), { code: failure.code });
       }
-      return actual.renameSync(...args);
+      const [from, to] = [String(args[0]), String(args[1])];
+      const goingBack = from.includes(".replaced-") && !to.includes(".replaced-");
+      const sideFile = /-(journal|wal|shm)$/.test(to);
+      if (failures.renameBack && goingBack && (!failures.renameBackMainOnly || !sideFile)) {
+        throw Object.assign(new Error(`${failures.renameBack}: refused`), { code: failures.renameBack });
+      }
+      if (failures.moveAgainRefused && failures.returned.includes(from)) {
+        throw Object.assign(new Error("EBUSY: refused"), { code: "EBUSY" });
+      }
+      const result = actual.renameSync(...args);
+      if (goingBack) failures.returned.push(to);
+      return result;
     }),
   };
 });
@@ -59,6 +90,10 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
   failures.rename = undefined;
+  failures.renameBack = undefined;
+  failures.renameBackMainOnly = false;
+  failures.moveAgainRefused = false;
+  failures.returned = [];
   failures.locked = [];
   failures.unremovable = [];
   failures.stale = [];
@@ -173,6 +208,30 @@ describe("a restore that cannot finish never loses data", () => {
     const { databasePath, snapshot } = fixture();
     const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
     expect(code).toBe("RESTORE_DATABASE_IN_USE");
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(existsSync(`${databasePath}.restoring`)).toBe(false);
+  });
+
+  /*
+   * #672 N1: the connection settings read the schema, so they meet another process's exclusive lock (maintenance,
+   * redaction, an exclusive upgrade) before the probe's own lock does. The probe asks for no wait, so the answer is
+   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The bound is a fifth of
+   * that default, so a wait of any configured length fails it.
+   */
+  it("answers in use at once while another connection holds an exclusive lock", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const holder = new DatabaseSync(databasePath);
+    try {
+      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      const started = performance.now();
+      const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+      const elapsed = performance.now() - started;
+      expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(elapsed).toBeLessThan(1_000);
+    } finally {
+      holder.close();
+    }
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(existsSync(`${databasePath}.restoring`)).toBe(false);
   });
@@ -337,5 +396,337 @@ describe("a restore that cannot finish never loses data", () => {
     const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  it("publishes a restore into a missing database whole, under one name, with no staging name left", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    expect(statSync(databasePath).nlink).toBe(1);
+    expect(readdirSync(root).filter((name) => name.includes(".restoring") || name.startsWith(".wi-"))).toEqual([]);
+  });
+
+  // An Agent that passed its own checks before the restore began (`createDatabaseFile` refuses once the restore's
+  // ".restoring" holds the place) publishes the database while the restore builds its copy: its file is built aside and
+  // takes the name with a link, as `publishDatabaseFile` does. The restore must not replace that database or empty its
+  // side files: the Agent's writes would go to a removed file.
+  it("never takes over a database another process created while it was building, and leaves that one's files alone", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    const aside = join(root, "agent-staging", basename(databasePath));
+    let agent: DatabaseSync | undefined;
+    let created: bigint | undefined;
+    try {
+      const code = codeOf(() =>
+        restoreDatabase({
+          source: snapshot,
+          databasePath,
+          initializeStaging: (database) => {
+            initializeStaging(database);
+            expect(createDatabaseFile(aside)).toBe(true);
+            linkSync(aside, databasePath);
+            rmSync(dirname(aside), { recursive: true });
+            created = statSync(databasePath, { bigint: true }).ino;
+            agent = new DatabaseSync(databasePath);
+            agent.exec("CREATE TABLE agent_notes(note TEXT); INSERT INTO agent_notes VALUES ('during the restore')");
+          },
+        }),
+      );
+      expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(statSync(`${databasePath}-shm`).size).toBeGreaterThan(0);
+      expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
+      agent!.exec("INSERT INTO agent_notes VALUES ('after the restore')");
+      const reader = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        const notes = reader.prepare("SELECT note FROM agent_notes ORDER BY rowid").all() as Array<{ note: string }>;
+        expect(notes.map((row) => row.note)).toEqual(["during the restore", "after the restore"]);
+      } finally {
+        reader.close();
+      }
+      expect(created).toBeDefined();
+      expect(statSync(databasePath, { bigint: true }).ino).toBe(created);
+      expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
+    } finally {
+      agent?.close();
+    }
+  });
+
+  // A set an earlier restore could not put back holds the place: no database is made there, but a restore fills it and
+  // leaves that set as it is.
+  it("fills the place a kept set left empty and leaves that set as it is", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const kept = `${databasePath}.replaced-20260101T000000Z-0a1b2c3d`;
+    renameSync(databasePath, kept);
+    rmSync(`${databasePath}-wal`, { force: true });
+    rmSync(`${databasePath}-shm`, { force: true });
+    const before = readFileSync(kept);
+    expect(codeOf(() => new WorkIntelligenceStore(databasePath).close())).toBe("DATABASE_NEEDS_RECOVERY");
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(result.previousKeptAs).toBeUndefined();
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(readFileSync(kept).equals(before)).toBe(true);
+    expect(readdirSync(root).filter((name) => name.includes(".replaced-"))).toEqual([basename(kept)]);
+  });
+
+  /** Kills a writer inside its transaction, leaving the hot rollback journal of that write beside `databasePath`. */
+  function cutOffWrite(databasePath: string): Buffer {
+    const writer = new DatabaseSync(databasePath);
+    writer.exec("PRAGMA journal_mode = DELETE");
+    writer.close();
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(databasePath)});
+      db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE junk (v BLOB)");
+      db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO junk SELECT randomblob(600) FROM c; UPDATE projects SET name = name");
+      process.kill(process.pid, "SIGKILL");`;
+    spawnSync(process.execPath, ["-e", script]);
+    const journal = readFileSync(`${databasePath}-journal`);
+    expect(journal.length).toBeGreaterThan(0);
+    return journal;
+  }
+
+  function integrityOf(databasePath: string): unknown {
+    const check = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      return check.prepare("PRAGMA integrity_check").get();
+    } finally {
+      check.close();
+    }
+  }
+
+  /** The files a restore kept under the `.replaced-` name, by the suffix after it. */
+  function replacedSet(root: string, keptAs: string | undefined): Record<string, Buffer> {
+    expect(keptAs).toMatch(/^work-intelligence\.sqlite\.replaced-\d{8}T\d{6}Z-[0-9a-f]{8}$/);
+    return Object.fromEntries(
+      readdirSync(root)
+        .filter((name) => name.startsWith(keptAs as string))
+        .map((name) => [name.slice((keptAs as string).length), readFileSync(join(root, name))]),
+    );
+  }
+
+  // issue 677: the database file is gone but the hot journal of a write cut off in it is still there. Left beside the
+  // restored file, the next open would apply it to that file and damage it; emptied, its bytes would be lost unseen.
+  it("moves a stray rollback journal aside under the kept name and never applies it to the restored file", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    rmSync(databasePath);
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(integrityOf(databasePath)).toEqual({ integrity_check: "ok" });
+    // The name reported is a file that is there: the journal, not a database file that never existed.
+    expect(result.previousKeptAs).toMatch(/-journal$/);
+    expect(readFileSync(join(root, result.previousKeptAs as string)).equals(journal)).toBe(true);
+    expect(replacedSet(root, result.previousKeptAs?.replace(/-journal$/, ""))).toEqual({ "-journal": journal });
+    expect(existsSync(join(root, "backups"))).toBe(false);
+  });
+
+  // The kept set moved, then the restored copy could not take the database's place (a scanner holding it).
+  it("puts the whole set back under its own names when the replacement is refused after it moved", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EIO", message: "EIO: i/o error", times: Infinity };
+
+    expect(codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }))).toBe("EIO");
+
+    expect(readFileSync(databasePath).equals(file)).toBe(true);
+    expect(readFileSync(`${databasePath}-journal`).equals(journal)).toBe(true);
+    expect(readdirSync(root).filter((name) => name.includes(".replaced-") || name.includes(".restoring"))).toEqual([]);
+  });
+
+  it("names where the set is when it can neither replace the database nor go back", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EIO", message: "EIO: i/o error", times: Infinity };
+    failures.renameBack = "EIO";
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(RestoreDatabaseError);
+    const keptAs = (thrown as RestoreDatabaseError).previousKeptAs;
+    expect((thrown as RestoreDatabaseError).code).toBe("RESTORE_FILES_LOCKED");
+    expect((thrown as Error).message).toContain(keptAs);
+    expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
+    expect(existsSync(databasePath)).toBe(false);
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+
+    // The next restore, with the lock gone, keeps that set where it is and restores into the empty place.
+    failures.rename = undefined;
+    failures.renameBack = undefined;
+    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  // The journal goes back but the database file stays locked under its kept name: the journal returns to it, so the
+  // set is never split between the two names (a journal alone at the database's name would be deleted or applied by
+  // the next writable open, and the kept file alone reads half-written).
+  it("keeps the set whole under the kept name when only the database file will not go back", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EBUSY", message: "EBUSY: locked", times: Infinity };
+    failures.renameBack = "EBUSY";
+    failures.renameBackMainOnly = true;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    const keptAs = (thrown as RestoreDatabaseError).previousKeptAs;
+    expect((thrown as RestoreDatabaseError).code).toBe("RESTORE_FILES_LOCKED");
+    expect(failures.returned).toEqual([`${databasePath}-journal`]);
+    expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
+    expect(existsSync(databasePath)).toBe(false);
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect((thrown as Error).message).toContain(`under names starting with "${keptAs}"`);
+  });
+
+  it("says the set is split, and where each part is, when the journal cannot follow its file either", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    failures.rename = { code: "EBUSY", message: "EBUSY: locked", times: Infinity };
+    failures.renameBack = "EBUSY";
+    failures.renameBackMainOnly = true;
+    failures.moveAgainRefused = true;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    const keptAs = (thrown as RestoreDatabaseError).previousKeptAs;
+    expect((thrown as RestoreDatabaseError).code).toBe("RESTORE_FILES_LOCKED");
+    expect(replacedSet(root, keptAs)).toEqual({ "": file });
+    expect(readFileSync(`${databasePath}-journal`).equals(journal)).toBe(true);
+    expect((thrown as Error).message).toContain("could not be put back together");
+    expect((thrown as Error).message).toContain(`as "${keptAs}"`);
+    expect((thrown as Error).message).toContain(`still under "${basename(databasePath)}"`);
+  });
+
+  // issue 677 (red team M4): a hot journal beside the current database. A writable connection to it would make SQLite
+  // apply that journal; the restore opens none, keeps the whole set under one new name and restores at once.
+  it("keeps the current database and its hot journal byte for byte under one new name, without opening it to write", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(result.safetyBackup).toBeUndefined();
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(integrityOf(databasePath)).toEqual({ integrity_check: "ok" });
+    expect(existsSync(`${databasePath}-journal`)).toBe(false);
+    expect(replacedSet(root, result.previousKeptAs)).toEqual({ "": file, "-journal": journal });
+  });
+
+  // issue 677: "the database is in use" was the answer for any current file that could not be read (advisor §4.4).
+  it.each(["middle", "first page", "header"] as const)(
+    "restores over a current database damaged in its %s and keeps that file unchanged under the new name",
+    (where) => {
+      const { root, store, databasePath, snapshot } = fixture();
+      closeStore(store);
+      const checkpoint = new DatabaseSync(databasePath);
+      checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      checkpoint.close();
+      rmSync(`${databasePath}-wal`, { force: true });
+      rmSync(`${databasePath}-shm`, { force: true });
+      const bytes = readFileSync(databasePath);
+      const noise = (length: number) => Buffer.from(Array.from({ length }, (_, index) => (index * 151 + 7) % 256));
+      if (where === "middle") for (let at = 8192; at < bytes.length; at += 4096) noise(4096).copy(bytes, at);
+      if (where === "first page") noise(3000).copy(bytes, 1000);
+      if (where === "header") noise(100).copy(bytes, 0);
+      writeFileSync(databasePath, bytes);
+
+      const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+      expect(result.safetyBackup).toBeUndefined();
+      expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+      expect(replacedSet(root, result.previousKeptAs)[""]?.equals(bytes)).toBe(true);
+    },
+  );
+
+  // A file damaged past its first pages reads its revisions, so the first look for another user passed; one that opens
+  // it while the staging copy is made must not have the file renamed from under it.
+  it("looks again for another user before keeping a damaged database under the new name", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    // Damage only the pages of a table added last: the schema and the revisions still read, the backup does not.
+    const filler = new DatabaseSync(databasePath);
+    filler.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const start = statSync(databasePath).size;
+    filler.exec(
+      "CREATE TABLE filler (v BLOB); WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 500) INSERT INTO filler SELECT randomblob(3000) FROM c; PRAGMA wal_checkpoint(TRUNCATE)",
+    );
+    filler.close();
+    const bytes = readFileSync(databasePath);
+    const noise = Buffer.from(Array.from({ length: 4096 }, (_, index) => (index * 151 + 7) % 256));
+    for (let at = start + 8 * 4096; at < bytes.length - 8 * 4096; at += 4096) noise.copy(bytes, at);
+    writeFileSync(databasePath, bytes);
+    rmSync(`${databasePath}-wal`, { force: true });
+    rmSync(`${databasePath}-shm`, { force: true });
+    let holder: DatabaseSync | undefined;
+    try {
+      expect(
+        codeOf(() =>
+          restoreDatabase({
+            source: snapshot,
+            databasePath,
+            initializeStaging: (database) => {
+              holder = new DatabaseSync(databasePath);
+              holder.exec("BEGIN IMMEDIATE");
+              initializeStaging(database);
+            },
+          }),
+        ),
+      ).toBe("RESTORE_DATABASE_IN_USE");
+    } finally {
+      holder?.exec("ROLLBACK");
+      holder?.close();
+    }
+    expect(readFileSync(databasePath).equals(bytes)).toBe(true);
+    expect(readdirSync(dirname(databasePath)).some((name) => name.includes(".replaced-"))).toBe(false);
+  });
+
+  it("still answers in use when another connection holds the current database's lock", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const holder = new DatabaseSync(databasePath);
+    holder.exec("BEGIN IMMEDIATE");
+    try {
+      expect(codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }))).toBe(
+        "RESTORE_DATABASE_IN_USE",
+      );
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    expect(readdirSync(dirname(databasePath)).some((name) => name.includes(".replaced-"))).toBe(false);
   });
 });

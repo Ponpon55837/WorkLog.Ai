@@ -1,5 +1,12 @@
-export interface RecordedError {
+import type { UpgradeStop } from "@work-intelligence/schema";
+
+/** A failure as the shell keeps it: its code and, for a stopped database upgrade, what became of the file. */
+export interface ShellFailure {
   readonly code: string;
+  readonly upgrade?: UpgradeStop;
+}
+
+export interface RecordedError extends ShellFailure {
   readonly at: string;
 }
 
@@ -12,8 +19,12 @@ export class RecentErrors {
     this.capacity = capacity;
   }
 
-  record(code: string, at: Date): void {
-    this.entries.push({ code, at: at.toISOString() });
+  record(failure: ShellFailure, at: Date): void {
+    this.entries.push({
+      code: failure.code,
+      ...(failure.upgrade ? { upgrade: failure.upgrade } : {}),
+      at: at.toISOString(),
+    });
     if (this.entries.length > this.capacity) this.entries.shift();
   }
 
@@ -21,9 +32,9 @@ export class RecentErrors {
     this.entries.length = 0;
   }
 
-  replaceWith(code: string, at: Date): void {
+  replaceWith(failure: ShellFailure, at: Date): void {
     this.clear();
-    this.record(code, at);
+    this.record(failure, at);
   }
 
   list(): readonly RecordedError[] {

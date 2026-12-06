@@ -3,6 +3,7 @@ import {
   allowMigrationFor,
   isPositiveRisk,
   needsStorageConsent,
+  settleVerdict,
   storageBlocksUse,
   storagePolicy,
   storageRiskFact,
@@ -180,5 +181,29 @@ describe("storage risk view and candidate gate", () => {
     });
     expect(unknown.candidates.checkConfirm(unknown.id, true, false).ok).toBe(true);
     expect(unknown.candidates.checkConfirm("nope", true).ok).toBe(false);
+  });
+});
+
+// issue 677: whether the App may let SQLite undo a hot journal; the one predicate every such path asks.
+describe("settleVerdict", () => {
+  it.each([
+    ["none", 0, "allowed"],
+    ["none", 4096, "wal"],
+    ["unknown", 0, "allowed"],
+    ["unknown", 4096, "wal"],
+    ["removable", 0, "allowed"],
+    ["removable", 4096, "wal"],
+    ["hard-link", 0, "allowed"],
+    ["hard-link", 4096, "wal"],
+    ["network", 0, "location"],
+    ["network", 4096, "location"],
+    ["cloud-sync", 0, "location"],
+    ["cloud-sync", 4096, "location"],
+  ] as const)("%s storage with a %i-byte -wal: %s", (risk, walBytes, verdict) => {
+    expect(settleVerdict(risk, walBytes)).toBe(verdict);
+  });
+
+  it("treats a file not yet classified as local storage", () => {
+    expect(settleVerdict(undefined, 0)).toBe("allowed");
   });
 });

@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { databasePath } from "../../apps/server/src/config.js";
+import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import {
   DatabaseInitializationError,
@@ -12,6 +14,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
+import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -68,6 +71,15 @@ function createPortableProject(store: WorkIntelligenceStore, root: string) {
   }
   return { project, finalized };
 }
+
+describe("database CLI test isolation", () => {
+  it("stages imports under the isolated temp root, never under the checkout's data/", () => {
+    // The import path the CLI uses (cli.ts createTransferDirectory(transferRoot(databasePath))) without any injection.
+    const root = transferRoot(databasePath);
+    const inside = relative(isolatedEnvironment.root, root);
+    expect(inside === "" || inside.startsWith("..") || isAbsolute(inside)).toBe(false);
+  });
+});
 
 describe("database maintenance CLI", () => {
   it("prints the completed maintenance backup and rebuilt index counts", async () => {
@@ -264,7 +276,10 @@ describe("database maintenance CLI", () => {
       throw new Error("Expected a disk backup");
     }
     const messages = { log: [] as string[], error: [] as string[] };
-    const deps = dependencies(store, root, messages);
+    const deps = {
+      ...dependencies(store, root, messages),
+      backupLocation: { databasePath: join(root, "work-intelligence.sqlite") },
+    };
 
     expect(await runDatabaseCli(["backups"], deps)).toBe(0);
     expect(messages.log.join("\n")).toContain("手動");
@@ -300,6 +315,33 @@ describe("database maintenance CLI", () => {
     ).toBe(0);
     expect(existsSync(join(root, "backups", created.created.fileName))).toBe(false);
     expect(messages.log.join("\n")).toContain("已刪除");
+  });
+
+  // The list is what a restore needs while the database itself cannot be opened for writing (an unfinished change).
+  it("lists and deletes backups from the folder alone, without opening the database", async () => {
+    const root = createRoot();
+    const databasePath = join(root, "work-intelligence.sqlite");
+    const store = new WorkIntelligenceStore(databasePath);
+    const created = store.createBackup();
+    store.close();
+    if (created.outcome !== "database_backups") throw new Error("Expected a disk backup");
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps: DatabaseCliDependencies = {
+      invocationDirectory: root,
+      withStore: () => {
+        throw new DatabaseInitializationError("DATABASE_NEEDS_RECOVERY", "synthetic unfinished change");
+      },
+      backupLocation: { databasePath },
+      log: (message) => messages.log.push(message),
+      error: (message) => messages.error.push(message),
+      confirmBackupDeletion: async () => true,
+    };
+
+    expect(await runDatabaseCli(["backups"], deps)).toBe(0);
+    expect(messages.log.join("\n")).toContain(created.created.fileName);
+    expect(await runDatabaseCli(["backups", "--delete", created.created.fileName], deps)).toBe(0);
+    expect(existsSync(join(root, "backups", created.created.fileName))).toBe(false);
+    expect(messages.error).toEqual([]);
   });
 
   it("exports all projects and a selected project to portable JSON", async () => {

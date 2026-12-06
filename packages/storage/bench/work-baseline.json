@@ -228,12 +228,12 @@
       ]
     },
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
-      "executions": 11,
-      "rows": 6208,
-      "bytes": 1999962,
-      "vmSteps": 108196,
+      "executions": 10,
+      "rows": 6207,
+      "bytes": 1999943,
+      "vmSteps": 117837,
       "changes": 0,
-      "appliesToUnits": 84762950,
+      "appliesToUnits": 84821997,
       "raised": [
         {
           "measure": "bytes",
@@ -248,6 +248,13 @@
           "to": 84762678,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84762678,
+          "to": 84821997,
+          "issue": "#678",
+          "reason": "Each case starts from empty appliesTo compile caches, so its units no longer depend on what ran earlier in the process"
         },
         {
           "measure": "executions",
@@ -832,12 +839,12 @@
       ]
     },
     "getContext with knowledge backlog (cold token)": {
-      "executions": 51,
-      "rows": 7596,
-      "bytes": 1011804,
-      "vmSteps": 887655,
+      "executions": 50,
+      "rows": 7595,
+      "bytes": 1011852,
+      "vmSteps": 902572,
       "changes": 0,
-      "appliesToUnits": 6468022,
+      "appliesToUnits": 6467648,
       "raised": [
         {
           "measure": "bytes",
@@ -932,10 +939,10 @@
       ]
     },
     "getContext (related pending items)": {
-      "executions": 130,
-      "rows": 22851,
-      "bytes": 1392799,
-      "vmSteps": 700059,
+      "executions": 129,
+      "rows": 22850,
+      "bytes": 1392847,
+      "vmSteps": 715005,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -1046,10 +1053,10 @@
       ]
     },
     "getContext (task only, no inference)": {
-      "executions": 117,
-      "rows": 19802,
-      "bytes": 1373755,
-      "vmSteps": 515552,
+      "executions": 116,
+      "rows": 19801,
+      "bytes": 1373803,
+      "vmSteps": 530493,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1077,10 +1084,10 @@
       ]
     },
     "getContext (task only, inferred-path Knowledge)": {
-      "executions": 124,
-      "rows": 19854,
-      "bytes": 1383640,
-      "vmSteps": 517203,
+      "executions": 123,
+      "rows": 19853,
+      "bytes": 1383688,
+      "vmSteps": 532144,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1531,10 +1538,10 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 276,
-      "rows": 32719,
-      "bytes": 2438024,
-      "vmSteps": 3449305,
+      "executions": 274,
+      "rows": 32732,
+      "bytes": 2437802,
+      "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
       "raised": [
@@ -1593,6 +1600,104 @@
           "to": 2436834,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "rows",
+          "from": 32718,
+          "to": 32726,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2436834,
+          "to": 2437754,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "rows",
+          "from": 32717,
+          "to": 32725,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2436826,
+          "to": 2437746,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2437746,
+          "to": 2437865,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2437865,
+          "to": 2437929,
+          "issue": "#649",
+          "reason": "The open-time schema check also reads the definition of ux_knowledge_walk_seq (64 bytes per open), now in NAMED_READ_INDEXES because the graph walk's anchor read names it (graph red team round 6, M1)."
+        },
+        {
+          "measure": "rows",
+          "from": 32725,
+          "to": 32728,
+          "issue": "#649",
+          "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 278,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32717,
+          "to": 32720,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2436826,
+          "to": 2436850,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32728,
+          "to": 32731,
+          "issue": "#649",
+          "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 274,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "rows",
+          "from": 32731,
+          "to": 32732,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "bytes",
+          "from": 2437794,
+          "to": 2437802,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
         },
         {
           "measure": "executions",
@@ -1693,10 +1798,10 @@
       ]
     },
     "getGraph": {
-      "executions": 8,
-      "rows": 5137,
-      "bytes": 209631,
-      "vmSteps": 550307,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1706,31 +1811,35 @@
           "to": 209631,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
-        }
-      ]
-    },
-    "getGraph (default 180 nodes)": {
-      "executions": 8,
-      "rows": 5137,
-      "bytes": 209631,
-      "vmSteps": 550307,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
+        },
         {
-          "measure": "bytes",
-          "from": 209415,
-          "to": 209631,
-          "issue": "#659",
-          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
     "getGraph (with derived)": {
-      "executions": 9,
-      "rows": 10148,
-      "bytes": 619095,
-      "vmSteps": 580409,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1740,6 +1849,27 @@
           "to": 619095,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 9,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -1766,10 +1896,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 441,
+      "executions": 19,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 109413,
+      "vmSteps": 93293,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1788,10 +1918,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 515,
+      "executions": 19,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 325159,
+      "vmSteps": 306227,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1825,7 +1955,7 @@
       "executions": 3,
       "rows": 116,
       "bytes": 23734,
-      "vmSteps": 836100,
+      "vmSteps": 836098,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1967,10 +2097,10 @@
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
-      "executions": 253,
-      "rows": 1461,
-      "bytes": 198639,
-      "vmSteps": 148018,
+      "executions": 252,
+      "rows": 1460,
+      "bytes": 198623,
+      "vmSteps": 152460,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -2455,12 +2585,12 @@
       ]
     },
     "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write) [analyzed]": {
-      "executions": 11,
-      "rows": 6208,
-      "bytes": 1999962,
-      "vmSteps": 108196,
+      "executions": 10,
+      "rows": 6207,
+      "bytes": 1999943,
+      "vmSteps": 110642,
       "changes": 0,
-      "appliesToUnits": 84727768,
+      "appliesToUnits": 84821997,
       "raised": [
         {
           "measure": "bytes",
@@ -2475,6 +2605,13 @@
           "to": 84727732,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 244804 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 84727732,
+          "to": 84821997,
+          "issue": "#678",
+          "reason": "Each case starts from empty appliesTo compile caches, so its units no longer depend on what ran earlier in the process"
         },
         {
           "measure": "executions",
@@ -3059,12 +3196,12 @@
       ]
     },
     "getContext with knowledge backlog (cold token) [analyzed]": {
-      "executions": 51,
-      "rows": 7596,
-      "bytes": 1011804,
-      "vmSteps": 880941,
+      "executions": 50,
+      "rows": 7595,
+      "bytes": 1011852,
+      "vmSteps": 895015,
       "changes": 0,
-      "appliesToUnits": 6468022,
+      "appliesToUnits": 6467648,
       "raised": [
         {
           "measure": "bytes",
@@ -3159,10 +3296,10 @@
       ]
     },
     "getContext (related pending items) [analyzed]": {
-      "executions": 130,
-      "rows": 22895,
-      "bytes": 1399230,
-      "vmSteps": 732589,
+      "executions": 129,
+      "rows": 22894,
+      "bytes": 1399278,
+      "vmSteps": 746706,
       "changes": 0,
       "appliesToUnits": 31606,
       "raised": [
@@ -3197,10 +3334,10 @@
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge) [analyzed]": {
-      "executions": 122,
-      "rows": 10993,
-      "bytes": 1621644,
-      "vmSteps": 864462,
+      "executions": 121,
+      "rows": 10992,
+      "bytes": 1621692,
+      "vmSteps": 878495,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -3235,10 +3372,10 @@
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write) [analyzed]": {
-      "executions": 130,
-      "rows": 16040,
-      "bytes": 2301657,
-      "vmSteps": 1554527,
+      "executions": 129,
+      "rows": 16039,
+      "bytes": 2301705,
+      "vmSteps": 1568737,
       "changes": 0,
       "appliesToUnits": 6750805,
       "raised": [
@@ -3273,10 +3410,10 @@
       ]
     },
     "getContext (task only, no inference) [analyzed]": {
-      "executions": 117,
-      "rows": 19822,
-      "bytes": 1377934,
-      "vmSteps": 551706,
+      "executions": 116,
+      "rows": 19821,
+      "bytes": 1377982,
+      "vmSteps": 565818,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3304,10 +3441,10 @@
       ]
     },
     "getContext (task only, inferred-path Knowledge) [analyzed]": {
-      "executions": 124,
-      "rows": 19876,
-      "bytes": 1388219,
-      "vmSteps": 587919,
+      "executions": 123,
+      "rows": 19875,
+      "bytes": 1388267,
+      "vmSteps": 602031,
       "changes": 0,
       "appliesToUnits": 34660,
       "raised": [
@@ -3772,10 +3909,10 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 276,
-      "rows": 32754,
-      "bytes": 2444366,
-      "vmSteps": 3504098,
+      "executions": 274,
+      "rows": 32767,
+      "bytes": 2444144,
+      "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
       "raised": [
@@ -3834,6 +3971,104 @@
           "to": 2443176,
           "issue": "#659",
           "reason": "Merging the versions stream into the integration line (af6c78be): each open now reads the schema objects with SCHEMA_OBJECTS_SQL, which gives the named read indexes their form (a created index its definition, a primary-key index its origin from a correlated pragma_index_list), so the open checks them and restores a missing one (versions rounds 4-5, M3): 2,203 -> 4,512 VM steps and one more row (the new index) per read of sqlite_master, and migration 58 adds one schema_migrations row to each of its 3 reads. Open-time work, not per-read work."
+        },
+        {
+          "measure": "rows",
+          "from": 32753,
+          "to": 32761,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2443176,
+          "to": 2444096,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "rows",
+          "from": 32752,
+          "to": 32760,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2443168,
+          "to": 2444088,
+          "issue": "#649",
+          "reason": "Merging the integration line ff226579 (Node floor stream: one statement, one row and 8 bytes fewer per evaluator) into the graph stream: the open's named-read-index check lists the seven index names migration 59 and the link pins add (+8 rows, +920 bytes), now counted from the integration line's value"
+        },
+        {
+          "measure": "bytes",
+          "from": 2444088,
+          "to": 2444207,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444207,
+          "to": 2444271,
+          "issue": "#649",
+          "reason": "The open-time schema check also reads the definition of ux_knowledge_walk_seq (64 bytes per open), now in NAMED_READ_INDEXES because the graph walk's anchor read names it (graph red team round 6, M1)."
+        },
+        {
+          "measure": "rows",
+          "from": 32760,
+          "to": 32763,
+          "issue": "#649",
+          "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+        },
+        {
+          "measure": "executions",
+          "from": 274,
+          "to": 278,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32752,
+          "to": 32755,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2443168,
+          "to": 2443192,
+          "issue": "#672",
+          "reason": "#672 merge with the integration line: a writable store connection is configured by the connection factory (busy_timeout, foreign_keys, cache_size, journal_size_limit) and again by initializeWorkIntelligenceDatabase (busy_timeout, foreign_keys, cache_size), as prepared statements the probe counts: 4 more statements on the snapshot store the evaluator opens, and the 8-byte rows the pragmas return. The second configuration is redundant for factory connections; removing it is a follow-up (66 test call sites pass raw connections)."
+        },
+        {
+          "measure": "rows",
+          "from": 32763,
+          "to": 32766,
+          "issue": "#649",
+          "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 274,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "rows",
+          "from": 32766,
+          "to": 32767,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444136,
+          "to": 2444144,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
         },
         {
           "measure": "executions",
@@ -3934,10 +4169,10 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 8,
-      "rows": 5147,
-      "bytes": 211621,
-      "vmSteps": 551391,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3947,31 +4182,35 @@
           "to": 211621,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
-        }
-      ]
-    },
-    "getGraph (default 180 nodes) [analyzed]": {
-      "executions": 8,
-      "rows": 5147,
-      "bytes": 211621,
-      "vmSteps": 551391,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
+        },
         {
-          "measure": "bytes",
-          "from": 211405,
-          "to": 211621,
-          "issue": "#659",
-          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 9,
-      "rows": 10166,
-      "bytes": 622245,
-      "vmSteps": 611643,
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3981,6 +4220,27 @@
           "to": 622245,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 9,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
         }
       ]
     },
@@ -4007,10 +4267,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 441,
+      "executions": 19,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 151364,
+      "vmSteps": 135244,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4029,10 +4289,10 @@
         "issue": "#659",
         "until": "1.8.0"
       },
-      "executions": 515,
+      "executions": 19,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 6722590,
+      "vmSteps": 6703658,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4169,10 +4429,10 @@
       "appliesToUnits": 0
     },
     "agentReview (500 pending decisions: snapshot, first context page) [analyzed]": {
-      "executions": 544,
-      "rows": 562,
-      "bytes": 103738,
-      "vmSteps": 325208,
+      "executions": 543,
+      "rows": 561,
+      "bytes": 103732,
+      "vmSteps": 325192,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -4208,10 +4468,10 @@
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page) [analyzed]": {
-      "executions": 253,
-      "rows": 1461,
-      "bytes": 198639,
-      "vmSteps": 150034,
+      "executions": 252,
+      "rows": 1460,
+      "bytes": 198623,
+      "vmSteps": 150883,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -4476,6 +4736,116 @@
       "changes": 0,
       "appliesToUnits": 0
     },
+    "getGraph (default first page)": {
+      "executions": 37,
+      "rows": 110,
+      "bytes": 13116,
+      "vmSteps": 195580,
+      "changes": 0,
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open reads the seven named read indexes migration 59 and the link pins add (recall evaluator +8 rows)"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        }
+      ]
+    },
+    "getGraph (default first page) [analyzed]": {
+      "executions": 37,
+      "rows": 110,
+      "bytes": 14201,
+      "vmSteps": 196006,
+      "changes": 0,
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 37,
+          "issue": "#649",
+          "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5147 -> 110); renamed from getGraph (default 180 nodes) [analyzed]"
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 38,
+          "issue": "#649",
+          "reason": "Graph first page: one read lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1), so totals equal the listed Knowledge without assuming a Knowledge item and its Session share a project"
+        },
+        {
+          "measure": "executions",
+          "from": 38,
+          "to": 39,
+          "issue": "#649",
+          "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        }
+      ]
+    },
+    "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
+      "executions": 19,
+      "rows": 21,
+      "bytes": 2641,
+      "vmSteps": 737,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (10-Knowledge project beside 30,000 Knowledge, first page) [analyzed]": {
+      "executions": 19,
+      "rows": 21,
+      "bytes": 2641,
+      "vmSteps": 693,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": {
+      "executions": 614,
+      "rows": 706,
+      "bytes": 108475,
+      "vmSteps": 28434,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": {
+      "executions": 202,
+      "rows": 504,
+      "bytes": 85080,
+      "vmSteps": 12171,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page) [analyzed]": {
+      "executions": 614,
+      "rows": 706,
+      "bytes": 108475,
+      "vmSteps": 25647,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
+    "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page) [analyzed]": {
+      "executions": 202,
+      "rows": 504,
+      "bytes": 85080,
+      "vmSteps": 12171,
+      "changes": 0,
+      "appliesToUnits": 0
+    },
     "getKnowledgePageContext (review, cursor near newest)": {
       "executions": 14,
       "rows": 115,
@@ -4492,5 +4862,59 @@
       "changes": 0,
       "appliesToUnits": 0
     }
-  }
+  },
+  "retired": [
+    {
+      "name": "getGraph (default 180 nodes)",
+      "issue": "#649",
+      "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open reads the seven named read indexes migration 59 and the link pins add (recall evaluator +8 rows)",
+      "renamedTo": "getGraph (default first page)"
+    },
+    {
+      "name": "getGraph (default 180 nodes) [analyzed]",
+      "issue": "#649",
+      "reason": "Graph is one keyset walk (#649 P1-4): getGraph reads one page in batch statements (executions 8 -> 37, rows 5137 -> 110); the open's named-read-index check lists the seven index names migration 59 and the link pins add (recall evaluator +8 rows)",
+      "renamedTo": "getGraph (default first page) [analyzed]"
+    },
+    {
+      "name": "getGraph (600 Knowledge citing another project's Sessions, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, first page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, next page)",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none: each open reads one more schema_migrations row (3 opens, +3 rows). The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 Knowledge citing another project's Sessions, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (600 out-of-scope Knowledge newer than 30,000 attached, every project, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, first page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "getGraph (200 tracked projects, every project, next page) [analyzed]",
+      "issue": "#649",
+      "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    }
+  ]
 }

@@ -63,22 +63,22 @@ describe("ErrorPresenter", () => {
       calls,
       openRepairWindow: () => calls.push("window"),
       setTrayAttention: (code) => calls.push(`tray:${code}`),
-      notify: (code) => calls.push(`notify:${code}`),
+      notify: (failure) => calls.push(`notify:${failure.code}`),
     };
   }
 
   it("opens the repair window in interactive mode and never notifies", () => {
     const ui = surface();
-    new ErrorPresenter("interactive", ui).present("DB_MISSING");
+    new ErrorPresenter("interactive", ui).present({ code: "DB_MISSING" });
     expect(ui.calls).toEqual(["tray:DB_MISSING", "window"]);
   });
 
   it("only updates the tray and notifies once per code in background mode", () => {
     const ui = surface();
     const presenter = new ErrorPresenter("background", ui);
-    presenter.present("DB_MISSING");
-    presenter.present("DB_MISSING");
-    presenter.present("CHILD_EXITED");
+    presenter.present({ code: "DB_MISSING" });
+    presenter.present({ code: "DB_MISSING" });
+    presenter.present({ code: "CHILD_EXITED" });
     expect(ui.calls).toEqual([
       "tray:DB_MISSING",
       "notify:DB_MISSING",
@@ -92,9 +92,9 @@ describe("ErrorPresenter", () => {
   it("notifies again for the same code after the error cleared", () => {
     const ui = surface();
     const presenter = new ErrorPresenter("background", ui);
-    presenter.present("DB_MISSING");
+    presenter.present({ code: "DB_MISSING" });
     presenter.clear();
-    presenter.present("DB_MISSING");
+    presenter.present({ code: "DB_MISSING" });
     expect(ui.calls.filter((call) => call === "notify:DB_MISSING")).toHaveLength(2);
     expect(ui.calls).toContain("tray:null");
   });
@@ -184,7 +184,7 @@ describe("i18n", () => {
 
   it("formats placeholders and keeps an unknown one visible; falls back for an unknown code", () => {
     expect(formatMessage("a {x} b {y}", { x: "1" })).toBe("a 1 b {y}");
-    expect(errorMessageFor(en, "SOMETHING_NEW")).toEqual(en.errors.REPAIR_REQUIRED);
+    expect(errorMessageFor(en, "SOMETHING_NEW")).toEqual({ ...en.errors.REPAIR_REQUIRED, offer: "none" });
     expect(errorMessageFor(zh, "DB_MISSING").title).toBe("找不到資料庫檔案");
   });
 });

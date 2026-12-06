@@ -5,7 +5,8 @@ export interface BootstrapDependencies {
   pnpmVersion: () => string | undefined;
   requiredPnpm: string | undefined;
   interactive: boolean;
-  serviceInstalled: () => Promise<boolean>;
+  /** The login service state (`UserServiceState`), or "not_installed" when it cannot be read. */
+  serviceState: () => Promise<string>;
   log: (message: string) => void;
   error: (message: string) => void;
   ask: (question: string) => Promise<string>;

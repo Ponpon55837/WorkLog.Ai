@@ -216,6 +216,38 @@ describe("detectLegacyService: recognised definitions", () => {
     ]);
   });
 
+  it("recognises the 1.7.31 unit with $ and % in every path and the quoted WorkingDirectory written up to 1.7.30", async () => {
+    const home = "/home/tester";
+    const root = "/srv/work $HOME 100%/repo";
+    const file = createUserServicePlan({
+      platform: "linux",
+      homeDirectory: home,
+      repositoryRoot: root,
+      environment: { PATH: "" },
+      nodeExecutable: "/opt/node $$x 100%/bin/node",
+      packageManagerExecutable: "/usr/local/bin/pnpm",
+    }).files[0]!;
+    const detect = (contents: string) =>
+      detectLegacyService({
+        platform: "linux",
+        homeDirectory: home,
+        environment: {},
+        ...fakeRunner({ systemctl: systemdReply({ LoadState: "loaded", ActiveState: "inactive" }) }),
+        ...virtualFiles({ [file.path]: contents }),
+      }).then(found);
+    expect(file.contents).toContain("WorkingDirectory=/srv/work $HOME 100%%/repo\n");
+    expect(await detect(file.contents)).toMatchObject({
+      recognised: true,
+      repositoryRoot: root,
+      databasePath: `${root}/data/work-intelligence.sqlite`,
+    });
+    // 1.7.30 and earlier quoted WorkingDirectory and wrote $ single; the unit never loaded but may still be installed.
+    const legacy = file.contents
+      .replace("WorkingDirectory=/srv/work $HOME 100%%/repo", 'WorkingDirectory="/srv/work $HOME 100%%/repo"')
+      .replaceAll("$$HOME", "$HOME");
+    expect(await detect(legacy)).toMatchObject({ recognised: true, repositoryRoot: root });
+  });
+
   it("fingerprints only a recognised definition, so the disable acts on exactly what was previewed", async () => {
     const home = "/home/tester";
     const file = planFor("linux", home, POSIX_ROOT).files[0]!;

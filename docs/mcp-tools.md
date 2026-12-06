@@ -44,7 +44,7 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 
 ## 敏感資料遮蔽
 
-會保存文字的寫入工具會先移除 `<private>…</private>` 包住的內容（標籤不分大小寫、可跨行，整段換成 `[REDACTED:private_block]` 並計為 `private_block`；區塊必須有結尾標籤，沒有結尾的 `<private>` 會照原文保存；區塊內的憑證只算一次 `private_block`；handoff 檔案會在截斷長度前先移除區塊），再依固定規則遮蔽已知格式的憑證；成功回應可帶 `redactions: { total, byKind }`，其中只有各類型數量，不含原文或憑證片段。這涵蓋 finalize、摘要／workSummary／verification 修正、Evidence、Knowledge、候選、報告整理、Knowledge 頁面（含要求頁面時的標題與問題）與 handoff 匯入。Session 回應另帶 `redactionCount`，Session 面板顯示已遮蔽數量。匯入／匯出與既有資料整理請使用 CLI `pnpm db:redact`；MCP 沒有資料庫整理、刪除備份或改路徑能力。
+會保存文字的寫入工具會先移除 `<private>…</private>` 包住的內容（標籤不分大小寫、可跨行，整段換成 `[REDACTED:private_block]` 並計為 `private_block`；區塊必須有結尾標籤，沒有結尾的 `<private>` 會照原文保存；區塊內的憑證只算一次 `private_block`；handoff 檔案會在截斷長度前先移除區塊），再依固定規則遮蔽已知格式的憑證；成功回應可帶 `redactions: { total, byKind }`，其中只有各類型數量，不含原文或憑證片段。這涵蓋 finalize、摘要／workSummary／verification 修正、Evidence、Knowledge、候選、報告整理、Knowledge 頁面（含要求頁面時的標題與問題）與 handoff 匯入。Session 回應另帶 `redactionCount`，Session 面板顯示已遮蔽數量。JSON 欄位（例如事件明細）只遮蔽其中的文字值，物件的鍵名是 `password`、`token`、`access_key`、`authorization` 這類憑證名稱時（鍵名中間夾 `_`、`.`、`-` 也算），寫入當下就把整個值換成一個標記；整個值本身是已知格式的憑證時用那個格式的類型，否則計為 `environment_secret`，值裡有 `<private>` 區塊又有其他文字時整個值只算一次 `environment_secret`。一個儲存欄位（一段文字，或一個 JSON 欄位裡的所有字串）當成一份文件遮蔽：私鑰或連線字串分在同一欄位的不同字串時，被蓋到的每個字串各換成一個標記，鍵名與項目數量不變；遮蔽不會跨到另一個欄位。`redactions.total` 等於輸出裡新增的標記數（分成三段的私鑰算三筆）；唯一的例外是同一個物件裡兩個鍵名被遮成同一個標記，寫入只留後一個屬性，計數多一筆。報告區塊的 `sourceSessionIds`、Knowledge 頁的章節標題與來源 Session、verification 的 `status` 這類名稱，命中只是跨過它們時照原文保留，所以報告呈現版與 Knowledge 頁照常運作；名稱本身含有祕密時照樣遮蔽。私鑰標頭與標尾分在 workSummary 不同段落時，中間的條目也會遮蔽；引用這兩行時請寫在同一個條目。遮蔽結果再遮一次不會改變，所以匯出不會再改寫已存下的值。匯入／匯出與既有資料整理請使用 CLI `pnpm db:redact`；MCP 沒有資料庫整理、刪除備份或改路徑能力。
 
 ## 更新與重新連線
 
@@ -78,7 +78,7 @@ Schema 31 新增資料與 Agent 讀取稽核 revisions。MCP build 相容性識�
 | `DATABASE_READ_ONLY` | 資料庫檔案或所在資料夾目前唯讀；讀取 operation 仍可使用 | 請使用者確認檔案與資料夾可以寫入，再重試 |
 | `DATABASE_DISK_FULL` | 磁碟空間不足 | 請使用者釋放資料庫所在磁碟的空間，再重試 |
 
-MCP 啟動時，已是最新 schema 的資料庫只讀取 schema 版本，不需要寫入鎖，所以另一個行程正在寫入時仍能啟動並提供讀取；只有需要 migration 時才取得寫入鎖並先建立 migration 前備份。資料庫因 `DATABASE_BUSY`、`DATABASE_READ_ONLY` 或 `DATABASE_DISK_FULL` 無法開啟時，instructions 會說明原因，之後每次 tool 呼叫都會再嘗試開啟一次（兩次嘗試至少間隔 1 秒，期間的呼叫直接回傳同一個錯誤），開啟成功後就照常服務，不必重新連線。schema 比程式新（`DATABASE_SCHEMA_VERSION_TOO_NEW`）、schema 版本資訊無效、migration 前備份失敗、migration 失敗或檔案無法開啟（`DATABASE_INITIALIZATION_FAILED`）需要使用者處理，所有 tool 會回傳同一個錯誤直到 MCP 重新啟動。處理方式見[疑難排解](troubleshooting.md)。
+MCP 啟動時，已是最新 schema 的資料庫只讀取 schema 版本，不需要寫入鎖，所以另一個行程正在寫入時仍能啟動並提供讀取；只有需要 migration 時才取得寫入鎖並先建立 migration 前備份。MCP 以寫入方式開啟資料庫之前會先唯讀看一次：資料庫旁有沒有完成的變更（寫入中途被中斷留下的「-journal」），或資料庫檔案不存在而旁邊留著「-journal」等檔案、還原改名保留的檔案（名稱含「.replaced-」或「.restoring」）時，MCP 不開啟、不建立新的資料庫，也不寫任何東西，回 `DATABASE_NEEDS_RECOVERY`；以寫入方式開啟會讓 SQLite 套用或刪除那個檔案，而它不一定屬於這個資料庫。訊息只給資料，不組指令：停下的資料庫與最新一份更新前備份（有這份備份時）的完整路徑各占一行，再說明怎麼還原；`db:restore` 沒有選擇資料庫的選項，還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，所以使用者要先把它設成訊息裡停下的資料庫路徑（MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設會還原到別的資料庫）。Agent 應把訊息轉告使用者，請他開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」（沒有 App 時照訊息用 `db:backups` 列出備份、`db:restore` 還原），不要自己刪除、改名或移動資料庫旁的檔案；資料庫檔案不存在、只留著那些檔案時，確定不需要它們的使用者可以自己移走，Agent 不替他做。Work Intelligence 建立新的資料庫時先在旁邊的暫存資料夾建好、已是 WAL 模式，才放到資料庫的位置，建立途中被中斷不會在那裡留下任何東西；WAL 模式的寫入中途被中斷也不會留下「-journal」。會遇到的是 1.7 的檔案升級到一半被中斷、從備份或匯出複製來的檔案第一次開啟時被中斷，或其他程式寫過的檔案。資料庫因 `DATABASE_BUSY`、`DATABASE_READ_ONLY`、`DATABASE_DISK_FULL` 或 `DATABASE_NEEDS_RECOVERY` 無法開啟時，instructions 會說明原因，之後每次 tool 呼叫都會再嘗試開啟一次（兩次嘗試至少間隔 1 秒，期間的呼叫直接回傳同一個錯誤），開啟成功後就照常服務，不必重新連線。schema 比程式新（`DATABASE_SCHEMA_VERSION_TOO_NEW`）、schema 版本資訊無效、migration 前備份失敗、migration 失敗或檔案無法開啟（`DATABASE_INITIALIZATION_FAILED`）需要使用者處理，所有 tool 會回傳同一個錯誤直到 MCP 重新啟動。處理方式見[疑難排解](troubleshooting.md)。
 
 ## `work_finalize_session`
 
@@ -712,9 +712,13 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 回傳包含 `nodes`、`edges`、`sourceProjectIds` 與 `sourceSessionIds`，可供後續視覺化或其他 Agent context 使用；目前不包含自動產生的 LLM graph 摘要。
 
-Graph 也回傳 `totalNodes`、`totalEdges`、`totalNodesByKind` 與 `truncation`。`maxNodes` 預設 180、上限 500；`maxEdges` 預設 360、上限 1,000。這些是 API 載入上限，前端另有畫面預覽配額；當 `nodesTruncated` 或 `edgesTruncated` 為 `true` 時，UI 可以提高載入上限或繼續載入，不會把完整資料誤當成已全部渲染。
+每次呼叫是同一條走訪的一頁：先依 ID 順序列出範圍內的 Project，再依完成時間由新到舊列出每個 Session 與它的 changed files、Knowledge（由新到舊）、Evidence（由舊到新）與 Session 關聯，最後列出沒有有效 Session 的 Knowledge（掛在 Project 下）：先逐一列出仍掛在作廢 Session 下的 Knowledge，再列出沒有引用 Session 的 Knowledge（由新到舊）。Knowledge 只能引用同一專案的 Session（1.8.0 的 migration 61 起由資料庫強制；升級時會清除舊資料裡引用其他專案 Session 的連結，這些 Knowledge 改為沒有引用 Session）。不帶 `cursor` 就是第一頁。`pageSize`（或舊名 `maxNodes`）是一頁的節點上限，預設 180、最少 3、上限 500；`maxEdges` 是一頁的非關聯邊上限，預設 360、最少 2、上限 1,000；`limit` 是一頁的 Session 上限，預設 50、上限 200。`session_link` 邊不算在 `maxEdges` 內，判斷關聯候選與走過作廢 Session 共用一個以節點上限為準的計量，用完時這一頁 `completeness.reason` 是 `work_budget`，頁面可能較短，甚至沒有節點（例如一個 Session 有大量指向作廢 Session 的關聯，或連續超過一頁計量的作廢 Session 都沒有 Knowledge）；這時照常帶 `cursor` 讀下一頁。
 
-大型 Graph 可額外傳 `pageSize`（1–500）啟用 server-side incremental page，並把 response 的 `nextCursor` 原樣傳回下一次 `cursor`。cursor 是 scope-bound opaque token；服務會依序處理 Project、Session 及其 changed files／Knowledge／Evidence 關聯，單一 Session 的關聯資料填滿節點上限時也會以同一個 Session 的 relation offset 續載，不會因為沒有下一個 Session 就誤判完成。`pageInfo.unit` 維持 `sessions` 相容欄位，另以 `pageInfo.phase` 反映目前 traversal phase；response 的節點數仍受 `pageSize`／`maxNodes` 限制。Web UI 會合併已載入頁面並透過 Graph viewport virtualization 控制 DOM 數量，因此資料量超過 500 時不需要一次渲染完整 Graph。
+回傳 `completeness`：還有下一頁時是 `{ state: "partial", reason, nextCursor }`，把 `nextCursor`（也放在頂層的 `nextCursor`）原樣以相同的 `projectRoot`／`projectId` 傳回 `cursor`；`complete` 表示走訪結束。`truncation.nodesTruncated`／`edgesTruncated` 恰好在 `partial` 時有一個為 `true`，說明這一頁是被節點還是邊的上限截斷。`totalNodes`、`totalEdges`、`totalNodesByKind` 只在第一頁回傳。同一個節點可能在後面的頁再出現一次（例如一個 Session 的關聯跨頁），請依 `id` 合併；邊的另一端不在已載入的圖裡時（例如它的專案在走訪途中被暫停），略過這條邊；每個 Session 的 `contains` 邊與每個專案層 Knowledge 的 `has_knowledge` 邊都會送到。`pageInfo` 是 `{ unit: "sessions", phase, pageSize, hasNext }`，`phase` 是下一頁從哪個階段開始（`projects`、`sessions`、`project_knowledge`）。`includeDerived` 的 `co_changed` 只由這一頁的 Session 推導。
+
+cursor 換了專案範圍、來自其他資料庫（例如還原之後）或來自 1.8 之前的版本時，回傳 `{ outcome: "invalid_cursor", reason }`；不帶 `cursor` 重新開始。Web UI 會合併已載入頁面並透過 Graph viewport virtualization 控制 DOM 數量。
+
+1.8 的行為變更：不帶 `cursor` 的呼叫不再是「每個專案最新 `limit` 個 Session 的單次子圖」，而是走訪的第一頁，所以第一頁可能比 1.7 少；要完整資料就沿 `nextCursor` 讀到 `complete`。`pageInfo.offset` 已移除，新增 `completeness`；後續頁不再回傳 totals；最後一頁的兩個截斷旗標都是 `false`。
 
 ## `work_get_graph_path`
 

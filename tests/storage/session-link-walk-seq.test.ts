@@ -9,6 +9,7 @@ import {
   applySchemaMigrations,
   getAppliedSchemaVersions,
   LATEST_SCHEMA_VERSION,
+  SCHEMA_MIGRATION_VERSIONS,
   schemaMigrationSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -293,7 +294,7 @@ describe("the stamp invariant", () => {
       stepped += 1;
       expectStampInvariant(db, `after migration ${pending[0]}`);
     }
-    expect(stepped).toBeGreaterThanOrEqual(LATEST_SCHEMA_VERSION - 51);
+    expect(stepped).toBe(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 51).length);
   });
 
   it("gives a link an import adds a value above every existing one, and leaves no row without one", () => {

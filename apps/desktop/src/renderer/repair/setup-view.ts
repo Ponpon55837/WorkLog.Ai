@@ -64,7 +64,8 @@ export function mountSetup(
         say(
           result.message ??
             (result.errorCode
-              ? errorMessageFor(shellMessages(current.locale), result.errorCode).title
+              ? errorMessageFor(shellMessages(current.locale), { code: result.errorCode, upgrade: result.upgrade })
+                  .title
               : text.setupFailed),
         );
       }
@@ -120,6 +121,10 @@ export function mountSetup(
     void act(() => api.setupCopyToLocal(source.id, login), undefined, saying);
   }
 
+  function undoUnfinishedChange(source: SetupSourceView): void {
+    void act(() => api.setupUndoUnfinishedChange(source.id));
+  }
+
   function sourceCard(
     state: SetupState,
     source: SetupSourceView,
@@ -154,6 +159,19 @@ export function mountSetup(
       card.append(
         actions(button(text.storageCopyToLocal, `copy-to-local:${source.id}`, !busy, () => copyToLocal(source))),
       );
+    }
+    // A rollback journal beside the file: what the App may do about it, and the button only where it may undo it.
+    if (source.unfinishedChange) {
+      card.append(hint(shell.candidateUnfinishedChange[source.unfinishedChange], "div"));
+      if (source.unfinishedChange === "allowed") {
+        card.append(
+          actions(
+            button(shell.actionUndoAndCheck, `undo-unfinished-change:${source.id}`, !busy, () =>
+              undoUnfinishedChange(source),
+            ),
+          ),
+        );
+      }
     }
     if (!source.canUse) return card;
     if (source.needsMigration) {
@@ -237,7 +255,12 @@ export function mountSetup(
     const main: Node[] = [element("p", { className: "intro", text: intro })];
 
     if (state.errorCode) {
-      const message = errorMessageFor(shellMessages(state.locale), state.errorCode);
+      // Neither update button of the Status tab is on this page, so the hint names none (issue 677, round 3).
+      const message = errorMessageFor(
+        shellMessages(state.locale),
+        { code: state.errorCode, upgrade: state.errorUpgrade },
+        null,
+      );
       const failed = section(text.setupFailed, element("strong", { text: message.title }), hint(message.hint));
       failed.classList.add("card--danger");
       blocks.push(failed);

@@ -392,6 +392,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
 export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   sessions: ["receipt_revision", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
+  evidence: ["walk_seq"],
   session_links: ["walk_seq"],
   knowledge_pages: ["reviewed_through_revision"],
   knowledge_candidates: ["walk_seq"],

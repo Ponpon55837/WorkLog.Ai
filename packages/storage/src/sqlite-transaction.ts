@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 const afterCommitOperations = new WeakMap<DatabaseSync, Array<() => void>>();

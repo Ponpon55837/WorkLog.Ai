@@ -33,7 +33,6 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
-import { expectedSqliteStatus } from "../helpers/sqlite-runtime-expectation.js";
 
 const resources: Array<{
   server: Server;
@@ -363,7 +362,7 @@ describe("Work Intelligence REST API", () => {
       mcp: expectedMcpStatus,
       agents: expectedAgents,
       sseConnections: 1,
-      sqlite: expectedSqliteStatus(),
+      sqlite: { version: process.versions.sqlite, walResetFixed: true },
     });
     expect(response.body.database.bytes).toBeGreaterThan(0);
     expect(response.body.backups.totalBytes).toBe(automatic.created.bytes + manual.created.bytes);
@@ -1990,6 +1989,24 @@ describe("Work Intelligence REST API", () => {
     expect(path.body).toMatchObject({ outcome: "graph_path", found: true, steps: [expect.anything()] });
     const invalid = await requestJson(baseUrl, "/api/graph/path?from=&to=x");
     expect(invalid.status).toBe(400);
+
+    // One walk: a page carries completeness and, while partial, the cursor; totals come with the first page only.
+    type Page = { completeness: { state: string; nextCursor?: string }; totalNodes?: number; pageInfo: object };
+    const first = await requestJson<Page>(baseUrl, `/api/graph?projectId=${project.id}&pageSize=3&maxEdges=2`);
+    expect(first.body.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
+    expect(first.body.totalNodes).toBe(6);
+    expect(first.body.pageInfo).not.toHaveProperty("offset");
+    const next = await requestJson<Page>(
+      baseUrl,
+      `/api/graph?projectId=${project.id}&pageSize=3&maxEdges=2&cursor=${encodeURIComponent(first.body.completeness.nextCursor!)}`,
+    );
+    expect(next.status).toBe(200);
+    expect(next.body.totalNodes).toBeUndefined();
+    const refused = await requestJson(
+      baseUrl,
+      `/api/graph?pageSize=3&cursor=${encodeURIComponent(first.body.completeness.nextCursor!)}`,
+    );
+    expect(refused).toMatchObject({ status: 200, body: { outcome: "invalid_cursor", reason: "other_query" } });
   });
 
   it("serves the timeline and rejects ranges over a year", async () => {

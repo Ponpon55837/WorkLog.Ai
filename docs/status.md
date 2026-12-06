@@ -4,7 +4,23 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-02
+- 最後更新：2026-12-06
+
+## 1.7.32（Windows 服務與 hook 指令不再改寫路徑）
+
+- Windows 的 `pnpm service:install` 在寫入前拒絕工作排程器會改寫或無法表示的路徑（成對的 `%名稱%`、`$(ArgN)`、XML 無法表示的字元）；service runner 在三個平台都直接用 Node.js 執行 `scripts/start.mjs`，不再經過 PowerShell 與 `pnpm.cmd`，舊的服務設定不用重裝；PowerShell 單引號字串把 `‘ ’ ‚ ‛` 也寫成兩個；Windows 上從 checkout 安裝的 hook 指令稿路徑含 `$`、反引號、`%`、雙引號（含 `“ ” „`）或不是磁碟路徑時列為衝突（#693）。Windows CI 實際登錄並執行暫時的排程工作：`%OS%` 被展開、單獨的 `%` 與不存在的變數保留、`$(Arg0)` 只在帶參數啟動時被替換。Windows CI 也把 launcher hook 指令交給 cmd、Git Bash、PowerShell 實際執行：路徑同時含空白與 `( ) @` 時 Git Bash 與 `cmd /c` 會斷開路徑，PowerShell 要加 `&`，都是既有問題，由 #695 處理；`Run` 機碼無法在 CI 驗證，列為已知缺口。資料庫維持 schema 46。詳見 [1.7.32 更新說明](releases/1.7.32.md)。
+
+## 1.7.31（Linux 登入服務可以載入；測試不再寫入 checkout 的 data/）
+
+- Linux 的 `pnpm service:install` 產生的 systemd 設定檔可以載入了：`WorkingDirectory=` 不再加引號，`ExecStart` 依欄位跳脫 `$` 與 `%`，systemd 無法表示的路徑在寫入前拒絕（#691）。1.7.30 以前的 Linux 使用者請重新執行 `pnpm service:install`；systemd 無法載入的設定檔現在顯示為「已安裝，但服務設定無法載入」，`pnpm bootstrap` 與 `service:restart` 會改引導到 `service:install`。測試的隔離設定把資料庫指到暫存目錄，checkout 的 `data/` 有任何變動時 CI 會失敗（#690）。資料庫維持 schema 46。詳見 [1.7.31 更新說明](releases/1.7.31.md)。
+
+## 1.7.30（Codex 改寫 config.toml 不再被當成衝突）
+
+- 「設定 Agent」改以 `mcp_servers.work-intelligence` 的 `command` 與 `args` 兩個值判斷 App 寫入的 Codex 註冊，不再看註解標記與逐字比對；Codex 換引號、排版、加上工具核准或 `marketplaces` 表都不會再造成衝突，其他鍵一律保留，需要更新時只替換值並以重新解析確認（#681）。標記不再寫入。安裝紀錄改成新格式，舊紀錄可以讀取並在下次寫入時轉換；1.7.29 以前的 App 讀到新格式會拒絕修改，設定後請勿降版。資料庫維持 schema 46。詳見 [1.7.30 更新說明](releases/1.7.30.md)。
+
+## 1.7.29（遮蔽不再刪掉 JSON 欄位段落）
+
+- 匯出、匯入與 `db:redact` 處理 JSON 欄位時，遮蔽不再跨過兩個值而刪掉段落；遮蔽第二次結果與第一次相同；一個儲存欄位當成一份文件遮蔽，1.7.28 匯出才遮的跨字串私鑰、連線字串與憑證鍵名下的值寫入時就遮蔽，遮蔽數量等於新增標記數；JSON 欄位只改寫被遮到的字串（#675）。Session id、列舉值、時間與 Knowledge 頁章節標題這類名稱，命中只是跨過時照原文保留；1.7.28 寫入與匯出都不遮的跨層私鑰頭尾，現在會遮中間的內文。已經少掉段落的匯出檔與資料庫無法自動復原，舊明文需執行 `db:redact`。資料庫維持 schema 46。詳見 [1.7.29 更新說明](releases/1.7.29.md)。
 
 ## 1.7.28（Knowledge 列表標示「過時未檢查」）
 

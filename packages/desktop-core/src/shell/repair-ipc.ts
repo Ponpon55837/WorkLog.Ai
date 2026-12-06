@@ -9,7 +9,7 @@ import { SYSTEM_SETTINGS_TARGETS, type SystemSettingsTarget } from "../legacy-se
 import { isRepairPageUrl } from "./navigation-policy.js";
 import type { PortProblem } from "./port-policy.js";
 import type { RepairLoginItemSection } from "./login-item-status.js";
-import { SHELL_LANGUAGE_PREFERENCES, type ShellLanguagePreference } from "@work-intelligence/schema";
+import { SHELL_LANGUAGE_PREFERENCES, type ShellLanguagePreference, type UpgradeStop } from "@work-intelligence/schema";
 import {
   UPDATE_LINK_TARGETS,
   type UpdateCheckResult,
@@ -40,6 +40,7 @@ export const REPAIR_CHANNELS = {
   setupUseSource: "setup:use-source",
   setupChooseFile: "setup:choose-file",
   setupCopyToLocal: "setup:copy-to-local",
+  setupUndoUnfinishedChange: "setup:undo-unfinished-change",
   setupLater: "setup:later",
   showView: "app:show-view",
   agentsGetState: "agents:get-state",
@@ -59,6 +60,7 @@ export const REPAIR_CHANNELS = {
   maintenanceRun: "maintenance:run",
   backupDirectoryChoose: "backup-directory:choose",
   copyToLocal: "repair:copy-to-local",
+  undoUnfinishedChange: "repair:undo-unfinished-change",
   updateCheck: "update:check",
   updateOpenLink: "update:open-link",
   restoreList: "restore:list",
@@ -104,6 +106,7 @@ export const repairInputSchemas = {
   }),
   setupChooseFile: z.strictObject({}),
   setupCopyToLocal: z.strictObject({ sourceId: z.string().min(1).max(64), launchAtLogin: z.boolean().optional() }),
+  setupUndoUnfinishedChange: z.strictObject({ sourceId: z.string().min(1).max(64) }),
   setupLater: z.strictObject({}),
   showView: z.strictObject({ view: z.literal("agents") }),
   agentsGetState: z.undefined(),
@@ -123,6 +126,7 @@ export const repairInputSchemas = {
   maintenanceRun: z.strictObject({ mode: z.enum(MAINTENANCE_MODES) }),
   backupDirectoryChoose: z.strictObject({}),
   copyToLocal: z.strictObject({ candidateId: z.string().min(1).max(64).optional() }),
+  undoUnfinishedChange: z.strictObject({ candidateId: z.string().min(1).max(64).optional() }),
   updateCheck: z.strictObject({}),
   updateOpenLink: z.strictObject({ target: z.enum(UPDATE_LINK_TARGETS) }),
   restoreList: z.strictObject({}),
@@ -166,6 +170,7 @@ export type LegacyDisableStartResult =
       readonly ok: false;
       readonly reason: "invalid" | "busy" | "failed";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly busyReason?: RepairBusyReason;
     };
 
@@ -212,6 +217,7 @@ export type SetupActionResult =
       readonly ok: false;
       readonly reason: "busy" | "invalid" | "cancelled" | "failed" | "legacy-service";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly message?: string;
       readonly state?: SetupState;
     };
@@ -222,6 +228,7 @@ export type RepairActionResult =
       readonly ok: false;
       readonly reason: "busy" | "invalid" | "cancelled" | "failed";
       readonly errorCode?: string;
+      readonly upgrade?: UpgradeStop;
       readonly busyReason?: RepairBusyReason;
       readonly message?: string;
     };
@@ -251,6 +258,8 @@ export interface RepairApi {
     acknowledgeStorageRisk?: boolean,
   ): Promise<RepairActionResult>;
   copyToLocal(candidateId?: string): Promise<RepairActionResult>;
+  /** 「撤銷沒有完成的變更」: the database in use, or a candidate's file (#677). */
+  undoUnfinishedChange(candidateId?: string): Promise<RepairActionResult>;
   openFolder(target: RepairFolderTarget): Promise<{ readonly ok: boolean }>;
   previewDiagnostics(): Promise<DiagnosticsPreviewResult>;
   saveDiagnostics(previewId: string): Promise<DiagnosticsSaveResult>;
@@ -272,6 +281,7 @@ export interface RepairApi {
   }): Promise<SetupActionResult>;
   setupChooseFile(): Promise<SetupActionResult>;
   setupCopyToLocal(sourceId: string, launchAtLogin?: boolean): Promise<SetupActionResult>;
+  setupUndoUnfinishedChange(sourceId: string): Promise<SetupActionResult>;
   setupLater(): Promise<{ readonly ok: boolean }>;
   showAgents(): Promise<{ readonly ok: boolean }>;
   agentsGetState(): Promise<AgentsState>;

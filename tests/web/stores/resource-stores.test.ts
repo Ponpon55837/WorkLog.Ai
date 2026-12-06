@@ -10,6 +10,7 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useMetadataBackfillStore } from "../../../apps/web/src/stores/metadata-backfill.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 
@@ -21,6 +22,7 @@ vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: 
 let harness: ReturnType<typeof createStoreHarness>;
 let backupDeleteOutcome: "deleted" | "missing";
 let exportFailure: boolean;
+let graphCursorRefused: boolean;
 let importChanged: boolean;
 let stagedGone: boolean;
 let knowledgeListMode: "normal" | "skipped" | "error";
@@ -94,6 +96,7 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
   }
   if (url.pathname === "/api/graph") {
     const isNext = url.searchParams.has("cursor");
+    if (isNext && graphCursorRefused) return { outcome: "invalid_cursor", reason: "other_database" };
     return {
       outcome: "graph",
       projects: [project],
@@ -104,12 +107,19 @@ function resourceResponder({ url, method }: StoreRequest): unknown {
           ]
         : [{ id: "session-1", kind: "session", label: "session", metadata: {} }],
       edges: [],
-      totalNodes: 2,
-      totalEdges: 0,
-      totalNodesByKind: { project: 0, session: 1, knowledge: 0, evidence: 0, file: 1 },
+      // Totals come with the first page only.
+      ...(isNext
+        ? {}
+        : {
+            totalNodes: 2,
+            totalEdges: 0,
+            totalNodesByKind: { project: 0, session: 1, knowledge: 0, evidence: 0, file: 1 },
+          }),
       sourceProjectIds: ["project-1"],
       sourceSessionIds: isNext ? ["session-1", "session-2"] : ["session-1"],
-      truncation: { nodeLimit: 180, edgeLimit: 360, nodesTruncated: false, edgesTruncated: false },
+      truncation: { nodeLimit: 180, edgeLimit: 360, nodesTruncated: !isNext, edgesTruncated: false },
+      pageInfo: { unit: "sessions", phase: isNext ? "project_knowledge" : "sessions", pageSize: 200, hasNext: !isNext },
+      completeness: isNext ? { state: "complete" } : { state: "partial", reason: "page_limit", nextCursor: "cursor-2" },
       ...(isNext ? {} : { nextCursor: "cursor-2" }),
     };
   }
@@ -295,6 +305,7 @@ beforeEach(() => {
   importChanged = true;
   stagedGone = false;
   exportFailure = false;
+  graphCursorRefused = false;
   knowledgeListMode = "normal";
   knowledgeHistoryMode = "normal";
   knowledgeHistoryAuditNext = "audit-cursor";
@@ -421,6 +432,8 @@ describe("resource stores", () => {
     await store.loadMoreGraph();
     expect(store.graph?.nodes.map((node) => node.id)).toEqual(["session-1", "file-1"]);
     expect(store.graph?.sourceSessionIds).toEqual(["session-1", "session-2"]);
+    expect(store.graph?.totalNodes).toBe(2);
+    expect(store.graph?.totalNodesByKind).toEqual({ project: 0, session: 1, knowledge: 0, evidence: 0, file: 1 });
     expect(store.graphCanLoadMore).toBe(false);
     const selected = store.graph?.nodes[0];
     if (!selected) throw new Error("Expected the first graph node.");
@@ -428,6 +441,14 @@ describe("resource stores", () => {
     expect(store.selectedGraphNode).toEqual(selected);
     await store.loadMoreGraph();
     expect(mocks.showToast).toHaveBeenCalledWith(t("graph.theGraphFinishedLoading"));
+  });
+
+  it("asks for a reload when the server refuses the Graph cursor", async () => {
+    graphCursorRefused = true;
+    const store = useGraphStore();
+    await store.loadGraph();
+    await store.loadMoreGraph();
+    expect(store.graphError).toBe(t("graph.graphChangedReload"));
   });
 
   it("previews handoffs, filters selectable rows, applies selected imports, and clears the dialog", async () => {
@@ -473,6 +494,25 @@ describe("resource stores", () => {
     expect(mocks.showToast).toHaveBeenCalledWith(
       t("projects.importedHandoffsSkippedFailed", { length: 1, length2: 0, length3: 0 }),
     );
+  });
+
+  it("returns the history from the refetch that an invalidation starts while the first request is in flight", async () => {
+    const store = useKnowledgeStore();
+    let held = true;
+    harness.setResponder((request) => {
+      if (held && request.url.pathname === "/api/knowledge/knowledge-1/history") {
+        held = false;
+        return new Promise((_, reject) =>
+          request.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
+        );
+      }
+      return resourceResponder(request);
+    });
+    const loading = store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
+    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(1));
+    void useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
+    expect((await loading)?.id).toBe("knowledge-1");
+    expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2);
   });
 
   it("loads Knowledge, history, and candidates, then refreshes the active list after an edit", async () => {

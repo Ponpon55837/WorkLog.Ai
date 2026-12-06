@@ -14,6 +14,7 @@ import {
   type RepairStateInputs,
   type StorageRisk,
 } from "../../packages/desktop-core/src/index.js";
+import { errorMessageFor } from "../../packages/desktop-core/src/shell/i18n.js";
 
 const base: RepairStateInputs = {
   platform: "linux",
@@ -40,15 +41,15 @@ function ownRisk(risk: StorageRisk) {
 
 describe("the database status after an upgrade", () => {
   it.each([
-    ["SCHEMA_MIGRATION_BLOCKED", "needs-migration"],
+    ["SCHEMA_UPDATE_NOT_APPROVED", "needs-migration"],
     ["SCHEMA_TOO_NEW", "unsupported-schema"],
     ["SCHEMA_SOMETHING_ELSE", "unsupported-schema"],
   ])("maps %s to %s", (code, expected) => {
-    expect(databaseStatusFor(false, code)).toBe(expected);
+    expect(databaseStatusFor(false, { code, upgrade: { database: "unchanged", backup: "none" } })).toBe(expected);
   });
 
   it("is ok once the backend runs, whatever the last error was", () => {
-    expect(databaseStatusFor(true, "SCHEMA_MIGRATION_BLOCKED")).toBe("ok");
+    expect(databaseStatusFor(true, { code: "SCHEMA_MIGRATION_BLOCKED" })).toBe("ok");
   });
 
   it("is labelled 需要更新資料庫 / Needs update, while a newer schema stays 版本不支援 / Unsupported version", () => {
@@ -64,6 +65,68 @@ describe("the database status after an upgrade", () => {
     expect(shellMessages("zh-TW").repairOwnMigrationNote).toBe("資料庫需要更新才能在這個版本使用，更新前會自動備份。");
     expect(shellMessages("zh-TW").actionCopyAndMigrate).toBe("複製到本機資料夾後更新");
     expect(shellMessages("en").actionApproveMigration).toBe("Back up and update database");
+  });
+});
+
+describe("the text of a stopped update", () => {
+  const zh = shellMessages("zh-TW");
+  const en = shellMessages("en");
+
+  it("titles a failed update by what became of the database, and offers the update only when it is unchanged", () => {
+    const unchanged = errorMessageFor(zh, {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(unchanged).toMatchObject({ title: "資料庫更新失敗，已整個取消", offer: "update" });
+    expect(unchanged.hint).toContain("你的資料沒有被改動");
+    expect(unchanged.hint).toContain("先備份再更新資料庫");
+
+    const upgraded = errorMessageFor(en, {
+      code: "SCHEMA_MIGRATION_BLOCKED",
+      upgrade: { database: "upgraded", backup: "kept" },
+    });
+    expect(upgraded).toMatchObject({
+      title: "The database has the new version, but the last step did not finish",
+      offer: "retry",
+    });
+    expect(upgraded.hint).toContain("stays in the backups folder");
+    expect(upgraded.hint).toContain("Retry start");
+    expect(upgraded.hint).not.toContain("not changed");
+  });
+
+  it("reads a code without facts as unconfirmed", () => {
+    const message = errorMessageFor(zh, "DB_DISK_FULL");
+    expect(message).toMatchObject({ title: "磁碟空間不夠，無法確認資料庫更新是否已還原", offer: "retry" });
+    expect(message.hint).not.toContain("沒有被改動");
+  });
+
+  it("offers the update after a lock the upgrade waited for in vain, but not after a plain busy read (#677 M2)", () => {
+    const stopped = errorMessageFor(zh, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } });
+    expect(stopped).toMatchObject({ title: "另一個程式鎖住了資料庫，更新已整個取消", offer: "update" });
+    expect(stopped.hint).toContain(zh.upgradeStop.reasons.DB_BUSY);
+    expect(stopped.hint).not.toContain("自動再試");
+    expect(databaseStatusFor(false, { code: "DB_BUSY", upgrade: { database: "unchanged", backup: "none" } })).toBe(
+      "needs-migration",
+    );
+    expect(errorMessageFor(zh, "DB_BUSY")).toEqual({ ...zh.errors.DB_BUSY, offer: "none" });
+    expect(databaseStatusFor(false, { code: "DB_BUSY" })).toBe("busy");
+  });
+
+  it("names the update button the card shows: the copy one, or none (#677 L7)", () => {
+    const failure = { code: "SCHEMA_UPDATE_NOT_APPROVED", upgrade: { database: "unchanged", backup: "none" } } as const;
+    expect(errorMessageFor(zh, failure, "copy").hint).toContain(zh.actionCopyAndMigrate);
+    expect(errorMessageFor(zh, failure, "copy").hint).not.toContain(zh.actionApproveMigration);
+    expect(errorMessageFor(en, failure, null).hint).not.toContain(en.actionApproveMigration);
+    expect(errorMessageFor(en, failure).hint).toContain(en.actionApproveMigration);
+  });
+
+  it("offers nothing for times this version cannot read, and keeps the plain title", () => {
+    const message = errorMessageFor(en, {
+      code: "SCHEMA_TIMES_UNREADABLE",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(message).toMatchObject({ title: en.errors.SCHEMA_TIMES_UNREADABLE.title, offer: "none" });
+    expect(message.hint).not.toContain("Back up and update database");
   });
 });
 

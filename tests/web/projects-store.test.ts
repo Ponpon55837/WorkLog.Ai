@@ -1,9 +1,10 @@
-import { PiniaColada } from "@pinia/colada";
+import { PiniaColada, useQueryCache } from "@pinia/colada";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "vue";
 import type { ProjectDeletionCounts, ProjectRecord } from "@work-intelligence/core";
 import { useProjectsStore } from "../../apps/web/src/stores/projects.js";
+import { queryKeys } from "../../apps/web/src/stores/query-keys.js";
 import { t } from "../../apps/web/src/i18n/index.js";
 
 const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -193,6 +194,33 @@ describe("projects Pinia store", () => {
     expect(requestCount("/api/projects/project-2", "DELETE")).toBe(1);
     expect(requestCount("/api/project-deletion-audits")).toBeGreaterThan(1);
     expect(requestCount("/api/dashboard")).toBeGreaterThan(3);
+  });
+
+  it("answers loadProjects with the list an invalidation refetches, not with nothing, when it aborts the first request", async () => {
+    const store = useProjectsStore();
+    const answer = globalThis.fetch;
+    let held = true;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (held && String(input).endsWith("/api/projects")) {
+        held = false;
+        return new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
+        );
+      }
+      return answer(input, init);
+    });
+    projects = [initialProject, projectRecord("project-2", "Beta", "/projects/beta")];
+    const loading = store.loadProjects();
+    await vi.waitFor(() => expect(held).toBe(false));
+    void useQueryCache().invalidateQueries({ key: queryKeys.projects.list });
+    expect((await loading)?.map((project) => project.id)).toEqual(["project-1", "project-2"]);
+  });
+
+  it("lets loadProjects fail when the list cannot be reached instead of answering with no projects", async () => {
+    const store = useProjectsStore();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    await expect(store.loadProjects()).rejects.toMatchObject({ code: "network_error" });
+    expect(store.projectsLoaded).toBe(false);
   });
 
   it("keeps project list and dashboard queries disabled until requested", async () => {

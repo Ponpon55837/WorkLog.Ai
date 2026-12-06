@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -41,6 +42,32 @@ afterEach(() => {
 });
 
 describe("copyDatabaseConsistently", () => {
+  // issue 677: the copy opens its source read-only, so a hot journal beside it is never undone by the copy.
+  it("answers needs-recovery for a source with a hot journal and leaves both of its files as they were", async () => {
+    const directory = tempDir();
+    const source = createSource(directory);
+    const writer = new DatabaseSync(source);
+    writer.exec("PRAGMA journal_mode = DELETE");
+    writer.close();
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(source)});
+      db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE junk (v BLOB)");
+      db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO junk SELECT randomblob(600) FROM c");
+      process.kill(process.pid, "SIGKILL");`;
+    spawnSync(process.execPath, ["-e", script]);
+    const file = readFileSync(source);
+    const journal = readFileSync(`${source}-journal`);
+    const target = join(directory, "local", "copy.sqlite");
+
+    const result = await copyDatabaseConsistently(source, target);
+
+    expect(result.status).toBe("needs-recovery");
+    expect(readFileSync(source).equals(file)).toBe(true);
+    expect(readFileSync(`${source}-journal`).equals(journal)).toBe(true);
+    expect(existsSync(target)).toBe(false);
+  }, 60_000);
+
   it("copies a database, reports the copy's identity and leaves the source untouched", async () => {
     const directory = tempDir();
     const source = createSource(directory);

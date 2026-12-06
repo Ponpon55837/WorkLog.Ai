@@ -13,7 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { combineRedactionSummaries, redactValue } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
@@ -136,7 +136,7 @@ export class DiagramService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    const reason = input.voided ? redactValue(input.reason?.trim() ?? "").value : null;
+    const reason = input.voided ? redactText(input.reason?.trim() ?? "").value : null;
     return runImmediateTransaction(this.db, () => {
       // Re-read under the write lock: another void/restore or a permanent deletion may have run since the read above.
       const current = this.db.prepare("SELECT * FROM session_diagrams WHERE id = ?").get(row.id) as
@@ -170,7 +170,7 @@ export class DiagramService {
   ): { diagram: SessionDiagramRecord; duplicate: boolean; redactions: RedactionSummary; conflict: boolean } {
     // Validates direct storage callers too; portable imports use the separate historical schema.
     const { kind, formatVersion } = diagramContentInputSchema.parse(input);
-    const title = redactValue(input.title.trim());
+    const title = redactText(input.title.trim());
     const source = redactDiagramSource(input.source, kind);
     const masked = {
       value: { title: title.value, source: source.value },

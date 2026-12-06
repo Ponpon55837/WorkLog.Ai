@@ -6,6 +6,7 @@ import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_WINDOWS_SYSTEM_ROOT,
+  powerShellSingleQuoted,
   windowsCommandShell,
   windowsPowerShell,
   windowsSystem32Directory,
@@ -108,5 +109,27 @@ describe.skipIf(process.platform !== "win32")("on Windows with a look-alike whoa
     } finally {
       process.env.PATH = original;
     }
+  });
+});
+
+describe("powerShellSingleQuoted", () => {
+  // PowerShell ends a single-quoted string at U+0027 and at the typographic U+2018, U+2019, U+201A and U+201B.
+  const QUOTED_INPUT = "C:\\Users\\John\u2019s ‘a’ ‚b‛ it's $x `y %OS% 中文 (1) & !";
+
+  it("doubles each of the five single-quote characters and nothing else", () => {
+    expect(powerShellSingleQuoted("a'b")).toBe("'a''b'");
+    expect(powerShellSingleQuoted("John\u2019s")).toBe("'John\u2019\u2019s'");
+    expect(powerShellSingleQuoted("\u2018\u201a\u201b")).toBe("'\u2018\u2018\u201a\u201a\u201b\u201b'");
+    expect(powerShellSingleQuoted('$x `y %OS% "z"')).toBe("'$x `y %OS% \"z\"'");
+    expect(powerShellSingleQuoted("")).toBe("''");
+  });
+
+  it.runIf(process.platform === "win32")("round-trips through the real Windows PowerShell unchanged", () => {
+    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write(${powerShellSingleQuoted(QUOTED_INPUT)})`;
+    const output = execFileSync(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(output).toBe(QUOTED_INPUT);
   });
 });

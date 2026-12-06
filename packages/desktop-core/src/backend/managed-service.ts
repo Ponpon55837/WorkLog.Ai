@@ -1,3 +1,4 @@
+import type { UpgradeStop } from "@work-intelligence/schema";
 import { BackendFailure, BACKEND_ERROR_CODES, type BackendErrorCode } from "./errors.js";
 import type { BackendInfo, BackendStartRequest, BackendStopReport, BackendSupervisor } from "./backend-supervisor.js";
 import type { DatabaseIdentityRecord } from "../db-source/identity-schema.js";
@@ -31,6 +32,7 @@ export interface ManagedStartResult {
   readonly operation: OperationRunResult;
   readonly backend?: BackendInfo;
   readonly errorCode?: BackendErrorCode;
+  readonly upgrade?: UpgradeStop;
 }
 
 export type ManagedStartHold = (point: { readonly kind: ManagedStartKind }) => Promise<void>;
@@ -58,6 +60,8 @@ export class ManagedBackendService {
   }
 
   async start(request: ManagedStartRequest): Promise<ManagedStartResult> {
+    // The journal keeps only the failure's text; the facts of a stopped upgrade are taken from the failure itself.
+    let started: BackendFailure | undefined;
     const operation = await this.coordinator.run(
       {
         operationId: request.operationId,
@@ -66,14 +70,17 @@ export class ManagedBackendService {
         ...(request.selectedDb === undefined ? {} : { selectedDb: request.selectedDb }),
         ...(request.details === undefined ? {} : { details: request.details }),
       },
-      this.startSteps(request),
+      this.startSteps(request, (failure) => {
+        started = failure;
+      }),
     );
     if (operation.status === "completed") {
       const backend = this.supervisor.running;
       return { operation, ...(backend ? { backend } : {}) };
     }
     const errorCode = operation.status === "failed" ? errorCodeOf(operation.error) : undefined;
-    return { operation, ...(errorCode ? { errorCode } : {}) };
+    const upgrade = errorCode !== undefined && started?.code === errorCode ? started.upgrade : undefined;
+    return { operation, ...(errorCode ? { errorCode } : {}), ...(upgrade ? { upgrade } : {}) };
   }
 
   async stop(): Promise<ManagedStopResult> {
@@ -82,7 +89,7 @@ export class ManagedBackendService {
     return { status: "stopped", report: await this.supervisor.stop() };
   }
 
-  private startSteps(request: ManagedStartRequest): OperationStep[] {
+  private startSteps(request: ManagedStartRequest, onStartFailed: (failure: BackendFailure) => void): OperationStep[] {
     return [
       {
         name: "prepare",
@@ -122,7 +129,11 @@ export class ManagedBackendService {
               }
             },
           });
-          if (result.status === "failed") throw new BackendFailure(result.code, result.detail);
+          if (result.status === "failed") {
+            const failure = new BackendFailure(result.code, result.detail, { upgrade: result.upgrade });
+            onStartFailed(failure);
+            throw failure;
+          }
           const { info } = result;
           return {
             outcome: result.status,

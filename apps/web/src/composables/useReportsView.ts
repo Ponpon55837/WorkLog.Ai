@@ -42,7 +42,7 @@ function createReportsViewModel() {
   const { loadReport, loadReportEvidence, exportReport } = reportsStore;
 
   const sessionsStore = useSessionsStore();
-  const { openSessionDetail, setSessionSequence } = sessionsStore;
+  const { openSessionDetail } = sessionsStore;
 
   const periods: ReportViewPeriod[] = ["day", "week", "month", "quarter", "year", "custom"];
 
@@ -179,12 +179,11 @@ function createReportsViewModel() {
   });
 
   function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecord[]): void {
-    setSessionSequence(list.map((item) => item.id));
-    void openSessionDetail(session.id);
+    void openSessionDetail(session.id, { sequence: list.map((item) => item.id) });
   }
 
-  function openReportSession(sessionId: string | undefined): Promise<void> {
-    return openSessionDetail(sessionId, t("reports.couldNotLoadTheSource"));
+  async function openReportSession(sessionId: string | undefined): Promise<void> {
+    await openSessionDetail(sessionId, { failureMessage: t("reports.couldNotLoadTheSource") });
   }
 
   function openReportEvidence(evidence: ReportEvidence): Promise<void> {

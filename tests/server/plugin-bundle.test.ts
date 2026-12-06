@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -96,6 +97,16 @@ function talkToPlugin(pluginRoot: string, home: string, extra: NodeJS.ProcessEnv
   return { responses, stderr: result.stderr };
 }
 
+/** Reads one deflated entry of a zip written by `writeZip` (local header, then the compressed data). */
+function zipEntry(zip: Buffer, name: string): Buffer {
+  const nameAt = zip.indexOf(Buffer.from(name));
+  const headerAt = nameAt - 30;
+  expect(zip.readUInt32LE(headerAt)).toBe(0x04034b50);
+  const compressedSize = zip.readUInt32LE(headerAt + 18);
+  const dataAt = nameAt + zip.readUInt16LE(headerAt + 26) + zip.readUInt16LE(headerAt + 28);
+  return inflateRawSync(zip.subarray(dataAt, dataAt + compressedSize));
+}
+
 function copyPlugin(home: string): string {
   const target = join(home, "plugin-cache/work-intelligence");
   cpSync(join(output, "work-intelligence"), target, { recursive: true });
@@ -142,6 +153,17 @@ describe("pnpm build:plugin", () => {
     }
     expect(existsSync(join(output, `work-intelligence-plugin-${version}.zip`))).toBe(true);
     expect(existsSync(join(output, "work-intelligence/scripts/desktop-integration.mjs"))).toBe(true);
+  });
+
+  it("requires the same Node.js in the extension's manifest as the repository's engines.node", () => {
+    const engines = (
+      JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as { engines: { node: string } }
+    ).engines.node;
+    const extension = readFileSync(join(output, `work-intelligence-${version}.mcpb`));
+    const manifest = JSON.parse(zipEntry(extension, "manifest.json").toString("utf8")) as {
+      compatibility: { runtimes: { node: string } };
+    };
+    expect(manifest.compatibility.runtimes.node).toBe(engines);
   });
 
   it("bundles a server that runs with no checkout and keeps its database in the user's directory", () => {

@@ -172,6 +172,39 @@ describe("recall evaluator", () => {
     expect(readFileSync(walPath)).toEqual(beforeWal);
   }, 30_000);
 
+  it("refuses on a Node.js below the minimum before opening, copying or creating anything", async () => {
+    const { databasePath, store, temporaryRoot } = setupFileStore();
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+    const scratchParent = join(temporaryRoot, "evaluation-temp");
+    mkdirSync(scratchParent);
+    const listing = (directory: string) =>
+      readdirSync(directory, { recursive: true, withFileTypes: true })
+        .map((entry) => {
+          const path = join(entry.parentPath, entry.name);
+          return entry.isDirectory() ? `${path}/` : `${path}:${statSync(path).size}:${statSync(path).mtimeMs}`;
+        })
+        .sort();
+    const before = listing(temporaryRoot);
+    const runningVersion = process.versions.node;
+    Object.defineProperty(process.versions, "node", { value: "24.22.2", configurable: true, enumerable: true });
+    try {
+      await expect(
+        evaluateRecallQuestions(
+          databasePath,
+          parseRecallEvaluationQuestions([{ mode: "recall", query: "relay", expectedNoHit: true }]),
+          {
+            temporaryParent: scratchParent,
+          },
+        ),
+      ).rejects.toMatchObject({ code: "NODE_SQLITE_UNSUPPORTED" });
+    } finally {
+      Object.defineProperty(process.versions, "node", { value: runningVersion, configurable: true, enumerable: true });
+    }
+    // No -wal or -shm next to the source and no snapshot folder.
+    expect(listing(temporaryRoot)).toEqual(before);
+  });
+
   // File-backed snapshot setup can exceed Vitest's default 5 seconds under Windows coverage.
   it("fails a no-hit question when a strong MCP match exists and reports the false positive", async () => {
     const { databasePath, projectRoot, store } = setupFileStore();

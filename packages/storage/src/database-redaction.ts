@@ -1,13 +1,16 @@
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
+import { openDatabaseConnection } from "./database-connection.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactText } from "./secret-redaction.js";
+import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
+import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseRedactionErrorCode =
   "DATABASE_MISSING" | "DATABASE_IN_USE" | "DATABASE_INVALID" | "DATABASE_BACKUP_FAILED" | "DATABASE_REDACTION_FAILED";
@@ -90,15 +93,19 @@ function columnsFor(database: DatabaseSync, table: string): Set<string> {
   );
 }
 
+function inUseError(error: unknown): DatabaseRedactionError {
+  return new DatabaseRedactionError(
+    "DATABASE_IN_USE",
+    "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
+    { cause: error },
+  );
+}
+
 function acquireExclusiveLock(database: DatabaseSync): void {
   try {
     database.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
   } catch (error) {
-    throw new DatabaseRedactionError(
-      "DATABASE_IN_USE",
-      "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
-      { cause: error },
-    );
+    throw inUseError(error);
   }
 }
 
@@ -162,7 +169,7 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
           table === "session_diagrams" && field === "source"
             ? redactDiagramSource(value, String(row.kind))
             : field.endsWith("_json")
-              ? redactJsonText(value)
+              ? redactJsonText(value, storedShape(table, field))
               : redactText(value);
         values.push(sanitized.value);
         rowRedactions += sanitized.redactions.total;
@@ -271,10 +278,23 @@ export function redactDatabase(options: {
 
   let database: DatabaseSync;
   try {
-    database = apply
-      ? new DatabaseSync(options.databasePath)
-      : new DatabaseSync(options.databasePath, { readOnly: true });
+    // No wait: another process's exclusive lock is answered at once, as acquireExclusiveLock answers it.
+    database = openDatabaseConnection(options.databasePath, {
+      readOnly: !apply,
+      busyTimeoutMs: 0,
+      backupDirectory: options.backup?.directory,
+    });
   } catch (error) {
+    if (isDatabaseBusyError(error)) throw inUseError(error);
+    if (isNotDatabaseError(error)) {
+      throw new DatabaseRedactionError(
+        "DATABASE_INVALID",
+        "無法讀取這個檔案；它不是 Work Intelligence 資料庫或已損壞。敏感資料整理沒有執行。",
+        { cause: error },
+      );
+    }
+    // Any other error is the factory's own answer (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY`): unchanged.
+    if (!isDiskIoError(error)) throw error;
     throw new DatabaseRedactionError("DATABASE_INVALID", "無法開啟資料庫；敏感資料整理沒有執行。", { cause: error });
   }
 

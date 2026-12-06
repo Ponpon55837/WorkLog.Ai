@@ -10,7 +10,8 @@ import {
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 
-type ChildStatus = "ok" | "in-use" | "missing" | "invalid" | "integrity-failed" | "backup-failed" | "failed";
+type ChildStatus =
+  "ok" | "in-use" | "missing" | "invalid" | "integrity-failed" | "backup-failed" | "needs-recovery" | "failed";
 
 interface Setup {
   readonly noDatabase?: boolean;
@@ -241,6 +242,19 @@ describe("maintenance controller: the section", () => {
     });
     expect(run.events).toContain("changed");
   });
+});
+
+describe("maintenance beside an unfinished change", () => {
+  it.each(["maintain", "check"] as const)(
+    "%s: the child's refusal reaches the page as needs-recovery, with the data untouched",
+    async (mode) => {
+      const run = setup({ child: "needs-recovery" });
+      const result = await run.controller.run(mode);
+      expect(result).toMatchObject({ ok: false, mode, reason: "needs-recovery", dataIntact: true });
+      const text = maintenanceMessages("zh-TW");
+      expect(maintenanceFailureText(text, "zh-TW", result as never)).toContain(text.needsRecovery);
+    },
+  );
 });
 
 describe("maintenance texts", () => {

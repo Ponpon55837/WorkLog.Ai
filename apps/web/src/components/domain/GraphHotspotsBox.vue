@@ -34,7 +34,7 @@ const { groupBy, period, hotspots, hotspotsLoading, hotspotsError } = storeToRef
 const sessionsStore = useSessionsStore();
 
 function openSession(sessionId: string): void {
-  void sessionsStore.openSessionDetail(sessionId, t("graph.couldNotLoadTheSessionThatChangedThis"));
+  void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("graph.couldNotLoadTheSessionThatChangedThis") });
 }
 
 watch(

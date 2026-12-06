@@ -13,6 +13,9 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const SERVICE_RESTART_REMINDER = "更新後請執行 pnpm service:restart 重啟服務，讓新版生效。";
 
+const SERVICE_REINSTALL_REMINDER =
+  "登入自動啟動服務的設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），pnpm service:restart 修不好；請執行 pnpm service:install 重新寫入。";
+
 const FLAGS = new Set(["--yes", "--skip-agents", "--service", "--help"]);
 
 const USAGE = [
@@ -33,21 +36,6 @@ const NEXT_STEPS = [
   "  3. 第一次連接 Agent：開新對話或重啟 Agent 載入 MCP；Codex 需在 /hooks 信任 hook",
   "     之後更新不必重新連線：已連線的 MCP 會自動切換到新版；只有 Agent 回報 restartRequired 時才重新連線一次",
 ].join("\n");
-
-function versionParts(value) {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? "").trim());
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
-}
-
-function atLeast(installed, minimum) {
-  const have = versionParts(installed);
-  const need = versionParts(minimum);
-  if (!have || !need) return false;
-  for (let index = 0; index < 3; index += 1) {
-    if (have[index] !== need[index]) return have[index] > need[index];
-  }
-  return true;
-}
 
 function readEngines() {
   try {
@@ -78,14 +66,13 @@ export function parseBootstrapArguments(argv) {
   };
 }
 
-/** Any failure counts as "not installed", which falls back to asking. */
-async function readServiceInstalled() {
+/** The login service state from the built server; any failure counts as "not_installed", which falls back to asking. */
+async function readServiceState() {
   try {
     const module = await import(pathToFileURL(resolve(repositoryRoot, "apps/server/dist/user-service.js")).href);
-    const state = module.getUserServiceStatus({ repositoryRoot }).state;
-    return state === "running" || state === "stopped";
+    return module.getUserServiceStatus({ repositoryRoot }).state;
   } catch {
-    return false;
+    return "not_installed";
   }
 }
 
@@ -98,7 +85,7 @@ export function defaultBootstrapDependencies() {
     pnpmVersion: readPnpmVersion,
     requiredPnpm: readRequiredPnpm(engines),
     interactive,
-    serviceInstalled: readServiceInstalled,
+    serviceState: readServiceState,
     log: (message) => consoleLog(message),
     error: (message) => consoleError(message),
     async ask(question) {
@@ -141,7 +128,7 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   }
   const requiredPnpm = dependencies.requiredPnpm;
   const installedPnpm = dependencies.pnpmVersion();
-  if (requiredPnpm && !atLeast(installedPnpm, requiredPnpm)) {
+  if (requiredPnpm && !satisfiesNodeRange(`>=${requiredPnpm}`, installedPnpm)) {
     error(`pnpm 版本不符：目前 ${installedPnpm ?? "無法取得"}，需要 ${requiredPnpm} 以上。`);
     error("請執行 corepack enable 或 npm install -g pnpm 更新，再重新執行 pnpm bootstrap。");
     return 1;
@@ -190,10 +177,18 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   }
 
   if (!runService) {
-    if (await dependencies.serviceInstalled()) {
+    const serviceState = await dependencies.serviceState();
+    if (serviceState === "running" || serviceState === "stopped") {
       // service:restart stops the old server (on Windows its whole runner tree) and starts the rebuilt one.
       log("\n登入自動啟動服務已安裝，不再詢問是否設定。");
       log(SERVICE_RESTART_REMINDER);
+    } else if (serviceState === "invalid") {
+      // restart never rewrites the config, so only service:install repairs one the service manager cannot load.
+      log(`\n${SERVICE_REINSTALL_REMINDER}`);
+      if (dependencies.interactive) {
+        const answer = await dependencies.ask("要現在重新寫入登入自動啟動服務嗎？[Y/n] ");
+        runService = answer !== "n" && answer !== "no";
+      }
     } else if (dependencies.interactive) {
       const answer = await dependencies.ask("要設定登入自動啟動嗎？[y/N] ");
       runService = answer === "y" || answer === "yes";

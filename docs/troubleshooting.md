@@ -24,22 +24,62 @@
 - **下次開啟時顯示「上次更新資料庫時 App 被結束或中斷，更新沒有完成」**：資料庫仍是更新前的版本，資料沒有被改動。之後由 App 啟動服務；原本由你在 App 之外設定的服務，App 不會替你重新啟動它。準備好時在「狀態」分頁再按一次「先備份再更新資料庫」。
 - **開啟 App 時工作列選單第一行寫「另一個程式正在寫入資料庫（可能是上次被中斷的更新，或其他工具），App 正在等它結束…」**：App 要先確認上次的更新有沒有完成，但有程式正在寫入資料庫。可能是上次結束 App 時還沒停下的更新，也可能是 Agent 等其他工具。等待沒有時間上限，那個程式寫完 App 就會繼續。想停止等待可以結束 App，下次開啟會再等一次。上次被中斷的更新如果還沒開始寫入，App 已經先取消它，它不會再改動資料庫。
 - **下次開啟時顯示「舊的登入服務仍在執行並使用這個資料庫，所以 App 沒有接手服務」**：上次的資料庫更新沒有完成，資料庫仍是更新前的版本。舊的登入服務還在用這個資料庫，所以 App 沒有自動啟動服務。想改由 App 執行服務並更新，先在「狀態」分頁按「停用舊的登入服務…」，再按「重試啟動」。
-- **顯示「另一個程式正在使用資料庫」**：資料庫沒有問題，也沒有被改動。另一個程式（例如 Agent 的 MCP）在 App 讀取時鎖住了資料庫超過 5 秒。App 會自動再試；也可以稍後在「狀態」分頁重試。
-- **顯示「磁碟空間不夠更新資料庫」**：你的資料沒有遺失。更新是一次存入的，空間不夠時會整個取消。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在系統暫存資料夾的暫存檔（後兩者在更新完成或取消後歸還）。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本，更新前的備份同樣保留；釋放空間後再開啟，App 只做這個切換。
+- **顯示「另一個程式正在使用資料庫」**：資料庫沒有問題。另一個程式（例如 Agent 的 MCP）在 App 讀取時鎖住了資料庫超過 5 秒。App 會自動再試；也可以稍後在「狀態」分頁重試。
+- **按下更新後顯示「另一個程式鎖住了資料庫，更新已整個取消」**：更新要先取得資料庫的寫入權，最多等 30 秒；舊版的資料庫檔案（rollback-journal 寫入模式）在最後存入時，還會再等最多 5 秒讓其他程式讀完。另一個程式（例如 Agent 的 MCP）一直沒有放開，所以 App 取消了整個更新，你的資料沒有被改動。資料庫原本就是新版本、不需要更新時，同樣的情況會顯示「另一個程式正在使用資料庫」。App 不會自己再試這次更新：請等那個程式結束，或先關閉開著 Work Intelligence MCP 的 Agent 對話，再按「先備份再更新資料庫」。
+- **標題以「磁碟空間不夠」開頭**：標題同時寫出資料庫的狀態。「磁碟空間不夠，資料庫更新已整個取消」表示 App 確認資料庫仍是更新前的版本，你的資料沒有被改動；「磁碟空間不夠，無法確認資料庫更新是否已還原」表示 App 無法確認，請按「重試啟動」，SQLite 會先還原沒有完成的變更；「磁碟空間不夠，資料庫已是新版本但還沒完成最後一步」表示資料庫已經是新版本（見本段最後）。只有第一種會提供「先備份再更新資料庫」。更新前，App 依資料庫的大小算出要用多少空間：一份會保留下來的備份、資料庫旁的暫存，以及建立索引時寫在 SQLite 暫存資料夾（通常是系統的暫存資料夾）的暫存檔（後兩者在更新完成或取消後歸還）。所以要釋放空間的，可能是資料庫、備份資料夾或 SQLite 暫存資料夾所在的磁碟。在同一個磁碟上的項目相加，每個磁碟再多留 64 MiB 給系統。訊息會寫出空間不夠的是資料庫、備份資料夾還是暫存資料夾所在的磁碟，並分開寫出 App 暫時要用的空間和你需要再釋放的空間。更新取消時，App 會歸還暫存；如果 Agent 的 MCP 等其他程式還開著資料庫，暫存要等它們關閉後才能歸還，訊息會寫明，下一次更新前 App 會自動收回。這次寫出的更新前備份，只有確認資料庫仍是更新前的版本時才會刪掉。磁碟在更新最後存入的那一步滿了時，App 無法確認，這份備份會留在備份資料夾（「資料」分頁的「開啟備份資料夾」），大小和資料庫一樣，而且就占在已經不夠的磁碟上。SQLite 下次開啟資料庫時會先還原沒有完成的變更；資料庫可以正常開啟後，這份備份就可以刪除：在 Dashboard 的「專案 → 資料備份」找種類為「資料庫遷移前」、時間最新的那一份。更新進行到一半才發現空間不夠時，SQLite 不會指出是哪個磁碟滿了：資料庫、備份資料夾與暫存資料夾都在同一個磁碟時，訊息請你釋放資料庫所在磁碟的空間；不在同一個磁碟時，訊息逐一列出這幾個磁碟、各自的資料夾與現在的可用空間，請釋放其中不夠的那一個。釋放訊息寫的空間後，再按「先備份再更新資料庫」。macOS 上同一個 APFS 容器裡的不同卷宗共用可用空間，但 App 把它們當成不同磁碟分開計算；資料庫、備份資料夾或暫存資料夾放在同一容器的不同卷宗時，實際需要的空間是各項相加，請多留一些。少數情況下更新已經存入，只差最後把舊版的檔案切換成新的寫入模式（WAL）時磁碟滿了：資料庫已經是新版本；這次若有寫出更新前備份，它同樣保留。釋放空間後再開啟，App 只做這個切換。
+- **顯示「資料庫旁有一筆沒有完成的變更」**：資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的（例如更新進行到一半時電腦關機）。在撤銷這筆變更之前，App 讀不到資料庫的內容；App 檢查資料庫時只讀，不會動它，也不會自己撤銷它。SQLite 無法確認這個檔案屬於旁邊的資料庫：如果你在那之後手動換過資料庫檔案（例如把備份複製到原位），撤銷會把別的檔案的內容寫進現在的資料庫。所以由你決定。「資料庫」卡片會說是哪一種情況：
+  - 可以撤銷：按「撤銷沒有完成的變更」，SQLite 會把資料庫恢復到那次寫入開始之前的狀態，接著 App 啟動服務。如果你手動換過資料庫檔案，不要撤銷，改按「從備份還原」。
+  - 資料庫旁同時有「-journal」和「-wal」：SQLite 自己不會留下這種組合，所以這兩個檔案至少有一個不屬於現在的資料庫，App 不提供撤銷。請按「從備份還原」。
+  - 資料庫在網路磁碟或雲端同步資料夾：這個檔案可能是另一台電腦或同步工具留下的，App 不在這裡撤銷。請在平常寫入這個資料庫的電腦上開啟一次，或按「從備份還原」。
+
+  「資料」分頁的候選資料庫與首次執行頁上的資料庫，旁邊有這種檔案時標成「旁邊有沒有完成的變更（-journal 檔），撤銷之前讀不到內容」，可以撤銷時有「撤銷沒有完成的變更後重新檢查」。App 自己的操作（例如資料庫更新）中途被中斷、下次啟動時，App 會為那個檔案撤銷它自己留下的變更，網路磁碟與雲端同步資料夾除外。Agent 的 MCP 與命令列也不會撤銷它：它們以寫入方式開啟資料庫之前會先唯讀看一次，遇到這種檔案就停下，Agent 會回報 `DATABASE_NEEDS_RECOVERY`。在 App 處理完之後，Agent 的下一次呼叫會自動重新開啟資料庫，不必重開對話。沒有安裝 App 時，從備份還原：
+
+  1. 看 Agent 或命令列回報的訊息：「停下的資料庫」下一行是那個資料庫的完整路徑；備份資料夾裡有更新前備份時，「最新的更新前備份」下一行是最新一份的完整路徑。路徑各占一行，後面沒有標點，整行複製就是路徑。這份備份是某一次更新開始前寫出的，不一定是這次停下之前的狀態：如果「-journal」是其他程式（例如 SQLite 編輯工具）留下的，這份備份可能是更早一次更新寫的，那之後的資料不在裡面。
+  2. 想選別的備份時，`db:backups` 會列出備份資料夾裡的備份。它只讀備份資料夾，不開資料庫，所以這時也能用。
+  3. 關閉開著 Work Intelligence MCP 的 Agent 對話，把環境變數 `WORK_INTELLIGENCE_DB` 設成「停下的資料庫」那一行的路徑，再執行 `db:restore`，後面接要還原的備份路徑（checkout 在 checkout 的根目錄執行 `pnpm db:restore`，獨立安裝版是 `work-intelligence db restore`）。`db:restore` 沒有選擇資料庫的選項，它還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，沒有設定時是預設位置的資料庫；Agent 的 MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設就會還原到別的資料庫。只安裝 plugin 或 `.mcpb` 時沒有命令列，請用桌面 App。目前的資料庫和它的「-journal」會原樣改名保留，不會被撤銷或刪除。
+
+  Work Intelligence 建立新的資料庫時，先在旁邊的暫存資料夾（名稱像 `.wi-<數字>-<亂碼>.tmp`）裡建好、已經是 WAL 模式，才放到資料庫的位置，所以建立途中被中斷不會在資料庫的位置留下任何東西；被中斷時留下的暫存資料夾，下一次建立資料庫時會自動清掉。這種情況通常來自從備份或匯出複製來的檔案（還不是 WAL 模式）第一次開啟時被中斷、1.7 的資料庫檔案更新到一半被中斷，或其他程式寫過的檔案。資料庫的位置沒有資料庫檔案、只留著「-journal」等檔案或還原改名保留的檔案（名稱含「.replaced-」或「.restoring」）時，Agent 與命令列同樣停下，不會在那裡建立新的資料庫；要找回資料時，請照上面的步驟從備份還原。如果你確定不需要那些檔案、要從空的資料庫重新開始，可以自己把它們移到別的資料夾（Agent 不會替你移動它們），下一次開啟就會建立新的資料庫。這段期間「資料」分頁的「整理資料庫…」與「檢查完整性」會停用，因為整理要以寫入方式開啟資料庫。「從備份還原」不會備份讀不出來的資料庫，而是把它連同「-journal」原樣改名（名稱含「.replaced-」）留在同一個資料夾。還原失敗、這些檔案又沒能改回原本的名稱時，它們通常會一起留在那個名稱下，App 會寫出那個名稱；連把它們搬到一起也失敗時（例如防毒軟體一直鎖住檔案），App 會分別寫出主檔的名稱和還留在原名的側檔。請不要刪除或移動名稱以資料庫檔名開頭的檔案，關閉鎖住它們的程式後再還原一次。
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
+- **更新資料庫、匯入大量資料、專案改名或搬移專案位置後，資料庫旁的 `-wal` 檔很大**：這是那次寫入的暫存。之後的寫入（例如 Agent 存入一個 Session）會讓檔案縮回 16 MiB 以內，不需要結束 App 或 Agent。更新後的第一次寫入通常是重建搜尋索引，它本身可能比 16 MiB 大，這時檔案只縮到那次寫入的大小，要到再下一次寫入才回到 16 MiB 以內。備份、匯出或其他程式正在讀取資料庫時，檔案不會縮小，要等讀取結束後的第二次寫入。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
 
-- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
-- **顯示「資料庫需要更新但沒有完成」**：沒有任何資料被改動。再按一次「先備份再更新資料庫」。
+- **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
+- **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
+  - 「資料庫需要更新」：更新還沒有開始，資料沒有被改動。按「先備份再更新資料庫」。
+  - 「更新前的備份沒有寫成」：App 沒有更新資料庫。在「資料」分頁按「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠，或在「設定」分頁更換備份位置，再按「先備份再更新資料庫」。
+  - 「資料庫更新失敗，已整個取消」：更新出錯並已整個取消，資料沒有被改動。確認磁碟正常、檔案沒有被防毒軟體等程式鎖住，再按「先備份再更新資料庫」。
+  - 「資料庫更新失敗，無法確認是否已還原」：App 無法確認資料庫是否仍是更新前的版本，所以不提供更新。按「重試啟動」。資料庫旁若還留著沒有完成的變更，App 會顯示「資料庫旁有一筆沒有完成的變更」，由你決定要不要撤銷（見上面）。仍然無法開啟時，到「資料」分頁按「從備份還原」。
+  - 「資料庫已是新版本，還沒完成最後一步」：資料庫已經是新版本，只差切換寫入模式。按「重試啟動」，App 會接著完成，不會再更新一次。這次若有寫出更新前備份，它會留在備份資料夾；資料庫原本就是新版本、只差切換寫入模式時（例如從新版的備份還原後），不會寫出備份。
+  - 「這次資料庫更新已撤回」：App 啟動時的復原撤回了這次更新。「無法確認這次資料庫更新是否仍要進行」：App 讀不到自己的操作紀錄，所以停下了更新。兩者的說明都會寫出資料庫的狀態；資料庫仍是更新前的版本時，按「先備份再更新資料庫」。
+  - 「資料庫裡有這個版本讀不懂的時間」：更新在改動任何資料之前停下。App 內沒有可以修正的操作，再按一次更新也會停在同一處，所以 App 不提供更新。修正方式見[升級停在「The database upgrade stopped before changing anything or writing a backup」](#升級停在the-database-upgrade-stopped-before-changing-anything-or-writing-a-backup)，需要開發者工具。
+  - 「這個版本不支援這份資料庫的文字編碼」：資料庫的文字不是以 UTF-8 儲存，這個版本無法更新它，資料沒有被改動。App 不提供更新；請在「資料」分頁選擇其他資料庫，或在「診斷」分頁匯出診斷資訊回報。
 - **想回到舊版 App**：到「資料」分頁按「從備份還原」，選更新前備份。
 - **顯示「版本不支援」**：資料庫是較新版本的 App 建立的，請先把 App 更新到最新版。
 - 若要改用其他資料庫檔案，仍可按「選擇資料庫…」，再選「同意更新資料庫結構，使用這個資料庫並重試」。
 
 **English summary.** After upgrading the desktop App (for example 1.6.63 to 1.6.64, schema 34 to 35), the Status tab and the Data tab show "Needs update": "The database needs an update before this version can use it. It is backed up automatically before the update." Press "Back up and update database". The App checks the file again, saves a pre-migration backup in the backups folder, updates the database and starts. "Retry start" is secondary because retrying alone cannot update.
 
-- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
-- If the card says the update did not finish, nothing was changed. Press "Back up and update database" again.
+- If the database is in a cloud sync folder, on a removable disk, or is a hard link, it cannot be updated in place. The card offers "Copy to a local folder and update" instead, and the error text names that button. After you confirm, the App copies the database to its default data folder, updates the copy and switches to it. The original file is not changed. Agents that are already open keep writing to the original until they are reopened.
+- When an update stops, the title says what state the database is in, and the text says whether this attempt's backup was kept and which button to press. The App offers "Back up and update database" only when it has confirmed the database is still at its earlier version; when that is not known, or the database was already updated, it offers "Retry start" only.
+  - "The database needs an update", "The pre-update backup could not be written", "The database update failed and was cancelled whole", "Another program has the database locked; the update was cancelled whole", and "Not enough disk space; the database update was cancelled whole": your data was not changed. Fix the cause the text names, then press "Back up and update database". For the lock: the update waits up to 30 seconds for write access (and an older rollback-journal file up to 5 more seconds at its final save) and the App does not retry it on its own; wait for the other program, such as an Agent's MCP, to finish, or close it first. A database that is already at the new version and needs no update shows "Another program is using the database" in the same situation.
+  - "This database update was withdrawn" and "It is not known whether this database update is still wanted": the text says what state the database is in. When it is still at its earlier version, press "Back up and update database".
+  - "The database update failed, and it is not known whether it was rolled back" and "Not enough disk space; it is not known whether the database update was rolled back": press "Retry start". If an unfinished change is still beside the database, the App shows "An unfinished change is beside the database" and lets you decide whether to undo it (see below). If it still cannot be opened, use the Data tab, "Restore from backup".
+  - "The database has the new version, but the last step did not finish" and "Not enough disk space; the database has the new version, but the last step did not finish": press "Retry start"; the App finishes the write-mode switch without updating again. A pre-update backup is kept only if this attempt wrote one; a file that was already at the new version and only needed the switch has none.
+  - "The database holds times this version cannot read" and "This version does not support the database's text encoding": the update stopped before changing anything, and updating again would stop at the same place, so the App does not offer it.
 - While the update runs, the App window says "Backing up and updating the database". With a lot of data this can take several minutes, and the App waits until it finishes. Quitting the App stops the update and leaves the database as it was; the next start says the update did not finish and offers it again. If the App was ended after the update finished but before the service started, the next start says so and opens the updated database without updating again.
+- "An unfinished change is beside the database": a file whose name ends in "-journal" is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database; its checks only read and never undo it on their own. SQLite cannot tell whether that file belongs to the database beside it: if you replaced the database file by hand after that (for example by copying a backup to its place), undoing it writes another file's pages into the current database. So the choice is yours, and the Database card says which case it is:
+  - It can be undone: choose "Undo the unfinished change". SQLite returns the database to how it was before that write began, and the App starts the service. If you replaced the database file by hand, do not undo it; choose "Restore from backup".
+  - Both a "-journal" and a "-wal" file are beside it: SQLite never leaves that combination, so at least one of the two does not belong to the current database and the App offers no undo. Choose "Restore from backup".
+  - The database is on a network drive or in a cloud-sync folder: the file may have been left by another computer or the sync tool, so the App does not undo it there. Open the database once on the computer that normally writes to it, or choose "Restore from backup".
+
+  A found database on the Data tab or the first-run page with such a file beside it reads "An unfinished change (a -journal file) is beside it; its contents cannot be read until that is undone", with "Undo the unfinished change and check again" where it can be undone. When an operation of the App itself (a database update, for example) was cut off, the next start undoes the change the App left in that file, except on a network drive or in a cloud-sync folder. An Agent's MCP and the command line do not undo it either: before they open the database for writing they look at it read-only, stop at such a file, and the Agent reports `DATABASE_NEEDS_RECOVERY`. Once it is handled in the App, the Agent's next call opens the database again; there is no need to restart the conversation. Without the App, restore a backup:
+
+  1. Read the message the Agent or the command line reports: the line after "停下的資料庫" (the stopped database) is that database's full path, and when the backups folder holds a pre-update backup, the line after "最新的更新前備份" (the newest pre-update backup) is the newest one's full path. Each path is on a line of its own with nothing after it, so the whole line is the path. That backup was written before some update began, not necessarily right before this stop: if the "-journal" was left by another program (an SQLite editor, for example), the backup may come from an earlier update and lack what was added since.
+  2. To pick another backup, `db:backups` lists the backups folder. It reads only that folder and does not open the database, so it works at this point.
+  3. Close the Agent conversations that run the Work Intelligence MCP, set the environment variable `WORK_INTELLIGENCE_DB` to the path on the stopped-database line, then run `db:restore` followed by the backup's path (`pnpm db:restore` from the root of a checkout, `work-intelligence db restore` in the standalone package). `db:restore` has no option that picks the database: it restores the one `WORK_INTELLIGENCE_DB` names, or the default location's when it is not set, so when your Agent's MCP settings set `WORK_INTELLIGENCE_DB` and your terminal does not, leaving it unset restores another database. A plugin or `.mcpb` install has no command line; use the desktop App. The current database and its "-journal" are kept, unchanged, under a new name; nothing is undone or deleted.
+
+  Work Intelligence builds a new database in a staging folder beside it (named like `.wi-<number>-<letters>.tmp`), already in WAL mode, and only then puts it at the database's location, so a creation cut off leaves nothing at that location; a staging folder left by one is removed by the next creation. So this usually comes from a file copied from a backup or an export (not yet in WAL mode) whose first open was cut off, a 1.7 database file whose update was cut off, or a file another program wrote. When there is no database file at its location, only a "-journal" or similar file, or files a restore kept (names containing ".replaced-" or ".restoring"), Agents and the command line stop the same way and do not create a new database there; to get your data back, restore from a backup as above. If you are sure you do not need those files and want to start from an empty database, you can move them to another folder yourself (an Agent does not move them for you); the next open then creates a new database. Meanwhile "Maintain the database…" and "Check integrity" on the Data tab are off, because maintenance opens the database for writing. "Restore from backup" does not back up a database it cannot read; it renames it, with its "-journal", unchanged, to a name containing ".replaced-" in the same folder. If a failed restore cannot rename those files back, they usually stay together under that name, and the App gives the name; if even moving them together fails (an antivirus scanner keeps holding a file, for example), the App gives the database file's name and the side files still under the old name separately; do not delete or move the files whose names start with the database's file name, and restore again once the program holding them is closed.
+- "Not enough disk space" can mean the disk that holds the database, the backups folder or SQLite's temporary folder (usually the system's temporary folder).
 - Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
 - "Unsupported version" means the database was made by a newer App. Update the App.
@@ -63,7 +103,7 @@
 1. 關閉所有會啟動 Work Intelligence MCP 的 Codex 或 Claude Code 對話。
 2. 回到「資料」分頁，再按一次「還原這份備份…」。
 
-還原沒有開始或失敗時，原本的資料庫不會被更動。
+還原沒有開始或失敗時，原本的資料庫會留在原位，內容不變。目前的資料庫讀不出來時，App 不會備份它，而是把它原樣改名（名稱含「.replaced-」）留在同一個資料夾。萬一還原失敗時沒能把它改回原名（例如防毒軟體鎖住檔案），App 會寫出它現在的名稱：檔案還在資料庫旁、內容沒有被更動，關閉鎖住檔案的程式後再還原一次即可。
 
 ### 選取的備份檔被拒絕
 
@@ -79,7 +119,8 @@ App 在你確認還原之前就會檢查備份檔。以下檔案會被拒絕，�
 
 - 有 Agent 連線中（Agent 對話仍開著會啟動 MCP）；
 - 匯入、備份或還原正在進行；
-- 另一個操作（例如更換資料庫）正在進行。
+- 另一個操作（例如更換資料庫）正在進行；
+- 資料庫旁有一筆沒有完成的變更：「整理資料庫…」與「檢查完整性」都會停用，卡片會說明原因。整理要以寫入方式開啟資料庫，而那會讓 SQLite 直接撤銷這筆變更。先照「資料庫」卡片的說明處理，或從備份還原。
 
 整理前 App 會先自動備份。若整理失敗，備份仍保留在備份資料夾。
 
@@ -98,6 +139,15 @@ App 無法安全地改寫現有的設定。卡片會用白話說明衝突的原�
 - **有手動加入的 Work Intelligence 註冊**：按「改由桌面 App 管理…」。App 會先顯示差異，確認後把註冊改由 App 管理；復原後檔案會與接手前完全相同。
 - **註冊指向另一份資料庫**：App 不會悄悄換成另一份資料庫。卡片會列出那份資料庫，並提供「改用這份資料庫」，由你決定。
 - **設定檔已被其他工具改寫**：App 不會覆蓋不認得的內容。依卡片說明手動整理該段設定後，在 App 的 Agent 分頁按「預覽變更」，再按「套用變更」。
+- **「Codex config.toml 的 mcp_servers.work-intelligence.command（或 .args）已在設定後被修改」**：這個值不是 App 寫入的值，App 不會覆蓋。若改動不是你要的，把 `~/.codex/config.toml` 裡 `[mcp_servers.work-intelligence]` 的這個值刪掉，App 會在下次「套用變更」時補回；若是你刻意改的，保留即可。Codex 自己換引號、調整排版、加上工具核准或其他表格，都不會造成這個衝突。
+- **「……寫法無法安全改寫」或「……無法解析」**：App 找不到唯一的一處可以只替換這個值，或整個 `config.toml` 不是有效的 TOML（例如這個伺服器寫成同一行的 `{ … }` 而且需要更新）。把 `[mcp_servers.work-intelligence]` 改寫成一般的表格形式，或修正檔案的語法後，再預覽並套用。
+- **「Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中……」**：沒有安裝紀錄，而 `config.toml` 裡已經有你或其他工具寫的這個伺服器（有 `command`，或有 `enabled`、`env` 等設定卻沒有 `command`）。訊息會寫明哪個值與 App 的設定不同、哪個值缺少。若這個註冊是舊的手動設定，按「改由桌面 App 管理…」；若不需要它，把 `[mcp_servers.work-intelligence]` 整段刪掉，再預覽並套用。
+- **「……mcp_servers.work-intelligence 用 url 連線」**：這個伺服器設成透過網路位址連線，不是 App 設定的本機程序。App 不會覆蓋。若要改回由 App 管理，刪掉 `url` 這一行（或整段 `[mcp_servers.work-intelligence]`），再預覽並套用。
+- **「……env.WORK_INTELLIGENCE_DB（或 WORK_INTELLIGENCE_HOME、WORK_INTELLIGENCE_CONFIG_DIR）讓 MCP 不使用 App 的資料庫」**：這個伺服器的 `env` 指定了別的資料庫或設定位置，MCP 會讀寫那裡，hook 仍然寫進 App 的資料庫。若要由 App 管理，刪掉訊息指出的那一行，再預覽並套用；MCP 之後跟隨 App 的資料庫。App 管理的 MCP 與 hook 一律使用 App 的資料庫，不支援只讓 MCP 換到另一個資料庫。`WORK_INTELLIGENCE_DB` 若是 App 自己的值，App 會自己刪掉這一行，不會出現這則訊息：指向 App 目前的資料庫，或是 1.6.54 到 1.6.60 接手手動註冊時寫入、安裝紀錄留有原值的那一行（即使 App 之後換了資料庫或舊檔案已刪除）。
+- **「……mcp_servers.work-intelligence 不是表格」**：`mcp_servers.work-intelligence` 被寫成一般的值或 `[[mcp_servers.work-intelligence]]`，不是一張表。把它改成 `[mcp_servers.work-intelligence]` 表格，或整段刪掉，再預覽並套用。
+- **「……寫法無法安全移除」**：「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
+- **「Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取」**：家目錄的 `.work-intelligence-agent-setup.json` 被改壞，App 讀不出它當初寫進 `config.toml` 的值，所以不修改任何設定。從備份還原這個檔案；或刪掉這個檔案裡 `codexMcp` 那一項，App 之後會把 `config.toml` 裡的註冊當成手動寫的處理。
+- **「Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。」**：這是 1.7.29 以前的訊息。那些版本用註解標記判斷這段設定，Codex 改寫檔案時刪掉標記就會誤報。更新到 1.7.30 以上後重新預覽即可，`config.toml` 不需要手動修改。
 
 ### Agent 卡片顯示「已設定，待確認」
 
@@ -234,6 +284,30 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 現在的版本遇到磁碟相對路徑會拒絕啟動並說明原因，不會悄悄建立新檔。`pnpm check` 會列出 checkout 頂層的 `*.sqlite` 檔名（唯讀）。
 
+### Linux 登入服務的設定檔已寫入，但沒有啟動
+
+**症狀**：`pnpm service:install` 寫入設定檔後，啟動服務時出現錯誤，或服務一直沒有執行。`systemctl --user status work-intelligence.service` 顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute` 與 `Unit configuration has fatal error`。1.7.31 以上的 `pnpm service:status` 顯示「已安裝，但服務設定無法載入」。
+
+**原因**：1.7.30 以前在 systemd 設定檔的 `WorkingDirectory=` 路徑加上了引號，systemd 不接受，整個設定檔無法載入。
+
+**修正**：更新到 1.7.31 以上，重新執行 `pnpm service:install` 並確認預覽。`pnpm service:restart` 不改寫設定檔，對這個狀態會拒絕並提示改用 `service:install`；`pnpm bootstrap` 也會詢問是否重新寫入。如果安裝時說明 Node.js 或 repo 路徑無法寫進 systemd 設定檔，請依訊息改用一般路徑。細節見[登入自動啟動服務](service.md#安裝前)。
+
+### Windows 登入服務已安裝，但沒有執行
+
+**症狀**：`pnpm service:install` 成功，`pnpm service:status` 卻一直顯示已安裝、未執行；或服務用了另一個 checkout 或資料庫。路徑含成對 `%` 時服務日誌通常沒有新內容；pnpm 路徑含 `&` 時日誌有「Starting pnpm start」與「stopped (code=…)」，但 server 沒有起來。
+
+**原因**：1.7.31 以前有兩種情況會這樣。一是 repo、資料庫或其他路徑含有成對的 `%名稱%`（例如資料夾叫 `%OS%` 或 `%APPDATA%`），工作排程器在啟動時把它展開成另一個路徑，設定檔看不出來。二是 pnpm 裝在名稱含 `&` 的使用者資料夾（例如 `Tom & Ann`），舊的 runner 經由 PowerShell 與 cmd.exe 執行 `pnpm.cmd`，在 `&` 處斷開。
+
+**修正**：更新 repo、執行 `pnpm build`，再重新執行 `pnpm service:install` 並確認預覽。第二種情況更新後就能啟動，現在的 runner 直接用 Node.js 啟動 server。
+
+第一種情況 `service:install` 會拒絕並指出是哪一個路徑的哪一段文字。這時舊服務可能還在用展開後的路徑執行，`service:uninstall` 與 `service:restart` 用原本的路徑尋找程序，找不到它，舊的 server 會繼續占用連接埠。請依序處理：
+
+1. 執行 `pnpm service:uninstall`，移除排程工作。
+2. 登出 Windows 再登入（或重新開機），讓舊的 server 結束。
+3. 把 repo 或資料搬到名稱不含成對 `%` 的資料夾，再執行 `pnpm service:install`。
+
+舊服務實際使用的資料庫是展開後的路徑，不一定是設定檔裡寫的那一個。搬移前先確認資料在哪一個資料夾。細節見[登入自動啟動服務](service.md#安裝前)。
+
 ### 還原或維護時資料庫仍被開著（命令列）
 
 `pnpm db:restore` 與 `pnpm db:maintain` 需要獨占資料庫。請先停止 `pnpm start` 或 `pnpm dev`，關閉會啟動 `work-intelligence` MCP 的 Agent 對話，等待 Node 程序退出後再重試。CLI 沒有 `--force` 略過這項檢查，也不要手動覆蓋 SQLite 檔案。
@@ -254,7 +328,7 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 3. 為每段原文指定它代表的時間，一次給完：`pnpm db:repair-instants "--read=<原文>" "--as=<時間>" "--read=<原文>" "--as=<時間>" …`，每個 `--read` 後面緊接它自己的 `--as`。最方便的做法是複製第 2 步列出的命令再填入時間。時間要帶時區，例如 `2026-01-31T09:30:00+08:00`，且必須在 UTC 0000 到 9999 年內。同一段原文在每個欄位都會存成同一個時間，所以 Session 與它的事件、搜尋資料保持一致。空白的原文寫成 `"--read="`。同一段原文給了兩個不同的時間時，命令拒絕（`TIME_READING_CONFLICT`），不改動檔案；重複給同一個時間沒有影響。
 4. 每段原文都有時間時，命令直接完成升級（升級前照常建立備份）；還有沒給的原文時，命令列出它們，不改動檔案。只接受清單中的原文。指定的時間讓某個 Session 的開始晚於完成、或完成早於建立時，升級照樣完成，並以「警告：」逐行列出這些 Session，方便確認時間是否填錯；填錯時可從升級前的備份還原後重做。
 
-桌面 App 會顯示「資料庫需要更新但沒有完成」；在命令列完成上面的步驟後再開啟 App。從 1.7 匯出的檔案若含這兩種值，匯入會拒絕並列出同樣的行；請先在原本的資料庫升級並補上時間，再重新匯出。
+桌面 App 會顯示「資料庫裡有這個版本讀不懂的時間」，不提供「先備份再更新資料庫」，因為再更新一次也會停在同一處；在命令列完成上面的步驟後再開啟 App。從 1.7 匯出的檔案若含這兩種值，匯入會拒絕並列出同樣的行；請先在原本的資料庫升級並補上時間，再重新匯出。
 
 ### `pnpm db:restore` 顯示 `RESTORE_VERIFY_FAILED`
 

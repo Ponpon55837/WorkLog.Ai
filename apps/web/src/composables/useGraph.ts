@@ -3,10 +3,9 @@ import { storeToRefs } from "pinia";
 import type { GraphEdge, GraphNode, ProjectStatus, ReportVerificationStatus } from "@work-intelligence/core";
 import { router } from "../router";
 import { useGraphStore } from "../stores/graph";
-import { useKnowledgeStore } from "../stores/knowledge";
 import { useSessionsStore } from "../stores/sessions";
-import { useKnowledgeActions } from "./useKnowledge";
 import { formatDate, graphNodeLabel, graphNodeLabelTail } from "../utils/format";
+import { knowledgeRoute } from "../utils/knowledge-route";
 import { graphMetadataLabels, graphNodeKindLabels, graphNodeKindOrder, statusLabels } from "../utils/labels";
 import { verificationStatus } from "../utils/status";
 import { t } from "../i18n";
@@ -138,7 +137,6 @@ function splitFilePath(path: string): { name: string; folder: string } {
 
 export function useGraph() {
   const store = useGraphStore();
-  const { openKnowledgeEditor } = useKnowledgeActions();
   const { graph, graphNodeFilter, graphPreviewLimit, graphSearch, selectedGraphNode } = storeToRefs(store);
 
   const graphVisualQuotas = computed<Record<GraphNode["kind"], number>>(() => {
@@ -219,8 +217,8 @@ export function useGraph() {
   const graphFilteredTotalNodes = computed(() => {
     if (!graph.value) return 0;
     return graphNodeFilter.value === "all"
-      ? graph.value.totalNodes
-      : graph.value.totalNodesByKind[graphNodeFilter.value];
+      ? (graph.value.totalNodes ?? 0)
+      : (graph.value.totalNodesByKind?.[graphNodeFilter.value] ?? 0);
   });
   const graphNodeCounts = computed(() => {
     const totals = graph.value?.totalNodesByKind ?? { project: 0, session: 0, knowledge: 0, evidence: 0, file: 0 };
@@ -289,18 +287,12 @@ export function useGraph() {
 
   function openGraphSession(node: GraphNode): void {
     store.selectGraphNode(null);
-    void useSessionsStore().openSessionDetail(node.sessionId, t("graph.couldNotLoadTheSession"));
+    void useSessionsStore().openSessionDetail(node.sessionId, { failureMessage: t("graph.couldNotLoadTheSession") });
   }
 
   function openGraphKnowledge(node: GraphNode): void {
-    const knowledgeId = node.id.replace(/^knowledge:/, "");
     store.selectGraphNode(null);
-    const item = useKnowledgeStore().knowledgeItems.find((candidate) => candidate.id === knowledgeId);
-    if (item) {
-      openKnowledgeEditor(item);
-      return;
-    }
-    void router.push({ name: "knowledge", params: { tab: "list" } });
+    void router.push(knowledgeRoute(node.projectId, node.id.replace(/^knowledge:/, "")));
   }
 
   function openGraphProject(): void {

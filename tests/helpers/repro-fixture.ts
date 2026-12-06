@@ -25,10 +25,15 @@ export interface Fixture {
   ) => string;
 }
 
-export function fixture(): Fixture {
+/** `onDisk`: a database file with a backup folder, which deleting a project needs. */
+export function fixture({ onDisk = false } = {}): Fixture {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-repro-"));
   directories.push(directory);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = onDisk
+    ? new WorkIntelligenceStore(join(directory, "work-intelligence.db"), {
+        backup: { directory: join(directory, "backups") },
+      })
+    : new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   return {

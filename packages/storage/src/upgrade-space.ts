@@ -248,7 +248,10 @@ export function upgradeVolumes(
   return [...volumes.values()].map((on) => ({ folders: on, freeBytes: disk.free(on[0]!.directory) }));
 }
 
-/** The size of the transaction's journal next to the database, when one is there. */
+/**
+ * The size of the transaction's journal next to the database, when one is there. Only the two kinds of journal count:
+ * `-shm` is an index of the WAL, not a journal, so this is a subset of the side files on purpose.
+ */
 export function journalBytesOnDisk(databasePath: string): number {
   for (const suffix of ["-wal", "-journal"]) {
     try {

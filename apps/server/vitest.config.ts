@@ -11,6 +11,9 @@ export const serverAliases = {
   "@work-intelligence/shared/database-path": fileURLToPath(
     new URL("../../packages/shared/src/database-path.ts", import.meta.url),
   ),
+  "@work-intelligence/shared/sqlite-side-files": fileURLToPath(
+    new URL("../../packages/shared/src/sqlite-side-files.ts", import.meta.url),
+  ),
   "@work-intelligence/shared/database-location": fileURLToPath(
     new URL("../../packages/shared/src/database-location.ts", import.meta.url),
   ),

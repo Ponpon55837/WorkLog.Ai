@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
+import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { resolveServerPort } from "./server-port.js";
 import {
@@ -11,8 +12,12 @@ import {
   formatUserServiceStatus,
   getUserServiceStatus,
   installUserServiceWithConfirmation,
+  meetsNodeMinimum,
+  readUserServiceNode,
+  resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
+  userServiceNodeProblem,
 } from "./user-service.js";
 
 async function confirm(prompt: string): Promise<boolean> {
@@ -30,6 +35,14 @@ async function confirm(prompt: string): Promise<boolean> {
 }
 
 async function install(): Promise<void> {
+  // The service is pinned to this Node.js (process.execPath), so it is checked before the plan creates anything.
+  if (!meetsNodeMinimum(process.versions.node)) {
+    console.error(
+      `目前的 Node.js ${process.versions.node} 低於 Work Intelligence 需要的版本；登入啟動服務會固定使用安裝時的 Node.js，請在 Node.js ${MINIMUM_NODE_VERSION} 以上的終端機重新執行 pnpm service:install。沒有寫入設定或建立資料夾。`,
+    );
+    process.exitCode = 1;
+    return;
+  }
   const plan = createUserServicePlan();
   const installed = await installUserServiceWithConfirmation(plan, (preview) => console.log(preview), confirm);
   if (!installed) {
@@ -37,7 +50,7 @@ async function install(): Promise<void> {
     return;
   }
   console.log("登入啟動服務已安裝並啟動。");
-  console.log(formatUserServiceStatus(getUserServiceStatus()));
+  console.log(formatUserServiceStatus(getUserServiceStatus(), readUserServiceNode()));
 }
 
 async function readServerVersion(port: number): Promise<string | undefined> {
@@ -57,7 +70,22 @@ async function restart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  restartUserService(createUserServicePlan());
+  // Restart never rewrites the config, so a config the manager cannot load is sent to install instead of failing there.
+  if (status.state === "invalid") {
+    console.log(
+      `服務設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），重新啟動修不好；請執行 pnpm service:install 重新寫入：${status.configPath}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  // A restart keeps the Node.js the service was installed with; one below the minimum would only refuse again.
+  const nodeProblem = userServiceNodeProblem(readUserServiceNode(), "pnpm service:install");
+  if (nodeProblem) {
+    console.error(`${nodeProblem}服務沒有重新啟動。`);
+    process.exitCode = 1;
+    return;
+  }
+  restartUserService(resolveUserServiceTarget());
   const port = resolveServerPort();
   console.log(`已重新啟動服務，等待 http://127.0.0.1:${port} 回應…`);
   let version: string | undefined;
@@ -78,26 +106,26 @@ async function restart(): Promise<void> {
 }
 
 async function uninstall(): Promise<void> {
-  const plan = createUserServicePlan();
+  const target = resolveUserServiceTarget();
   const status = getUserServiceStatus();
   if (status.state === "not_installed") {
     console.log("目前沒有已安裝的 Work Intelligence 登入啟動服務。");
     return;
   }
-  console.log(`將停用並移除服務設定：${plan.configPath}`);
+  console.log(`將停用並移除服務設定：${target.configPath}`);
   console.log("資料庫、備份與日誌會保留。");
   if (!(await confirm("確認移除目前使用者的登入啟動服務？"))) {
     console.log("已取消，服務設定沒有變更。");
     return;
   }
-  uninstallUserService(plan);
+  uninstallUserService(target);
   console.log("登入啟動服務已移除；資料庫、備份與日誌已保留。");
 }
 
 async function main(): Promise<void> {
   const command = process.argv[2];
   if (command === "status") {
-    console.log(formatUserServiceStatus(getUserServiceStatus()));
+    console.log(formatUserServiceStatus(getUserServiceStatus(), readUserServiceNode()));
     return;
   }
   if (command === "install") {
