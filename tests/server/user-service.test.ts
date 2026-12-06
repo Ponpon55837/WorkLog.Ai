@@ -110,7 +110,8 @@ describe("user-level login service definitions", () => {
     expect(plan.logPath).toMatch(/server\.log$/);
     expect(contents).toContain(plan.databasePath);
     expect(contents).toContain(plan.backupDirectory);
-    expect(preview).toContain("執行命令：pnpm start（正式模式）");
+    expect(preview).toContain("執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）");
+    expect(preview).not.toContain("pnpm start");
     expect(preview).toContain(plan.logPath);
 
     if (platform === "darwin") {
@@ -343,6 +344,94 @@ describe("systemd unit quoting", () => {
       expect(result.status, output).toBe(0);
     },
   );
+});
+
+describe("Task Scheduler paths", () => {
+  function windowsPlan(repositoryRoot: string, databasePath = "D:\\data\\work-intelligence.sqlite") {
+    const homeDirectory = "C:\\Users\\tester";
+    return createUserServicePlan({
+      platform: "win32",
+      homeDirectory,
+      repositoryRoot,
+      environment: {
+        USERPROFILE: homeDirectory,
+        LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local",
+        WORK_INTELLIGENCE_DB: databasePath,
+      },
+      nodeExecutable: "C:\\Program Files\\nodejs\\node.exe",
+      packageManagerExecutable: "C:\\Program Files\\pnpm\\pnpm.cmd",
+      userId: "S-1-5-21-1000",
+    });
+  }
+
+  function taskElement(contents: string, name: string): string {
+    const value = new RegExp(`<${name}>(.*)</${name}>`).exec(contents)?.[1] ?? "";
+    return value
+      .replaceAll("&quot;", '"')
+      .replaceAll("&apos;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+  }
+
+  it.each([
+    ["a %NAME% pair in the repository path", "D:\\work\\%OS%\\repo", undefined, ["repo 路徑", "%OS%"]],
+    ["a %NAME% pair in the database path", "D:\\repo", "D:\\data\\db %TEMP%.sqlite", ["資料庫路徑", "%TEMP%"]],
+    ["an empty %% pair", "D:\\work\\a%%b\\repo", undefined, ["repo 路徑", "%%"]],
+    [
+      "$(Arg0) in the repository path",
+      "D:\\work\\$(Arg0)\\repo",
+      undefined,
+      ["repo 路徑", "$(Arg0) 在工作以參數啟動時會被工作排程器替換"],
+    ],
+    [
+      "$(Arg1) in the database path",
+      "D:\\repo",
+      "D:\\data\\db $(Arg1).sqlite",
+      ["資料庫路徑", "$(Arg1) 在工作以參數啟動時"],
+    ],
+    [
+      "$(ARG12) in another letter case",
+      "D:\\work\\$(ARG12)\\repo",
+      undefined,
+      ["repo 路徑", "$(ARG12) 可能被工作排程器當成參數變數"],
+    ],
+    ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "U+0009"]],
+    ["$( Arg0 ) with spaces inside", "D:\\work\\$( Arg0 )\\repo", undefined, ["repo 路徑", "$( Arg0 ) 可能被"]],
+    [
+      "$(  arg 1) with spaces and lower case",
+      "D:\\work\\$(  arg 1)\\repo",
+      undefined,
+      ["repo 路徑", "$(  arg 1) 可能被"],
+    ],
+    ["U+FFFE, which XML cannot hold", "D:\\work\\a\ufffeb\\repo", undefined, ["repo 路徑", "U+FFFE"]],
+    ["U+FFFF, which XML cannot hold", "D:\\work\\a\uffffb\\repo", undefined, ["repo 路徑", "U+FFFF"]],
+    ["a lone high surrogate", "D:\\work\\a\ud800b\\repo", undefined, ["repo 路徑", "U+D800"]],
+    ["a lone low surrogate", "D:\\work\\a\udc00b\\repo", undefined, ["repo 路徑", "U+DC00"]],
+  ])("refuses %s before writing anything", (_case, repositoryRoot, databasePath, messages) => {
+    const attempt = () => windowsPlan(repositoryRoot, databasePath);
+    expect(attempt).toThrow("無法為 Windows 工作排程器寫入服務設定");
+    for (const message of messages) expect(attempt).toThrow(message);
+  });
+
+  it("writes spaces, &, ^, !, parentheses, a lone %, $ and a paired surrogate unchanged", () => {
+    const repositoryRoot = "D:\\a 100%\\R&D (x) ^y !z 'q \u2019s $(x) \u{1f600}";
+    const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain(`"${repositoryRoot}"`);
+    expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+  });
+
+  it("writes a $( with no closing parenthesis or with other words unchanged", () => {
+    for (const repositoryRoot of ["D:\\$(argentina\\repo", "D:\\$(arguments)\\repo"]) {
+      const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+      expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+    }
+  });
+
+  it("allows one % in each of two paths when a path separator lies between them", () => {
+    const contents = windowsPlan("D:\\repo 50%", "D:\\data 100%\\work-intelligence.sqlite").files[0]?.contents ?? "";
+    expect(taskElement(contents, "Arguments")).toContain('"D:\\data 100%\\work-intelligence.sqlite"');
+  });
 });
 
 describe("login service restart", () => {

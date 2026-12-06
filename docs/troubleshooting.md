@@ -239,6 +239,22 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 **修正**：更新到 1.7.31 以上，重新執行 `pnpm service:install` 並確認預覽。`pnpm service:restart` 不改寫設定檔，對這個狀態會拒絕並提示改用 `service:install`；`pnpm bootstrap` 也會詢問是否重新寫入。如果安裝時說明 Node.js 或 repo 路徑無法寫進 systemd 設定檔，請依訊息改用一般路徑。細節見[登入自動啟動服務](service.md#安裝前)。
 
+### Windows 登入服務已安裝，但沒有執行
+
+**症狀**：`pnpm service:install` 成功，`pnpm service:status` 卻一直顯示已安裝、未執行；或服務用了另一個 checkout 或資料庫。路徑含成對 `%` 時服務日誌通常沒有新內容；pnpm 路徑含 `&` 時日誌有「Starting pnpm start」與「stopped (code=…)」，但 server 沒有起來。
+
+**原因**：1.7.31 以前有兩種情況會這樣。一是 repo、資料庫或其他路徑含有成對的 `%名稱%`（例如資料夾叫 `%OS%` 或 `%APPDATA%`），工作排程器在啟動時把它展開成另一個路徑，設定檔看不出來。二是 pnpm 裝在名稱含 `&` 的使用者資料夾（例如 `Tom & Ann`），舊的 runner 經由 PowerShell 與 cmd.exe 執行 `pnpm.cmd`，在 `&` 處斷開。
+
+**修正**：更新 repo、執行 `pnpm build`，再重新執行 `pnpm service:install` 並確認預覽。第二種情況更新後就能啟動，現在的 runner 直接用 Node.js 啟動 server。
+
+第一種情況 `service:install` 會拒絕並指出是哪一個路徑的哪一段文字。這時舊服務可能還在用展開後的路徑執行，`service:uninstall` 與 `service:restart` 用原本的路徑尋找程序，找不到它，舊的 server 會繼續占用連接埠。請依序處理：
+
+1. 執行 `pnpm service:uninstall`，移除排程工作。
+2. 登出 Windows 再登入（或重新開機），讓舊的 server 結束。
+3. 把 repo 或資料搬到名稱不含成對 `%` 的資料夾，再執行 `pnpm service:install`。
+
+舊服務實際使用的資料庫是展開後的路徑，不一定是設定檔裡寫的那一個。搬移前先確認資料在哪一個資料夾。細節見[登入自動啟動服務](service.md#安裝前)。
+
 ### 還原或維護時資料庫仍被開著（命令列）
 
 `pnpm db:restore` 與 `pnpm db:maintain` 需要獨占資料庫。請先停止 `pnpm start` 或 `pnpm dev`，關閉會啟動 `work-intelligence` MCP 的 Agent 對話，等待 Node 程序退出後再重試。CLI 沒有 `--force` 略過這項檢查，也不要手動覆蓋 SQLite 檔案。

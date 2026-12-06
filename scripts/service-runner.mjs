@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
-import { delimiter, dirname } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
-import { windowsPowerShell } from "../packages/shared/dist/windows-system-tool.js";
 
+// The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
+// starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only
+// `node scripts/start.mjs`, and starting Node directly passes every path to the OS as an argv entry with no
+// PowerShell or cmd.exe in between to split on `&`, `^`, parentheses or typographic apostrophes.
 const [repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath] = process.argv.slice(2);
 
 if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath].every(Boolean)) {
@@ -14,7 +17,7 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
   try {
     mkdirSync(dirname(logPath), { recursive: true });
     logDescriptor = openSync(logPath, "a");
-    writeSync(logDescriptor, `[${new Date().toISOString()}] Starting pnpm start. Database: ${databasePath}\n`);
+    writeSync(logDescriptor, `[${new Date().toISOString()}] Starting the server. Database: ${databasePath}\n`);
   } catch (error) {
     process.stderr.write(
       `Work Intelligence could not open its service log: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -23,22 +26,7 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
   }
 
   if (logDescriptor !== undefined) {
-    const command =
-      process.platform === "win32"
-        ? {
-            executable: windowsPowerShell(),
-            args: [
-              "-NoLogo",
-              "-NoProfile",
-              "-NonInteractive",
-              "-InputFormat",
-              "None",
-              "-Command",
-              `$ProgressPreference='SilentlyContinue'; & '${packageManagerExecutable.replaceAll("'", "''")}' start`,
-            ],
-          }
-        : { executable: packageManagerExecutable, args: ["start"] };
-    const child = spawn(command.executable, command.args, {
+    const child = spawn(process.execPath, [join(repositoryRoot, "scripts", "start.mjs")], {
       cwd: repositoryRoot,
       env: {
         ...process.env,
@@ -56,12 +44,12 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
     }
 
     child.once("error", (error) => {
-      writeSync(logDescriptor, `[${new Date().toISOString()}] Could not start pnpm: ${error.message}\n`);
+      writeSync(logDescriptor, `[${new Date().toISOString()}] Could not start the server: ${error.message}\n`);
     });
     child.once("close", (code, signal) => {
       writeSync(
         logDescriptor,
-        `[${new Date().toISOString()}] pnpm start stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).\n`,
+        `[${new Date().toISOString()}] The server stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).\n`,
       );
       closeSync(logDescriptor);
       process.exitCode = code ?? 1;
