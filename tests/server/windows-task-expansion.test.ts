@@ -97,8 +97,8 @@ function registerTask(name: string, xml: string): void {
 }
 
 /**
- * schtasks /Run starts the task with no parameters, as the logon trigger does. Only the Task Scheduler API can pass
- * parameters, which `$(Arg0)`…`$(Arg32)` stand for.
+ * schtasks /Run starts the task with no parameters; the logon trigger passes none either, which is inferred, not measured.
+ * Only the Task Scheduler API can pass parameters, which `$(Arg0)`…`$(Arg32)` stand for.
  */
 function startTask(name: string, parameter: string | undefined): void {
   if (parameter === undefined) {
@@ -170,9 +170,9 @@ describe.runIf(process.platform === "win32" && Boolean(process.env.CI))("Windows
   it.each([
     ["expands %OS%, which is why paired % is refused", "x%OS%y", undefined, "xWindows_NTy"],
     ["keeps an undefined %NAME% as written", "x%WI_UNDEFINED_693%y", undefined, "x%WI_UNDEFINED_693%y"],
-    ["keeps $(Arg0) as written when started without parameters, as at logon", "x$(Arg0)y", undefined, "x$(Arg0)y"],
+    ["keeps $(Arg0) as written when started by schtasks /Run without parameters", "x$(Arg0)y", undefined, "x$(Arg0)y"],
     ["replaces $(Arg0) when started with a parameter, which is why it is refused", "x$(Arg0)y", "zz", "xzzy"],
-    ["keeps $(ARG0) as written even with a parameter: the match is case-sensitive", "x$(ARG0)y", "zz", "x$(ARG0)y"],
+    ["keeps $(ARG0) as written even with a parameter (one sample of another letter case)", "x$(ARG0)y", "zz", "x$(ARG0)y"],
   ])(
     "%s",
     async (_case, written, parameter, expected) => {
