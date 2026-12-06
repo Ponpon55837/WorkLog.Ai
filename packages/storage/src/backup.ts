@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -236,9 +236,14 @@ export function publishNoClobber(staging: string, target: string): void {
   }
 }
 
-/** A private staging directory's name in the folder a file is published to; `cleanupOrphanedStagingDirectories` reads it. */
+/**
+ * A private staging directory's name in the folder a file is published to; `cleanupOrphanedStagingDirectories` reads it.
+ * The id is drawn from `randomBytes`, not `randomUUID`: a name is not a record's id, and taking one from the sequence
+ * the work bench seeds (`seedRandomUuids`) would shift every id after it.
+ */
 export function stagingDirectoryName(): string {
-  return `.wi-${process.pid}-${randomUUID()}.tmp`;
+  const hex = randomBytes(16).toString("hex");
+  return `.wi-${process.pid}-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}.tmp`;
 }
 
 /** Removes the staging directories (`stagingDirectoryName`) in `directory` whose process is gone. */
