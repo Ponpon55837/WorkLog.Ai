@@ -378,11 +378,32 @@ describe("Task Scheduler paths", () => {
     ["a %NAME% pair in the repository path", "D:\\work\\%OS%\\repo", undefined, ["repo 路徑", "%OS%"]],
     ["a %NAME% pair in the database path", "D:\\repo", "D:\\data\\db %TEMP%.sqlite", ["資料庫路徑", "%TEMP%"]],
     ["an empty %% pair", "D:\\work\\a%%b\\repo", undefined, ["repo 路徑", "%%"]],
-    ["$(Arg0) in the repository path", "D:\\work\\$(Arg0)\\repo", undefined, ["repo 路徑", "$(Arg0)"]],
-    ["$(ARG12) in any letter case", "D:\\work\\$(ARG12)\\repo", undefined, ["repo 路徑", "$(ARG12)"]],
+    [
+      "$(Arg0) in the repository path",
+      "D:\\work\\$(Arg0)\\repo",
+      undefined,
+      ["repo 路徑", "$(Arg0) 在工作以參數啟動時會被工作排程器替換"],
+    ],
+    [
+      "$(Arg1) in the database path",
+      "D:\\repo",
+      "D:\\data\\db $(Arg1).sqlite",
+      ["資料庫路徑", "$(Arg1) 在工作以參數啟動時"],
+    ],
+    [
+      "$(ARG12) in another letter case",
+      "D:\\work\\$(ARG12)\\repo",
+      undefined,
+      ["repo 路徑", "$(ARG12) 可能被工作排程器當成參數變數"],
+    ],
     ["a control character", "D:\\work\\a\tb\\repo", undefined, ["repo 路徑", "U+0009"]],
-    ["$( Arg0 ) with spaces inside", "D:\\work\\$( Arg0 )\\repo", undefined, ["repo 路徑", "$( Arg0 )"]],
-    ["$(\targ 1) with a tab and lower case", "D:\\work\\$(\targ 1)\\repo", undefined, ["repo 路徑"]],
+    ["$( Arg0 ) with spaces inside", "D:\\work\\$( Arg0 )\\repo", undefined, ["repo 路徑", "$( Arg0 ) 可能被"]],
+    [
+      "$(  arg 1) with spaces and lower case",
+      "D:\\work\\$(  arg 1)\\repo",
+      undefined,
+      ["repo 路徑", "$(  arg 1) 可能被"],
+    ],
     ["U+FFFE, which XML cannot hold", "D:\\work\\a\ufffeb\\repo", undefined, ["repo 路徑", "U+FFFE"]],
     ["U+FFFF, which XML cannot hold", "D:\\work\\a\uffffb\\repo", undefined, ["repo 路徑", "U+FFFF"]],
     ["a lone high surrogate", "D:\\work\\a\ud800b\\repo", undefined, ["repo 路徑", "U+D800"]],
@@ -398,6 +419,13 @@ describe("Task Scheduler paths", () => {
     const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
     expect(taskElement(contents, "Arguments")).toContain(`"${repositoryRoot}"`);
     expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+  });
+
+  it("writes a $( with no closing parenthesis or with other words unchanged", () => {
+    for (const repositoryRoot of ["D:\\$(argentina\\repo", "D:\\$(arguments)\\repo"]) {
+      const contents = windowsPlan(repositoryRoot).files[0]?.contents ?? "";
+      expect(taskElement(contents, "WorkingDirectory")).toBe(repositoryRoot);
+    }
   });
 
   it("allows one % in each of two paths when a path separator lies between them", () => {

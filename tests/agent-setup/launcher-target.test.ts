@@ -135,6 +135,12 @@ describe("launcher target safety", () => {
     expect(existsSync(fixture.paths.claudeJson + ".work-intelligence.tmp")).toBe(false);
   });
 
+  it("accepts typographic double quotes in a POSIX shim path, which the hook command single-quotes", () => {
+    const fixture = createFixture();
+    const shim = "/home/a \u201cb\u201d \u201ec/bin/work-intelligence-launcher";
+    expect(createAgentSetupPlan(launcherOptions(fixture, "linux", shim)).conflicts).toEqual([]);
+  });
+
   it("accepts a Windows drive path with a case-insensitive shim name", () => {
     const fixture = createFixture();
     const shim = "D:\\Users\\x\\bin\\Work-Intelligence-Launcher.CMD";

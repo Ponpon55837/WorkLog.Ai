@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 
@@ -25,15 +25,7 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
     process.exitCode = 1;
   }
 
-  if (logDescriptor !== undefined && !existsSync(repositoryRoot)) {
-    // spawn reports a missing cwd as `spawn …/node ENOENT`, which reads as if Node.js were missing.
-    writeSync(
-      logDescriptor,
-      `[${new Date().toISOString()}] Could not start the server: the repository folder does not exist: ${repositoryRoot}\n`,
-    );
-    closeSync(logDescriptor);
-    process.exitCode = 1;
-  } else if (logDescriptor !== undefined) {
+  if (logDescriptor !== undefined) {
     const child = spawn(process.execPath, [join(repositoryRoot, "scripts", "start.mjs")], {
       cwd: repositoryRoot,
       env: {

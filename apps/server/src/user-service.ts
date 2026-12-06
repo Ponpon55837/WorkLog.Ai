@@ -359,11 +359,13 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
 
 /**
  * Task Scheduler expands `%NAME%` in an Exec action's Arguments and WorkingDirectory when the task starts, and replaces
- * `$(Arg0)`…`$(Arg32)` there when the task is started with parameters (the logon trigger and `schtasks /Run` pass none
- * and leave it as written). Neither has an escape, so a path it could rewrite is refused before any file is written. The
- * final strings are checked because a `%` pair can span two arguments. Two `%` with a `\` or `/` between them are
- * allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working. Characters XML 1.0
- * cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so schtasks never meets a broken file.
+ * `$(Arg0)`…`$(Arg32)` there when the task is started with parameters (Windows CI saw `schtasks /Run`, which passes
+ * none, leave it as written; the logon trigger passes none either, so the same is inferred). Neither has an escape, so a
+ * path it could rewrite is refused before any file is written. The final Arguments string is checked because a `%` pair
+ * can span two arguments; it holds the repository path, which is also the WorkingDirectory. Two `%` with a `\` or `/`
+ * between them are allowed: no environment variable name holds a path separator, so `D:\100%\repo` keeps working.
+ * Characters XML 1.0 cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so no invalid file is
+ * written.
  */
 function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string }>, text: string): void {
   const refuse = (label: string, value: string, reason: string, advice: string): never => {
@@ -391,15 +393,17 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
       "請改用名稱不含控制字元或無效 Unicode 字元的資料夾。",
     );
   }
-  // Only `$(Arg0)`…`$(Arg32)` are documented, and Windows CI saw `$(ARG0)` kept, but which other spellings Task
-  // Scheduler accepts is not documented, so any `$(` followed by `arg`, in any case or spacing, is refused.
-  const argument = /\$\(\s*arg[^)]*\)?/i.exec(text);
+  // Only `$(Arg0)`…`$(Arg32)` are documented. Windows CI saw `$(ARG0)` kept, but which other spellings Task Scheduler
+  // accepts is not documented, so other letter cases and spacing are refused too, with a message that says only "may".
+  const argument = /\$\(\s*arg\s*\d*\s*\)/i.exec(text);
   if (argument) {
     const field = fieldOf(argument[0]);
     refuse(
       field.label,
       field.value,
-      `中的 ${argument[0]} 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法`,
+      /^\$\(Arg([0-9]|[12][0-9]|3[0-2])\)$/.test(argument[0])
+        ? `中的 ${argument[0]} 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法`
+        : `中的 ${argument[0]} 可能被工作排程器當成參數變數（文件沒有寫明接受哪些寫法），沒有跳脫寫法`,
       "請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。",
     );
   }
@@ -434,7 +438,6 @@ function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: 
   ];
   const argumentsXml = ["--headless", ...fields.map((field) => field.value)].map(quoteWindowsArgument).join(" ");
   assertTaskSchedulerLiteral(fields, argumentsXml);
-  assertTaskSchedulerLiteral([{ label: "工作目錄", value: plan.repositoryRoot }], plan.repositoryRoot);
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
