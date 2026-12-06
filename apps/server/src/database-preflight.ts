@@ -24,9 +24,11 @@ export interface DatabaseIdentity {
 /**
  * `busy`: another connection held the file's lock past the read's bounded wait (a writer in exclusive locking mode, or
  * the last connection's closing checkpoint of a large WAL). Not known yet, so the caller retries; never a file problem.
+ * `needs-recovery`: a hot rollback journal is beside the file (a write cut off in a rollback-journal file). A read may
+ * not undo it, so nothing could be read and nothing was written; only a `settled` read lets SQLite undo it (#677).
  */
 export type DatabasePreflightStatus =
-  "missing" | "offline" | "denied" | "unreadable" | "busy" | "unsupported-schema" | "ok";
+  "missing" | "offline" | "denied" | "unreadable" | "busy" | "needs-recovery" | "unsupported-schema" | "ok";
 
 export type SchemaCompatibility = "empty" | "current" | "older-needs-migration" | "newer-unsupported";
 
@@ -55,7 +57,10 @@ export interface DatabasePreflightResult {
 export interface PreflightOptions {
   supportedSchemaVersion?: number;
   quickCheck?: boolean;
-  /** Read while holding the write lock, waiting for it without a limit (`waitForWriteLock`). */
+  /**
+   * Read while holding the write lock, waiting for it without a limit (`waitForWriteLock`). Taking the lock is also what
+   * makes SQLite undo a hot journal beside the file, so the caller decides that it may (`settleVerdict` in the App).
+   */
   settled?: boolean;
   /** How long one attempt at the write lock waits before the event loop runs again (tests shorten it). */
   lockAttemptMs?: number;
@@ -70,7 +75,15 @@ export interface VerifiedDatabaseConfig {
 }
 
 export type RevalidationFailureReason =
-  "missing" | "offline" | "denied" | "unreadable" | "busy" | "path-replaced" | "file-replaced" | "lineage-changed";
+  | "missing"
+  | "offline"
+  | "denied"
+  | "unreadable"
+  | "busy"
+  | "needs-recovery"
+  | "path-replaced"
+  | "file-replaced"
+  | "lineage-changed";
 
 export type RevalidationResult =
   { ok: true; identity: DatabaseIdentity } | { ok: false; reason: RevalidationFailureReason; detail: string };
@@ -83,6 +96,11 @@ const SQLITE_READONLY = 8;
 const SQLITE_CORRUPT = 11;
 const SQLITE_CANTOPEN = 14;
 const SQLITE_NOTADB = 26;
+/**
+ * Extended code: a read-only connection found a hot rollback journal (left by a writer that stopped mid-transaction in
+ * a rollback-journal file, such as a restored backup) and may not roll it back. Not a permission problem.
+ */
+const SQLITE_READONLY_ROLLBACK = 776;
 
 function sidecarState(path: string): SidecarFileState {
   try {
@@ -130,6 +148,11 @@ function sqliteErrorStatus(error: unknown, path: string): "denied" | "unreadable
   if (/permission|access is denied/i.test(text)) return "denied";
   if (primary === SQLITE_CANTOPEN) return readAccessDenied(path) ? "denied" : "unreadable";
   return "unreadable";
+}
+
+/** A read met a hot rollback journal it may not undo (776). */
+export function isHotJournal(error: unknown): boolean {
+  return (error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK;
 }
 
 function describeError(error: unknown): string {
@@ -196,6 +219,10 @@ function quickCheckPasses(database: ReadOnlySqliteDatabase): boolean {
   return rows.length === 1 && rows[0]?.quick_check === "ok";
 }
 
+/** The fixed detail of `needs-recovery`; it names no path. */
+export const UNFINISHED_CHANGE_DETAIL =
+  "a rollback journal of an unfinished change is beside the file; nothing was written";
+
 function preflightSync(
   path: string,
   supportedSchemaVersion: number,
@@ -254,6 +281,13 @@ function preflightSync(
         : {}),
     });
   } catch (error) {
+    if (isHotJournal(error)) {
+      return finish({
+        status: "needs-recovery",
+        identity: { realPath, fileId, lineageId: null },
+        detail: UNFINISHED_CHANGE_DETAIL,
+      });
+    }
     return finish({
       status: sqliteErrorStatus(error, realPath),
       identity: { realPath, fileId, lineageId: null },
@@ -271,16 +305,19 @@ function preflightSync(
 const LOCK_ATTEMPT_MS = 200;
 
 /**
- * Takes the database's write lock and holds it until `release`, writing nothing. A busy file means another writer is
- * still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or checkpointing the
- * WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so reading the read-only
- * anchor and taking the lock wait without a limit. Each attempt waits `attemptMs` and then lets the event loop run, so
- * the parent's stop or a disconnect ends the wait. The read-only anchor is opened first and closed last, so the
- * writable connection is never the last to close and never checkpoints the file on its way out. The writer is
- * `openWriteLock`, opened once: it runs nothing before the lock, so its open cannot be busy, and it opens only an
- * existing file, so a database moved or deleted while the anchor waited is never recreated at its path.
- * `undefined` when the file cannot be opened for writing (missing, read-only, denied): then no writer of this user can
- * be in a transaction on it either, and the plain read stands.
+ * Takes the database's write lock and holds it until `release`, writing nothing of its own. A busy file means another
+ * writer is still at work: in its transaction (an upgrade left running by an App that died, an MCP write) or
+ * checkpointing the WAL under the file's exclusive lock as it closes. That is "not known yet", never "broken", so reading
+ * the read-only anchor and taking the lock wait without a limit. Each attempt waits `attemptMs` and then lets the event
+ * loop run, so the parent's stop or a disconnect ends the wait. The read-only anchor is opened before the writer and
+ * closed after it, so the writable connection is never the last to close and never checkpoints the file on its way out.
+ * The writer is `openWriteLock`, opened once: it runs nothing before the lock, so its open cannot be busy, and it opens
+ * only an existing file, so a database moved or deleted while the anchor waited is never recreated at its path.
+ * A hot journal is a writer that began and died. The anchor cannot read past it (776), so the lock is taken first:
+ * SQLite undoes the journal as `acquire` takes it, the one way it is ever undone (#677), and the anchor opens after.
+ * Stopped halfway, the journal stays beside the file and the next lock undoes it from the start.
+ * `undefined` when the file cannot be opened for writing (missing, read-only, denied) or the anchor cannot read it: then
+ * no writer of this user can be in a transaction on it either, and the plain read stands.
  */
 async function waitForWriteLock(path: string, attemptMs: number): Promise<{ release(): void } | undefined> {
   let anchor: ReadOnlySqliteDatabase | undefined;
@@ -295,12 +332,19 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
     }
   };
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, Math.max(1, Math.trunc(attemptMs))));
+  let hotJournal = false;
   for (;;) {
     try {
       anchor ??= openReadOnly(path, attemptMs);
       anchor.prepare("SELECT count(*) AS n FROM sqlite_master").get();
       break;
     } catch (error) {
+      if (isHotJournal(error)) {
+        close();
+        anchor = undefined;
+        hotJournal = true;
+        break;
+      }
       if (!isDatabaseBusyError(error)) {
         close();
         return undefined;
@@ -315,6 +359,14 @@ async function waitForWriteLock(path: string, attemptMs: number): Promise<{ rele
     close();
     return undefined;
   }
+  if (hotJournal) {
+    try {
+      anchor = openReadOnly(path, attemptMs);
+    } catch {
+      // The journal is undone and the lock is held; without an anchor the writer closes last, which checkpoints a WAL
+      // at most: nothing of anyone's is lost.
+    }
+  }
   return { release: close };
 }
 
@@ -324,7 +376,12 @@ function replacedSince(locked: FileIdentity, read: DatabaseIdentity | undefined)
   return !sameFileIdentity({ realPath: read.realPath, fileId: read.fileId }, locked);
 }
 
-// Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread.
+/**
+ * Synchronous SQLite and file work behind an async signature: the desktop host must run it off any UI thread. A plain
+ * read writes nothing: a hot journal beside the file (an upgrade or other write cut off in a rollback-journal file) is
+ * reported as `needs-recovery`. A `settled` read holds the write lock while it reads, so SQLite undoes such a journal
+ * first and the read sees the file as it was before that write began.
+ */
 export async function preflightDatabase(
   path: string,
   options: PreflightOptions = {},
@@ -395,6 +452,8 @@ export function revalidateBeforeCommit(
     database = openReadOnly(actual.realPath, options.busyTimeoutMs);
     lineageId = readLineageId(database);
   } catch (error) {
+    // A writer cut off since the check left a hot journal: the same answer as the check gives, never "permission".
+    if (isHotJournal(error)) return { ok: false, reason: "needs-recovery", detail: UNFINISHED_CHANGE_DETAIL };
     return { ok: false, reason: sqliteErrorStatus(error, actual.realPath), detail: describeError(error) };
   } finally {
     try {

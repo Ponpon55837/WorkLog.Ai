@@ -619,6 +619,7 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
       journal: journal as never,
       state,
       supervisor: supervisor as never,
+      storage: { last: () => ({ risk: "none" }), classify: async () => ({ risk: "none" }) } as never,
       detectLegacy: async () => detection as never,
       prepareRuntime: async () => undefined,
       platform: "linux",
@@ -642,8 +643,12 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
         oldService: previousOwner === "EXTERNAL" ? "stopped" : "none",
       });
 
-      // The run is revoked before the file it names is read, with or without settings (S-a).
-      expect(previews).toEqual([{ path: RUN.databasePath, revoked: true }]);
+      // The run is revoked before the file it names is read, with or without settings (S-a): a plain read, then the read
+      // under the write lock.
+      expect(previews).toEqual([
+        { path: RUN.databasePath, revoked: true },
+        { path: RUN.databasePath, revoked: true },
+      ]);
       expect(result).toEqual({ closed: 1, holdStart: false });
       const closed = await journal.get("op-1");
       expect(closed?.upgradeRun).toEqual({ ...RUN, revoked: true });
@@ -670,7 +675,10 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
         oldService: "running",
       });
 
-      expect(previews).toEqual([{ path: RUN.databasePath, revoked: true }]);
+      expect(previews).toEqual([
+        { path: RUN.databasePath, revoked: true },
+        { path: RUN.databasePath, revoked: true },
+      ]);
       expect(result).toEqual({ closed: 1, holdStart: true });
       const closed = await journal.get("op-1");
       expect(closed).toMatchObject({ status: "failed", phase: "NEEDS_REPAIR" });

@@ -1,4 +1,5 @@
 import type { RepairActionId, RepairApi, RepairBusyReason, RepairState } from "@work-intelligence/desktop-core";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import {
   busyReasonText,
   errorMessageFor,
@@ -27,19 +28,22 @@ export interface Actions {
   perform(id: RepairActionId): Promise<void>;
   confirm(candidateId: string, allowMigration: boolean, riskConsent: boolean): Promise<void>;
   copyToLocal(candidateId: string | undefined, migrates?: boolean): Promise<void>;
-}
-
-function failureText(messages: ShellMessages, errorCode: string | undefined): string {
-  return errorCode ? errorMessageFor(messages, errorCode).title : messages.repairFailedGeneric;
+  undoUnfinishedChange(candidateId: string | undefined): Promise<void>;
 }
 
 function failedAnswer(
   messages: ShellMessages,
-  result: { readonly reason: string; readonly errorCode?: string; readonly busyReason?: RepairBusyReason },
+  result: {
+    readonly reason: string;
+    readonly errorCode?: string;
+    readonly upgrade?: UpgradeStop;
+    readonly busyReason?: RepairBusyReason;
+  },
 ): string {
-  return result.reason === "busy"
-    ? busyReasonText(messages, result.busyReason)
-    : failureText(messages, result.errorCode);
+  if (result.reason === "busy") return busyReasonText(messages, result.busyReason);
+  return result.errorCode
+    ? errorMessageFor(messages, { code: result.errorCode, upgrade: result.upgrade }).title
+    : messages.repairFailedGeneric;
 }
 
 export function createActions(host: ActionHost): Actions {
@@ -83,6 +87,13 @@ export function createActions(host: ActionHost): Actions {
     });
   }
 
+  async function undoUnfinishedChange(candidateId: string | undefined): Promise<void> {
+    await guarded(async (messages) => {
+      const result = await host.api.undoUnfinishedChange(candidateId);
+      host.say(result.ok ? messages.unfinishedChangeUndone : (result.message ?? failedAnswer(messages, result)));
+    });
+  }
+
   async function perform(id: RepairActionId): Promise<void> {
     await guarded(async (messages, state) => {
       // The newest retry id, read when the button is pressed, not when it was drawn.
@@ -116,5 +127,5 @@ export function createActions(host: ActionHost): Actions {
     });
   }
 
-  return { perform, confirm, copyToLocal };
+  return { perform, confirm, copyToLocal, undoUnfinishedChange };
 }

@@ -1,53 +1,32 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, describe, expect, it, vi } from "vitest";
-import type { DatabaseInitializationErrorCode } from "../../packages/storage/src/database-connection.js";
+import { afterAll, describe, expect, it } from "vitest";
+import { restoreDatabase } from "../../packages/storage/src/backup.js";
+import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
+import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
+import { isDatabaseBusyError } from "../../packages/storage/src/sqlite-errors.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
- * #672 seventh round (S/redesign/redteam-672f.md, M1). #677 joins the connection factory at one place: before a writable
- * connection exists, a read-only look refuses a file with an unfinished change (a hot rollback journal, SQLite's 776)
- * with `DATABASE_NEEDS_RECOVERY`. The maintenance, stored-time repair, redaction and restore opens each wrap the factory
- * in a catch; one that rewrote every error would tell the user to check permissions or stop the server instead of
- * recovering. The look is simulated here as #677 writes it (S/rt672f/p/integrated-factory.js.txt), because on this
- * branch alone a writable open rolls the journal back; the hot journal is real, left by a writer killed mid-transaction.
+ * #677 joins the connection factory at one place (S/redesign/advice-672-preflight.md §2, §4.2 point 7; red team 672e
+ * L2): the first line of a writable open, before the connection exists and so before the page cache setting, the one
+ * setting that reads the schema and would apply a hot journal, is a read-only look that refuses a file with an
+ * unfinished change (SQLite's 776) with `DATABASE_NEEDS_RECOVERY`. So every writer that opens through the factory stops
+ * without writing: the store, maintenance, stored-time repair, redaction `--apply`, and the restore's in-use probe and
+ * safety-backup writer (both `openDatabaseConnection(path, { busyTimeoutMs: 0 })`, which `isInUse` and the restore pass
+ * up unchanged because only a lock counts as "in use"). Each of them wraps the factory in a catch; one that rewrote
+ * every error would tell the user to check permissions or stop the server instead of recovering. A restore keeps an
+ * unreadable database whole under another name instead. The hot journal is real, left by a writer killed
+ * mid-transaction; the factory is the real one.
  */
 
-const NEEDS_RECOVERY = "DATABASE_NEEDS_RECOVERY" as string as DatabaseInitializationErrorCode;
-const NEEDS_RECOVERY_MESSAGE = "資料庫有一筆沒有完成的變更（模擬 #677 的訊息）。";
-const SQLITE_READONLY_ROLLBACK = 776;
-
-vi.mock("../../packages/storage/src/database-connection.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../packages/storage/src/database-connection.js")>();
-  const lookForUnfinishedChange = (path: string): void => {
-    let reader: DatabaseSync | undefined;
-    try {
-      reader = actual.openDatabaseConnection(path, { readOnly: true });
-      reader.prepare("PRAGMA schema_version").get();
-    } catch (error) {
-      if ((error as { errcode?: unknown }).errcode === SQLITE_READONLY_ROLLBACK) {
-        throw new actual.DatabaseInitializationError(NEEDS_RECOVERY, NEEDS_RECOVERY_MESSAGE);
-      }
-    } finally {
-      reader?.close();
-    }
-  };
-  return {
-    ...actual,
-    openDatabaseConnection: (path: string, options: Parameters<typeof actual.openDatabaseConnection>[1] = {}) => {
-      if (options.readOnly !== true && path !== ":memory:") lookForUnfinishedChange(path);
-      return actual.openDatabaseConnection(path, options);
-    },
-  };
-});
-
-const { WorkIntelligenceStore } = await import("../../packages/storage/src/store.js");
-const { maintainDatabase, repairStoredTimes } = await import("../../packages/storage/src/database-maintenance.js");
-const { redactDatabase } = await import("../../packages/storage/src/database-redaction.js");
-const { restoreDatabase } = await import("../../packages/storage/src/backup.js");
-const { initializeWorkIntelligenceDatabase } = await import("../../packages/storage/src/database-initialization.js");
+const NEEDS_RECOVERY = "DATABASE_NEEDS_RECOVERY";
+const UNFINISHED_CHANGE = "資料庫旁有一筆沒有完成的變更";
 
 const temporary = mkdtempSync(join(tmpdir(), "wi-unfinished-"));
 const backupDirectory = join(temporary, "backups");
@@ -87,6 +66,11 @@ function databaseWithHotJournal(): string {
   return path;
 }
 
+/** The database file and its rollback journal, as bytes. */
+function bytesOf(path: string): Buffer[] {
+  return ["", "-journal"].map((suffix) => readFileSync(`${path}${suffix}`));
+}
+
 function answerOf(run: () => unknown): { name: string; code: unknown; message: string } {
   try {
     run();
@@ -117,41 +101,54 @@ const commands: ReadonlyArray<readonly [string, (path: string) => unknown]> = [
     (path) => redactDatabase({ databasePath: path, apply: true, backup: { directory: backupDirectory } }),
   ],
   [
-    "restore",
-    (path) =>
-      restoreDatabase({
-        source: source(),
-        databasePath: path,
-        initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-        backupDirectory,
-      }),
+    "the restore's in-use probe and safety-backup open, which only a lock makes in use",
+    (path) => {
+      try {
+        return openDatabaseConnection(path, { busyTimeoutMs: 0, backupDirectory });
+      } catch (error) {
+        expect(isDatabaseBusyError(error)).toBe(false);
+        throw error;
+      }
+    },
   ],
 ];
 
 describe("an unfinished change the connection factory refuses", () => {
   it("stops the store with the factory's answer", () => {
     const path = databaseWithHotJournal();
-    const journal = readFileSync(`${path}-journal`);
-    expect(answerOf(() => new WorkIntelligenceStore(path, { backup: { directory: backupDirectory } }))).toEqual({
-      name: "DatabaseInitializationError",
-      code: NEEDS_RECOVERY,
-      message: NEEDS_RECOVERY_MESSAGE,
-    });
-    expect(readFileSync(`${path}-journal`).equals(journal)).toBe(true);
+    const before = bytesOf(path);
+    const answer = answerOf(() => new WorkIntelligenceStore(path, { backup: { directory: backupDirectory } }));
+    expect(answer).toMatchObject({ name: "DatabaseInitializationError", code: NEEDS_RECOVERY });
+    expect(answer.message.startsWith(UNFINISHED_CHANGE)).toBe(true);
+    expect(bytesOf(path)).toEqual(before);
   });
 
   for (const [name, run] of commands)
-    it(`stops ${name} with the same answer as the store, journal untouched`, () => {
+    it(`stops ${name} with the same answer as the store, the file and the journal untouched`, () => {
       const path = databaseWithHotJournal();
-      const journal = readFileSync(`${path}-journal`);
+      const before = bytesOf(path);
       const answer = answerOf(() => run(path));
-      expect(answer).toEqual({
-        name: "DatabaseInitializationError",
-        code: NEEDS_RECOVERY,
-        message: NEEDS_RECOVERY_MESSAGE,
-      });
-      expect(readFileSync(`${path}-journal`).equals(journal)).toBe(true);
+      expect(answer).toMatchObject({ name: "DatabaseInitializationError", code: NEEDS_RECOVERY });
+      expect(answer.message.startsWith(UNFINISHED_CHANGE)).toBe(true);
+      expect(bytesOf(path)).toEqual(before);
     });
+
+  it("a restore keeps the file and its journal whole under another name, byte for byte", () => {
+    const path = databaseWithHotJournal();
+    const before = bytesOf(path);
+    const result = restoreDatabase({
+      source: source(),
+      databasePath: path,
+      initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
+      backupDirectory,
+    });
+    expect(result.previousKeptAs).toBeDefined();
+    expect(result.safetyBackup).toBeUndefined();
+    const kept = join(dirname(path), result.previousKeptAs!);
+    expect(bytesOf(kept)).toEqual(before);
+    expect(existsSync(`${path}-journal`)).toBe(false);
+    expect(readdirSync(dirname(path)).filter((entry) => entry.startsWith(`${basename(path)}.restoring`))).toEqual([]);
+  });
 
   it("keeps the answers the catches do know: a file SQLite cannot open is a permission question", () => {
     // A folder at the database's name: it exists, and SQLite cannot open it (SQLITE_CANTOPEN).

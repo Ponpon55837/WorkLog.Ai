@@ -3,6 +3,8 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
 import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
+import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import {
   buildSetupState,
   canCreateNewDatabase,
@@ -14,10 +16,11 @@ import {
   storagePolicy,
   missingParentDirectories,
   previewToCandidate,
-  removeCreatedDatabase,
   removeEmptyDirectories,
   resolveDbSource,
   runSetupStart,
+  settleVerdict,
+  shellMessages,
   type BackendSupervisor,
   type CandidatePreview,
   type DatabasePreviewResult,
@@ -41,6 +44,7 @@ import type { StorageRiskService } from "./storage-risk.js";
 import type { RepairWindow } from "./repair-window.js";
 import { applyLoginItem, commitSettings, defaultSettings } from "./settings.js";
 import type { ShellState } from "./state.js";
+import { undoUnfinishedChange, walBytes } from "./unfinished-change.js";
 
 export interface FirstRun {
   begin(): Promise<void>;
@@ -55,6 +59,8 @@ export interface FirstRun {
   }): Promise<SetupActionResult>;
   chooseFile(): Promise<SetupActionResult>;
   copyToLocal(sourceId: string, launchAtLogin: boolean): Promise<SetupActionResult>;
+  /** 「撤銷沒有完成的變更後重新檢查」 on a found database (#677). */
+  undoUnfinishedChange(sourceId: string): Promise<SetupActionResult>;
   later(): void;
   readonly detectionMs: number | undefined;
 }
@@ -83,12 +89,13 @@ interface SourceEntry {
 
 const MAX_PROJECT_NAMES = 5;
 
+/** No database file and nothing left at its name (`leftoversWithoutDatabase`), where a new database would take over. */
 function nothingExistsAt(path: string): boolean {
   try {
     lstatSync(path);
     return false;
   } catch (error) {
-    return (error as { code?: unknown } | null)?.code === "ENOENT";
+    return (error as { code?: unknown } | null)?.code === "ENOENT" && !leftoversWithoutDatabase(path);
   }
 }
 
@@ -145,6 +152,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   let sources: SourceEntry[] = [];
   let chosen = false;
   let errorCode: string | undefined;
+  let errorUpgrade: UpgradeStop | undefined;
   /** Why the last browsed file was refused, in the page's language. */
   let pathProblem: string | undefined;
   let busy = false;
@@ -164,6 +172,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         canUse,
         needsMigration: canUse && preview.needsMigration,
         ...(preview.errorCode ? { errorCode: preview.errorCode } : {}),
+        ...(preview.status === "needs-recovery"
+          ? { unfinishedChange: settleVerdict(group.storageRisk?.risk, walBytes(group.absolutePath)) }
+          : {}),
       },
     };
   }
@@ -242,6 +253,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       },
       legacy: legacy.latest(),
       ...(errorCode ? { errorCode } : {}),
+      ...(errorUpgrade ? { errorUpgrade } : {}),
       ...(pathProblem ? { pathProblem } : {}),
       busy,
       chosen,
@@ -282,6 +294,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   ): Promise<SetupActionResult> {
     phase = "starting";
     errorCode = undefined;
+    errorUpgrade = undefined;
     state.touch();
     const result = await runSetupStart(
       { databasePath, override, createNew, startAnyway },
@@ -292,7 +305,6 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         prepareRuntime: () => options.prepareRuntime(),
         missingParentDirectories,
         createDatabase: (path) => supervisor.createDatabase(path),
-        removeCreatedDatabase,
         removeEmptyDirectories,
         stageSettings: (path) => {
           const base = defaultSettings(launchAtLogin, options.defaultPort);
@@ -326,7 +338,8 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
     if (result.kind === "busy") return { ok: false, reason: "busy", state: snapshot() };
     if (result.kind === "held-back") return { ok: false, reason: "legacy-service", state: snapshot() };
     errorCode = result.errorCode;
-    return { ok: false, reason: "failed", errorCode: result.errorCode, state: snapshot() };
+    errorUpgrade = result.upgrade;
+    return { ok: false, reason: "failed", errorCode: result.errorCode, upgrade: result.upgrade, state: snapshot() };
   }
 
   return {
@@ -388,12 +401,27 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           if (started.ok) return { ok: true };
           if (started.reason === "busy") return { ok: false, busy: true };
           if (started.reason === "legacy-service") return { ok: false, code: "LEGACY_SERVICE_ACTIVE" };
-          return { ok: false, code: started.errorCode ?? "REPAIR_REQUIRED" };
+          return {
+            ok: false,
+            code: started.errorCode ?? "REPAIR_REQUIRED",
+            ...(started.upgrade ? { upgrade: started.upgrade } : {}),
+          };
         });
         if (copied.ok) return started ?? { ok: true, state: snapshot() };
         if (copied.reason !== "failed") return { ok: false, reason: copied.reason, state: snapshot() };
-        // The start's code (already the page's error) is kept as it is; any other failure carries the copy's message.
-        if (copied.backendCode !== undefined) return started ?? { ok: false, reason: "failed" };
+        // The start's code is the page's error, with what it says of the original file (the copy is removed); any other
+        // failure carries the copy's message.
+        if (copied.backend !== undefined) {
+          errorCode = copied.backend.code;
+          errorUpgrade = copied.backend.upgrade;
+          return {
+            ok: false,
+            reason: "failed",
+            errorCode: copied.backend.code,
+            ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
+            state: snapshot(),
+          };
+        }
         return {
           ok: false,
           reason: "failed",
@@ -450,6 +478,43 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         return { ok: true, state: snapshot() };
       } catch (error) {
         log(`[shell] first-run browse failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        return { ok: false, reason: "failed" };
+      } finally {
+        busy = false;
+        state.touch();
+      }
+    },
+    undoUnfinishedChange: async (sourceId) => {
+      if (busy) return { ok: false, reason: "busy" };
+      const source = sources.find((entry) => entry.input.id === sourceId);
+      if (!source) return { ok: false, reason: "invalid" };
+      busy = true;
+      state.touch();
+      try {
+        await options.prepareRuntime();
+        const undone = await undoUnfinishedChange({ state, supervisor, storage: options.storage }, source.path);
+        if ("refused" in undone) {
+          return {
+            ok: false,
+            reason: "invalid",
+            message: shellMessages(state.locale).candidateUnfinishedChange[undone.refused],
+            state: snapshot(),
+          };
+        }
+        // The same checks as any found database follow from what the read under the lock found.
+        const probe = probeResultFrom(undone.preview);
+        const group: DbSourceGroup = {
+          ...source.input.group,
+          status: probe.status,
+          probeStatus: probe.status,
+          identity: probe.identity ?? null,
+          preview: { schemaVersion: probe.schemaVersion, projectCount: probe.projectCount },
+        };
+        sources = sources.map((entry) => (entry === source ? entryFor(group, undone.preview) : entry));
+        log("[shell] first-run: the unfinished change beside a found database was undone at the user's request");
+        return { ok: true, state: snapshot() };
+      } catch (error) {
+        log(`[shell] first-run undo failed: ${error instanceof Error ? error.message : "unknown error"}`);
         return { ok: false, reason: "failed" };
       } finally {
         busy = false;

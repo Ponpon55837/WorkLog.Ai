@@ -20,6 +20,8 @@ import {
   repairStoredTimes,
   storedTimeRepairGuidance,
   canonicalizeProjectRoot,
+  databaseBackupList,
+  deleteDatabaseBackup,
   initializeWorkIntelligenceDatabase,
   ProjectDataImportSyntaxError,
   ProjectDataTransferError,
@@ -27,6 +29,7 @@ import {
   restoreDatabase,
   ValidatedProjectDataImport,
   WorkIntelligenceStore,
+  type BackupRetentionOptions,
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
   type StoredTimeReadingInput,
@@ -36,6 +39,7 @@ import {
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
+import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import {
   CLI_DASH_HELP,
   asksForHelp,
@@ -395,6 +399,8 @@ async function confirmBackupDeletion(backup: DatabaseBackup, isLastBackup: boole
 
 export interface DatabaseCliDependencies {
   withStore?: <T>(task: (store: WorkIntelligenceStore) => T) => T;
+  /** Where `db:backups` looks: the backup folder alone, without opening the database (#677). */
+  backupLocation?: { databasePath: string; backup?: BackupRetentionOptions };
   runMaintenance?: () => DatabaseMaintenanceResult;
   runRedaction?: (apply: boolean) => DatabaseRedactionResult;
   runStoredTimeRepair?: (readings: readonly StoredTimeReadingInput[]) => StoredTimeRepairResult;
@@ -423,6 +429,8 @@ export async function runDatabaseCli(
   const commandText = (script: string): string => commandName(script, dependencies.standalone);
   const fromInvocation = (path: string): string => resolve(invocationDirectory, path);
   const runWithStore = dependencies.withStore ?? withStore;
+  const backupLocation = dependencies.backupLocation ?? { databasePath, backup: storeOptions.backup };
+  const listBackups = () => databaseBackupList(backupLocation.databasePath, backupLocation.backup);
   const runMaintenance =
     dependencies.runMaintenance ?? (() => maintainDatabase({ databasePath, backup: storeOptions.backup }));
   const runRedaction =
@@ -551,18 +559,14 @@ export async function runDatabaseCli(
       print(`已備份：${result.created.fileName}（手動保留 ${result.keep} 份、自動保留 ${result.automaticKeep} 份）`);
     } else if (command === "backups") {
       const deleteValues = parsed.values.get("--delete") ?? [];
+      // Only the backup folder is read or changed, so this works while the database itself cannot be opened for writing
+      // (an unfinished change beside it), when the list is what a restore needs.
       if (deleteValues.length === 0 && parsed.positionals.length === 0) {
-        const result = runWithStore((store) => store.listBackups());
-        if (result.outcome !== "database_backups") {
-          fail(result.reason);
-        }
+        const result = listBackups();
         printBackupList(result.backups, result.keep, result.automaticKeep, print);
       } else if (deleteValues.length === 1 && parsed.positionals.length === 0 && deleteValues[0]) {
         const fileName = deleteValues[0];
-        const list = runWithStore((store) => store.listBackups());
-        if (list.outcome !== "database_backups") {
-          fail(list.reason);
-        }
+        const list = listBackups();
         const backup = list.backups.find((entry) => entry.fileName === fileName);
         if (!backup) {
           fail("找不到這份備份。");
@@ -571,7 +575,7 @@ export async function runDatabaseCli(
         if (!(await confirmDeleteBackup(backup, isLastBackup))) {
           print("已取消刪除，備份仍保留。");
         } else {
-          const result = runWithStore((store) => store.deleteBackup(fileName));
+          const result = deleteDatabaseBackup(backupLocation.databasePath, fileName, backupLocation.backup);
           if (result.outcome === "backup_deleted") {
             print(`已刪除：${result.deleted.fileName}（${backupKindLabels[result.deleted.kind]}）。`);
             printBackupList(result.backups, result.keep, result.automaticKeep, print);
@@ -723,6 +727,13 @@ export async function runDatabaseCli(
       });
       if (result.safetyBackup) {
         print(`已先備份原本的資料：${result.safetyBackup}`);
+      }
+      if (result.previousKeptAs) {
+        print(
+          isSideFileName(result.previousKeptAs)
+            ? `資料庫的位置沒有資料庫檔案，只有殘留的 -journal 等檔案，已原樣改名（例如：${result.previousKeptAs}）`
+            : `原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`,
+        );
       }
       print(`已還原 ${result.projects} 個專案、${result.sessions} 筆 Session（schema 版本 ${result.schemaVersion}）。`);
       if (remap.length) {

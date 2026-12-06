@@ -58,6 +58,16 @@ function approveMigrationButton(ctx: ViewContext): HTMLButtonElement {
   );
 }
 
+/** 「撤銷沒有完成的變更」 for the database in use (no id) or a candidate row; main checks the verdict again. */
+function undoButton(ctx: ViewContext, candidateId: string | undefined): HTMLButtonElement {
+  return button(
+    candidateId === undefined ? ctx.messages.actionUndoUnfinishedChange : ctx.messages.actionUndoAndCheck,
+    candidateId === undefined ? "undo-unfinished-change" : `undo-unfinished-change:${candidateId}`,
+    !ctx.busy,
+    () => ctx.act.undoUnfinishedChange(candidateId),
+  );
+}
+
 /** The database file in use, or the words for "none". */
 export function databasePath(state: RepairState, messages: ShellMessages): Node | string {
   return state.database.display === null ? messages.repairNoDatabase : path(state.database.display);
@@ -78,6 +88,12 @@ export function databaseCard(ctx: ViewContext): HTMLElement {
     content.push(hint(messages.repairOwnMigrationNote, "div"), actions(approveMigrationButton(ctx)));
   } else if (offer === "copy") {
     content.push(hint(messages.repairOwnMigrationCopyNote, "div"));
+  }
+  const unfinished = state.database.unfinishedChange;
+  if (unfinished) {
+    content.push(hint(messages.unfinishedChange[unfinished], "div"));
+    const undo = state.actions.find((action) => action.id === "undo-unfinished-change");
+    if (undo) content.push(actions(undoButton(ctx, undefined)));
   }
   if (state.database.storageRisk) {
     content.push(storageRiskNote(state.database.storageRisk));
@@ -128,6 +144,9 @@ function candidateItem(ctx: ViewContext, candidate: RepairState["candidates"][nu
       );
     }
     parts.push(actions(confirmButton));
+  } else if (candidate.unfinishedChange) {
+    parts.push(hint(messages.candidateUnfinishedChange[candidate.unfinishedChange], "div"));
+    if (candidate.unfinishedChange === "allowed") parts.push(actions(undoButton(ctx, candidate.id)));
   } else if (!risk) {
     parts.push(hint(messages.repairCandidateNotUsable, "div"));
   }
@@ -164,6 +183,7 @@ function maintenanceCard(ctx: ViewContext): HTMLElement | null {
     locale: ctx.state.locale,
     maintenance: ctx.state.maintenance,
     pageBusy: ctx.busy,
+    needsRecovery: ctx.state.database.status === "needs-recovery",
     rerender: ctx.act.rerender,
     refresh: ctx.act.refresh,
   });

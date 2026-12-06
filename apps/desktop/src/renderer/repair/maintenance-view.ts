@@ -25,6 +25,8 @@ export interface MaintenanceViewHost {
   readonly locale: ShellLocale;
   readonly maintenance: RepairMaintenanceSection;
   readonly pageBusy: boolean;
+  /** An unfinished change is beside the database: neither button may run until it is dealt with. */
+  readonly needsRecovery: boolean;
   readonly rerender: () => void;
   readonly refresh: () => void;
 }
@@ -70,7 +72,12 @@ export function maintenanceSection(host: MaintenanceViewHost): HTMLElement {
   const text = maintenanceMessages(host.locale);
   const body: Node[] = [hint(text.intro)];
   for (const line of summaryLines(text, host.locale, host.maintenance)) body.push(hint(line, "div"));
-  const idle = working === null && !host.pageBusy;
+  if (host.needsRecovery) {
+    const blocked = hint(text.needsRecovery, "div");
+    blocked.dataset.id = "maintenance-blocked";
+    body.push(blocked);
+  }
+  const idle = working === null && !host.pageBusy && !host.needsRecovery;
   body.push(
     actions(
       button(

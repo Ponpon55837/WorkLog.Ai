@@ -279,7 +279,11 @@ export function redactDatabase(options: {
   let database: DatabaseSync;
   try {
     // No wait: another process's exclusive lock is answered at once, as acquireExclusiveLock answers it.
-    database = openDatabaseConnection(options.databasePath, { readOnly: !apply, busyTimeoutMs: 0 });
+    database = openDatabaseConnection(options.databasePath, {
+      readOnly: !apply,
+      busyTimeoutMs: 0,
+      backupDirectory: options.backup?.directory,
+    });
   } catch (error) {
     if (isDatabaseBusyError(error)) throw inUseError(error);
     if (isNotDatabaseError(error)) {
@@ -289,7 +293,7 @@ export function redactDatabase(options: {
         { cause: error },
       );
     }
-    // Any other error is the factory's own answer (a file with an unfinished change, once #677 joins): unchanged.
+    // Any other error is the factory's own answer (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY`): unchanged.
     if (!isDiskIoError(error)) throw error;
     throw new DatabaseRedactionError("DATABASE_INVALID", "無法開啟資料庫；敏感資料整理沒有執行。", { cause: error });
   }

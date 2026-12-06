@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
+import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
@@ -48,6 +49,8 @@ import {
   upgradeVolumes,
 } from "./upgrade-space.js";
 
+/** Whatever stopped the open before the upgrade's write lock: nothing was written and no backup was made. */
+const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
 const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
@@ -491,6 +494,22 @@ function knownInitializationError(error: unknown): DatabaseInitializationError |
   return unavailableError(error);
 }
 
+/** The facts are decided where the upgrade entry gives up, from what it saw of the file. */
+function stopped(error: DatabaseInitializationError, upgrade: UpgradeStop): DatabaseInitializationError {
+  return new DatabaseInitializationError(error.code, error.message, { cause: error.cause, upgrade });
+}
+
+/**
+ * Facts describe an upgrade, so they stay only on the failure of an open that had one pending (#677 round 3, M2). A
+ * current file that only needed its schema objects or the switch to WAL, or a read that met a lock before the state was
+ * known, fails with its plain code: "still at the earlier version" would claim an update it does not need.
+ */
+function forUpgrade(error: DatabaseInitializationError, pending: boolean): DatabaseInitializationError {
+  return pending || !error.upgrade
+    ? error
+    : new DatabaseInitializationError(error.code, error.message, { cause: error.cause });
+}
+
 /**
  * How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. The stored hashes
  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
@@ -590,7 +609,9 @@ function upgradeDiskFull(
   disk: UpgradeDisk | undefined,
   error: unknown,
 ): DatabaseInitializationError {
-  const { backup, unchanged, discarded } = settled;
+  const upgrade = upgradeStopOf(settled);
+  const { backup, discarded } = settled;
+  const unchanged = upgrade.database === "unchanged";
   // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
   // connection may be in SQLite's error state, where reading the journal mode fails too.
   const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
@@ -601,13 +622,14 @@ function upgradeDiskFull(
       : []),
     ...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : []),
   ];
+  const keptBytes = backup && upgrade.backup === "kept" ? gibibytes(backup.bytes) : undefined;
   const state = unchanged
     ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
-        backup && !discarded ? `這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）沒能刪除，已保留。` : ""
+        keptBytes ? `這次寫出的更新前備份（約 ${keptBytes} GiB）沒能刪除，已保留。` : ""
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
-        backup ? `；這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB）已保留` : ""
-      }。SQLite 開啟時會先還原沒有完成的變更；仍然無法開啟時，請從備份還原。`;
+        keptBytes ? `；這次寫出的更新前備份（約 ${keptBytes} GiB）已保留` : ""
+      }。資料庫旁若留下沒有完成的變更，下一次開啟會停下說明；請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`;
   const kept =
     written > 0 && !emptied
       ? `更新過程的暫存（約 ${gibibytes(written)} GiB，資料庫旁的 -wal 檔）還沒有歸還：還有其他程式（例如 Agent 的 MCP）正在讀這個資料庫，SQLite 要等它讀完才能清空；它關閉後，下次更新前 Work Intelligence 會自動回收。`
@@ -618,7 +640,7 @@ function upgradeDiskFull(
     `磁碟空間不足，資料庫更新沒有完成：${short}。${state}${
       returned.length > 0 ? `更新暫時占用的空間已歸還：${returned.join("、")}。` : ""
     }${kept}${free}`,
-    { cause: error },
+    { cause: error, upgrade },
   );
 }
 
@@ -659,16 +681,28 @@ function filledVolume(
  * writes. The file holds the new version and the backup from before it is kept, so the message says so; the next open
  * finds the schema current and only switches.
  */
-function failedAfterCommit(error: unknown): DatabaseInitializationError {
+/**
+ * What fails once the upgrade's transaction has committed (the switch to WAL) leaves the file at the new version. The
+ * file may already have been at it (#677 L3: a current rollback-journal file, such as a restored backup, only needs the
+ * switch), so the text says it holds the new version and says it was updated only when this attempt migrated it.
+ */
+function failedAfterCommit(
+  error: unknown,
+  backup: PendingMigrationBackup | undefined,
+  migrated: boolean,
+): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
+  const upgrade: UpgradeStop = { database: "upgraded", backup: backup ? "kept" : "none" };
   return new DatabaseInitializationError(
     diskFull ? "DATABASE_DISK_FULL" : "DATABASE_MIGRATION_FAILED",
-    `資料庫已更新到新版本，更新前的備份已保留。更新完成後切換到 WAL 寫入模式時${
+    `${migrated ? "資料庫已更新到新版本" : "資料庫已是新版本，不需要更新"}${upgrade.backup === "kept" ? "，更新前的備份已保留" : ""}。${
+      migrated ? "更新完成後" : ""
+    }切換到 WAL 寫入模式時${
       diskFull
         ? "磁碟空間不足，所以還沒有切換。請釋放資料庫所在磁碟的空間後再開啟，Work Intelligence 會接著切換。"
         : "失敗，所以還沒有切換。請再開啟一次；仍然失敗時，請從備份還原或更新 Work Intelligence。"
     }`,
-    { cause: error },
+    { cause: error, upgrade },
   );
 }
 
@@ -726,15 +760,25 @@ function settleBackup(
   return { backup, unchanged, discarded };
 }
 
+/** A backup removed because it copied the file as it still is counts as none: nothing of this attempt is left. */
+function upgradeStopOf(settled: SettledBackup): UpgradeStop {
+  return {
+    database: settled.unchanged ? "unchanged" : "unconfirmed",
+    backup: settled.backup && !settled.discarded ? "kept" : "none",
+  };
+}
+
 /** An upgrade that ended before it committed, for a reason other than space; the message follows `settleBackup`. */
 function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
-  const { backup, unchanged, discarded } = settled;
+  const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
-  if (known) return known;
+  if (known) return stopped(known, upgrade);
+  const { discarded } = settled;
+  const unchanged = upgrade.database === "unchanged";
   const disk = isDiskIoError(error)
     ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
     : undefined;
-  const kept = backup && !discarded ? "這次寫出的更新前備份已保留" : "";
+  const kept = upgrade.backup === "kept" ? "這次寫出的更新前備份已保留" : "";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
         discarded
@@ -745,10 +789,10 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
       }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
-          ? `${disk}；SQLite 開啟時會先還原沒有完成的變更。仍然無法開啟時，請從備份還原。`
+          ? `${disk}；資料庫旁若留下沒有完成的變更，下一次開啟會停下說明，請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`
           : "請從備份還原或更新 Work Intelligence。"
       }`;
-  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error });
+  return new DatabaseInitializationError("DATABASE_MIGRATION_FAILED", message, { cause: error, upgrade });
 }
 
 function readMaxPageCount(db: DatabaseSync): number {
@@ -760,7 +804,8 @@ function readMaxPageCount(db: DatabaseSync): number {
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
  * lost the race finds the database current once it has the lock and writes no second backup. Nothing is written to the
  * file before the stored-time preflight has passed: the switch to WAL, which rewrites a rollback-journal file's header,
- * comes after the upgrade commits.
+ * comes after the upgrade commits. A new database runs this on a private staging file (`createDatabaseFile`), so its
+ * first migration and switch are never seen at the database's name.
  */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
@@ -786,7 +831,16 @@ export function initializeWorkIntelligenceDatabase(
   try {
     assertUtf8(db);
     assertSchemaVersionSupported(db);
+  } catch (error) {
+    // A verdict of these checks refuses the upgrade before anything is written; a lock met while reading says nothing of one.
+    const known = knownInitializationError(error);
+    if (!known) throw error;
+    throw unavailableError(error) ? known : stopped(known, BEFORE_LOCK);
+  }
+  let pending = false;
+  try {
     state = readMigrationState(db);
+    pending = state.migrationPending;
     if (isCurrent(db, state)) {
       return;
     }
@@ -800,7 +854,9 @@ export function initializeWorkIntelligenceDatabase(
       maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk);
     }
   } catch (error) {
-    throw knownInitializationError(error) ?? error;
+    const known = knownInitializationError(error);
+    if (!known) throw error;
+    throw forUpgrade(stopped(known, BEFORE_LOCK), pending);
   }
   if (storedTimePreflight && !exclusiveLocking) {
     throw new Error("A stored-time preflight can be reused only on the connection that holds the exclusive lock.");
@@ -849,20 +905,23 @@ export function initializeWorkIntelligenceDatabase(
     }
     if (committed) {
       keepBackup(backup);
-      throw failedAfterCommit(error);
+      throw failedAfterCommit(error, backup, state.migrationPending);
     }
     const settled = settleBackup(db, backup, before, reachedCommit);
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
-      throw upgradeDiskFull(
-        db,
-        databasePath,
-        settled,
-        backupOptions.directory ?? defaultBackupDirectory(databasePath),
-        disk,
-        error,
+      throw forUpgrade(
+        upgradeDiskFull(
+          db,
+          databasePath,
+          settled,
+          backupOptions.directory ?? defaultBackupDirectory(databasePath),
+          disk,
+          error,
+        ),
+        pending,
       );
     }
-    throw upgradeNotCommitted(settled, error);
+    throw forUpgrade(upgradeNotCommitted(settled, error), pending);
   } finally {
     restoreBusyTimeout();
   }

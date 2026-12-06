@@ -28,10 +28,12 @@ interface ApproveMigrationOptions {
   readonly log: Logger;
 }
 
-const STATUS_CODES: Readonly<Partial<Record<DbProbeStatus, string>>> = {
+/** The failure code a preview's status reads as, for the actions that preview the App's own database again. */
+export const PREVIEW_STATUS_CODES: Readonly<Partial<Record<DbProbeStatus, string>>> = {
   missing: "DB_MISSING",
   offline: "DB_OFFLINE",
   busy: "DB_BUSY",
+  "needs-recovery": "DB_NEEDS_RECOVERY",
   denied: "DB_PERMISSION",
   "unsupported-schema": "SCHEMA_TOO_NEW",
 };
@@ -51,7 +53,7 @@ export function createApproveMigration(options: ApproveMigrationOptions): () => 
       return {
         ok: false,
         reason: "failed",
-        errorCode: preview.errorCode ?? STATUS_CODES[preview.status] ?? "REPAIR_REQUIRED",
+        errorCode: preview.errorCode ?? PREVIEW_STATUS_CODES[preview.status] ?? "REPAIR_REQUIRED",
       };
     }
     const gate = await checkActivity({ operationRunning: options.operationRunning, supervisor });
@@ -69,8 +71,8 @@ export function createApproveMigration(options: ApproveMigrationOptions): () => 
     if (!outcome.ok) {
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: options.busyReason() };
       success.finish(outcome, opensAtStart);
-      backend.presenter().present(outcome.code);
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      backend.presenter().present(outcome);
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }
     log(
       preview.needsMigration

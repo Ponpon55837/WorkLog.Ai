@@ -204,10 +204,12 @@ test("a missing database opens the repair window and creates nothing", async () 
     "setupCopyToLocal",
     "setupGetState",
     "setupLater",
+    "setupUndoUnfinishedChange",
     "setupUseDefaults",
     "setupUseSource",
     "showAgents",
     "startAnyway",
+    "undoUnfinishedChange",
   ]);
 
   const served = await app.evaluate(async ({ net }) => {

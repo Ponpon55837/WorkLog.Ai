@@ -1,34 +1,61 @@
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
+import { cleanupOrphanedStagingDirectories, publishDatabaseFile, stagingDirectoryName } from "./backup.js";
+import { assertNothingLeftAt, openDatabaseConnection } from "./database-connection.js";
+import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
-const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm"];
 
 function enforcesPosixModes(databasePath: string): boolean {
   return process.platform !== "win32" && databasePath !== ":memory:";
 }
 
-function errorCode(error: unknown): string | undefined {
-  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
-    ? error.code
-    : undefined;
-}
-
 /**
- * Makes the folder and, if there is none, the empty database file on every platform: the connection factory opens only
- * an existing file, so a new database is always a file made here first.
+ * Creates a new database where none is, so that no other process ever sees it half made. The file is built in a private
+ * staging directory beside the target (same volume): created private, schema migrated, switched to WAL and checkpointed
+ * empty, then closed, so it has no "-journal", "-wal" or "-shm" left. Only then does it take the database's name, with a
+ * publish that never replaces a file (`publishDatabaseFile`). A process that loses the race to another creator (EEXIST)
+ * discards its copy and opens the winner's. A failure, or a kill, before the publish leaves nothing at the database's
+ * name: only the staging directory is ever removed, never a file at the target, and a staging directory left by a killed
+ * process is removed by the next creation in that folder (`cleanupOrphanedStagingDirectories`). Files left at the name
+ * without the database stop it with `DATABASE_NEEDS_RECOVERY` (`assertNothingLeftAt`); that check does not look at
+ * staging directories: they are never the database and never become its side files. `backupDirectory` only names the
+ * backups folder in that message. Returns true when this call published the file, false when something was already at
+ * the name. SQLite never makes a database file: the file is made here (`wx`) and opened as an existing one.
  */
-export function prepareDatabaseFiles(databasePath: string): void {
-  if (databasePath === ":memory:") return;
-  const posix = enforcesPosixModes(databasePath);
-  // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone.
-  mkdirSync(dirname(databasePath), posix ? { recursive: true, mode: PRIVATE_DIRECTORY_MODE } : { recursive: true });
+export function createDatabaseFile(
+  databasePath: string,
+  options: DatabaseInitializationOptions = {},
+  backupDirectory?: string,
+): boolean {
+  // Anything at the name, even a link to nothing, is opened where it is.
+  if (lstatSync(databasePath, { throwIfNoEntry: false })) return false;
+  assertNothingLeftAt(databasePath, backupDirectory);
+  const directory = dirname(databasePath);
+  // Gives each level it creates this mode and leaves existing parents (home, shared dirs) alone; Windows ignores it.
+  mkdirSync(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  cleanupOrphanedStagingDirectories(directory);
+  const staging = join(directory, stagingDirectoryName());
+  mkdirSync(staging, { mode: PRIVATE_DIRECTORY_MODE });
   try {
-    // Created private up front, so there is no window where it is readable under a permissive umask.
-    closeSync(openSync(databasePath, "wx", posix ? PRIVATE_FILE_MODE : undefined));
-  } catch (error) {
-    if (errorCode(error) !== "EEXIST") throw error;
+    const file = join(staging, basename(databasePath));
+    closeSync(openSync(file, "wx", PRIVATE_FILE_MODE));
+    const db = openDatabaseConnection(file);
+    try {
+      initializeWorkIntelligenceDatabase(db, file, {}, options);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      db.close();
+    }
+    return publishDatabaseFile(file, databasePath);
+  } finally {
+    try {
+      rmSync(staging, { recursive: true, force: true });
+    } catch {
+      // A staging directory is never read as a database; the next creation here removes it once its process is gone.
+    }
   }
 }
 
@@ -36,7 +63,7 @@ export function prepareDatabaseFiles(databasePath: string): void {
 export function tightenDatabaseFiles(databasePath: string): void {
   if (!enforcesPosixModes(databasePath) || typeof process.getuid !== "function") return;
   const uid = process.getuid();
-  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
     const path = databasePath + suffix;
     try {
       // lstat: never follow a planted symlink to chmod some other file this user owns.

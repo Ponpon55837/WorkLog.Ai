@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_HANDOFF_ROUTE_LENGTH } from "./port-handoff.js";
 import { upgradeRunIdSchema } from "./upgrade-fence.js";
+import { upgradeStopSchema } from "./upgrade-stop.js";
 
 /** Version of the private parent/child control protocol; a different version is a repair case, never a fallback. */
 export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
@@ -11,10 +12,20 @@ export const DESKTOP_BACKEND_ERROR_CODES = [
   // Another program kept the database locked past the read's bounded wait: transient, retried, never a repair.
   "DB_BUSY",
   "DB_PERMISSION",
+  // A hot rollback journal is beside the database: a check leaves it, and the start could not apply it (#677 round 3).
+  "DB_NEEDS_RECOVERY",
   "DB_DISK_FULL",
   "DB_IDENTITY_CHANGED",
   "SCHEMA_TOO_NEW",
+  // The database needs an update the user has not approved yet; nothing was started.
+  "SCHEMA_UPDATE_NOT_APPROVED",
+  // An approved update stopped; which way the file went is in the failure's `upgrade`.
   "SCHEMA_MIGRATION_BLOCKED",
+  "SCHEMA_MIGRATION_BACKUP_FAILED",
+  "SCHEMA_TIMES_UNREADABLE",
+  "SCHEMA_TEXT_ENCODING_UNSUPPORTED",
+  "SCHEMA_UPGRADE_REVOKED",
+  "SCHEMA_UPGRADE_UNCONFIRMED",
   "PORT_OCCUPIED_BY_OTHER",
   "PORT_NOT_PERMITTED",
   "PORT_NOT_RELEASED",
@@ -54,7 +65,7 @@ const sidecarStateSchema = z.strictObject({ wal: sidecarFileSchema, shm: sidecar
 
 export const desktopPreflightResultSchema = z.strictObject({
   type: z.literal("preflight-result"),
-  status: z.enum(["missing", "offline", "denied", "unreadable", "busy", "unsupported-schema", "ok"]),
+  status: z.enum(["missing", "offline", "denied", "unreadable", "busy", "needs-recovery", "unsupported-schema", "ok"]),
   identity: desktopDatabaseIdentitySchema.optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   compatibility: z.enum(["empty", "current", "older-needs-migration", "newer-unsupported"]).optional(),
@@ -71,6 +82,8 @@ export const DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL = "the database failed its in
 // `createIfMissing` creates only when nothing at all exists at the path; without it the preflight stays read-only.
 // `settled` reads the file while holding its write lock (taken and given back with nothing written), waiting for as long
 // as another writer holds it, so the version it reports is final for every writer that had begun (M-1, B32).
+// Taking that lock is also what makes SQLite undo a hot rollback journal beside the file, so the App sends `settled`
+// only where it may (#677). Every other read answers a hot journal with `needs-recovery` and writes nothing.
 const preflightRequestSchema = z.strictObject({
   type: z.literal("preflight"),
   path: pathSchema,
@@ -205,6 +218,8 @@ const failedSchema = z.strictObject({
   type: z.literal("failed"),
   code: z.enum(DESKTOP_BACKEND_ERROR_CODES),
   detail: z.string().max(MAX_DETAIL_LENGTH),
+  /** Sent when storage stopped a database upgrade (or the open before it). */
+  upgrade: upgradeStopSchema.optional(),
 });
 
 const stoppedSchema = z.strictObject({ type: z.literal("stopped") });
@@ -251,7 +266,16 @@ const backupRootsResultSchema = z.strictObject({
 const maintainResultSchema = z.strictObject({
   type: z.literal("maintain-result"),
   mode: z.enum(["maintain", "check"]),
-  status: z.enum(["ok", "in-use", "missing", "invalid", "integrity-failed", "backup-failed", "failed"]),
+  status: z.enum([
+    "ok",
+    "in-use",
+    "missing",
+    "invalid",
+    "integrity-failed",
+    "backup-failed",
+    "needs-recovery",
+    "failed",
+  ]),
   backupFileName: z.string().max(512).optional(),
   reclaimedBytes: z.number().int().nonnegative().optional(),
 });
@@ -273,7 +297,7 @@ const maintenanceHintSchema = z.strictObject({
 
 const copyResultSchema = z.strictObject({
   type: z.literal("copy-result"),
-  status: z.enum(["ok", "no-space", "target-exists", "integrity-failed", "failed"]),
+  status: z.enum(["ok", "no-space", "target-exists", "integrity-failed", "needs-recovery", "failed"]),
   identity: desktopDatabaseIdentitySchema.optional(),
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
 });
@@ -319,6 +343,11 @@ const restoreResultSchema = z.strictObject({
     "failed",
   ]),
   safetyBackup: z.string().max(512).optional(),
+  /**
+   * The previous database could not be read, so it was renamed, unchanged, to this name in its folder. On a
+   * failure: the restore was refused and the files could not be put back under their own name, so this is where they are.
+   */
+  previousKeptAs: z.string().max(512).optional(),
   schemaVersion: z.number().int().nonnegative().optional(),
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),

@@ -66,6 +66,9 @@ describe("parent messages", () => {
     ["quickCheck as a string", { type: "preflight", path: "/p", quickCheck: "true" }],
     ["quickCheck as a number", { type: "preflight", path: "/p", quickCheck: 1 }],
     ["createIfMissing on a start", { type: "shutdown", createIfMissing: true }],
+    // issue 677: no message asks the child to undo a hot journal; only the read under the write lock does, as SQLite does.
+    ["recover on a preflight", { type: "preflight", path: "/p", recover: true }],
+    ["a backups folder on a preflight", { type: "preflight", path: "/p", settled: true, backupDirectory: "/b" }],
   ])("rejects %s without throwing", (_name, value) => {
     expect(parseDesktopParentMessage(value).ok).toBe(false);
   });

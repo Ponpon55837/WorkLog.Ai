@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,9 +23,11 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence
 import {
   preflightDatabase,
   revalidateBeforeCommit,
+  UNFINISHED_CHANGE_DETAIL,
   type DatabaseIdentity,
   type DatabasePreflightResult,
 } from "../../apps/server/src/database-preflight.js";
+import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 import { startApi } from "../../apps/server/src/start-api.js";
 import type { DbProbe, DbProbeResult } from "../../packages/desktop-core/src/db-source/types.js";
 
@@ -607,6 +610,159 @@ describe("the settled preflight (M-1)", () => {
     expect(await preflightDatabase(path, { settled: true })).toMatchObject({ status: "missing" });
     expect(existsSync(path)).toBe(false);
   });
+});
+
+/*
+ * issue 677: a writer stopped mid-transaction in a rollback-journal file leaves a hot journal. A read-only connection may
+ * not undo it (SQLITE_READONLY_ROLLBACK); the preflight once read that as "denied". SQLite cannot tell whether a journal
+ * belongs to the file beside it, so every check writes nothing and answers `needs-recovery`. Only the read under the
+ * write lock (`settled`), which the App asks for where it may decide, lets SQLite undo it, as any writable open would.
+ */
+describe("a hot rollback journal beside the database (issue 677)", () => {
+  const FIXTURE_46 = resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
+
+  /** Runs `sql` in a child that is killed inside its transaction, leaving a hot journal beside `path`. */
+  function cutOffWrite(path: string, sql: string): void {
+    const script = `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(path)});
+      db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE");
+      db.exec(${JSON.stringify(sql)});
+      process.kill(process.pid, "SIGKILL");`;
+    const killed = spawnSync(process.execPath, ["-e", script]);
+    // Killed, not exited: POSIX reports the signal, Windows (TerminateProcess) only an exit code of 1.
+    expect(killed.signal ?? killed.status).toBe(process.platform === "win32" ? 1 : "SIGKILL");
+    expect(existsSync(`${path}-journal`)).toBe(true);
+  }
+
+  /** A pre-upgrade backup (VACUUM INTO writes a rollback-journal header) restored, then an upgrade on it killed mid-way. */
+  function restoredBackupWithHotJournal(directory: string): string {
+    const original = join(directory, "original.sqlite");
+    copyFileSync(FIXTURE_46, original);
+    const path = join(directory, "restored.sqlite");
+    const source = new DatabaseSync(original);
+    source.prepare("VACUUM INTO ?").run(path);
+    source.close();
+    const header = readFileSync(path).subarray(18, 20);
+    expect([...header]).toEqual([1, 1]);
+    cutOffWrite(
+      path,
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (47, 'm47', 'x'); CREATE TABLE half_done (v BLOB);" +
+        " WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO half_done SELECT randomblob(600) FROM c",
+    );
+    return path;
+  }
+
+  function tablesOf(path: string): string[] {
+    const database = new DatabaseSync(path, { readOnly: true });
+    try {
+      return (database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+        (row) => row.name,
+      );
+    } finally {
+      database.close();
+    }
+  }
+
+  function integrityOf(path: string): string {
+    const database = new DatabaseSync(path, { readOnly: true });
+    try {
+      return (database.prepare("PRAGMA integrity_check").all() as { integrity_check: string }[])
+        .map((row) => row.integrity_check)
+        .join("|");
+    } finally {
+      database.close();
+    }
+  }
+
+  it("a check writes nothing: it answers needs-recovery and leaves the file and the journal as they were", async () => {
+    const directory = tempDir();
+    const path = restoredBackupWithHotJournal(directory);
+    const file = readFileSync(path);
+    const journal = readFileSync(`${path}-journal`);
+
+    for (const options of [{}, { quickCheck: true }]) {
+      const result = await preflightDatabase(path, options);
+      expect(result).toMatchObject({
+        status: "needs-recovery",
+        detail: UNFINISHED_CHANGE_DETAIL,
+        identity: { realPath: path, lineageId: null },
+      });
+      expect(result.schemaVersion).toBeUndefined();
+    }
+    expect(readFileSync(path).equals(file)).toBe(true);
+    expect(readFileSync(`${path}-journal`).equals(journal)).toBe(true);
+    // Nothing is kept anywhere: no folder beside the file or in a backups folder.
+    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite", "restored.sqlite-journal"]);
+  }, 60_000);
+
+  it("the read under the write lock undoes it: the version from before, the cut-off write gone, nothing kept", async () => {
+    const directory = tempDir();
+    const path = restoredBackupWithHotJournal(directory);
+
+    const result = await preflightDatabase(path, { settled: true, lockAttemptMs: 20 });
+
+    expect(result).toMatchObject({ status: "ok", schemaVersion: 46, compatibility: "older-needs-migration" });
+    expect(existsSync(`${path}-journal`)).toBe(false);
+    expect(tablesOf(path)).not.toContain("half_done");
+    expect(integrityOf(path)).toBe("ok");
+    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite"]);
+  }, 60_000);
+
+  it("after the undo the file passes the check before commit and the next update completes", async () => {
+    const directory = tempDir();
+    const path = restoredBackupWithHotJournal(directory);
+    const identity = requireIdentity(await preflightDatabase(path, { settled: true, lockAttemptMs: 20 }));
+
+    expect(revalidateBeforeCommit(path, identity)).toMatchObject({ ok: true });
+    new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }).close();
+    expect(await preflightDatabase(path)).toMatchObject({ status: "ok", schemaVersion: LATEST_SCHEMA_VERSION });
+  }, 60_000);
+
+  // A writer cut off between the check and the store's open: the check before commit gives the check's answer, not
+  // "permission" (SQLITE_READONLY_ROLLBACK has the primary code of READONLY).
+  it("the check before commit answers needs-recovery for a journal left after the first check", async () => {
+    const directory = tempDir();
+    const original = join(directory, "original.sqlite");
+    copyFileSync(FIXTURE_46, original);
+    const path = join(directory, "plain.sqlite");
+    const source = new DatabaseSync(original);
+    source.prepare("VACUUM INTO ?").run(path);
+    source.close();
+    const identity = requireIdentity(await preflightDatabase(path));
+    cutOffWrite(
+      path,
+      "CREATE TABLE half_done (v BLOB); INSERT INTO half_done SELECT randomblob(600) FROM schema_migrations",
+    );
+
+    expect(revalidateBeforeCommit(path, identity)).toEqual({
+      ok: false,
+      reason: "needs-recovery",
+      detail: UNFINISHED_CHANGE_DETAIL,
+    });
+  }, 60_000);
+
+  // 「整理資料庫」 opened the file to write and so let SQLite undo a journal that the App had refused to undo; with a
+  // "-wal" beside it, the commits only that WAL held were lost (round-four red team M1). It reads first and stops there.
+  it.each(["maintain", "check"] as const)(
+    "the App's %s writes nothing: the file, the journal and the WAL stay byte for byte",
+    async (mode) => {
+      const directory = tempDir();
+      const path = restoredBackupWithHotJournal(directory);
+      writeFileSync(`${path}-wal`, Buffer.alloc(4096, 3));
+      const before = ["", "-journal", "-wal"].map((suffix) => readFileSync(`${path}${suffix}`));
+
+      const backups = join(directory, "backups");
+      expect(await maintainForApp({ mode, databasePath: path, backupDirectory: backups })).toEqual({
+        mode,
+        status: "needs-recovery",
+      });
+
+      expect(["", "-journal", "-wal"].map((suffix) => readFileSync(`${path}${suffix}`))).toEqual(before);
+      expect(existsSync(backups)).toBe(false);
+    },
+    60_000,
+  );
 });
 
 /*

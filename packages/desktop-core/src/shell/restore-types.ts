@@ -67,6 +67,7 @@ export type RestoreRunResult =
   | {
       readonly ok: true;
       readonly safetyBackup?: string;
+      readonly previousKeptAs?: string;
       readonly projects: number;
       readonly sessions: number;
       readonly remapped?: number;
@@ -78,5 +79,6 @@ export type RestoreRunResult =
       readonly dataIntact: boolean;
       readonly backendRunning: boolean;
       readonly safetyBackup?: string;
+      readonly previousKeptAs?: string;
       readonly errorCode?: string;
     };

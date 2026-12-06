@@ -7,6 +7,7 @@ import {
   InMemoryOperationJournalStore,
   OperationJournal,
   type DesktopSettingsV1,
+  type StorageRisk,
 } from "../../packages/desktop-core/src/index.js";
 import { DB_A, DB_B, makeClock } from "./operations-helpers.js";
 
@@ -45,10 +46,24 @@ async function copyToLocalJournal(): Promise<OperationJournal> {
   return journal;
 }
 
-function harness(journal: OperationJournal, targetVersion: number | null) {
+/** A storage service that has already classified every file as `risk`. */
+function storageOf(risk: StorageRisk = "none") {
+  return { last: () => ({ risk }), classify: async () => ({ risk }) } as never;
+}
+
+function harness(
+  journal: OperationJournal,
+  targetVersion: number | null,
+  plain?: { readonly status: "needs-recovery"; readonly risk?: StorageRisk },
+) {
   const state = new ShellState();
   state.settings = settingsOn(DB_A.realPath);
-  const previews: Array<{ path: string; settled: boolean; revoked: boolean | undefined; trayWait: boolean }> = [];
+  const previews: Array<{
+    path: string;
+    settled: boolean;
+    revoked: boolean | undefined;
+    trayWait: boolean;
+  }> = [];
   const supervisor = {
     running: undefined,
     preview: async (path: string, options: { settled?: boolean } = {}) => {
@@ -58,6 +73,14 @@ function harness(journal: OperationJournal, targetVersion: number | null) {
         revoked: (await journal.get("op-switch"))?.upgradeRun?.revoked,
         trayWait: state.waitingForDatabaseWriter,
       });
+      // A hot journal beside the file: every read without the lock answers needs-recovery (issue 677).
+      if (plain && options.settled !== true) {
+        return {
+          outcome: "checked" as const,
+          preflight: { type: "preflight-result" as const, status: plain.status },
+          willMigrate: false,
+        };
+      }
       if (targetVersion === null) {
         return {
           outcome: "checked" as const,
@@ -83,6 +106,7 @@ function harness(journal: OperationJournal, targetVersion: number | null) {
       journal: journal as never,
       state,
       supervisor: supervisor as never,
+      storage: storageOf(plain?.risk),
       detectLegacy: async () => ({ kind: "absent" }) as never,
       prepareRuntime: async () => undefined,
       platform: "linux",
@@ -104,8 +128,12 @@ describe("start-up recovery of an upgrade on another file than the settings' (S-
       const { state, previews, run } = harness(journal, version);
       const result = await run();
 
-      // The fence and the read concern the file the upgrade ran on, never the settings' database (A).
-      expect(previews).toEqual([{ path: DB_B.realPath, settled: true, revoked: true, trayWait: true }]);
+      // The fence and the reads concern the file the upgrade ran on, never the settings' database (A): a plain read, then
+      // the read under the lock, both after the run is revoked.
+      expect(previews).toEqual([
+        { path: DB_B.realPath, settled: false, revoked: true, trayWait: false },
+        { path: DB_B.realPath, settled: true, revoked: true, trayWait: true },
+      ]);
       expect(state.waitingForDatabaseWriter).toBe(false);
       expect(result).toMatchObject({ holdStart: false });
       const switched = await journal.get("op-switch");
@@ -133,7 +161,10 @@ describe("start-up recovery of an upgrade on another file than the settings' (S-
     const { state, previews, run } = harness(journal, 46);
     state.settings = settingsOn(DB_B.realPath);
     await run();
-    expect(previews).toEqual([{ path: DB_B.realPath, settled: true, revoked: true, trayWait: true }]);
+    expect(previews).toEqual([
+      { path: DB_B.realPath, settled: false, revoked: true, trayWait: false },
+      { path: DB_B.realPath, settled: true, revoked: true, trayWait: true },
+    ]);
     expect((await journal.get("op-switch"))?.recoveryNotice?.kind).toBe("upgrade-interrupted");
   });
 });
@@ -166,6 +197,7 @@ describe("start-up recovery when another program keeps the database locked (grap
       journal: journal as never,
       state,
       supervisor: supervisor as never,
+      storage: storageOf(),
       detectLegacy: async () => ({ kind: "none" }) as never,
       prepareRuntime: async () => undefined,
       platform: "linux",
@@ -180,5 +212,75 @@ describe("start-up recovery when another program keeps the database locked (grap
     expect(state.waitingForDatabaseWriter).toBe(false);
     expect(result).toMatchObject({ holdStart: false });
     expect(await journal.get("op-restart")).not.toMatchObject({ phase: "NEEDS_REPAIR" });
+  });
+});
+
+// issue 677 round 4: a hot journal beside the file the App's own interrupted operation was writing is the App's to undo,
+// through the read under the write lock; the storage rule and nothing else can stop it.
+describe("start-up recovery when the App's own interrupted write left a hot journal (issue 677)", () => {
+  async function ownUpgradeJournal(): Promise<OperationJournal> {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin({
+      operationId: "op-switch",
+      kind: "restart",
+      previousOwner: "MANAGED",
+      selectedDb: DB_B,
+      schemaVersionAtStart: null,
+    });
+    for (const phase of ["PREPARING", "STARTING"] as const) await journal.enterPhase("op-switch", phase);
+    await journal.markMigrationStarted("op-switch", 46, RUN);
+    return journal;
+  }
+
+  it.each([
+    ["first run (no settings)", null],
+    ["the upgrade ran on another file than the settings'", DB_A.realPath],
+  ] as const)("the upgrade fence undoes it and reads the version from before (%s)", async (_label, configured) => {
+    const journal = await ownUpgradeJournal();
+    const { state, previews, run } = harness(journal, 46, { status: "needs-recovery" });
+    state.settings = configured === null ? null : settingsOn(configured);
+    await run();
+    expect(previews.map(({ settled }) => settled)).toEqual([false, true]);
+    // The version read under the lock is the one from before the upgrade: the update did not take place.
+    const notice = (await journal.get("op-switch"))?.recoveryNotice;
+    expect(notice?.kind).toBe("upgrade-interrupted");
+    expect(state.waitingForDatabaseWriter).toBe(false);
+  });
+
+  it("an interrupted old-service disable whose plain read finds a hot journal reads under the lock, with quick_check", async () => {
+    const journal = new OperationJournal(new InMemoryOperationJournalStore(), makeClock());
+    await journal.begin({ operationId: "op-legacy", kind: "legacy-disable", previousOwner: "MANAGED" });
+    const state = new ShellState();
+    state.settings = settingsOn(DB_A.realPath);
+    const sent: Array<{ quickCheck?: boolean; settled?: boolean }> = [];
+    const supervisor = {
+      running: undefined,
+      preview: async (_path: string, options: { quickCheck?: boolean; settled?: boolean } = {}) => {
+        sent.push(options);
+        const preflight = options.settled
+          ? { type: "preflight-result" as const, status: "ok" as const, identity: DB_A, schemaVersion: 57 }
+          : { type: "preflight-result" as const, status: "needs-recovery" as const };
+        return { outcome: "checked" as const, preflight, willMigrate: false };
+      },
+    };
+    await recoverAtStartup({
+      journal: journal as never,
+      state,
+      supervisor: supervisor as never,
+      storage: storageOf(),
+      detectLegacy: async () => ({ kind: "none" }) as never,
+      prepareRuntime: async () => undefined,
+      platform: "linux",
+      settingsLoad: "ok" as never,
+      log: (() => undefined) as never,
+    });
+    expect(sent).toEqual([{ quickCheck: true }, { quickCheck: true, settled: true }]);
+  });
+
+  it.each(["network", "cloud-sync"] as const)("never undoes it on %s storage", async (risk) => {
+    const journal = await ownUpgradeJournal();
+    const { previews, run } = harness(journal, 46, { status: "needs-recovery", risk });
+    await run();
+    expect(previews.map(({ settled }) => settled)).toEqual([false]);
   });
 });

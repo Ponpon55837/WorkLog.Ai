@@ -42,9 +42,11 @@ process.stdout.write("locked\\n");
 process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
 `;
 
+// The commit waits for readers: in DELETE mode it needs the exclusive lock, and the preflight's reads of the newcomer
+// hold a shared lock for a moment; without a wait the commit could fail with "database is locked" (macOS CI).
 const WRITER = `
 import { DatabaseSync } from "node:sqlite";
-const db = new DatabaseSync(process.argv[1]);
+const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
 db.exec("BEGIN IMMEDIATE; INSERT INTO schema_migrations VALUES (" + process.argv[2] + ", 'pending', 'x');");
 process.stdout.write("locked\\n");
 process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });

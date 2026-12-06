@@ -328,7 +328,7 @@ describe("BackendRecovery under load", () => {
     const presenter = new ErrorPresenter(options.mode ?? "interactive", {
       openRepairWindow: () => calls.push("window"),
       setTrayAttention: (code) => calls.push(`tray:${code}`),
-      notify: (code) => calls.push(`notify:${code}`),
+      notify: (failure) => calls.push(`notify:${failure.code}`),
     });
     const deps: BackendRecoveryDeps = {
       policy: new RestartPolicy({ clock: () => Date.now() }),
@@ -357,7 +357,7 @@ describe("BackendRecovery under load", () => {
           if (owner === "MANAGED") throw thrown;
         },
       });
-      recovery.handleFailure("CHILD_EXITED");
+      recovery.handleFailure({ code: "CHILD_EXITED" });
       await vi.advanceTimersByTimeAsync(1_000);
       expect(calls).toContain("log:[shell] retry failed:");
       expect(recovery.restarting).toBe(false);
@@ -372,7 +372,7 @@ describe("BackendRecovery under load", () => {
         throw new Error("spawn exploded");
       },
     });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(errors.list().map((entry) => entry.code)).toContain("REPAIR_REQUIRED");
     expect(calls).toContain("owner:NEEDS_REPAIR");
@@ -400,13 +400,13 @@ describe("BackendRecovery under load", () => {
     let allowed = false;
     const restart = vi.fn(async (): Promise<RestartOutcome> => ({ ok: true }));
     const { recovery, calls } = setup({ restart, shouldAutoRetry: () => allowed });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(restart).not.toHaveBeenCalled();
     expect(calls).toContain("log:[shell] automatic retry");
     expect(calls).not.toContain("owner:MANAGED");
     allowed = true;
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(restart).toHaveBeenCalledTimes(1);
   });
@@ -415,7 +415,7 @@ describe("BackendRecovery under load", () => {
     let allowed = false;
     const restart = vi.fn(async (): Promise<RestartOutcome> => ({ ok: true }));
     const { recovery } = setup({ restart, shouldAutoRetry: () => allowed, isServing: () => false });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(restart).not.toHaveBeenCalled();
     allowed = true;
@@ -427,14 +427,14 @@ describe("BackendRecovery under load", () => {
     const outcomes: RestartOutcome[] = [{ ok: false, busy: true }, { ok: true }];
     const restart = vi.fn(async (): Promise<RestartOutcome> => outcomes.shift() ?? { ok: true });
     const { recovery } = setup({ restart, isServing: () => false });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(restart).toHaveBeenCalledTimes(2);
 
     const serving = vi.fn(async (): Promise<RestartOutcome> => ({ ok: false, busy: true }));
     const second = setup({ restart: serving, isServing: () => true });
-    second.recovery.handleFailure("CHILD_EXITED");
+    second.recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(serving).toHaveBeenCalledTimes(1);
   });
@@ -442,7 +442,7 @@ describe("BackendRecovery under load", () => {
   it("shows the failure when the lock stays held for a minute, instead of staying silent", async () => {
     const restart = vi.fn(async (): Promise<RestartOutcome> => ({ ok: false, busy: true }));
     const { recovery, calls } = setup({ restart, isServing: () => false });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     expect(calls).not.toContain("window");
     await vi.advanceTimersByTimeAsync(70_000);
     expect(calls).toContain("window");
@@ -457,7 +457,7 @@ describe("BackendRecovery under load", () => {
       return new Promise<RestartOutcome>((resolve) => (finish = resolve));
     });
     const { recovery, calls } = setup({ restart });
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(recovery.restarting).toBe(true);
 
@@ -477,7 +477,7 @@ describe("BackendRecovery under load", () => {
       },
     });
     await recovery.retryNow("user-op");
-    recovery.handleFailure("CHILD_EXITED");
+    recovery.handleFailure({ code: "CHILD_EXITED" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(seen).toEqual(["user-op", undefined]);
   });

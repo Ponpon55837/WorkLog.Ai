@@ -2,6 +2,7 @@ import { DatabaseInitializationError, DatabaseMaintenanceError, maintainDatabase
 import type { DesktopMaintainResultMessage, DesktopMaintenanceHintMessage } from "@work-intelligence/schema";
 import { statSync } from "node:fs";
 import { inspectDatabaseReadOnlyMetadata, shouldSuggestReclaim } from "./database-inspection.js";
+import { preflightDatabase } from "./database-preflight.js";
 
 export async function maintainForApp(request: {
   readonly mode: "maintain" | "check";
@@ -9,6 +10,11 @@ export async function maintainForApp(request: {
   readonly backupDirectory?: string;
 }): Promise<Omit<DesktopMaintainResultMessage, "type">> {
   const { mode } = request;
+  // A writable connection would make SQLite undo a hot journal beside the file, which only the App's own undo may do.
+  // A read-only look comes first, and nothing more happens while it finds one; the check cannot read past one either.
+  if ((await preflightDatabase(request.databasePath)).status === "needs-recovery") {
+    return { mode, status: "needs-recovery" };
+  }
   if (mode === "check") {
     const found = await inspectDatabaseReadOnlyMetadata(request.databasePath, { checkIntegrity: true });
     if (found.state === "missing") return { mode, status: "missing" };

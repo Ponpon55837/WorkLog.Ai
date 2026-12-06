@@ -87,7 +87,7 @@ function setup(options: Setup = {}) {
       launchMode: "interactive",
       owner: "desktop",
       databasePath: () => appDatabase,
-      recentErrors: { record: (code: string) => errors.push(code) },
+      recentErrors: { record: ({ code }: { code: string }) => errors.push(code) },
       candidates: { add: () => "candidate-1", setPreview: () => undefined },
       touch: () => undefined,
     },

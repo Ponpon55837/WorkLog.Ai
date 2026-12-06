@@ -44,6 +44,7 @@ import type { ShellLanguage } from "./language.js";
 import type { BackupDirectoryController } from "./backup-directory.js";
 import type { MaintenanceController } from "./maintenance.js";
 import type { UpdateController } from "./update-check.js";
+import { createUndoUnfinishedChange } from "./unfinished-change.js";
 
 interface Parser<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
@@ -192,7 +193,7 @@ export function registerRepairIpc(options: IpcOptions): void {
       if (outcome.ok) return { ok: true, state: await info.snapshot() };
       // A restart already running is not an error: the page shows "restarting" and polls.
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }),
   );
 
@@ -266,8 +267,8 @@ export function registerRepairIpc(options: IpcOptions): void {
         if (!outcome.ok) {
           if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
           success.finish(outcome, opensAtStart);
-          backend.presenter().present(outcome.code);
-          return { ok: false, reason: "failed", errorCode: outcome.code };
+          backend.presenter().present(outcome);
+          return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
         }
         state.candidates.remove(candidateId);
         await state.updateSettings(paths.settingsFile, (current) => current);
@@ -287,6 +288,25 @@ export function registerRepairIpc(options: IpcOptions): void {
       }
       return options.copyToLocal(candidateId);
     }),
+  );
+
+  // 「撤銷沒有完成的變更」(#677): the user's answer that the unfinished change beside the file is its own; main checks
+  // again where the App may let SQLite undo it.
+  const undoUnfinishedChange = createUndoUnfinishedChange({
+    state,
+    supervisor,
+    storage,
+    backend,
+    success,
+    info,
+    operationRunning: () => currentOperation() !== null,
+    busyReason,
+    log,
+  });
+  handle(REPAIR_CHANNELS.undoUnfinishedChange, parser(repairInputSchemas.undoUnfinishedChange), ({ candidateId }) =>
+    candidateId === undefined
+      ? withBusy("takeover", () => undoUnfinishedChange(undefined))
+      : withBusy("change-db", () => undoUnfinishedChange(candidateId)),
   );
 
   handle(REPAIR_CHANNELS.openFolder, parser(repairInputSchemas.openFolder), async ({ target }) => {
@@ -351,7 +371,7 @@ export function registerRepairIpc(options: IpcOptions): void {
       success.finish(outcome, opensAtStart);
       if (outcome.ok) return { ok: true, state: await info.snapshot() };
       if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
-      return { ok: false, reason: "failed", errorCode: outcome.code };
+      return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
     }),
   );
 
@@ -425,6 +445,16 @@ export function registerRepairIpc(options: IpcOptions): void {
     ),
   );
 
+  handle(
+    REPAIR_CHANNELS.setupUndoUnfinishedChange,
+    parser(repairInputSchemas.setupUndoUnfinishedChange),
+    ({ sourceId }) =>
+      exclusive(
+        "change-db",
+        () => ({ ok: false, reason: "busy" }) as const,
+        () => firstRun.undoUnfinishedChange(sourceId),
+      ),
+  );
   handle(REPAIR_CHANNELS.setupLater, parser(repairInputSchemas.setupLater), async () => {
     firstRun.later();
     return { ok: true };

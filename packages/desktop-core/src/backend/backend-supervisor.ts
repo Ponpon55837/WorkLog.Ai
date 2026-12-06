@@ -12,6 +12,7 @@ import {
   type DesktopRestoreResultMessage,
   type DesktopPreflightResultMessage,
   type DesktopReadyMessage,
+  type UpgradeStop,
 } from "@work-intelligence/schema";
 import { normalizePathForCompare } from "@work-intelligence/shared/file-identity";
 import { portFailureCode } from "@work-intelligence/shared/port-failure";
@@ -94,6 +95,7 @@ export type BackendStartResult =
       readonly status: "failed";
       readonly code: BackendErrorCode;
       readonly detail: string;
+      readonly upgrade?: UpgradeStop;
       readonly stopped: BackendStopReport;
       readonly recentOutput: readonly string[];
     };
@@ -194,6 +196,7 @@ const PREFLIGHT_FAILURES: Readonly<Record<string, BackendErrorCode>> = {
   denied: "DB_PERMISSION",
   unreadable: "REPAIR_REQUIRED",
   busy: "DB_BUSY",
+  "needs-recovery": "DB_NEEDS_RECOVERY",
 };
 
 function preflightFailure(result: DesktopPreflightResultMessage): BackendFailure | undefined {
@@ -353,7 +356,9 @@ export class BackendSupervisor {
 
   /**
    * `settled`: the child reads the file while holding its write lock, waiting with no deadline for any writer still in
-   * its transaction; only stopping the supervisor (quitting the App) ends that wait.
+   * its transaction; only stopping the supervisor (quitting the App) ends that wait. Taking that lock makes SQLite undo
+   * a hot journal beside the file, so the caller sends it only where the App may (`settleVerdict`, #677); every other
+   * preview answers `needs-recovery` and writes nothing.
    */
   preview(
     databasePath: string,
@@ -744,6 +749,7 @@ export class BackendSupervisor {
         status: "failed",
         code: failure.code,
         detail: failure.detail,
+        ...(failure.upgrade ? { upgrade: failure.upgrade } : {}),
         stopped,
         recentOutput: this.recentOutput,
       };
@@ -767,6 +773,7 @@ export class BackendSupervisor {
     const hello = await channel.expect("hello", this.timeouts.helloMs);
     this.verifyHello(hello, active);
 
+    // Read only: a hot journal beside the file stops the start as `DB_NEEDS_RECOVERY` and is left as it is (#677).
     await channel.send({ type: "preflight", path: request.databasePath });
     const preflight = await channel.expect("preflight-result", this.timeouts.preflightMs);
     const identity = this.verifyPreflight(preflight, request);
@@ -963,7 +970,13 @@ export class BackendSupervisor {
   ): Promise<boolean> {
     const migrates = willMigrate(result);
     if (migrates && !request.allowSchemaMigration) {
-      throw new BackendFailure("SCHEMA_MIGRATION_BLOCKED", "the database needs a schema update that was not approved");
+      throw new BackendFailure(
+        "SCHEMA_UPDATE_NOT_APPROVED",
+        "the database needs a schema update that was not approved",
+        {
+          upgrade: { database: "unchanged", backup: "none" },
+        },
+      );
     }
     try {
       await request.beforeStart?.({

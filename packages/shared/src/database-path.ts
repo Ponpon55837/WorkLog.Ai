@@ -1,4 +1,6 @@
-import { posix, win32 } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { basename, dirname, posix, win32 } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "./sqlite-side-files.js";
 
 export interface ResolveDatabasePathOptions {
   baseDirectory: string;
@@ -35,4 +37,44 @@ export function resolveDatabasePath(raw: string | undefined, options: ResolveDat
   if (value === ":memory:") return value;
   assertNotDriveRelativePath(value, platform);
   return path.resolve(options.baseDirectory, value);
+}
+
+export { SQLITE_SIDE_FILE_SUFFIXES };
+
+/** Appended to the database path: the name a restore keeps an unreadable set under, then the time and an id. */
+export const KEPT_SET_MARK = ".replaced-";
+/** Appended to the database path: where a restore builds the replacement before it takes the database's name. */
+export const RESTORE_STAGING_MARK = ".restoring";
+
+/** Anything at the path, even a link to nothing; an error other than "not there" counts as something there. */
+function somethingAt(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code !== "ENOENT";
+  }
+}
+
+/**
+ * What is left of a database at its name while its file is not there: its side files ("side-files"), or only a set a
+ * restore keeps aside or is putting in place ("restore-set"); `undefined` when the file is there or nothing is. The one
+ * check for "do not create a database here": SQLite would delete or apply a leftover "-journal" beside a new file, and a
+ * new file would take the place a restore is filling. A restore reads it too: the side files leave with the set.
+ */
+export function leftoversWithoutDatabase(databasePath: string): "side-files" | "restore-set" | undefined {
+  if (databasePath === ":memory:" || somethingAt(databasePath)) return undefined;
+  if (SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => somethingAt(`${databasePath}${suffix}`))) return "side-files";
+  const name = basename(databasePath);
+  let names: string[];
+  try {
+    names = readdirSync(dirname(databasePath));
+  } catch {
+    return undefined;
+  }
+  return names.some(
+    (entry) => entry.startsWith(`${name}${KEPT_SET_MARK}`) || entry.startsWith(`${name}${RESTORE_STAGING_MARK}`),
+  )
+    ? "restore-set"
+    : undefined;
 }

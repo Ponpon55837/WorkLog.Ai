@@ -19,6 +19,8 @@ const TRANSIENT_STARTUP_CODES: ReadonlySet<string> = new Set([
   "DATABASE_BUSY",
   "DATABASE_READ_ONLY",
   "DATABASE_DISK_FULL",
+  // Cleared in the desktop App (undo or restore) while the Agent stays open.
+  "DATABASE_NEEDS_RECOVERY",
 ]);
 const DEFAULT_RETRY_INTERVAL_MS = 1000;
 const UNOPENABLE_DATABASE: McpStartupFailure = {

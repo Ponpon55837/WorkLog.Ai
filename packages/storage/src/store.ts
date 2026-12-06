@@ -225,13 +225,11 @@ import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@
 import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   backupDatabase,
-  DEFAULT_AUTOMATIC_BACKUP_KEEP,
-  DEFAULT_BACKUP_KEEP,
+  databaseBackupList,
   deleteDatabaseBackup,
   defaultBackupDirectory,
   exportDatabase,
   isBackupDue,
-  listDatabaseBackups,
   type BackupRetentionOptions,
   type ExportOptions,
 } from "./backup.js";
@@ -244,7 +242,7 @@ import {
 } from "./handoff-importer.js";
 import { readRegularFileUtf8 } from "./regular-file-read.js";
 import { safeExistingProjectPath } from "./path-safety.js";
-import { prepareDatabaseFiles, tightenDatabaseFiles } from "./database-file-permissions.js";
+import { createDatabaseFile, tightenDatabaseFiles } from "./database-file-permissions.js";
 import {
   checkTrackedProjectById,
   checkTrackedProjectByRoot,
@@ -593,23 +591,27 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
+    const initialization = {
+      ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
+      ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
+    };
+    // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
-      prepareDatabaseFiles(databasePath);
+      createDatabaseFile(databasePath, initialization, this.backupOptions.directory);
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
     this.db = openDatabaseConnection(
       databasePath,
-      readOnly ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : {},
+      readOnly
+        ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
+        : { backupDirectory: this.backupOptions.directory },
     );
     try {
       if (existingOnly) {
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
-        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, {
-          ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
-          ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
-        });
+        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, initialization);
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
@@ -879,13 +881,7 @@ export class WorkIntelligenceStore {
     if (unavailable) {
       return unavailable;
     }
-    const directory = this.backupOptions.directory ?? defaultBackupDirectory(this.databasePath);
-    return {
-      outcome: "database_backups",
-      keep: this.backupOptions.keep ?? DEFAULT_BACKUP_KEEP,
-      automaticKeep: this.backupOptions.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP,
-      backups: listDatabaseBackups(this.databasePath, directory),
-    };
+    return databaseBackupList(this.databasePath, this.backupOptions);
   }
 
   public deleteBackup(fileName: string): DatabaseBackupDeleteResult {

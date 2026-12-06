@@ -34,6 +34,7 @@ export type { SessionDigest } from "@work-intelligence/core";
 export { omitWhenComplete } from "@work-intelligence/core";
 export { backupOptionsFromEnvironment } from "./backup-environment.js";
 export {
+  databaseBackupList,
   DEFAULT_BACKUP_KEEP,
   defaultBackupDirectory,
   deleteDatabaseBackup,
@@ -79,6 +80,7 @@ export {
   type WriteLock,
 } from "./database-connection.js";
 export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+export { createDatabaseFile } from "./database-file-permissions.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
   DatabaseSchemaChangedError,

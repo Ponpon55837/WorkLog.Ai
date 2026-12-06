@@ -1065,9 +1065,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 273,
-      "rows": 32731,
-      "bytes": 2437794,
+      "executions": 274,
+      "rows": 32732,
+      "bytes": 2437802,
       "vmSteps": 3461387,
       "changes": 10039,
       "appliesToUnits": 12996569,
@@ -1204,6 +1204,27 @@
           "to": 32731,
           "issue": "#649",
           "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 274,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "rows",
+          "from": 32731,
+          "to": 32732,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "bytes",
+          "from": 2437794,
+          "to": 2437802,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
         }
       ]
     },
@@ -2858,9 +2879,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
-      "executions": 273,
-      "rows": 32766,
-      "bytes": 2444136,
+      "executions": 274,
+      "rows": 32767,
+      "bytes": 2444144,
       "vmSteps": 3515620,
       "changes": 10039,
       "appliesToUnits": 13059001,
@@ -2997,6 +3018,27 @@
           "to": 32766,
           "issue": "#649",
           "reason": "Merging the integration line 22314e3b (#672) into the graph stream: the integration line's +3 rows and +24 bytes per evaluator add to the graph stream's value (32728 rows, 2437770 bytes) with no interaction. On one open the reads of schema_migrations now list migration 59 (graph: evidence stamps, partial walk indexes), 60 (#672: related-work project trigger) and 61 (graph: Knowledge cites its own project's Session); each is one more row per open (3 opens: +3 rows each). The #672 records above name the connection factory as the cause of its +3 rows and +24 bytes; they come from migration 60's schema_migrations row (#672 implementation record L7). The named-read-index check's rows and bytes come from the graph stream (seven index names, their definitions). Executions 273 are the integration line's value."
+        },
+        {
+          "measure": "executions",
+          "from": 273,
+          "to": 274,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "rows",
+          "from": 32766,
+          "to": 32767,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444136,
+          "to": 2444144,
+          "issue": "#677",
+          "reason": "Merging the integration line 06b70b6a (#672 connection factory) into #677: every writable open through openDatabaseConnection first reads PRAGMA schema_version on a read-only connection (#677's unfinished-change check, now the factory's first line), so a hot rollback journal stops it before cache_size could apply it: one more statement, one row of 8 bytes on the snapshot store the evaluator opens. The advisor's expected value: 274 (graph) - 3 (initialize's repeated settings, removed by #672) + 2 (the factory's settings) + 1 (this look) = 274 executions; the integration line's 273 already holds the first three terms."
         }
       ]
     },

@@ -1,9 +1,10 @@
 import type { LaunchMode } from "./launch-mode.js";
+import type { ShellFailure } from "./recent-errors.js";
 
 export interface ErrorSurface {
   openRepairWindow(): void;
   setTrayAttention(code: string | null): void;
-  notify(code: string): void;
+  notify(failure: ShellFailure): void;
 }
 
 export class ErrorPresenter {
@@ -16,7 +17,8 @@ export class ErrorPresenter {
     this.surface = surface;
   }
 
-  present(code: string): void {
+  present(failure: ShellFailure): void {
+    const { code } = failure;
     if (this.mode === "interactive") {
       this.surface.setTrayAttention(code);
       this.surface.openRepairWindow();
@@ -25,7 +27,7 @@ export class ErrorPresenter {
     this.surface.setTrayAttention(code);
     if (this.notified.has(code)) return;
     this.notified.add(code);
-    this.surface.notify(code);
+    this.surface.notify(failure);
   }
 
   clear(): void {

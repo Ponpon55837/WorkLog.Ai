@@ -1,11 +1,12 @@
 import type { ErrorPresenter } from "./error-presentation.js";
-import type { RecentErrors } from "./recent-errors.js";
+import type { UpgradeStop } from "@work-intelligence/schema";
+import type { RecentErrors, ShellFailure } from "./recent-errors.js";
 import type { RestartPolicy } from "./restart-policy.js";
 import type { ServiceOwnerState } from "../operations/service-owner-state.js";
 
 export type RestartOutcome =
   | { readonly ok: true }
-  | { readonly ok: false; readonly busy?: false; readonly code: string }
+  | { readonly ok: false; readonly busy?: false; readonly code: string; readonly upgrade?: UpgradeStop }
   | { readonly ok: false; readonly busy: true };
 
 export interface BackendRecoveryDeps {
@@ -29,22 +30,23 @@ export class BackendRecovery {
   private readonly deps: BackendRecoveryDeps;
   private timer: unknown;
   private running = false;
-  private lastCode = "";
+  private lastFailure: ShellFailure = { code: "" };
   private busyDeferrals = 0;
 
   constructor(deps: BackendRecoveryDeps) {
     this.deps = deps;
   }
 
-  handleFailure(code: string): void {
-    this.lastCode = code;
+  handleFailure(failure: ShellFailure): void {
+    const { code } = failure;
+    this.lastFailure = failure;
     this.busyDeferrals = 0;
-    this.deps.errors.record(code, this.deps.now());
+    this.deps.errors.record(failure, this.deps.now());
     this.deps.onOwnerChange("NEEDS_REPAIR");
     const decision = this.deps.policy.decide(code);
     if (!decision.retry) {
       this.deps.log(`[shell] no automatic retry after ${code} (${decision.reason})`);
-      this.deps.presenter.present(code);
+      this.deps.presenter.present(failure);
       return;
     }
     this.deps.log(`[shell] retry ${decision.attempt} after ${code} in ${decision.delayMs} ms`);
@@ -92,11 +94,11 @@ export class BackendRecovery {
         this.deps.log("[shell] restart not run: another operation holds the lock");
         if (automatic) this.deferWhileBusy();
       } else if (automatic) {
-        this.handleFailure(outcome.code);
+        this.handleFailure(outcome);
       } else {
-        this.deps.errors.record(outcome.code, this.deps.now());
+        this.deps.errors.record(outcome, this.deps.now());
         this.deps.onOwnerChange("NEEDS_REPAIR");
-        this.deps.presenter.present(outcome.code);
+        this.deps.presenter.present(outcome);
       }
       return outcome;
     } finally {
@@ -107,8 +109,8 @@ export class BackendRecovery {
   private deferWhileBusy(): void {
     if (this.deps.isServing?.()) return;
     if (this.busyDeferrals >= MAX_BUSY_DEFERRALS) {
-      this.deps.log(`[shell] automatic retry gave up waiting for the lock after ${this.lastCode}`);
-      this.deps.presenter.present(this.lastCode);
+      this.deps.log(`[shell] automatic retry gave up waiting for the lock after ${this.lastFailure.code}`);
+      this.deps.presenter.present(this.lastFailure);
       return;
     }
     this.busyDeferrals += 1;

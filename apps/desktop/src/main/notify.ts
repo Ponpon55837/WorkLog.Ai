@@ -1,5 +1,5 @@
 import { Notification } from "electron";
-import { errorMessageFor, formatMessage } from "@work-intelligence/desktop-core";
+import { errorMessageFor, formatMessage, type ShellFailure } from "@work-intelligence/desktop-core";
 import type { ShellState } from "./state.js";
 
 export function createRecoveredNotifier(state: ShellState, record?: string[]): () => void {
@@ -15,13 +15,13 @@ export function createRecoveredNotifier(state: ShellState, record?: string[]): (
   };
 }
 
-export function createErrorNotifier(state: ShellState): (code: string) => void {
-  return (code) => {
+export function createErrorNotifier(state: ShellState): (failure: ShellFailure) => void {
+  return (failure) => {
     if (!Notification.isSupported()) return;
     const text = state.messages();
     new Notification({
       title: text.notifyTitle,
-      body: formatMessage(text.notifyBody, { title: errorMessageFor(text, code).title }),
+      body: formatMessage(text.notifyBody, { title: errorMessageFor(text, failure).title }),
     }).show();
   };
 }

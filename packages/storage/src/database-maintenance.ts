@@ -108,11 +108,11 @@ function lockOrFileError(error: unknown): DatabaseMaintenanceError {
  * Opens without waiting, so another process's exclusive lock is answered at once. The connection's settings read the
  * schema, so a busy file or a file that is not a database already fails here, and is reported as the lock would be; a
  * file SQLite cannot open is a permission question. Any other error is the factory's own answer (a file with an
- * unfinished change, once #677 joins) and goes up unchanged.
+ * unfinished change, `DATABASE_NEEDS_RECOVERY`) and goes up unchanged.
  */
-function openForMaintenance(databasePath: string): DatabaseSync {
+function openForMaintenance(databasePath: string, backupDirectory: string | undefined): DatabaseSync {
   try {
-    return openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
+    return openDatabaseConnection(databasePath, { busyTimeoutMs: 0, backupDirectory });
   } catch (error) {
     if (isDatabaseBusyError(error) || isNotDatabaseError(error)) throw lockOrFileError(error);
     if (!isDiskIoError(error)) throw error;
@@ -154,7 +154,7 @@ export function maintainDatabase(options: {
     );
   }
 
-  const database = openForMaintenance(databasePath);
+  const database = openForMaintenance(databasePath, options.backup?.directory);
 
   try {
     acquireExclusiveLock(database);
@@ -342,7 +342,7 @@ export function repairStoredTimes(options: {
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
     throw new DatabaseMaintenanceError("DATABASE_MISSING", "找不到已建立的資料庫。");
   }
-  const database = openForMaintenance(databasePath);
+  const database = openForMaintenance(databasePath, options.backup?.directory);
   try {
     acquireExclusiveLock(database);
     try {

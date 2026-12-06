@@ -90,7 +90,7 @@ test("a backend killed while it is held at the start of an approved update ends 
   try {
     const window = await app.firstWindow({ timeout: 45_000 });
     const refused = await waitForSnapshot(app, (state) => state.owner === "NEEDS_REPAIR" && state.repairWindowOpen);
-    expect(refused.recentErrors).toContain("SCHEMA_MIGRATION_BLOCKED");
+    expect(refused.recentErrors).toContain("SCHEMA_UPDATE_NOT_APPROVED");
     expect(refused.backend).toBeNull();
     await app.evaluate(({ dialog }, picked) => {
       dialog.showOpenDialog = (async () => ({

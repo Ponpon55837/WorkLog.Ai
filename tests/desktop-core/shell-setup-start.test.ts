@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { createDatabaseIfMissing } from "../../apps/server/src/database-create.js";
+import { readFileIdentity } from "../../packages/shared/src/file-identity.js";
 import {
   chosenPathProblem,
   runSetupStart,
@@ -33,10 +39,6 @@ function harness(overrides: Partial<SetupStartDeps> = {}) {
     createDatabase: () => {
       events.push("create");
       return Promise.resolve(created());
-    },
-    removeCreatedDatabase: () => {
-      events.push("remove-db");
-      return true;
     },
     removeEmptyDirectories: () => events.push("remove-dirs"),
     stageSettings: () => events.push("stage"),
@@ -81,10 +83,10 @@ describe("runSetupStart", () => {
     expect(steps(events)).toEqual(["stage", "start", "commit"]);
   });
 
-  it("takes back the database it created when the backend does not start", async () => {
+  it("keeps the database it created when the backend does not start", async () => {
     const { events, deps } = harness({ start: () => Promise.resolve({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" }) });
     expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "PORT_OCCUPIED_BY_OTHER" });
-    expect(steps(events)).toEqual(["stage", "create", "remove-db"]);
+    expect(steps(events)).toEqual(["stage", "create"]);
   });
 
   it("maps a busy start and a start the old service held back", async () => {
@@ -92,7 +94,7 @@ describe("runSetupStart", () => {
     expect(await runSetupStart(defaults, busy.deps)).toEqual({ kind: "busy" });
     const held = harness({ start: () => Promise.resolve({ ok: false, code: "LEGACY_SERVICE_ACTIVE" }) });
     expect(await runSetupStart(defaults, held.deps)).toEqual({ kind: "held-back" });
-    expect(steps(held.events)).toContain("remove-db");
+    expect(steps(held.events)).toEqual(["stage", "create"]);
   });
 
   it("removes the folders and reports the code when the new database cannot be created", async () => {
@@ -112,31 +114,102 @@ describe("runSetupStart", () => {
     expect(steps(events)).toEqual(["stage"]);
   });
 
-  it("an exception from the backend start removes the created database", async () => {
+  it("an exception from the backend start fails the start and keeps the created database", async () => {
     const { events, deps } = harness({ start: () => Promise.reject(new Error("spawn failed")) });
     expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
-    expect(steps(events)).toEqual(["stage", "create", "remove-db"]);
+    expect(steps(events)).toEqual(["stage", "create"]);
   });
 
-  it("an exception while the settings are written stops the backend and removes the created database", async () => {
+  it("an exception while the settings are written stops the backend and keeps the created database", async () => {
     const { events, deps } = harness({ commit: () => Promise.reject(new Error("disk full")) });
     expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
-    expect(steps(events)).toEqual(["stage", "create", "start", "stop", "remove-db"]);
+    expect(steps(events)).toEqual(["stage", "create", "start", "stop"]);
   });
 
-  it("still removes the created database when stopping the backend fails too", async () => {
+  it("still fails cleanly when stopping the backend fails too", async () => {
     const { events, deps } = harness({
       commit: () => Promise.reject(new Error("disk full")),
       stopBackend: () => Promise.reject(new Error("stuck")),
     });
     expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
-    expect(steps(events)).toContain("remove-db");
+    expect(steps(events)).toEqual(["stage", "create", "start"]);
   });
 
   it("remembers 仍要啟動 before anything else", async () => {
     const { events, deps } = harness();
     await runSetupStart({ ...defaults, startAnyway: true }, deps);
     expect(steps(events)[0]).toBe("allow");
+  });
+});
+
+describe("runSetupStart with a real database file", () => {
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  function createReal(path: string): Promise<DatabasePreviewResult> {
+    const refused = createDatabaseIfMissing(path);
+    if (refused) return Promise.resolve({ outcome: "checked", preflight: refused } as unknown as DatabasePreviewResult);
+    const located = readFileIdentity(path);
+    if (!located.ok) throw new Error("the created database is not readable");
+    const identity = { ...located.identity, lineageId: null };
+    return Promise.resolve({
+      outcome: "checked",
+      preflight: { status: "ok", identity, schemaVersion: 1, projectCount: 0, projectNames: [] },
+    } as unknown as DatabasePreviewResult);
+  }
+
+  it("a failed start leaves the published database and an Agent's writes in it where they are", async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-setup-start-")));
+    roots.push(root);
+    const path = join(root, "data", "work.sqlite");
+    let agent: DatabaseSync | undefined;
+    const { deps } = harness({
+      missingParentDirectories: () => [join(root, "data")],
+      createDatabase: createReal,
+      // An Agent opens the database the moment it is published and writes, then the App's own start fails.
+      start: () => {
+        agent = new DatabaseSync(path);
+        agent.exec("CREATE TABLE agent_notes(note TEXT); INSERT INTO agent_notes VALUES ('before the failed start')");
+        return Promise.resolve({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" });
+      },
+    });
+    try {
+      expect(await runSetupStart({ ...defaults, databasePath: path }, deps)).toEqual({
+        kind: "failed",
+        errorCode: "PORT_OCCUPIED_BY_OTHER",
+      });
+      agent!.exec("INSERT INTO agent_notes VALUES ('after the failed start')");
+      expect(existsSync(path)).toBe(true);
+      expect(readdirSync(join(root, "data")).filter((name) => name.startsWith(".wi-"))).toEqual([]);
+      const reader = new DatabaseSync(path, { readOnly: true });
+      try {
+        const notes = reader.prepare("SELECT note FROM agent_notes ORDER BY rowid").all() as Array<{ note: string }>;
+        expect(notes.map((row) => row.note)).toEqual(["before the failed start", "after the failed start"]);
+      } finally {
+        reader.close();
+      }
+    } finally {
+      agent?.close();
+    }
+  });
+
+  it("the next start opens the kept database instead of creating another", async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-setup-start-")));
+    roots.push(root);
+    const path = join(root, "work.sqlite");
+    const failed = harness({
+      createDatabase: createReal,
+      start: () => Promise.resolve({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" }),
+    });
+    await runSetupStart({ ...defaults, databasePath: path }, failed.deps);
+    const kept = readFileIdentity(path);
+    const again = harness({ nothingExistsAt: (target) => !existsSync(target), createDatabase: createReal });
+    expect(await runSetupStart({ ...defaults, databasePath: path }, again.deps)).toEqual({ kind: "started" });
+    expect(steps(again.events)).toEqual(["stage", "start", "commit"]);
+    expect(readFileIdentity(path)).toEqual(kept);
   });
 });
 

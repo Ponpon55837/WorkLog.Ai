@@ -183,6 +183,7 @@ const zhTW: SetupMessages = {
     denied: "沒有權限讀取",
     unreadable: "無法讀取",
     busy: "另一個程式正在使用，稍後再試",
+    "needs-recovery": "旁邊有沒有完成的變更（-journal 檔），撤銷之前讀不到內容",
     "unsupported-schema": "版本較新或不是 Work Intelligence 的資料庫",
     conflict: "與另一份來自同一份資料",
     unknown: "尚未檢查",
@@ -381,6 +382,8 @@ const zhTW: SetupMessages = {
     "target-risky":
       "App 的預設資料資料夾本身在網路磁碟、外接磁碟或雲端同步資料夾上，複製過去不會更安全，所以沒有複製。",
     "integrity-failed": "複製後的檢查沒有通過，所以沒有使用它。原本的檔案沒有被改動。",
+    "needs-recovery":
+      "原本的檔案旁有一筆沒有完成的變更（-journal 檔），撤銷之前讀不到它的內容，所以沒有複製。App 沒有撤銷它，原本的檔案沒有被改動。",
     "copy-failed": "複製沒有完成。原本的檔案沒有被改動。",
     "start-failed": "已複製，但改用後無法啟動，設定已維持原樣，副本也已移除。原本的檔案沒有被改動。",
   },
@@ -426,6 +429,8 @@ const en: SetupMessages = {
     denied: "No permission to read it",
     unreadable: "Cannot be read",
     busy: "In use by another program; try again shortly",
+    "needs-recovery":
+      "An unfinished change (a -journal file) is beside it; its contents cannot be read until that is undone",
     "unsupported-schema": "Newer version or not a Work Intelligence database",
     conflict: "Comes from the same data as another one",
     unknown: "Not checked yet",
@@ -641,6 +646,8 @@ const en: SetupMessages = {
     "target-risky":
       "The App's default data folder is itself on a network drive, a removable drive or a cloud-sync folder, so a copy there would be no safer and nothing was copied.",
     "integrity-failed": "The copy did not pass its check, so it was not used. The original file was not changed.",
+    "needs-recovery":
+      "An unfinished change (a -journal file) is beside the original file, and its contents cannot be read until that is undone, so nothing was copied. The App did not undo it, and the original file was not changed.",
     "copy-failed": "The copy did not finish. The original file was not changed.",
     "start-failed":
       "The copy was made but could not be started, so the settings stay as they were and the copy was removed. The original file was not changed.",

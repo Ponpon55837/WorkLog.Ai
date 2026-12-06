@@ -252,7 +252,7 @@ describe("the free space an upgrade needs, from the file's pages (B32 round 4, M
       maxPageCount: pages,
     });
     const thrown = initializeError(databasePath, backupDirectory, disk(databaseRoom, backup + H, false, H));
-    expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+    expect(thrown).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "none" } });
     expect((thrown as Error).message).toContain(`SQLite 會在暫存資料夾（${resolve("/sqlite-temporary")}）寫入暫存檔`);
     expect((thrown as Error).message).toContain("請在暫存資料夾所在磁碟再釋放約");
   });
@@ -427,7 +427,88 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     } finally {
       db.close();
     }
-    expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
+    expect(thrown).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "upgraded", backup: "kept" } });
+    expect((thrown as Error).message).toContain("資料庫已更新到新版本，更新前的備份已保留");
+    expect((thrown as Error).message).not.toContain("更新前的版本");
+    expect(version(databasePath)).toBeGreaterThan(INTERRUPTED_UPGRADE_FROM);
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+    // The next open finds the schema current and only switches.
+    expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
+    const reopened = new DatabaseSync(databasePath, { readOnly: true });
+    expect(reopened.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+    reopened.close();
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+  });
+
+  it("a current rollback-journal file whose switch to WAL fails is not called updated (#677 L3)", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
+    rmSync(backupDirectory, { recursive: true, force: true });
+    const rollbackJournal = new DatabaseSync(databasePath);
+    rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+    rollbackJournal.close();
+    const failure = Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 10 });
+    const db = new DatabaseSync(databasePath);
+    const failsAtSwitch = new Proxy(db, {
+      get(target, key) {
+        if (key === "exec" || key === "prepare")
+          return (sql: string) => {
+            if (/journal_mode = WAL/.test(sql)) throw failure;
+            return target[key](sql);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    let thrown: unknown;
+    try {
+      initializeWorkIntelligenceDatabase(failsAtSwitch, databasePath, { directory: backupDirectory });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      db.close();
+    }
+    expect(thrown).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "upgraded", backup: "none" },
+    });
+    expect((thrown as Error).message).toContain("資料庫已是新版本，不需要更新");
+    expect((thrown as Error).message).not.toContain("已更新");
+    expect(sqliteFiles(backupDirectory)).toHaveLength(0);
+  });
+
+  it("a step after the commit that fails for another reason says the database is on the new version (#677)", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const rollbackJournal = new DatabaseSync(databasePath);
+    rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+    rollbackJournal.close();
+    const full = Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 10 });
+    const db = new DatabaseSync(databasePath);
+    // The connection as the upgrade sees it, except that the switch to WAL meets a full disk.
+    const fillsAtSwitch = new Proxy(db, {
+      get(target, key) {
+        // The switch is a prepared statement (the read probe counts those) and, in older code, an exec.
+        if (key === "exec" || key === "prepare")
+          return (sql: string) => {
+            if (/journal_mode = WAL/.test(sql)) throw full;
+            return target[key](sql);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    let thrown: unknown;
+    try {
+      initializeWorkIntelligenceDatabase(fillsAtSwitch, databasePath, { directory: backupDirectory });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      db.close();
+    }
+    expect(thrown).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "upgraded", backup: "kept" },
+    });
     expect((thrown as Error).message).toContain("資料庫已更新到新版本，更新前的備份已保留");
     expect((thrown as Error).message).not.toContain("更新前的版本");
     expect(version(databasePath)).toBeGreaterThan(INTERRUPTED_UPGRADE_FROM);

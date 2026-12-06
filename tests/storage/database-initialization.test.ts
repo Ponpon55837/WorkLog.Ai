@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -6,7 +6,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +23,9 @@ import {
 import {
   DatabaseInitializationError,
   initializeWorkIntelligenceDatabase,
+  maintainDatabase,
+  redactDatabase,
+  repairStoredTimes,
   openDatabaseConnection,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
@@ -300,7 +305,10 @@ describe("database initialization", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(DatabaseInitializationError);
-    expect(caught).toMatchObject({ code: "DATABASE_SCHEMA_VERSION_TOO_NEW" });
+    expect(caught).toMatchObject({
+      code: "DATABASE_SCHEMA_VERSION_TOO_NEW",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect(caught).toHaveProperty("message", expect.stringContaining("請更新 Work Intelligence"));
     expect(existsSync(paths.backupDirectory)).toBe(false);
 
@@ -340,7 +348,10 @@ describe("database initialization", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(DatabaseInitializationError);
-    expect(caught).toMatchObject({ code: "DATABASE_MIGRATION_BACKUP_FAILED" });
+    expect(caught).toMatchObject({
+      code: "DATABASE_MIGRATION_BACKUP_FAILED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect((caught as Error).message).not.toContain("ENOTDIR");
 
     const unchanged = new DatabaseSync(paths.databasePath, { readOnly: true });
@@ -750,7 +761,10 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unconfirmed", backup: "kept" },
+    });
     expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
   });
@@ -812,10 +826,69 @@ describe("database initialization", () => {
     const open = db.isTransaction;
     db.close();
     expect(open).toBe(true);
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unconfirmed", backup: "kept" },
+    });
     expect((failure as Error).message).toContain("無法確認資料庫仍是更新前的版本");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
     expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(true);
+  });
+
+  // #677 round 3, M2: upgrade facts describe an upgrade. A current rollback-journal file (a restored backup: VACUUM INTO
+  // writes that header) only needs the switch to WAL; when another program holds the write lock, the open fails busy
+  // without facts, so the App shows its plain busy text and retries instead of "still at the earlier version" and an
+  // update button. The same lock on a file with an upgrade pending still carries them.
+  it("gives a lock met by a current file no upgrade facts, and one met by a pending upgrade its facts", () => {
+    const facts = (pending: boolean) => {
+      const paths = createDatabasePaths();
+      new WorkIntelligenceStore(paths.databasePath).close();
+      if (pending) removePendingMigration(paths.databasePath);
+      const rollbackJournal = new DatabaseSync(paths.databasePath);
+      rollbackJournal.exec("PRAGMA journal_mode = DELETE");
+      rollbackJournal.close();
+      const holder = new DatabaseSync(paths.databasePath);
+      holder.exec("BEGIN IMMEDIATE");
+      const db = new DatabaseSync(paths.databasePath);
+      const failure = openFailure(() =>
+        initializeWorkIntelligenceDatabase(
+          db,
+          paths.databasePath,
+          { directory: paths.backupDirectory },
+          { lockTimeoutMs: 50 },
+        ),
+      );
+      db.close();
+      holder.exec("ROLLBACK");
+      holder.close();
+      expect(failure).toMatchObject({ code: "DATABASE_BUSY" });
+      expect(readVersionsAfterReopen(paths.databasePath).pending).toBe(pending);
+      return (failure as DatabaseInitializationError).upgrade;
+    };
+    expect(facts(false)).toBeUndefined();
+    expect(facts(true)).toEqual({ database: "unchanged", backup: "none" });
+  }, 60_000);
+
+  // #677: a stop decided under the write lock (here the App's fence) carries what was seen of the file, like any other.
+  it("carries the facts of a stop under the lock: a revoked upgrade left the file and wrote no backup", () => {
+    const paths = createDatabasePaths();
+    new WorkIntelligenceStore(paths.databasePath).close();
+    removePendingMigration(paths.databasePath);
+    const db = new DatabaseSync(paths.databasePath);
+    const failure = openFailure(() =>
+      initializeWorkIntelligenceDatabase(
+        db,
+        paths.databasePath,
+        { directory: paths.backupDirectory },
+        { upgradeFence: () => "revoked" },
+      ),
+    );
+    db.close();
+    expect(failure).toMatchObject({
+      code: "DATABASE_UPGRADE_REVOKED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
   });
 
   // External red team on B32 round 9: a full disk went straight to removing the backup. It follows the same decision
@@ -881,7 +954,7 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL" });
+    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "none" } });
     expect((failure as Error).message).toContain("沒有任何變更");
     expect((failure as Error).message).toContain("刪除了這次寫出的更新前備份");
     expect(migrationBackups(paths.backupDirectory)).toEqual([]);
@@ -938,7 +1011,10 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_MIGRATION_FAILED" });
+    expect(failure).toMatchObject({
+      code: "DATABASE_MIGRATION_FAILED",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
     expect((failure as Error).message).toContain("已刪除");
     expect((failure as Error).message).toContain(advice);
     expect(migrationBackups(paths.backupDirectory)).toEqual([]);
@@ -959,5 +1035,211 @@ describe("database initialization", () => {
 
     new WorkIntelligenceStore(paths.databasePath).close();
     new WorkIntelligenceStore(paths.databasePath, options).close();
+  });
+});
+
+// A writable connection makes SQLite apply a hot rollback journal, and nothing shows whether that journal belongs to the
+// file. Every writer outside the App's own undo looks read-only first and stops where SQLite itself calls the journal
+// hot. A journal SQLite does not call hot (beside an empty file) is no stop; files left where there is no database file
+// at all are.
+describe("writers stop at an unfinished change they cannot attribute", () => {
+  function filesOf(root: string): Record<string, string> {
+    return Object.fromEntries(
+      readdirSync(root)
+        .filter((name) => name.startsWith("work-intelligence.sqlite"))
+        .sort()
+        .map((name) => [name, readFileSync(join(root, name)).toString("base64")]),
+    );
+  }
+
+  /** A write cut off in a rollback-journal copy of the database leaves its hot journal beside it. */
+  function hotJournal(databasePath: string): void {
+    new WorkIntelligenceStore(databasePath).close();
+    const writer = new DatabaseSync(databasePath);
+    writer.exec("PRAGMA journal_mode = DELETE");
+    writer.close();
+    spawnSync(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(${JSON.stringify(databasePath)});
+       db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; CREATE TABLE half_done (v BLOB)");
+       db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) INSERT INTO half_done SELECT randomblob(600) FROM c");
+       process.kill(process.pid, "SIGKILL");`,
+    ]);
+  }
+
+  const writers: Record<string, (databasePath: string) => unknown> = {
+    store: (databasePath) => new WorkIntelligenceStore(databasePath).close(),
+    "existing-database store": (databasePath) =>
+      new WorkIntelligenceStore(databasePath, {
+        mode: "existing",
+        expectedSchemaVersion: LATEST_SCHEMA_VERSION,
+      }).close(),
+    maintainDatabase: (databasePath) => maintainDatabase({ databasePath }),
+    repairStoredTimes: (databasePath) => repairStoredTimes({ databasePath }),
+    redactDatabase: (databasePath) => redactDatabase({ databasePath, apply: true }),
+  };
+
+  it.each(Object.keys(writers))("%s: a hot journal stops it before anything is written", (writer) => {
+    const { root, databasePath } = createDatabasePaths();
+    hotJournal(databasePath);
+    expect(existsSync(`${databasePath}-journal`)).toBe(true);
+    const before = filesOf(root);
+    expect(openFailure(() => writers[writer]!(databasePath))).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  it("gives the stopped database and the newest pre-upgrade backup each on a line of its own", () => {
+    const { root, databasePath, backupDirectory } = createDatabasePaths();
+    hotJournal(databasePath);
+    mkdirSync(backupDirectory, { recursive: true });
+    const older = "work-intelligence-pre-migration-v40-20260101T000000Z.sqlite";
+    const newest = "work-intelligence-pre-migration-v41-20260201T000000Z.sqlite";
+    for (const name of [older, newest, "work-intelligence-manual-20260301T000000Z.sqlite"]) {
+      writeFileSync(join(backupDirectory, name), "");
+    }
+    const before = filesOf(root);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    const lines = failure.message.split("\n");
+    expect(lines[lines.indexOf("停下的資料庫：") + 1]).toBe(databasePath);
+    expect(lines[lines.indexOf("最新的更新前備份：") + 1]).toBe(join(backupDirectory, newest));
+    expect(failure.message).not.toContain(older);
+    // Data, not a command: no command line is composed around a path a shell could rewrite.
+    expect(failure.message).not.toMatch(/db:restore "/);
+    // db:restore restores what WORK_INTELLIGENCE_DB names, so the message says to set it to this database.
+    expect(failure.message).toContain("WORK_INTELLIGENCE_DB");
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  it("names no backup when there is no pre-upgrade backup", () => {
+    const { databasePath } = createDatabasePaths();
+    hotJournal(databasePath);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close()) as Error;
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect(failure.message).not.toContain("更新前備份");
+    const lines = failure.message.split("\n");
+    expect(lines[lines.indexOf("停下的資料庫：") + 1]).toBe(databasePath);
+  });
+
+  it.each([
+    ["a journal", "work-intelligence.sqlite-journal"],
+    ["a set a restore kept aside", "work-intelligence.sqlite.replaced-20260101T000000Z-0a1b2c3d"],
+    ["a restore's staging copy", "work-intelligence.sqlite.restoring"],
+  ])("does not create a database where %s is left without its file", (_label, name) => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(join(root, name), Buffer.alloc(4096, 7));
+    const before = filesOf(root);
+    const failure = openFailure(() => new WorkIntelligenceStore(databasePath).close());
+    expect(failure).toMatchObject({ code: "DATABASE_NEEDS_RECOVERY" });
+    expect((failure as Error).message).toContain("沒有建立");
+    expect(filesOf(root)).toEqual(before);
+  });
+
+  // SQLite does not count a journal beside an empty file as hot: a new database cut off in its first write left that.
+  it("opens where a journal is left beside an empty file", () => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(databasePath, "");
+    writeFileSync(`${databasePath}-journal`, Buffer.alloc(512));
+    new WorkIntelligenceStore(databasePath).close();
+    expect(readdirSync(root).filter((name) => name.endsWith("-journal"))).toEqual([]);
+  });
+
+  // A new database is built aside and takes its name whole: no process sees it half made, and none is left there.
+  it("publishes a new database whole, already in WAL, with nothing beside it", () => {
+    const { root, databasePath } = createDatabasePaths();
+    let atNameDuringMigration: string[] | undefined;
+    new WorkIntelligenceStore(databasePath, {
+      upgradeFence: () => {
+        atNameDuringMigration = readdirSync(root).filter((name) => !name.startsWith(".wi-"));
+        return "allowed";
+      },
+    }).close();
+    expect(atNameDuringMigration).toEqual([]);
+    const header = readFileSync(databasePath);
+    expect([header[18], header[19]]).toEqual([2, 2]);
+    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
+  });
+
+  // The loser of a creation race discards its own copy and opens the file another process published; that file is
+  // never replaced or removed.
+  it("leaves a database another process published first in place and opens it", () => {
+    const { root, databasePath } = createDatabasePaths();
+    let winner: DatabaseSync | undefined;
+    let winnerInode: number | undefined;
+    try {
+      new WorkIntelligenceStore(databasePath, {
+        upgradeFence: () => {
+          if (!winner) {
+            new WorkIntelligenceStore(databasePath).close();
+            winner = new DatabaseSync(databasePath);
+            winner.exec("CREATE TABLE synthetic_winner (v); INSERT INTO synthetic_winner VALUES ('kept')");
+            winnerInode = statSync(databasePath).ino;
+          }
+          return "allowed";
+        },
+      }).close();
+      expect(statSync(databasePath).ino).toBe(winnerInode);
+      expect(winner?.prepare("SELECT v FROM synthetic_winner").get()).toEqual({ v: "kept" });
+    } finally {
+      winner?.close();
+    }
+    expect(readdirSync(root).filter((name) => name.startsWith(".wi-"))).toEqual([]);
+  });
+
+  // A creation killed before it published leaves only its staging directory; the next creation there removes it.
+  it("removes a killed creation's staging directory when it creates the database", () => {
+    const { root, databasePath } = createDatabasePaths();
+    const orphan = join(root, ".wi-4194305-00000000-0000-4000-8000-000000000000.tmp");
+    mkdirSync(orphan);
+    writeFileSync(join(orphan, "work-intelligence.sqlite-journal"), Buffer.alloc(512, 7));
+    new WorkIntelligenceStore(databasePath).close();
+    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
+  });
+
+  // A second writer that opens while another is creating the database waits for its lock instead of stopping.
+  it("waits for a live writer creating the database", async () => {
+    const { root, databasePath } = createDatabasePaths();
+    writeFileSync(databasePath, "");
+    const creator = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(${JSON.stringify(databasePath)});
+       db.exec("PRAGMA journal_mode = DELETE; BEGIN IMMEDIATE; CREATE TABLE being_created (v)");
+       process.stdout.write("writing");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+       db.exec("ROLLBACK");`,
+    ]);
+    const exited = new Promise((resolve) => creator.once("exit", resolve));
+    await new Promise((resolve, reject) => {
+      creator.stdout.once("data", resolve);
+      creator.once("exit", reject);
+    });
+    expect(readdirSync(root).sort()).toEqual(["work-intelligence.sqlite", "work-intelligence.sqlite-journal"]);
+    expect(readFileSync(databasePath)).toHaveLength(0);
+    new WorkIntelligenceStore(databasePath).close();
+    await exited;
+  });
+
+  it("opens the App's WAL database after a writer was killed in its transaction", () => {
+    const { root, databasePath } = createDatabasePaths();
+    new WorkIntelligenceStore(databasePath).close();
+    spawnSync(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+         const db = new DatabaseSync(${JSON.stringify(databasePath)});
+         db.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE kept (v TEXT); INSERT INTO kept VALUES ('committed')");
+         db.exec("PRAGMA cache_size = 2; BEGIN IMMEDIATE; WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO kept SELECT hex(randomblob(300)) FROM c");
+         process.kill(process.pid, "SIGKILL");`,
+    ]);
+    expect(readdirSync(root).filter((name) => name.endsWith("-journal"))).toEqual([]);
+    const store = new WorkIntelligenceStore(databasePath);
+    store.close();
+    const reader = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(reader.prepare("SELECT v FROM kept").all()).toEqual([{ v: "committed" }]);
+    } finally {
+      reader.close();
+    }
   });
 });

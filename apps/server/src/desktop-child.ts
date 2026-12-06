@@ -10,8 +10,9 @@ import {
   type DesktopChildMessage,
   type DesktopFacts,
   type DesktopStartMessage,
+  type UpgradeStop,
 } from "@work-intelligence/schema";
-import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { LATEST_SCHEMA_VERSION, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { probeLoopbackPort, type LoopbackPortProbe } from "@work-intelligence/shared/loopback-port";
 import { portFailureCode } from "@work-intelligence/shared/port-failure";
@@ -26,6 +27,7 @@ import { maintainForApp, readMaintenanceHint } from "./database-maintenance-app.
 import { copyDatabaseConsistently, type DatabaseCopyResult } from "./database-copy.js";
 import {
   preflightDatabase,
+  UNFINISHED_CHANGE_DETAIL,
   type DatabasePreflightResult,
   type RevalidationFailureReason,
 } from "./database-preflight.js";
@@ -63,6 +65,7 @@ declare const __WI_DESKTOP_TEST_BUILD__: boolean | undefined;
 interface ChildFailure {
   code: DesktopBackendErrorCode;
   detail: string;
+  upgrade?: UpgradeStop;
 }
 
 const REVALIDATION_FAILURES: Record<RevalidationFailureReason, ChildFailure> = {
@@ -74,45 +77,55 @@ const REVALIDATION_FAILURES: Record<RevalidationFailureReason, ChildFailure> = {
     code: "DB_BUSY",
     detail: "another program kept the database locked; nothing changed, and the check can be retried",
   },
+  "needs-recovery": { code: "DB_NEEDS_RECOVERY", detail: UNFINISHED_CHANGE_DETAIL },
   "path-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database path now resolves elsewhere" },
   "file-replaced": { code: "DB_IDENTITY_CHANGED", detail: "the database file was replaced" },
   "lineage-changed": { code: "DB_IDENTITY_CHANGED", detail: "the database history changed" },
 };
 
-const STORE_OPEN_FAILURES = new Map<string, ChildFailure>([
-  [
-    "DATABASE_SCHEMA_VERSION_TOO_NEW",
-    { code: "SCHEMA_TOO_NEW", detail: "the database schema is newer than this build" },
-  ],
-  ["DATABASE_MIGRATION_BACKUP_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the pre-migration backup failed" }],
-  ["DATABASE_MIGRATION_FAILED", { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the schema migration failed" }],
-  [
-    "DATABASE_UNREADABLE_TIMES",
-    {
-      code: "SCHEMA_MIGRATION_BLOCKED",
-      detail: "stored times this version cannot keep stopped the migration before any change; run db:repair-instants",
-    },
-  ],
-  [
-    "DATABASE_TEXT_ENCODING_UNSUPPORTED",
-    { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the database text is not stored as UTF-8" },
-  ],
-  ["DATABASE_FILE_MISSING", { code: "DB_MISSING", detail: "the database file is missing" }],
-  ["DATABASE_READ_ONLY", { code: "DB_PERMISSION", detail: "the database is read-only" }],
-  ["DATABASE_DISK_FULL", { code: "DB_DISK_FULL", detail: "the disk lacks the free space the update needs" }],
-  [
-    "DATABASE_UPGRADE_REVOKED",
-    { code: "SCHEMA_MIGRATION_BLOCKED", detail: "start-up recovery revoked this upgrade before it changed anything" },
-  ],
-  [
-    "DATABASE_UPGRADE_UNCONFIRMED",
-    {
-      code: "SCHEMA_MIGRATION_BLOCKED",
-      detail:
-        "the App's journal could not be read to confirm this upgrade, so nothing changed; the update can be retried",
-    },
-  ],
-]);
+// One desktop code per storage code; a storage code added without a row here fails the build.
+const STORE_OPEN_FAILURES = {
+  DATABASE_SCHEMA_VERSION_TOO_NEW: { code: "SCHEMA_TOO_NEW", detail: "the database schema is newer than this build" },
+  DATABASE_SCHEMA_VERSION_INVALID: {
+    code: "REPAIR_REQUIRED",
+    detail: "the database's schema version record is invalid",
+  },
+  DATABASE_SCHEMA_VERSION_MISMATCH: {
+    code: "REPAIR_REQUIRED",
+    detail: "the database schema is not the version this process expects",
+  },
+  DATABASE_MIGRATION_BACKUP_FAILED: {
+    code: "SCHEMA_MIGRATION_BACKUP_FAILED",
+    detail: "the pre-migration backup failed",
+  },
+  DATABASE_MIGRATION_FAILED: { code: "SCHEMA_MIGRATION_BLOCKED", detail: "the schema migration failed" },
+  DATABASE_UNREADABLE_TIMES: {
+    code: "SCHEMA_TIMES_UNREADABLE",
+    detail: "stored times this version cannot keep stopped the migration before any change; run db:repair-instants",
+  },
+  DATABASE_TEXT_ENCODING_UNSUPPORTED: {
+    code: "SCHEMA_TEXT_ENCODING_UNSUPPORTED",
+    detail: "the database text is not stored as UTF-8",
+  },
+  DATABASE_BUSY: {
+    code: "DB_BUSY",
+    detail: "another program kept the database locked past the upgrade's wait; the start can be retried",
+  },
+  DATABASE_READ_ONLY: { code: "DB_PERMISSION", detail: "the database is read-only" },
+  DATABASE_DISK_FULL: { code: "DB_DISK_FULL", detail: "the disk lacks the free space the update needs" },
+  DATABASE_UPGRADE_REVOKED: {
+    code: "SCHEMA_UPGRADE_REVOKED",
+    detail: "start-up recovery revoked this upgrade before it changed anything",
+  },
+  DATABASE_UPGRADE_UNCONFIRMED: {
+    code: "SCHEMA_UPGRADE_UNCONFIRMED",
+    detail:
+      "the App's journal could not be read to confirm this upgrade, so nothing changed; the update can be retried",
+  },
+  DATABASE_FILE_MISSING: { code: "DB_MISSING", detail: "the database file is missing" },
+  DATABASE_NEEDS_RECOVERY: { code: "DB_NEEDS_RECOVERY", detail: UNFINISHED_CHANGE_DETAIL },
+  NODE_SQLITE_UNSUPPORTED: { code: "REPAIR_REQUIRED", detail: "this Node.js is older than the minimum" },
+} as const satisfies Record<DatabaseInitializationErrorCode, ChildFailure>;
 
 const PORT_ERRNO_CODES = new Set(["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"]);
 
@@ -145,8 +158,10 @@ function startFailure(error: unknown): ChildFailure {
       ? { code: portFailureCode(error.listenCode ?? ""), detail: `listen failed (${error.listenCode})` }
       : { code: "REPAIR_REQUIRED", detail: `listen failed (${error.listenCode ?? "unknown"})` };
   }
-  const known = error.storeError ? STORE_OPEN_FAILURES.get(error.storeError.code) : undefined;
-  return known ?? { code: "REPAIR_REQUIRED", detail: "the database could not be opened" };
+  const { storeError } = error;
+  if (!storeError) return { code: "REPAIR_REQUIRED", detail: "the database could not be opened" };
+  const failure = STORE_OPEN_FAILURES[storeError.code];
+  return storeError.upgrade ? { ...failure, upgrade: storeError.upgrade } : failure;
 }
 
 /** The `detail` can carry the database path, so only these fixed classification texts leave this process. */
@@ -157,6 +172,7 @@ const PREFLIGHT_DETAILS: Record<DatabasePreflightResult["status"], string> = {
   denied: "the database file cannot be read",
   unreadable: "the database file cannot be read",
   busy: "another program kept the database locked; the check can be retried",
+  "needs-recovery": UNFINISHED_CHANGE_DETAIL,
   "unsupported-schema": "the database schema is not supported by this build",
 };
 
