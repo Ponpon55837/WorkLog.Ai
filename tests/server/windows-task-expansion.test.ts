@@ -172,7 +172,12 @@ describe.runIf(process.platform === "win32" && Boolean(process.env.CI))("Windows
     ["keeps an undefined %NAME% as written", "x%WI_UNDEFINED_693%y", undefined, "x%WI_UNDEFINED_693%y"],
     ["keeps $(Arg0) as written when started by schtasks /Run without parameters", "x$(Arg0)y", undefined, "x$(Arg0)y"],
     ["replaces $(Arg0) when started with a parameter, which is why it is refused", "x$(Arg0)y", "zz", "xzzy"],
-    ["keeps $(ARG0) as written even with a parameter (one sample of another letter case)", "x$(ARG0)y", "zz", "x$(ARG0)y"],
+    [
+      "keeps $(ARG0) as written even with a parameter (one sample of another letter case)",
+      "x$(ARG0)y",
+      "zz",
+      "x$(ARG0)y",
+    ],
   ])(
     "%s",
     async (_case, written, parameter, expected) => {
