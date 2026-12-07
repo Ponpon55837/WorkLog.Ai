@@ -493,7 +493,8 @@ describe("importing project data with cross-project references", () => {
     if (!link) throw new Error("The fixture links Alpha to Beta.");
     link.session_id = sessionIds[1][1];
     link.related_session_id = sessionIds[0][0];
-    link.created_at = "2030-01-01T00:00:00.000Z";
+    // Newer than the destination's copy, imported today.
+    link.created_at = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 1)).toISOString();
     const preview = destination.previewProjectDataImport({ bundle: moved, strategy: "newer-wins" });
     expect(preview.updates.session_links ?? 0).toBe(0);
     expect(total(preview.conflicts)).toBeGreaterThan(0);

@@ -593,13 +593,15 @@ describe("recall", () => {
 describe("recall by date range", () => {
   it("filters Sessions by completion and Knowledge by last update in SQL, for recall and search", () => {
     const { store, root } = trackedStore();
+    // A year after today, so the Knowledge recorded today falls before both Sessions.
+    const year = new Date().getUTCFullYear() + 1;
     const june = finalize(store, root, "june", {
       title: "Irrigation valve repair",
-      completedAt: "2031-06-15T10:00:00.000Z",
+      completedAt: `${year}-06-15T10:00:00.000Z`,
     });
     const july = finalize(store, root, "july", {
       title: "Irrigation valve repair follow-up",
-      completedAt: "2031-07-02T10:00:00.000Z",
+      completedAt: `${year}-07-02T10:00:00.000Z`,
     });
     const knowledge = store.recordKnowledge({
       projectRoot: root,
@@ -614,13 +616,13 @@ describe("recall by date range", () => {
       const result = store.recall({ q: "irrigation valve", projectRoot: root, ...range }) as RecallResult;
       return result.hits.map((hit) => hit.id).sort();
     };
-    expect(ids({ from: "2031-06-01", to: "2031-06-30" })).toEqual([june]);
-    expect(ids({ from: "2031-07-01" })).toEqual([july]);
-    // Knowledge is dated by its last update (today), so it falls inside a range that ends in 2031.
-    expect(ids({ to: "2031-06-15" })).toEqual([june, knowledge.knowledge.id].sort());
+    expect(ids({ from: `${year}-06-01`, to: `${year}-06-30` })).toEqual([june]);
+    expect(ids({ from: `${year}-07-01` })).toEqual([july]);
+    // Knowledge is dated by its last update (today), so it falls inside a range that ends next year.
+    expect(ids({ to: `${year}-06-15` })).toEqual([june, knowledge.knowledge.id].sort());
     expect(ids({})).toEqual([june, july, knowledge.knowledge.id].sort());
 
-    const searched = store.search("irrigation valve", root, { from: "2031-07-01", to: "2031-07-31" });
+    const searched = store.search("irrigation valve", root, { from: `${year}-07-01`, to: `${year}-07-31` });
     expect(Array.isArray(searched) && searched.map((item) => item.session.id)).toEqual([july]);
   });
 });

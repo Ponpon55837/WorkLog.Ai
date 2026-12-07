@@ -6,6 +6,14 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 type Category = "K" | "S" | "R" | "N" | "P";
 
+/**
+ * `instant`, or a minute from now once the calendar has passed it: the shared store holds records written at the real
+ * time, and a test's own records must come after them on any date the suite runs.
+ */
+function afterSharedRecords(instant: number): number {
+  return Math.max(instant, Date.now() + 60_000);
+}
+
 interface KnowledgeFixture {
   type: "knowledge";
   kind: "gotcha" | "pattern";
@@ -935,7 +943,7 @@ describe("synthetic retrieval quality regression", () => {
   it("surfaces cited Knowledge page sections when a source Session changes after the page was saved", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.UTC(2030, 0, 1));
+      vi.setSystemTime(afterSharedRecords(Date.UTC(2030, 0, 1)));
       const sourceSessionId = createSession("c1-source-corrected", root, {
         title: "Verified lantern relay correction",
         summary: "The verified lantern relay uses the confirmed calibration window.",
@@ -1031,7 +1039,7 @@ describe("synthetic retrieval quality regression", () => {
 
   it("bounds cited-source IDs in context summaries while retaining omitted counts for full-page lookup", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.UTC(2031, 0, 1));
+    vi.setSystemTime(afterSharedRecords(Date.UTC(2031, 0, 1)));
     try {
       const sourceSessionIds = Array.from({ length: 20 }, (_, index) =>
         createSession(`c1-source-list-${index}`, root, {
@@ -1100,7 +1108,7 @@ describe("synthetic retrieval quality regression", () => {
 
   it("treats later Sessions as new data that an Agent can check without creating a new page version", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.UTC(2032, 0, 1));
+    vi.setSystemTime(afterSharedRecords(Date.UTC(2032, 0, 1)));
     try {
       const sourceSessionId = createSession("c2-page-write-session", root, {
         title: "This Session records the page update",
