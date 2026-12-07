@@ -2280,7 +2280,7 @@ try {
     "finalizeSession (related pending reminder)": 50,
     "finalizeSession (changed files, Knowledge review)": 50,
   };
-  // Twice the 44.83 ms maximum event-loop block p90 Ubuntu CI observed, rounded up.
+  // A stall guard well above the usual event-loop block on CI, not a speed claim (docs/testing.md).
   const eventLoopBlockLimitMs = 100;
 
   if (workMode) {
