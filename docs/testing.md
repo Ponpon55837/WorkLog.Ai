@@ -566,6 +566,8 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 
 「舊路徑」不是留在程式碼裡的舊 SQL，而是 `main` 上固定 commit 的建置（`base-ref.json`，目前是 `3028c80a`）。它在自己的子行程、自己的資料庫副本上執行；分支的建置在另一個子行程、另一份相同的副本上執行（並自行升級結構）；第三個子行程用暴力 SQL 算出獨立的「基準事實」。三方各自只回傳記錄 ID 與數字，由 `classify.mjs` 分類每一個差異，只有 `expected-differences.json` 列出的類別、且筆數完全相符才允許。
 
+三個子行程在同一個「現在」讀取：`run.mjs` 以 `WI_EQ_NOW` 傳入，`child.mjs` 在載入任何建置之前把全域 `Date` 固定到這個時間點（`lib/work-baseline.mjs` 的 `pinClock`，之後隨實際經過的時間前進），舊版建置自己呼叫 `Date.now()` 或 `new Date()` 時也一樣。合成資料庫在固定的時間軸上，所以 `run.mjs` 產生資料前先把自己的時鐘固定在 `FIXTURE_NOW`（2026-12-01 12:00 UTC，與規模 bench 相同），子行程用產生完成當下的時間；結果不隨執行的日期改變（例如 7 天沒有要求 Knowledge 候選時 `getContext` 會加上提示，在 2026-12-06 之後曾讓 S 層級的比對失敗）。真實資料副本的「現在」是複製當下的實際時間，三個子行程共用。
+
 ### 建置舊版
 
 ```powershell

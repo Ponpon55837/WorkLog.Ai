@@ -7,6 +7,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { CASES } from "./cases.mjs";
+import { pinClock } from "../lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -21,6 +22,11 @@ const salt = process.env.WI_EQ_SALT;
 if (!["base", "branch", "truth"].includes(role ?? "")) throw new Error("--role must be base, branch or truth.");
 if (!databasePath || !outputPath) throw new Error("--db and --out are required.");
 if (!salt || !/^[0-9a-f]{64}$/.test(salt)) throw new Error("WI_EQ_SALT must be 32 random bytes as hex.");
+const now = process.env.WI_EQ_NOW;
+if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
+// Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
+// build has no clock of its own to inject) reads at the same instant as the others (run.mjs, runChild).
+pinClock(now);
 
 function hashed(value) {
   return createHash("sha256").update(salt).update(value).digest("hex").slice(0, 16);

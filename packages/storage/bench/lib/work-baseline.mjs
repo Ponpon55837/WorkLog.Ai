@@ -48,11 +48,18 @@ export function seedRandomUuids(seed = 0x5eed) {
 }
 
 /**
+ * The benches' "now" on the synthetic timeline: a day and a half after the scale fixture's last Session
+ * (lib/synthetic-scale.mjs ends on 2026-11-30T00:00Z), at noon.
+ */
+export const FIXTURE_NOW = "2026-12-01T12:00:00.000Z";
+
+/**
  * Starts the process clock at a fixed instant that then advances with real elapsed time, so reads relative to "now"
  * (windows, staleness, the fixture's own `new Date()`) see the same dates on every day the check runs. A run takes
  * minutes; starting at noon keeps every day boundary out of reach. SQL never reads the clock (no 'now' in storage).
+ * It replaces the global `Date`, so it also holds for a build that reads the clock itself (the equivalence base).
  */
-export function pinClock(startIso = "2026-12-01T12:00:00.000Z") {
+export function pinClock(startIso = FIXTURE_NOW) {
   const RealDate = Date;
   const start = RealDate.parse(startIso);
   const origin = performance.now();
