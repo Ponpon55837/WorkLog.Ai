@@ -23,6 +23,8 @@ pnpm build        # 工作區套件、server／MCP 與 Vite 正式版
 pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 ```
 
+**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數；毫秒上限只留給至少是平常 10 倍的「不會卡住」防護。
+
 `pnpm db:redact` 的 dry-run 與 `--apply` 測試只使用暫存目錄內的合成 SQLite 資料庫；不會讀寫使用者的實際資料庫。測試中的憑證字串由執行期片段組合，不在原始碼保存完整假 token。
 
 ## 介面契約與錯誤路徑
