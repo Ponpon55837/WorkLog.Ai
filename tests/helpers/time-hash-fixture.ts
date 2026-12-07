@@ -61,7 +61,8 @@ export function export17(directory: string): unknown {
 
 /**
  * What the stored hashes decide, as the user saw it when 1.7.28 read the facts: a snooze it stored runs out on the
- * calendar. A caller that already uses fake timers gets its own clock back afterwards, not the real one.
+ * calendar. A caller that already uses fake timers gets its own clock back afterwards, not the real one; its fake timers
+ * must fake `Date`, or the read would run at the real time.
  */
 export function hashOutcomes(store: WorkIntelligenceStore) {
   const readAt = Date.parse(TIME_HASH_FACTS.readAt);
@@ -69,6 +70,7 @@ export function hashOutcomes(store: WorkIntelligenceStore) {
   if (callerNow === undefined) vi.useFakeTimers({ now: readAt, toFake: ["Date"] });
   else vi.setSystemTime(readAt);
   try {
+    if (Date.now() !== readAt) throw new Error("hashOutcomes needs the caller's fake timers to fake Date.");
     return readOutcomes(store);
   } finally {
     if (callerNow === undefined) vi.useRealTimers();

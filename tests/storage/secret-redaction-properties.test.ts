@@ -222,8 +222,7 @@ describe("redaction across values and under credential keys", () => {
   });
 
   it("judges a long value under a credential key in linear time", () => {
-    // The cookie judge is about 8x cheaper per character; at the same size its half run (3 ms) sat under the floor, so
-    // the ratio only bounded the full run. Eight times the input puts its half run above the floor too.
+    // The cookie judge is cheaper per character, so it gets eight times the input to keep its half run above the floor.
     const unitsByKey = { password: LINEAR_TIME_UNITS, token: LINEAR_TIME_UNITS, cookie: LINEAR_TIME_UNITS * 8 };
     for (const [key, units] of Object.entries(unitsByKey)) {
       const half = `${"Ab3=".repeat(units / 2)}\n`;

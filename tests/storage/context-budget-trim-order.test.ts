@@ -10,6 +10,8 @@ type Context = Extract<ContextResult, { outcome: "context" }>;
 const TASK_BUDGET = 9_800;
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
+/** The pending items listed, newest Session first: the five newest Sessions' follow-ups. */
+const NEWEST_FIVE_FOLLOW_UPS = [21, 20, 19, 18, 17];
 
 /** What every caller receives at most: the compact JSON REST serves (the measure getContext fits). */
 function servedLength(context: Context): number {
@@ -58,9 +60,6 @@ function setup(summaryRepeat: number, stepRepeat = 12) {
   return { read, sessionIds };
 }
 
-/** The pending items listed, newest Session first: the five newest Sessions' follow-ups. */
-const NEWEST_FIVE_FOLLOW_UPS = [21, 20, 19, 18, 17];
-
 function followUpNumber(item: { text: string }): number {
   return Number(/^Kestrel weir follow-up (\d+):/.exec(item.text)?.[1]);
 }
@@ -108,8 +107,6 @@ describe("context budget trim order", () => {
     const kept = context.recentSessions.map((session) => session.id);
     const trimmed = sessionIds.slice(kept.length);
 
-    // The defined order: recent Sessions go first, the oldest first; the pending items, trimmed only after every recent
-    // Session, all stay. The omission names the first three trimmed and counts the rest.
     expect(context.pendingOutstandingItems.map(followUpNumber)).toEqual(NEWEST_FIVE_FOLLOW_UPS);
     expect(context.pendingOutstandingItemsOmitted).toBe(7);
     expect(kept.length).toBeGreaterThanOrEqual(2);
@@ -118,7 +115,6 @@ describe("context budget trim order", () => {
     const omission = context.omitted?.find((candidate) => candidate.section === "recentSessions");
     expect(omission).toMatchObject({ count: trimmed.length, ids: [...trimmed].reverse().slice(0, 3) });
 
-    // The response fits, and with one Session fewer trimmed it would not.
     expect(servedLength(context)).toBeLessThanOrEqual(TASK_BUDGET);
     expect(servedLength(withSessionRestored(context, trimmed[0]!))).toBeGreaterThan(TASK_BUDGET);
   });

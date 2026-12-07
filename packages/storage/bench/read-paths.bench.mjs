@@ -2272,8 +2272,8 @@ try {
   // runner speed varies more than a fixed limit can absorb (docs/testing.md, the createBackup row). The ratio cannot see
   // the file grow: --work gates that.
   const operationReferences = { createBackup: { reference: rawBackupMs, ratio: 1.5 } };
-  // The heavy fixture the backup copies, seeded: 29,528,064 bytes in --work (#659). A change that grows the file (a
-  // redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
+  // The heavy fixture the backup copies, as --work seeds it (its size is in docs/testing.md). A change that grows the file
+  // (a redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
   const heavyDatabaseBytesLimit = 32 * 1024 * 1024;
   // The write transaction a finalize holds, which blocks every other writer: its time is the contract, not its reads.
   const transactionLimitsMs = {
