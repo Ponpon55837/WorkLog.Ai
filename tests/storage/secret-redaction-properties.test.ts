@@ -4,12 +4,17 @@ import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/i
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
 import { redactJsonText, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
+import { doublingGrowth } from "../helpers/timing.js";
 import { REDACTION_JSON_KEYS, glueFragments, randomJsonValue, seededRandom } from "./fixtures/redaction-fragments.js";
 
 // Fictional data only. Fixed seeds: a failure names the seed and the input, and replays.
 const SEEDS = [1, 2, 3];
 const CASES_PER_SEED = 4000;
 const MAX_MARKER_LENGTH = "[REDACTED:connection_string_password]".length;
+const LINEAR_TIME_UNITS = 125_000;
+// Doubling the value should about double the time; a quadratic scan quadruples it.
+const MAX_DOUBLING_RATIO = 3.2;
+const RATIO_BASELINE_FLOOR_MS = 10;
 
 function shape(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(shape).join(",")}]`;
@@ -217,11 +222,17 @@ describe("redaction across values and under credential keys", () => {
   });
 
   it("judges a long value under a credential key in linear time", () => {
+    const half = `${"Ab3=".repeat(LINEAR_TIME_UNITS / 2)}\n`;
+    const full = `${"Ab3=".repeat(LINEAR_TIME_UNITS)}\n`;
     for (const key of ["password", "token", "cookie"]) {
-      const value = `${"Ab3=".repeat(250_000)}\n`;
-      const started = performance.now();
-      expect(redactValue({ [key]: value }).value).toEqual({ [key]: SECRET_MARKER });
-      expect(performance.now() - started).toBeLessThan(1500);
+      expect(redactValue({ [key]: full }).value).toEqual({ [key]: SECRET_MARKER });
+      const { smallMs, largeMs } = doublingGrowth({
+        small: () => redactValue({ [key]: half }),
+        large: () => redactValue({ [key]: full }),
+        floorMs: RATIO_BASELINE_FLOOR_MS,
+        withinLimit: (small, large) => large < small * MAX_DOUBLING_RATIO,
+      });
+      expect(largeMs, key).toBeLessThan(smallMs * MAX_DOUBLING_RATIO);
     }
   });
 
