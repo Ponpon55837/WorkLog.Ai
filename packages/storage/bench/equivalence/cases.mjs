@@ -119,19 +119,25 @@ const CONTEXT_SECTION_PREFIXES = {
   pendingOutstandingItems: "o",
 };
 
+/** Sections whose omission gets ids and moreIds from budget pops only (duplicates and page limits are counted apart). */
+const POPPED_ONLY_SECTIONS = new Set(["s", "r", "o"]);
+
 /**
  * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
- * The projection tags each ID with its section and counts each section's omissions (the response names only the first
- * few, so the count, not the names, holds every trimmed record), and compares counts that hold whatever the budget did:
- * the total and shown + omitted. Pending items count their omitted items only: their omission's count also holds the
- * shown items whose text was shortened.
+ * The projection tags each ID with its section and carries what the response says the budget popped: for `s`, `r` and
+ * `o` the exact number (named ids + moreIds), for `k` the named ids and moreIds, which also hold pointers and recent
+ * Knowledge filed there. The pending fact shown + popped is the page the read listed before any budget trim.
  */
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
-  const omittedCounts = { k: 0, s: 0, r: 0, o: result.pendingOutstandingItemsOmitted };
+  const popped = { s: 0, r: 0, o: 0 };
+  const omitted = { k: { named: [], more: 0 } };
   for (const omission of result.omitted ?? []) {
     const prefix = CONTEXT_SECTION_PREFIXES[omission.section];
-    if (prefix && prefix !== "o") omittedCounts[prefix] = omission.count;
+    if (!prefix) continue;
+    const named = [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)];
+    if (POPPED_ONLY_SECTIONS.has(prefix)) popped[prefix] = named.length + (omission.moreIds ?? 0);
+    else omitted[prefix] = { named: named.map((id) => `${prefix}:${id}`), more: omission.moreIds ?? 0 };
   }
   const listed = [
     ["k", result.relevant?.knowledge ?? []],
@@ -142,10 +148,11 @@ function taskContextProjection(store, input) {
   return {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([prefix]) => prefix),
-    omittedCounts,
+    popped,
+    omitted,
     facts: {
       pendingTotal: result.pendingOutstandingItemsTotal,
-      pendingShownOrOmitted: result.pendingOutstandingItems.length + result.pendingOutstandingItemsOmitted,
+      pendingShownOrPopped: result.pendingOutstandingItems.length + popped.o,
       knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
     },
   };

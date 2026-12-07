@@ -3,7 +3,8 @@ export interface Projection {
   facts?: Record<string, number>;
   groups?: string[];
   sections?: string[];
-  omittedCounts?: Record<string, number>;
+  popped?: Record<string, number>;
+  omitted?: Record<string, { named: string[]; more: number }>;
 }
 export declare const CLASSES: string[];
 export declare const FORBIDDEN_CLASSES: string[];

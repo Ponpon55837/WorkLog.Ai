@@ -45,17 +45,26 @@ function validateProjection(projection) {
     if (values !== undefined && (values.length !== projection.ids.length || values.some((v) => typeof v !== "string")))
       throw new Error(`Projection ${name} must be one string per id.`);
   }
+  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  if (projection.popped !== undefined && !Object.values(projection.popped).every(isCount))
+    throw new Error("Projection popped counts must be non-negative integers.");
   if (
-    projection.omittedCounts !== undefined &&
-    Object.values(projection.omittedCounts).some((count) => !Number.isSafeInteger(count) || count < 0)
+    projection.omitted !== undefined &&
+    !Object.values(projection.omitted).every(
+      (omission) =>
+        Array.isArray(omission?.named) &&
+        omission.named.every((id) => typeof id === "string") &&
+        isCount(omission.more),
+    )
   )
-    throw new Error("Projection omitted counts must be non-negative integers.");
+    throw new Error("Projection omissions need string `named` IDs and a non-negative integer `more`.");
   return {
     ids: projection.ids,
     facts,
     groups: projection.groups,
     sections: projection.sections,
-    omittedCounts: projection.omittedCounts,
+    popped: projection.popped,
+    omitted: projection.omitted,
   };
 }
 
@@ -68,7 +77,17 @@ function sealed(projection) {
     // Section names are labels the case chose, not data, so they stay readable.
     ...(valid.sections ? { sections: valid.sections } : {}),
     // Keyed by the same section labels.
-    ...(valid.omittedCounts ? { omittedCounts: valid.omittedCounts } : {}),
+    ...(valid.popped ? { popped: valid.popped } : {}),
+    ...(valid.omitted
+      ? {
+          omitted: Object.fromEntries(
+            Object.entries(valid.omitted).map(([section, { named, more }]) => [
+              section,
+              { named: named.map(hashed), more },
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 

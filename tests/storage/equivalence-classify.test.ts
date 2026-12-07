@@ -102,9 +102,9 @@ describe("equivalence classifier", () => {
     expect(classify({ base: marked, branch: base, truth: rows(["a"]) }).fact_wrong).toBe(1);
   });
 
-  it("counts a record a byte budget moved into the omitted list as budget_moved, and one it lost as new_dropped", () => {
-    const shown = rows(["a", "b"], { omittedCounts: { "": 0 } });
-    const trimmed = rows(["a"], { omittedCounts: { "": 1 } });
+  it("counts a record a byte budget popped as budget_moved, and one it did not pop as new_dropped", () => {
+    const shown = rows(["a", "b"], { popped: { "": 0 } });
+    const trimmed = rows(["a"], { popped: { "": 1 } });
     expect(classify({ base: shown, branch: trimmed, compare: "sequence" })).toMatchObject({
       budget_moved: 1,
       new_dropped: 0,
@@ -114,60 +114,137 @@ describe("equivalence classifier", () => {
       budget_moved: 1,
       new_extra: 0,
     });
-    expect(classify({ base: shown, branch: rows(["a"], { omittedCounts: { "": 0 } }) }).new_dropped).toBe(1);
-    expect(classify({ base: shown, branch: rows(["a"], { omittedCounts: { "": 2 } }) }).new_dropped).toBe(1);
+    expect(classify({ base: shown, branch: rows(["a"], { popped: { "": 0 } }) }).new_dropped).toBe(1);
+    expect(classify({ base: shown, branch: rows(["a"], { popped: { "": 2 } }) }).new_dropped).toBe(1);
+    expect(classify({ base: shown, branch: rows(["a"]) }).new_dropped).toBe(1);
     expect(judge({ counts: classify({ base: shown, branch: trimmed }), entry: undefined, tier: "S" }).problems).toEqual(
       ["count:budget_moved:0:1"],
     );
   });
 
-  it("counts only the tail of a section as budget_moved, because the budget trims each section from its end", () => {
+  describe("budget trims, every counter-case from rounds 1 to 3", () => {
     const pending = ["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"];
-    const sections = (ids: string[]) => ids.map((id) => id.slice(0, 1));
-    const shown = (ids: string[], k: number, o: number) =>
-      rows(ids, { sections: sections(ids), omittedCounts: { k, o } });
-    const base = shown(["k1", "k2", ...pending], 0, 1);
-    const without = (id: string) => ["k1", "k2", ...pending.filter((other) => other !== id)];
-    const branch = (dropped: string) => shown(without(dropped), 0, 2);
-    expect(classify({ base, branch: branch("o8"), compare: "sequence" })).toMatchObject({
-      budget_moved: 1,
-      new_dropped: 0,
-    });
-    expect(classify({ base, branch: shown(without("o8"), 0, 1), compare: "sequence" }).new_dropped).toBe(1);
-    for (const dropped of ["o1", "o4"])
-      expect(classify({ base, branch: branch(dropped), compare: "sequence" })).toMatchObject({
-        budget_moved: 0,
-        new_dropped: 1,
-      });
-    const shifted = shown(["k1", "k2", ...pending.slice(2)], 0, 3);
-    expect(classify({ base, branch: shifted, compare: "sequence" })).toMatchObject({ budget_moved: 0, new_dropped: 2 });
-    expect(classify({ base, branch: shown(["k1", ...pending], 1, 1) }).budget_moved).toBe(1);
-    expect(classify({ base, branch: shown(["k2", ...pending], 1, 1) }).new_dropped).toBe(1);
-    const swapped = shown(["k1", "k2", ...pending.slice(1), "o9"], 0, 1);
-    expect(classify({ base, branch: swapped, compare: "sequence" })).toMatchObject({ budget_moved: 0, new_dropped: 1 });
-    const short = shown(["k1", "o1", "o2"], 0, 2);
-    const replaced = shown(["k1", "o4"], 0, 3);
-    expect(classify({ base: short, branch: replaced })).toMatchObject({
-      budget_moved: 0,
-      new_dropped: 2,
-      new_extra: 1,
-    });
-  });
-
-  it("counts a trimmed record past the named omissions as budget_moved, because the section count holds it", () => {
     const recent = ["r1", "r2", "r3", "r4", "r5", "r6", "r7"];
-    const shown = (count: number, omitted: number) =>
-      rows(recent.slice(0, count), { sections: recent.slice(0, count).map(() => "r"), omittedCounts: { r: omitted } });
-    expect(classify({ base: shown(6, 3), branch: shown(5, 4), compare: "sequence" })).toMatchObject({
-      budget_moved: 1,
-      new_dropped: 0,
+    type Omissions = Pick<Projection, "popped" | "omitted">;
+    const shown = (ids: string[], omissions: Omissions) =>
+      rows(ids, { sections: ids.map((id) => id.slice(0, 1)), ...omissions });
+    const counted = (ids: string[], popped: Record<string, number>) => shown(ids, { popped });
+    const knowledge = (ids: string[], named: string[], more = 0) => shown(ids, { omitted: { k: { named, more } } });
+    const verdict = (base: Projection, branch: Projection) => {
+      const result = classify({ base, branch, compare: "sequence" });
+      return {
+        budget_moved: result.budget_moved,
+        forbidden: judge({ counts: result, real: true }).forbidden,
+      };
+    };
+    const base = counted(["k1", "k2", ...pending], { o: 1 });
+    const without = (id: string) => ["k1", "k2", ...pending.filter((other) => other !== id)];
+
+    it("forbids a drop from the head or the middle, a swap, a shift and a replaced section", () => {
+      for (const dropped of ["o1", "o4"]) expect(verdict(base, counted(without(dropped), { o: 2 })).forbidden).toBe(1);
+      expect(verdict(base, counted(["k1", "k2", ...pending.slice(1), "o9"], { o: 1 }))).toEqual({
+        budget_moved: 0,
+        forbidden: 2,
+      });
+      expect(verdict(counted(["r1", "r2", "r3"], { r: 0 }), counted(["r1", "r2", "rX"], { r: 1 })).forbidden).toBe(2);
+      expect(verdict(base, counted(["k1", "k2", ...pending.slice(2)], { o: 3 }))).toEqual({
+        budget_moved: 0,
+        forbidden: 2,
+      });
+      expect(verdict(counted(["k1", "o1", "o2"], { o: 2 }), counted(["k1", "o4"], { o: 3 }))).toEqual({
+        budget_moved: 0,
+        forbidden: 3,
+      });
     });
-    expect(classify({ base: shown(6, 3), branch: shown(3, 6), compare: "sequence" })).toMatchObject({
-      budget_moved: 3,
-      new_dropped: 0,
+
+    it("forbids a tail record no budget pop accounts for", () => {
+      expect(verdict(base, counted(without("o8"), { o: 1 })).forbidden).toBe(1);
+      expect(verdict(counted(recent.slice(0, 6), { r: 3 }), counted(recent.slice(0, 5), { r: 3 })).forbidden).toBe(1);
+      expect(verdict(counted(recent.slice(0, 6), { r: 3 }), counted(recent.slice(0, 4), { r: 4 })).forbidden).toBe(2);
     });
-    expect(classify({ base: shown(6, 3), branch: shown(5, 3), compare: "sequence" }).new_dropped).toBe(1);
-    expect(classify({ base: shown(6, 3), branch: shown(4, 4), compare: "sequence" }).new_dropped).toBe(2);
+
+    it("forbids a smaller pending page, whose omitted count rises by itself, through the popped count and its fact", () => {
+      const page = (size: number) => counted(pending.slice(0, size), { o: 0 });
+      const withFact = (projection: Projection) => ({
+        ...projection,
+        facts: { pendingTotal: 12, pendingShownOrPopped: projection.ids.length + (projection.popped?.o ?? 0) },
+      });
+      const result = classify({ base: withFact(page(5)), branch: withFact(page(4)), compare: "sequence" });
+      expect(result).toMatchObject({ budget_moved: 0, new_dropped: 1, fact_wrong: 1 });
+    });
+
+    it("forbids the last shown recent Session deduplicated in one build, which raises only the duplicate count", () => {
+      expect(verdict(counted(["r1", "r2", "r3"], { r: 0 }), counted(["r1", "r2"], { r: 0 }))).toEqual({
+        budget_moved: 0,
+        forbidden: 1,
+      });
+    });
+
+    it("forbids a relevant Knowledge tail drop that a popped recent path Knowledge would mask in a count", () => {
+      expect(verdict(knowledge(["k1", "k2", "k3"], ["p9"]), knowledge(["k1", "k2"], ["p9", "p8"]))).toEqual({
+        budget_moved: 0,
+        forbidden: 1,
+      });
+      expect(verdict(knowledge(["k1", "k2", "k3"], []), shown(["k1", "k2"], {})).forbidden).toBe(1);
+    });
+
+    it("counts a trim past the 3 named ids as budget_moved, alone and with a pending trim", () => {
+      const trimmedTo = (count: number, popped: number) => counted(recent.slice(0, count), { r: popped });
+      expect(verdict(trimmedTo(6, 3), trimmedTo(5, 4))).toEqual({ budget_moved: 1, forbidden: 0 });
+      expect(verdict(trimmedTo(6, 3), trimmedTo(3, 6))).toEqual({ budget_moved: 3, forbidden: 0 });
+      expect(
+        verdict(
+          counted(["r1", "r2", "r3", "r4", "o1", "o2"], { r: 3, o: 0 }),
+          counted(["r1", "r2", "r3", "o1"], { r: 4, o: 1 }),
+        ),
+      ).toEqual({ budget_moved: 2, forbidden: 0 });
+    });
+
+    it("counts several sections trimmed at once, and base and branch trimming different sections", () => {
+      expect(
+        verdict(
+          counted(["k1", "k2", "r1", "r2", "o1"], { r: 0 }),
+          shown(["k1", "r1"], { popped: { r: 1, o: 1 }, omitted: { k: { named: ["k2"], more: 0 } } }),
+        ),
+      ).toEqual({ budget_moved: 3, forbidden: 0 });
+      expect(verdict(counted(["r1", "o1", "o2"], { r: 1, o: 0 }), counted(["r1", "r2", "o1"], { r: 0, o: 1 }))).toEqual(
+        {
+          budget_moved: 2,
+          forbidden: 0,
+        },
+      );
+    });
+
+    it("counts the first relevant Knowledge trim while path pointers remain as budget_moved", () => {
+      const before = knowledge(["k1", "k2", "k3"], ["p8", "p9"]);
+      expect(verdict(before, knowledge(["k1", "k2"], ["k3"]))).toEqual({ budget_moved: 1, forbidden: 0 });
+      expect(verdict(knowledge(["k1", "k2", "k3"], []), knowledge(["k1", "k2"], ["p8", "k3"]))).toEqual({
+        budget_moved: 1,
+        forbidden: 0,
+      });
+      expect(
+        verdict(
+          knowledge(["k1", "k2", "k3", "k4"], ["p1", "p2", "p3"]),
+          knowledge(["k1", "k2"], ["p1", "p2", "p3"], 2),
+        ),
+      ).toEqual({
+        budget_moved: 2,
+        forbidden: 0,
+      });
+    });
+
+    it("counts only a section's own tail, so another section's record never moves", () => {
+      expect(
+        verdict(base, shown(["k1", ...pending], { popped: { o: 1 }, omitted: { k: { named: ["k2"], more: 0 } } })),
+      ).toEqual({
+        budget_moved: 1,
+        forbidden: 0,
+      });
+      expect(
+        verdict(base, shown(["k2", ...pending], { popped: { o: 1 }, omitted: { k: { named: ["k1"], more: 0 } } }))
+          .forbidden,
+      ).toBe(1);
+    });
   });
 });
 

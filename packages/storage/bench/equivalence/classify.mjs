@@ -64,11 +64,24 @@ function sectionsOf(projection) {
 }
 
 /**
- * The records a byte budget moved into omitted. A budget trims each section from its end and counts every record it
- * trims, naming only the first few. So in a section one side shows a prefix of what the other side shows, shows none of
- * the rest anywhere, and its section omission count is higher by exactly the rest's length. Any other difference moved
- * nothing. A projection without `sections` is one section, keyed "".
+ * Whether the trimmed side's response proves that the budget popped every record of `rest` from `section`. A budget
+ * pops a section from its end, so `rest` must be a tail the trimmed side shows nowhere. `popped` counts exactly the
+ * records the budget popped (where the response holds such a count): it must be higher by exactly the tail length.
+ * Elsewhere `omitted` names some of what the section left out and counts the rest in `more`; that also holds records
+ * left out for other reasons, so it only bounds the pops: each tail record must be named, or covered by `more`.
  */
+function provesBudgetPops(section, rest, trimmed, other) {
+  const shownByTrimmed = new Set(trimmed.ids);
+  if (rest.some((id) => shownByTrimmed.has(id))) return false;
+  const popped = trimmed.popped?.[section];
+  if (popped !== undefined) return popped - (other.popped?.[section] ?? 0) === rest.length;
+  const omission = trimmed.omitted?.[section];
+  if (!omission) return false;
+  const named = new Set(omission.named);
+  return rest.filter((id) => !named.has(id)).length <= omission.more;
+}
+
+/** The records a byte budget moved into omitted. A projection without `sections` is one section, keyed "". */
 function budgetMovedIds(base, branch) {
   const baseSections = sectionsOf(base);
   const branchSections = sectionsOf(branch);
@@ -80,9 +93,7 @@ function budgetMovedIds(base, branch) {
       baseIds.length >= branchIds.length ? [baseIds, branchIds, branch, base] : [branchIds, baseIds, base, branch];
     if (shorter.some((id, index) => longer[index] !== id)) continue;
     const rest = longer.slice(shorter.length);
-    const shownByTrimmed = new Set(trimmed.ids);
-    const countRise = (trimmed.omittedCounts?.[section] ?? 0) - (other.omittedCounts?.[section] ?? 0);
-    if (countRise === rest.length && !rest.some((id) => shownByTrimmed.has(id))) for (const id of rest) moved.add(id);
+    if (rest.length > 0 && provesBudgetPops(section, rest, trimmed, other)) for (const id of rest) moved.add(id);
   }
   return moved;
 }
@@ -94,9 +105,9 @@ function emptyCounts() {
 /**
  * Compares the base projection, the branch projection and the optional truth projection of one case.
  * Projections hold hashed IDs (and optional parallel tie groups and section names) and numbers only. A budgeted read
- * also counts each section's omissions: a section's tail that one side shows and the other trimmed, with that side's
- * count higher by exactly the tail's length, is `budget_moved`, not a loss (see budgetMovedIds); any other difference is
- * still `new_dropped` or `new_extra`.
+ * also carries, per section, what its response says the budget popped (`popped`, `omitted`): a section's tail that one
+ * side shows and the other side's response proves popped is `budget_moved`, not a loss (see provesBudgetPops); any
+ * other difference is still `new_dropped` or `new_extra`.
  */
 export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
