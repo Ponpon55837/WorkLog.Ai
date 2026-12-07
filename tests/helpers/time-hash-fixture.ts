@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 /*
@@ -13,6 +14,8 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js"
 const FIXTURE = join(import.meta.dirname, "..", "fixtures", "time-hashes");
 
 export interface TimeHashFacts {
+  /** The instant 1.7.28 read the facts; the metadata item's snooze runs out a week later. */
+  readonly readAt: string;
   readonly hiddenKinds: readonly string[];
   readonly cleanupRequestId: string;
   readonly reviewRequestId: string;
@@ -56,8 +59,17 @@ export function export17(directory: string): unknown {
   return JSON.parse(text.split(JSON.stringify(TIME_HASH_FACTS.rootPath)).join(JSON.stringify(localRoot(directory))));
 }
 
-/** What the stored hashes decide, as the user sees it. */
+/** What the stored hashes decide, as the user saw it when 1.7.28 read the facts: a snooze it stored runs out on the calendar. */
 export function hashOutcomes(store: WorkIntelligenceStore) {
+  vi.useFakeTimers({ now: Date.parse(TIME_HASH_FACTS.readAt), toFake: ["Date"] });
+  try {
+    return readOutcomes(store);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function readOutcomes(store: WorkIntelligenceStore) {
   const attention = store.getAttention();
   const cleanup = store.getOutstandingCleanupContext({ requestId: TIME_HASH_FACTS.cleanupRequestId });
   const review = store.getAgentReviewContext({ requestId: TIME_HASH_FACTS.reviewRequestId });
