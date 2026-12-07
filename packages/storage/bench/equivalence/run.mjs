@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { classify, judge } from "./classify.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { CASES } from "./cases.mjs";
+import { FIXTURE_NOW, pinClock } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
 import { formatTable, formatTotals } from "./printer.mjs";
@@ -65,13 +66,18 @@ async function generateSynthetic(tier, directory, baseRoot) {
   return generateScaleDatabase({ tier, directory, repositoryRoot: baseRoot });
 }
 
-function runChild(role, { buildRoot, databasePath, outputPath, salt, quiet, time = false }) {
+/**
+ * Every child reads at the instant `now` (child.mjs pins its clock there), so base, branch and truth judge one database
+ * at one "now": a read relative to the clock (a 7-day backlog hint, staleness) cannot differ between the builds because
+ * they ran at different moments, and a synthetic run does not change with the day it runs on.
+ */
+function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet, time = false }) {
   const childArguments = [join(here, "child.mjs"), `--role=${role}`, `--db=${databasePath}`, `--out=${outputPath}`];
   if (buildRoot) childArguments.push(`--build=${buildRoot}`);
   if (caseFilter) childArguments.push(`--cases=${caseFilter.join("|")}`);
   if (time) childArguments.push("--time");
   const result = spawnSync(process.execPath, childArguments, {
-    env: { ...process.env, WI_EQ_SALT: salt, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
+    env: { ...process.env, WI_EQ_SALT: salt, WI_EQ_NOW: now, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
     stdio: ["ignore", "ignore", quiet ? "ignore" : "inherit"],
   });
   if (result.status !== 0) throw new Error(`The ${role} child failed${quiet ? "" : "; see its output above"}.`);
@@ -128,6 +134,8 @@ async function runSynthetic(tier, baseRoot) {
   try {
     const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
     generated.store.close();
+    // main() pinned this process to the synthetic timeline before generating; the children read right after it.
+    const now = new Date().toISOString();
     const copies = {};
     for (const role of ["base", "branch", "truth"]) {
       mkdirSync(join(workspace, role));
@@ -140,6 +148,7 @@ async function runSynthetic(tier, baseRoot) {
         databasePath: copies[role],
         outputPath: join(workspace, `${role}.json`),
         salt,
+        now,
         quiet: false,
       });
     const base = run("base", baseRoot);
@@ -199,7 +208,7 @@ const GATE_NOT_GATED = 2;
  * bytes per read; the timing gate fails only when the branch is slower by 30 %, by 5 ms and by more than twice the A/A
  * spread. Reads whose base time is under 5 ms are reported, not gated. finalizeSession also has the 50 ms limit.
  */
-function runTiming({ source, workspace, baseRoot, salt }) {
+function runTiming({ source, workspace, baseRoot, salt, now }) {
   const builds = [
     { id: "base", role: "base", root: baseRoot },
     { id: "branch", role: "branch", root: repositoryRoot },
@@ -219,6 +228,7 @@ function runTiming({ source, workspace, baseRoot, salt }) {
           databasePath: build.copy,
           outputPath: join(workspace, `time-${build.id}-${round}.json`),
           salt,
+          now,
           quiet: realCopy !== undefined,
           time: true,
         }),
@@ -294,6 +304,8 @@ async function runRealCopy(path, baseRoot) {
   const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-real-"));
   chmodSync(workspace, 0o700);
   const salt = randomBytes(32).toString("hex");
+  // A real copy lives on the real timeline: every child reads at the instant the copies were taken.
+  const now = new Date().toISOString();
   try {
     const copies = {};
     for (const role of ["base", "branch", "truth"]) {
@@ -304,7 +316,7 @@ async function runRealCopy(path, baseRoot) {
     }
     const schemaFrom = assertSchemaSupported(copies.base, readBaseRef().schemaVersion);
     if (timeMode) {
-      const failures = runTiming({ source: copies.base, workspace, baseRoot, salt });
+      const failures = runTiming({ source: copies.base, workspace, baseRoot, salt, now });
       return { forbidden: failures, mismatched: 0, threw: 0 };
     }
     const run = (role, buildRoot) =>
@@ -313,6 +325,7 @@ async function runRealCopy(path, baseRoot) {
         databasePath: copies[role],
         outputPath: join(workspace, `${role}.json`),
         salt,
+        now,
         quiet: true,
       });
     const base = run("base", baseRoot);
@@ -365,6 +378,9 @@ export async function main() {
     if (result.forbidden > 0 || result.threw > 0 || (checkMode && result.mismatched > 0)) process.exitCode = 1;
     return;
   }
+  // The synthetic data sits on a fixed timeline (lib/synthetic-scale.mjs, lib/synthetic-window.mjs), so its "now" is
+  // fixed on it too, as in the scale bench: the generator and every child read on that timeline, never today's date.
+  pinClock(FIXTURE_NOW);
   for (const tier of tiers) {
     if (!["W", "S", "M"].includes(tier)) throw new Error("--tier takes W, S and M, comma separated.");
     const result = await runSynthetic(tier, baseRoot);
