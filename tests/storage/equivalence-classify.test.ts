@@ -103,8 +103,8 @@ describe("equivalence classifier", () => {
   });
 
   it("counts a record a byte budget moved into the omitted list as budget_moved, and one it lost as new_dropped", () => {
-    const shown = rows(["a", "b"]);
-    const trimmed = rows(["a"], { omitted: ["b"] });
+    const shown = rows(["a", "b"], { omittedCounts: { "": 0 } });
+    const trimmed = rows(["a"], { omittedCounts: { "": 1 } });
     expect(classify({ base: shown, branch: trimmed, compare: "sequence" })).toMatchObject({
       budget_moved: 1,
       new_dropped: 0,
@@ -114,7 +114,8 @@ describe("equivalence classifier", () => {
       budget_moved: 1,
       new_extra: 0,
     });
-    expect(classify({ base: shown, branch: rows(["a"], { omitted: ["c"] }) }).new_dropped).toBe(1);
+    expect(classify({ base: shown, branch: rows(["a"], { omittedCounts: { "": 0 } }) }).new_dropped).toBe(1);
+    expect(classify({ base: shown, branch: rows(["a"], { omittedCounts: { "": 2 } }) }).new_dropped).toBe(1);
     expect(judge({ counts: classify({ base: shown, branch: trimmed }), entry: undefined, tier: "S" }).problems).toEqual(
       ["count:budget_moved:0:1"],
     );
@@ -123,35 +124,50 @@ describe("equivalence classifier", () => {
   it("counts only the tail of a section as budget_moved, because the budget trims each section from its end", () => {
     const pending = ["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"];
     const sections = (ids: string[]) => ids.map((id) => id.slice(0, 1));
-    const shown = (ids: string[], omitted: string[]) => rows(ids, { sections: sections(ids), omitted });
-    const base = shown(["k1", "k2", ...pending], ["o9"]);
+    const shown = (ids: string[], k: number, o: number) =>
+      rows(ids, { sections: sections(ids), omittedCounts: { k, o } });
+    const base = shown(["k1", "k2", ...pending], 0, 1);
     const without = (id: string) => ["k1", "k2", ...pending.filter((other) => other !== id)];
-    const branch = (dropped: string) => shown(without(dropped), [dropped, "o9"]);
+    const branch = (dropped: string) => shown(without(dropped), 0, 2);
     expect(classify({ base, branch: branch("o8"), compare: "sequence" })).toMatchObject({
       budget_moved: 1,
       new_dropped: 0,
     });
-    // The most urgent item, one from the middle, or a section trimmed from its head (pop() turned into shift()).
+    expect(classify({ base, branch: shown(without("o8"), 0, 1), compare: "sequence" }).new_dropped).toBe(1);
     for (const dropped of ["o1", "o4"])
       expect(classify({ base, branch: branch(dropped), compare: "sequence" })).toMatchObject({
         budget_moved: 0,
         new_dropped: 1,
       });
-    const shifted = shown(["k1", "k2", ...pending.slice(2)], ["o1", "o2", "o9"]);
+    const shifted = shown(["k1", "k2", ...pending.slice(2)], 0, 3);
     expect(classify({ base, branch: shifted, compare: "sequence" })).toMatchObject({ budget_moved: 0, new_dropped: 2 });
-    // The tail of the other section is not the tail of this one.
-    expect(classify({ base, branch: shown(["k1", ...pending], ["k2", "o9"]) }).budget_moved).toBe(1);
-    expect(classify({ base, branch: shown(["k2", ...pending], ["k1", "o9"]) }).new_dropped).toBe(1);
-    // Showing records the base left out in place of the ones it showed, also when the whole section changes.
-    const swapped = shown(["k1", "k2", ...pending.slice(1), "o9"], ["o1"]);
+    expect(classify({ base, branch: shown(["k1", ...pending], 1, 1) }).budget_moved).toBe(1);
+    expect(classify({ base, branch: shown(["k2", ...pending], 1, 1) }).new_dropped).toBe(1);
+    const swapped = shown(["k1", "k2", ...pending.slice(1), "o9"], 0, 1);
     expect(classify({ base, branch: swapped, compare: "sequence" })).toMatchObject({ budget_moved: 0, new_dropped: 1 });
-    const short = shown(["k1", "o1", "o2"], ["o3", "o4"]);
-    const replaced = shown(["k1", "o4"], ["o1", "o2", "o3"]);
+    const short = shown(["k1", "o1", "o2"], 0, 2);
+    const replaced = shown(["k1", "o4"], 0, 3);
     expect(classify({ base: short, branch: replaced })).toMatchObject({
       budget_moved: 0,
       new_dropped: 2,
       new_extra: 1,
     });
+  });
+
+  it("counts a trimmed record past the named omissions as budget_moved, because the section count holds it", () => {
+    const recent = ["r1", "r2", "r3", "r4", "r5", "r6", "r7"];
+    const shown = (count: number, omitted: number) =>
+      rows(recent.slice(0, count), { sections: recent.slice(0, count).map(() => "r"), omittedCounts: { r: omitted } });
+    expect(classify({ base: shown(6, 3), branch: shown(5, 4), compare: "sequence" })).toMatchObject({
+      budget_moved: 1,
+      new_dropped: 0,
+    });
+    expect(classify({ base: shown(6, 3), branch: shown(3, 6), compare: "sequence" })).toMatchObject({
+      budget_moved: 3,
+      new_dropped: 0,
+    });
+    expect(classify({ base: shown(6, 3), branch: shown(5, 3), compare: "sequence" }).new_dropped).toBe(1);
+    expect(classify({ base: shown(6, 3), branch: shown(4, 4), compare: "sequence" }).new_dropped).toBe(2);
   });
 });
 

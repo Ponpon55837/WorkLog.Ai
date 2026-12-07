@@ -111,7 +111,7 @@ function walkCandidates(store, filter, groupOf) {
   };
 }
 
-/** The sections the projection lists, each with the prefix its IDs carry, so an omitted ID matches the listed one. */
+/** The sections the projection lists, each with the prefix its IDs carry. */
 const CONTEXT_SECTION_PREFIXES = {
   "relevant.knowledge": "k",
   "relevant.sessions": "s",
@@ -121,18 +121,18 @@ const CONTEXT_SECTION_PREFIXES = {
 
 /**
  * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
- * The projection tags each ID with its section and lists what the response names as omitted, and compares counts that
- * hold whatever the budget did: the total and shown + omitted.
+ * The projection tags each ID with its section and counts each section's omissions (the response names only the first
+ * few, so the count, not the names, holds every trimmed record), and compares counts that hold whatever the budget did:
+ * the total and shown + omitted. Pending items count their omitted items only: their omission's count also holds the
+ * shown items whose text was shortened.
  */
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
-  const omitted = (result.omitted ?? []).flatMap((omission) => {
+  const omittedCounts = { k: 0, s: 0, r: 0, o: result.pendingOutstandingItemsOmitted };
+  for (const omission of result.omitted ?? []) {
     const prefix = CONTEXT_SECTION_PREFIXES[omission.section];
-    if (!prefix) return [];
-    return [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)].map(
-      (id) => `${prefix}:${id}`,
-    );
-  });
+    if (prefix && prefix !== "o") omittedCounts[prefix] = omission.count;
+  }
   const listed = [
     ["k", result.relevant?.knowledge ?? []],
     ["s", result.relevant?.sessions ?? []],
@@ -142,7 +142,7 @@ function taskContextProjection(store, input) {
   return {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([prefix]) => prefix),
-    omitted,
+    omittedCounts,
     facts: {
       pendingTotal: result.pendingOutstandingItemsTotal,
       pendingShownOrOmitted: result.pendingOutstandingItems.length + result.pendingOutstandingItemsOmitted,

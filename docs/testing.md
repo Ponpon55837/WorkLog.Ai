@@ -23,7 +23,7 @@ pnpm build        # 工作區套件、server／MCP 與 Vite 正式版
 pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 ```
 
-**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊仍是絕對毫秒預算，尚待改寫（#659）。
+**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊，以及同一個 bench 的完成寫入交易（50 ms）與事件迴圈阻塞（100 ms）上限，仍是絕對毫秒預算，尚待改寫（#659）。
 
 `pnpm db:redact` 的 dry-run 與 `--apply` 測試只使用暫存目錄內的合成 SQLite 資料庫；不會讀寫使用者的實際資料庫。測試中的憑證字串由執行期片段組合，不在原始碼保存完整假 token。
 
@@ -585,7 +585,7 @@ node packages/storage/bench/equivalence/run.mjs --check --tier=S,M     # 尚未�
 node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>   # 只在合成資料庫可用，印出雜湊後的 ID 數量
 ```
 
-`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另回傳回應列為省略的 ID，並標出每個 ID 所在的區段。預算從每個區段的尾端刪起，所以只有這種差異算 `budget_moved`：同一區段裡一方顯示的是另一方的開頭，另一方多出的尾端全部被這一方列為省略。它要列在 ledger 才允許，不算 `new_dropped`。區段開頭或中間的記錄被列為省略、或兩方各顯示對方省略的記錄，仍算 `new_dropped`／`new_extra`；數字只比不受預算影響的量（總數、顯示加省略）。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
+`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另標出每個 ID 所在的區段，並回傳每個區段的省略筆數（回應的 `count`，待結項用 `pendingOutstandingItemsOmitted`，因為待結項省略的 `count` 也算進文字被截短、仍顯示的項目）。回應每個區段只列出前 3 個省略的 ID，其餘只計入 `moreIds`，所以比對看筆數，不看列出的 ID。預算從每個區段的尾端刪起，所以只有這種差異算 `budget_moved`：同一區段裡一方顯示的是另一方的開頭、多出的尾端它一筆都沒有顯示，而且它這個區段的省略筆數正好多出尾端的筆數。它要列在 ledger 才允許，不算 `new_dropped`。區段開頭或中間少了記錄、兩方各顯示對方沒有的記錄，或少顯示的筆數沒有同樣計入省略（悄悄少一筆），仍算 `new_dropped`／`new_extra`；數字只比不受預算影響的量（總數、顯示加省略）。刪錯區段或多刪一筆時每個區段仍是合法的尾端，分類器看不出來，由 `tests/storage/context-budget-trim-order.test.ts` 固定刪除順序與停止點。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
 
 合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
 
