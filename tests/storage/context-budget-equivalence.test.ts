@@ -84,12 +84,14 @@ describe("getContext (task) projection under a byte budget", () => {
     const { databasePath, read, copyWithLongerTitles } = setup(12);
     const base = read(databasePath);
     expect(base.popped!.r).toBeGreaterThanOrEqual(3);
-    for (const characters of [30, 60, 120, 200, 320]) {
+    // The response holds the project's temp path, so how many Sessions the shorter suffixes push out varies by OS.
+    const pushedOut = [30, 60, 120, 200, 320].map((characters) => {
       const branch = read(copyWithLongerTitles(characters));
-      const pushedOut = shownIn(base, "r") - shownIn(branch, "r");
-      expect(pushedOut).toBeGreaterThan(0);
-      expect(verdict(base, branch)).toEqual({ budget_moved: pushedOut, forbidden: 0 });
-    }
+      const count = shownIn(base, "r") - shownIn(branch, "r");
+      expect(verdict(base, branch)).toEqual({ budget_moved: count, forbidden: 0 });
+      return count;
+    });
+    expect(pushedOut.at(-1)).toBeGreaterThan(1);
   });
 
   it("forbids a pending page of 4 instead of 5 when no budget trims anything", () => {
