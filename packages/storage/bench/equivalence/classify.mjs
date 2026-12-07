@@ -6,6 +6,7 @@ export const CLASSES = [
   "tie_reorder",
   "fact_corrected",
   "marker_added",
+  "budget_moved",
   "both_missed",
   "both_duplicated",
   "both_fact_wrong",
@@ -57,7 +58,8 @@ function emptyCounts() {
 
 /**
  * Compares the base projection, the branch projection and the optional truth projection of one case.
- * Projections hold hashed IDs (and optional parallel tie groups) and numbers only.
+ * Projections hold hashed IDs (and optional parallel tie groups) and numbers only. A budgeted read also lists the IDs
+ * its response names as omitted: a record one side shows and the other names as omitted is `budget_moved`, not a loss.
  */
 export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
@@ -65,6 +67,8 @@ export function classify({ base, branch, truth, compare = "set" }) {
   const inBranch = counts(branch.ids);
   const truthCounts = truth ? counts(truth.ids) : undefined;
   const inTruth = truthCounts ? new Set(truthCounts.keys()) : undefined;
+  const baseOmitted = new Set(base.omitted ?? []);
+  const branchOmitted = new Set(branch.omitted ?? []);
   for (const id of new Set([...inBase.keys(), ...inBranch.keys(), ...(inTruth ?? [])])) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
@@ -72,9 +76,13 @@ export function classify({ base, branch, truth, compare = "set" }) {
     // The mirror of old_dropped: the old path returned an id the truth says must not be there, and the branch does not.
     const oldExtra = b > 0 && n === 0 && inTruth !== undefined && !t;
     if (oldExtra) result.old_extra += 1;
-    else if (b > 0 && n === 0) result.new_dropped += 1;
+    else if (b > 0 && n === 0) {
+      if (branchOmitted.has(id)) result.budget_moved += 1;
+      else result.new_dropped += 1;
+    }
     if (n > 0 && b === 0) {
-      if (t) result.old_dropped += 1;
+      if (baseOmitted.has(id)) result.budget_moved += 1;
+      else if (t) result.old_dropped += 1;
       else result.new_extra += 1;
     }
     if (b === 0 && n === 0 && t) result.both_missed += 1;

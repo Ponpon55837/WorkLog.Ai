@@ -26,7 +26,8 @@ const now = process.env.WI_EQ_NOW;
 if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
 // Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
 // build has no clock of its own to inject) reads at the same instant as the others (run.mjs, runChild).
-pinClock(now);
+const shiftClock = pinClock(now);
+const DAY_MS = 86_400_000;
 
 function hashed(value) {
   return createHash("sha256").update(salt).update(value).digest("hex").slice(0, 16);
@@ -46,7 +47,9 @@ function validateProjection(projection) {
     )
       throw new Error("Projection groups must be one string per id.");
   }
-  return { ids: projection.ids, facts, groups: projection.groups };
+  if (projection.omitted !== undefined && projection.omitted.some((id) => typeof id !== "string"))
+    throw new Error("Projection omitted IDs must be strings.");
+  return { ids: projection.ids, facts, groups: projection.groups, omitted: projection.omitted };
 }
 
 function sealed(projection) {
@@ -55,6 +58,7 @@ function sealed(projection) {
     ids: valid.ids.map(hashed),
     facts: valid.facts,
     ...(valid.groups ? { groups: valid.groups.map(hashed) } : {}),
+    ...(valid.omitted ? { omitted: valid.omitted.map(hashed) } : {}),
   };
 }
 
@@ -205,6 +209,7 @@ async function main() {
         continue;
       }
       const context = { db, buildRoot };
+      shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
       const projection = role === "truth" ? entry.truth(db, input, context) : await entry[role](store, input, context);
       output.cases[entry.name] = sealed(projection);
     } catch (error) {
@@ -215,6 +220,7 @@ async function main() {
       };
     }
   }
+  shiftClock(0);
   output.totals = totalsOf(db);
   store?.close();
   if (role === "truth") db.close();

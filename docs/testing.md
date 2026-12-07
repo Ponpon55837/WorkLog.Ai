@@ -566,7 +566,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 
 「舊路徑」不是留在程式碼裡的舊 SQL，而是 `main` 上固定 commit 的建置（`base-ref.json`，目前是 `3028c80a`）。它在自己的子行程、自己的資料庫副本上執行；分支的建置在另一個子行程、另一份相同的副本上執行（並自行升級結構）；第三個子行程用暴力 SQL 算出獨立的「基準事實」。三方各自只回傳記錄 ID 與數字，由 `classify.mjs` 分類每一個差異，只有 `expected-differences.json` 列出的類別、且筆數完全相符才允許。
 
-三個子行程在同一個「現在」讀取：`run.mjs` 以 `WI_EQ_NOW` 傳入，`child.mjs` 在載入任何建置之前把全域 `Date` 固定到這個時間點（`lib/work-baseline.mjs` 的 `pinClock`，之後隨實際經過的時間前進），舊版建置自己呼叫 `Date.now()` 或 `new Date()` 時也一樣。合成資料庫在固定的時間軸上，所以 `run.mjs` 產生資料前先把自己的時鐘固定在 `FIXTURE_NOW`（2026-12-01 12:00 UTC，與規模 bench 相同），子行程用產生完成當下的時間；結果不隨執行的日期改變（例如 7 天沒有要求 Knowledge 候選時 `getContext` 會加上提示，在 2026-12-06 之後曾讓 S 層級的比對失敗）。真實資料副本的「現在」是複製當下的實際時間，三個子行程共用。
+三個子行程在同一個「現在」讀取：`run.mjs` 以 `WI_EQ_NOW` 傳入，`child.mjs` 在載入任何建置之前把全域 `Date` 固定到這個時間點（`lib/work-baseline.mjs` 的 `pinClock`，之後隨實際經過的時間前進），舊版建置自己呼叫 `Date.now()` 或 `new Date()` 時也一樣。合成資料庫在固定的時間軸上，所以 `run.mjs` 產生資料前先把自己的時鐘固定在 `FIXTURE_NOW`（2026-12-01 12:00 UTC，與規模 bench 相同），子行程用產生完成當下的時間；結果不隨執行的日期改變。案例可用 `daysAfterNow` 在同一條時間軸上晚幾天讀取：`getContext (task, a week after the last candidate request)` 在 `FIXTURE_NOW` 後 8 天讀，這時 7 天沒有要求 Knowledge 候選的提示會出現。真實資料副本的「現在」是複製當下的實際時間，三個子行程共用。
 
 ### 建置舊版
 
@@ -583,7 +583,7 @@ node packages/storage/bench/equivalence/run.mjs --check --tier=S,M     # 尚未�
 node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>   # 只在合成資料庫可用，印出雜湊後的 ID 數量
 ```
 
-`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。
+`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另回傳回應列為省略的 ID：一方顯示、另一方列為省略的 ID 算 `budget_moved`，要列在 ledger 才允許，不算 `new_dropped`；數字只比不受預算影響的量（總數、顯示加省略）。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
 
 合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
 

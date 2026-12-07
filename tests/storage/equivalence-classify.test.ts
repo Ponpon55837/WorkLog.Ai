@@ -101,6 +101,24 @@ describe("equivalence classifier", () => {
     expect(classify({ base, branch: marked, truth: rows(["a"]) }).fact_wrong).toBe(1);
     expect(classify({ base: marked, branch: base, truth: rows(["a"]) }).fact_wrong).toBe(1);
   });
+
+  it("counts a record a byte budget moved into the omitted list as budget_moved, and one it lost as new_dropped", () => {
+    const shown = rows(["a", "b"]);
+    const trimmed = rows(["a"], { omitted: ["b"] });
+    expect(classify({ base: shown, branch: trimmed, compare: "sequence" })).toMatchObject({
+      budget_moved: 1,
+      new_dropped: 0,
+      equal: 0,
+    });
+    expect(classify({ base: trimmed, branch: shown, compare: "sequence" })).toMatchObject({
+      budget_moved: 1,
+      new_extra: 0,
+    });
+    expect(classify({ base: shown, branch: rows(["a"], { omitted: ["c"] }) }).new_dropped).toBe(1);
+    expect(judge({ counts: classify({ base: shown, branch: trimmed }), entry: undefined, tier: "S" }).problems).toEqual(
+      ["count:budget_moved:0:1"],
+    );
+  });
 });
 
 describe("equivalence ledger", () => {

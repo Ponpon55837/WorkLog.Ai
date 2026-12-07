@@ -111,6 +111,44 @@ function walkCandidates(store, filter, groupOf) {
   };
 }
 
+/** The sections the projection lists, each with the prefix its IDs carry, so an omitted ID matches the listed one. */
+const CONTEXT_SECTION_PREFIXES = {
+  "relevant.knowledge": "k",
+  "relevant.sessions": "s",
+  recentSessions: "r",
+  pendingOutstandingItems: "o",
+};
+
+/**
+ * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
+ * The projection lists what the response names as omitted, and compares counts that hold whatever the budget did:
+ * the total and shown + omitted.
+ */
+function taskContextProjection(store, input) {
+  const result = rows(store.getContext(input.root, { task: input.task }));
+  const omitted = (result.omitted ?? []).flatMap((omission) => {
+    const prefix = CONTEXT_SECTION_PREFIXES[omission.section];
+    if (!prefix) return [];
+    return [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)].map(
+      (id) => `${prefix}:${id}`,
+    );
+  });
+  return {
+    ids: [
+      ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
+      ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
+      ...result.recentSessions.map((entry) => `r:${(entry.item ?? entry).id}`),
+      ...result.pendingOutstandingItems.map((entry) => `o:${(entry.item ?? entry).id}`),
+    ],
+    omitted,
+    facts: {
+      pendingTotal: result.pendingOutstandingItemsTotal,
+      pendingShownOrOmitted: result.pendingOutstandingItems.length + result.pendingOutstandingItemsOmitted,
+      knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+    },
+  };
+}
+
 function standingVerdictCount(db) {
   return db
     .prepare(
@@ -675,22 +713,18 @@ const laterPhaseCases = [
       return { ids: result.items.map((item) => item.id) };
     },
   ),
-  both("getContext (task)", 3, "sequence", taskText, (store, input) => {
-    const result = rows(store.getContext(input.root, { task: input.task }));
-    return {
-      ids: [
-        ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
-        ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
-        ...result.recentSessions.map((entry) => `r:${(entry.item ?? entry).id}`),
-        ...result.pendingOutstandingItems.map((entry) => `o:${(entry.item ?? entry).id}`),
-      ],
-      facts: {
-        pendingTotal: result.pendingOutstandingItemsTotal,
-        pendingOmitted: result.pendingOutstandingItemsOmitted,
-        knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
-      },
-    };
-  }),
+  both("getContext (task)", 3, "sequence", taskText, taskContextProjection),
+  {
+    ...both(
+      "getContext (task, a week after the last candidate request)",
+      3,
+      "sequence",
+      taskText,
+      taskContextProjection,
+    ),
+    daysAfterNow: 8,
+    timed: false,
+  },
   both("timeline", 3, "set", (db) => newestSessionRange(db), timelineProjection),
   both(
     "report",
