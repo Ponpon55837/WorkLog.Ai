@@ -39,7 +39,7 @@ const baselinePath = resolve(
   valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
 );
 if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
-// Pending deadlines are checked against the real date: read before pinClock replaces the clock.
+// A pending mark holds until a release version (package.json), never a calendar date.
 const clock = workClock(benchRoot);
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
@@ -2094,6 +2094,28 @@ try {
     rmSync(exportDirectory, { recursive: true, force: true });
     mkdirSync(exportDirectory);
   };
+  // The SQLite work a backup cannot avoid, on the same file and the same disk: VACUUM INTO and a quick_check of the
+  // copy, through a plain connection. Timed next to every createBackup run, so the runner's speed moves both.
+  const referenceDirectory = join(root, "reference-backup");
+  const rawBackupMs = () => {
+    rmSync(referenceDirectory, { recursive: true, force: true });
+    mkdirSync(referenceDirectory);
+    const copyPath = join(referenceDirectory, "copy.sqlite");
+    const started = performance.now();
+    const source = new DatabaseSync(heavyDatabasePath, { readOnly: true });
+    try {
+      source.prepare("VACUUM INTO ?").run(copyPath);
+    } finally {
+      source.close();
+    }
+    const copy = new DatabaseSync(copyPath, { readOnly: true });
+    try {
+      copy.prepare("PRAGMA quick_check").get();
+    } finally {
+      copy.close();
+    }
+    return performance.now() - started;
+  };
   const { createApiHandler } = await import(
     pathToFileURL(join(repositoryRoot, "apps", "server", "dist", "server.js")).href
   );
@@ -2238,6 +2260,7 @@ try {
     "getMcpRuntimeStatus (286 expired leases)": 100,
     "registerMcpProcess (286 expired leases)": 100,
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": 150,
+    // createBackup's operation is gated by referenceRatioLimits; this limit holds its health probes only.
     createBackup: 300,
     "exportTo (whole database)": 300,
     // 1.1x the highest quiet local p90 (312-327 ms, measured to the response's last byte since 1.6.45).
@@ -2245,6 +2268,11 @@ try {
     "previewProjectDataImport (all projects)": 1500,
     "importProjectData (all projects, already present)": 1500,
   };
+  // An operation gated against its raw SQLite work timed in the same pass, not in milliseconds: on Ubuntu CI the
+  // backup's p90 ranged 85-276 ms across runners, so no fixed limit both stays green and catches a doubling. Measured
+  // p90 ratios are 0.9-1.2; a backup that writes its copy twice measures 1.64.
+  const referenceCases = { createBackup: rawBackupMs };
+  const referenceRatioLimits = { createBackup: 1.5 };
   // The write transaction a finalize holds, which blocks every other writer: its time is the contract, not its reads.
   const transactionLimitsMs = {
     "finalizeSession (related pending reminder)": 50,
@@ -2385,8 +2413,10 @@ try {
     const rssPeakSamples = [];
     const healthP90Samples = [];
     const healthProbeSamples = [];
+    const referenceSamples = [];
     try {
       for (let index = 0; index < caseRuns; index += 1) {
+        if (referenceCases[name]) referenceSamples.push(referenceCases[name]());
         beforeEachRun[name]?.();
         if (isHeavyCase) {
           const measured = await measureProcessResources(run);
@@ -2448,20 +2478,28 @@ try {
       const eventLoopDelayP90Ms = Number(
         eventLoopP90Samples.sort((a, b) => a - b)[Math.ceil(caseRuns * 0.9) - 1].toFixed(2),
       );
-      const operationLimitMs = limitsMs[name];
+      referenceSamples.sort((a, b) => a - b);
+      const referenceP90Ms =
+        referenceSamples.length > 0
+          ? Number(referenceSamples[Math.ceil(referenceSamples.length * 0.9) - 1].toFixed(2))
+          : undefined;
+      const healthLimitMs = limitsMs[name];
+      const operationLimitMs =
+        referenceP90Ms === undefined ? healthLimitMs : Number((referenceP90Ms * referenceRatioLimits[name]).toFixed(2));
       const eventLoopLimitMs = eventLoopBlockLimitMs;
       const passed =
-        healthP90Ms <= operationLimitMs &&
-        operationP90Ms <= operationLimitMs &&
-        eventLoopBlockP90Ms <= eventLoopLimitMs;
+        healthP90Ms <= healthLimitMs && operationP90Ms <= operationLimitMs && eventLoopBlockP90Ms <= eventLoopLimitMs;
       Object.assign(result, {
         operationMedianMs: Number(operationSamples[Math.floor(caseRuns / 2)].toFixed(2)),
         operationP90Ms,
         verifiedOperationMedianMs: Number(verifiedOperationSamples[Math.floor(caseRuns / 2)].toFixed(2)),
         verifiedOperationP90Ms: Number(verifiedOperationSamples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2)),
         operationLimitMs,
+        ...(referenceP90Ms === undefined
+          ? {}
+          : { referenceP90Ms, referenceRatio: Number((operationP90Ms / referenceP90Ms).toFixed(2)) }),
         healthP90Ms,
-        healthLimitMs: operationLimitMs,
+        healthLimitMs,
         eventLoopDelayP90Ms,
         eventLoopBlockP90Ms,
         eventLoopBlockMaxMs,

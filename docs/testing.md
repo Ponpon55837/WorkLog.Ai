@@ -249,7 +249,7 @@ Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛
 | Knowledge 讀取的過時判斷，Knowledge 建立在 5,000 個 Session 之後、只有一個之後的 Session 碰到（可能過時的寬度以專案最新 200 個 1–20 檔 Session 計算，同一次讀取多載入這 200 個較舊的 Session；結果須帶 `appliesToBreadth.sessions` 200 且不標 `stalenessUnchecked`；另一案例每次執行前先寫入，量未命中快取的讀取） | 500 ms |
 | Knowledge 讀取的過時判斷，1.6.27 審查的不同路徑資料（另一份資料庫：之後 2,000 個 Session 各 50 個不同的約 100 字元路徑，200 筆 Knowledge 各 5 項、其中 2 項為單星號 glob，第一頁 20 筆；1.6.27 逐一比對約 2.9 秒、1.6.14 約 1.0 秒，本機 p90 225 ms） | 1,000 ms |
 | Knowledge 讀取的過時判斷遇到 15 星號 glob（同一份資料庫的另一個專案：10 個 Session × 200 個 1,000 字元路徑，20 筆 Knowledge 的 glob 沒有可縮小範圍的路徑段，每個路徑都要模擬；解析上限為 3 億單位時這份資料會全部判斷完，上限較低時則停止並標 `stalenessUnchecked`，案例只限制耗時；停止本身由 `tests/storage/later-change-index.test.ts` 以注入的上限驗證） | 1,000 ms |
-| 手動備份（`createBackup`，整個資料庫快照） | 300 ms |
+| 手動備份（`createBackup`，整個資料庫快照）：操作 p90 不得超過同一輪量到的原始 SQLite 工作（以一般連線對同一個檔案 `VACUUM INTO`，再 `quick_check` 副本；每次備份前量一次）p90 的 1.5 倍，health 仍為 300 ms。Ubuntu CI 上備份 p90 在不同 runner 間為 85–276 ms，固定毫秒上限無法同時穩定通過又抓到加倍；本機比值 0.9–1.2，把副本寫兩次時為 1.64 | 原始工作 × 1.5 |
 | 整庫匯出（`exportTo`，`VACUUM INTO`） | 300 ms |
 | 專案資料匯出（`exportProjectData`，全部專案；1.6.45 起量到回應最後一個位元組，上限由 400 ms 收緊為 360 ms：本機安靜時 10 次 p90 為 312–327 ms，機器忙碌時 394 ms；舊的含 client 解析指標在同一批執行為 403–507 ms，仍列在 `verifiedOperationP90Ms`） | 360 ms |
 | 匯入預覽（`previewProjectDataImport`，全部專案） | 1,500 ms |
