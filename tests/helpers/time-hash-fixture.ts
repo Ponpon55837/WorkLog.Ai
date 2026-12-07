@@ -59,13 +59,20 @@ export function export17(directory: string): unknown {
   return JSON.parse(text.split(JSON.stringify(TIME_HASH_FACTS.rootPath)).join(JSON.stringify(localRoot(directory))));
 }
 
-/** What the stored hashes decide, as the user saw it when 1.7.28 read the facts: a snooze it stored runs out on the calendar. */
+/**
+ * What the stored hashes decide, as the user saw it when 1.7.28 read the facts: a snooze it stored runs out on the
+ * calendar. A caller that already uses fake timers gets its own clock back afterwards, not the real one.
+ */
 export function hashOutcomes(store: WorkIntelligenceStore) {
-  vi.useFakeTimers({ now: Date.parse(TIME_HASH_FACTS.readAt), toFake: ["Date"] });
+  const readAt = Date.parse(TIME_HASH_FACTS.readAt);
+  const callerNow = vi.isFakeTimers() ? Date.now() : undefined;
+  if (callerNow === undefined) vi.useFakeTimers({ now: readAt, toFake: ["Date"] });
+  else vi.setSystemTime(readAt);
   try {
     return readOutcomes(store);
   } finally {
-    vi.useRealTimers();
+    if (callerNow === undefined) vi.useRealTimers();
+    else vi.setSystemTime(callerNow);
   }
 }
 

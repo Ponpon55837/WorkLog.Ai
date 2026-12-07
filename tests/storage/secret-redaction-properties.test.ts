@@ -222,9 +222,12 @@ describe("redaction across values and under credential keys", () => {
   });
 
   it("judges a long value under a credential key in linear time", () => {
-    const half = `${"Ab3=".repeat(LINEAR_TIME_UNITS / 2)}\n`;
-    const full = `${"Ab3=".repeat(LINEAR_TIME_UNITS)}\n`;
-    for (const key of ["password", "token", "cookie"]) {
+    // The cookie judge is about 8x cheaper per character; at the same size its half run (3 ms) sat under the floor, so
+    // the ratio only bounded the full run. Eight times the input puts its half run above the floor too.
+    const unitsByKey = { password: LINEAR_TIME_UNITS, token: LINEAR_TIME_UNITS, cookie: LINEAR_TIME_UNITS * 8 };
+    for (const [key, units] of Object.entries(unitsByKey)) {
+      const half = `${"Ab3=".repeat(units / 2)}\n`;
+      const full = `${"Ab3=".repeat(units)}\n`;
       expect(redactValue({ [key]: full }).value).toEqual({ [key]: SECRET_MARKER });
       const { smallMs, largeMs } = doublingGrowth({
         small: () => redactValue({ [key]: half }),
