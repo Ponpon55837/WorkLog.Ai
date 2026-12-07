@@ -116,7 +116,7 @@ describe("context budget trim order", () => {
     expect(kept.length).toBeLessThanOrEqual(sessionIds.length - 4);
     expect(kept).toEqual(sessionIds.slice(0, kept.length));
     const omission = context.omitted?.find((candidate) => candidate.section === "recentSessions");
-    expect(omission).toMatchObject({ count: trimmed.length, ids: trimmed.toReversed().slice(0, 3) });
+    expect(omission).toMatchObject({ count: trimmed.length, ids: [...trimmed].reverse().slice(0, 3) });
 
     // The response fits, and with one Session fewer trimmed it would not.
     expect(servedLength(context)).toBeLessThanOrEqual(TASK_BUDGET);
