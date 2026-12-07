@@ -52,14 +52,49 @@ function groupOf(projection, id) {
   return projection.groups?.[index];
 }
 
+function sectionsOf(projection) {
+  const sections = new Map();
+  projection.ids.forEach((id, index) => {
+    const section = projection.sections?.[index] ?? "";
+    const ids = sections.get(section) ?? [];
+    if (!ids.includes(id)) ids.push(id);
+    sections.set(section, ids);
+  });
+  return sections;
+}
+
+/**
+ * The records a byte budget moved into omitted. A budget trims each section from its end, so in a section one side
+ * shows a prefix of what the other side shows, and that side names every record of the rest as omitted. Any other
+ * difference moved nothing. A projection without `sections` is one section.
+ */
+function budgetMovedIds(base, branch) {
+  const baseSections = sectionsOf(base);
+  const branchSections = sectionsOf(branch);
+  const moved = new Set();
+  for (const section of new Set([...baseSections.keys(), ...branchSections.keys()])) {
+    const baseIds = baseSections.get(section) ?? [];
+    const branchIds = branchSections.get(section) ?? [];
+    const [longer, shorter, trimmed] =
+      baseIds.length >= branchIds.length ? [baseIds, branchIds, branch] : [branchIds, baseIds, base];
+    if (shorter.some((id, index) => longer[index] !== id)) continue;
+    const omitted = new Set(trimmed.omitted ?? []);
+    const shownByTrimmed = new Set(trimmed.ids);
+    const rest = longer.slice(shorter.length);
+    if (rest.every((id) => omitted.has(id) && !shownByTrimmed.has(id))) for (const id of rest) moved.add(id);
+  }
+  return moved;
+}
+
 function emptyCounts() {
   return Object.fromEntries(CLASSES.map((name) => [name, 0]));
 }
 
 /**
  * Compares the base projection, the branch projection and the optional truth projection of one case.
- * Projections hold hashed IDs (and optional parallel tie groups) and numbers only. A budgeted read also lists the IDs
- * its response names as omitted: a record one side shows and the other names as omitted is `budget_moved`, not a loss.
+ * Projections hold hashed IDs (and optional parallel tie groups and section names) and numbers only. A budgeted read
+ * also lists the IDs its response names as omitted: records a budget trimmed off the end of a section are `budget_moved`,
+ * not a loss; any other record named as omitted is still `new_dropped` or `new_extra`.
  */
 export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
@@ -67,8 +102,7 @@ export function classify({ base, branch, truth, compare = "set" }) {
   const inBranch = counts(branch.ids);
   const truthCounts = truth ? counts(truth.ids) : undefined;
   const inTruth = truthCounts ? new Set(truthCounts.keys()) : undefined;
-  const baseOmitted = new Set(base.omitted ?? []);
-  const branchOmitted = new Set(branch.omitted ?? []);
+  const moved = budgetMovedIds(base, branch);
   for (const id of new Set([...inBase.keys(), ...inBranch.keys(), ...(inTruth ?? [])])) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
@@ -77,11 +111,11 @@ export function classify({ base, branch, truth, compare = "set" }) {
     const oldExtra = b > 0 && n === 0 && inTruth !== undefined && !t;
     if (oldExtra) result.old_extra += 1;
     else if (b > 0 && n === 0) {
-      if (branchOmitted.has(id)) result.budget_moved += 1;
+      if (moved.has(id)) result.budget_moved += 1;
       else result.new_dropped += 1;
     }
     if (n > 0 && b === 0) {
-      if (baseOmitted.has(id)) result.budget_moved += 1;
+      if (moved.has(id)) result.budget_moved += 1;
       else if (t) result.old_dropped += 1;
       else result.new_extra += 1;
     }

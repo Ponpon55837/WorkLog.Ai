@@ -40,16 +40,20 @@ function validateProjection(projection) {
   for (const value of Object.values(facts))
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new Error("Projection facts must be finite numbers.");
-  if (projection.groups !== undefined) {
-    if (
-      projection.groups.length !== projection.ids.length ||
-      projection.groups.some((group) => typeof group !== "string")
-    )
-      throw new Error("Projection groups must be one string per id.");
+  for (const name of ["groups", "sections"]) {
+    const values = projection[name];
+    if (values !== undefined && (values.length !== projection.ids.length || values.some((v) => typeof v !== "string")))
+      throw new Error(`Projection ${name} must be one string per id.`);
   }
   if (projection.omitted !== undefined && projection.omitted.some((id) => typeof id !== "string"))
     throw new Error("Projection omitted IDs must be strings.");
-  return { ids: projection.ids, facts, groups: projection.groups, omitted: projection.omitted };
+  return {
+    ids: projection.ids,
+    facts,
+    groups: projection.groups,
+    sections: projection.sections,
+    omitted: projection.omitted,
+  };
 }
 
 function sealed(projection) {
@@ -58,6 +62,8 @@ function sealed(projection) {
     ids: valid.ids.map(hashed),
     facts: valid.facts,
     ...(valid.groups ? { groups: valid.groups.map(hashed) } : {}),
+    // Section names are labels the case chose, not data, so they stay readable.
+    ...(valid.sections ? { sections: valid.sections } : {}),
     ...(valid.omitted ? { omitted: valid.omitted.map(hashed) } : {}),
   };
 }

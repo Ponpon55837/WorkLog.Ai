@@ -121,8 +121,8 @@ const CONTEXT_SECTION_PREFIXES = {
 
 /**
  * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
- * The projection lists what the response names as omitted, and compares counts that hold whatever the budget did:
- * the total and shown + omitted.
+ * The projection tags each ID with its section and lists what the response names as omitted, and compares counts that
+ * hold whatever the budget did: the total and shown + omitted.
  */
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
@@ -133,13 +133,15 @@ function taskContextProjection(store, input) {
       (id) => `${prefix}:${id}`,
     );
   });
+  const listed = [
+    ["k", result.relevant?.knowledge ?? []],
+    ["s", result.relevant?.sessions ?? []],
+    ["r", result.recentSessions],
+    ["o", result.pendingOutstandingItems],
+  ].flatMap(([prefix, entries]) => entries.map((entry) => [prefix, `${prefix}:${(entry.item ?? entry).id}`]));
   return {
-    ids: [
-      ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
-      ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
-      ...result.recentSessions.map((entry) => `r:${(entry.item ?? entry).id}`),
-      ...result.pendingOutstandingItems.map((entry) => `o:${(entry.item ?? entry).id}`),
-    ],
+    ids: listed.map(([, id]) => id),
+    sections: listed.map(([prefix]) => prefix),
     omitted,
     facts: {
       pendingTotal: result.pendingOutstandingItemsTotal,

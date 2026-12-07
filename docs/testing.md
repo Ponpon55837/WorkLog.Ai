@@ -585,7 +585,7 @@ node packages/storage/bench/equivalence/run.mjs --check --tier=S,M     # 尚未�
 node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>   # 只在合成資料庫可用，印出雜湊後的 ID 數量
 ```
 
-`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另回傳回應列為省略的 ID：一方顯示、另一方列為省略的 ID 算 `budget_moved`，要列在 ledger 才允許，不算 `new_dropped`；數字只比不受預算影響的量（總數、顯示加省略）。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
+`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另回傳回應列為省略的 ID，並標出每個 ID 所在的區段。預算從每個區段的尾端刪起，所以只有這種差異算 `budget_moved`：同一區段裡一方顯示的是另一方的開頭，另一方多出的尾端全部被這一方列為省略。它要列在 ledger 才允許，不算 `new_dropped`。區段開頭或中間的記錄被列為省略、或兩方各顯示對方省略的記錄，仍算 `new_dropped`／`new_extra`；數字只比不受預算影響的量（總數、顯示加省略）。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
 
 合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
 

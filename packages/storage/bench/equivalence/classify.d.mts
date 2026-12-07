@@ -2,6 +2,7 @@ export interface Projection {
   ids: string[];
   facts?: Record<string, number>;
   groups?: string[];
+  sections?: string[];
   omitted?: string[];
 }
 export declare const CLASSES: string[];
