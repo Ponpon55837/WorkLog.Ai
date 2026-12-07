@@ -2260,7 +2260,7 @@ try {
     "getMcpRuntimeStatus (286 expired leases)": 100,
     "registerMcpProcess (286 expired leases)": 100,
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": 150,
-    // createBackup's operation is gated by referenceRatioLimits; this limit holds its health probes only.
+    // createBackup's operation is gated by operationReferences; this limit holds its health probes only.
     createBackup: 300,
     "exportTo (whole database)": 300,
     // 1.1x the highest quiet local p90 (312-327 ms, measured to the response's last byte since 1.6.45).
@@ -2268,11 +2268,13 @@ try {
     "previewProjectDataImport (all projects)": 1500,
     "importProjectData (all projects, already present)": 1500,
   };
-  // An operation gated against its raw SQLite work timed in the same pass, not in milliseconds: on Ubuntu CI the
-  // backup's p90 ranged 85-276 ms across runners, so no fixed limit both stays green and catches a doubling. Measured
-  // p90 ratios are 0.9-1.2; a backup that writes its copy twice measures 1.64.
-  const referenceCases = { createBackup: rawBackupMs };
-  const referenceRatioLimits = { createBackup: 1.5 };
+  // An operation gated by the p90 of its per-round ratio to reference work timed next to it in the same round, because
+  // runner speed varies more than a fixed limit can absorb (docs/testing.md, the createBackup row). The ratio cannot see
+  // the file grow: --work gates that.
+  const operationReferences = { createBackup: { reference: rawBackupMs, ratio: 1.5 } };
+  // The heavy fixture the backup copies, seeded: 29,528,064 bytes in --work (#659). A change that grows the file (a
+  // redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
+  const heavyDatabaseBytesLimit = 32 * 1024 * 1024;
   // The write transaction a finalize holds, which blocks every other writer: its time is the contract, not its reads.
   const transactionLimitsMs = {
     "finalizeSession (related pending reminder)": 50,
@@ -2282,6 +2284,12 @@ try {
   const eventLoopBlockLimitMs = 100;
 
   if (workMode) {
+    const heavyBytes = heavyDatabaseBytes();
+    console.log(`Heavy database (createBackup, exportTo): ${heavyBytes} bytes, limit ${heavyDatabaseBytesLimit}.`);
+    if (checkMode && heavyBytes > heavyDatabaseBytesLimit) {
+      console.error(`FAIL heavy database ${heavyBytes} bytes > ${heavyDatabaseBytesLimit}`);
+      process.exitCode = 1;
+    }
     // The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older
     // one has no VM steps), and the probe hooks node:sqlite for the whole process either way.
     const { withProcessReadProbe } = await import(
@@ -2413,13 +2421,19 @@ try {
     const rssPeakSamples = [];
     const healthP90Samples = [];
     const healthProbeSamples = [];
+    const reference = operationReferences[name];
     const referenceSamples = [];
+    const pairedRatios = [];
     try {
       for (let index = 0; index < caseRuns; index += 1) {
-        if (referenceCases[name]) referenceSamples.push(referenceCases[name]());
+        // The two sides take turns going first, so neither always reads the file the other just brought into cache.
+        const referenceFirst = index % 2 === 0;
+        if (reference && referenceFirst) referenceSamples.push(reference.reference());
         beforeEachRun[name]?.();
         if (isHeavyCase) {
           const measured = await measureProcessResources(run);
+          if (reference && !referenceFirst) referenceSamples.push(reference.reference());
+          if (reference) pairedRatios.push(measured.value.operationMs / referenceSamples[index]);
           samples.push(measured.value.operationMs);
           operationSamples.push(measured.value.operationMs);
           verifiedOperationSamples.push(measured.value.verifiedOperationMs);
@@ -2438,6 +2452,12 @@ try {
       }
     } finally {
       transactionObserver?.restore();
+    }
+    if (reference) {
+      const shown = (values) => values.map((value) => value.toFixed(2)).join(" ");
+      console.log(
+        `${name} paired rounds (reference first in even rounds): operation ms ${shown(operationSamples)}; reference ms ${shown(referenceSamples)}; ratio ${shown(pairedRatios)}`,
+      );
     }
     samples.sort((a, b) => a - b);
     const p90Ms = Number(samples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2));
@@ -2478,26 +2498,31 @@ try {
       const eventLoopDelayP90Ms = Number(
         eventLoopP90Samples.sort((a, b) => a - b)[Math.ceil(caseRuns * 0.9) - 1].toFixed(2),
       );
-      referenceSamples.sort((a, b) => a - b);
-      const referenceP90Ms =
-        referenceSamples.length > 0
-          ? Number(referenceSamples[Math.ceil(referenceSamples.length * 0.9) - 1].toFixed(2))
-          : undefined;
+      const p90Of = (values) =>
+        Number([...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.9) - 1].toFixed(2));
+      const pairedRatioP90 = reference ? p90Of(pairedRatios) : undefined;
       const healthLimitMs = limitsMs[name];
-      const operationLimitMs =
-        referenceP90Ms === undefined ? healthLimitMs : Number((referenceP90Ms * referenceRatioLimits[name]).toFixed(2));
+      const operationLimitMs = reference ? null : healthLimitMs;
       const eventLoopLimitMs = eventLoopBlockLimitMs;
       const passed =
-        healthP90Ms <= healthLimitMs && operationP90Ms <= operationLimitMs && eventLoopBlockP90Ms <= eventLoopLimitMs;
+        healthP90Ms <= healthLimitMs &&
+        (reference ? pairedRatioP90 <= reference.ratio : operationP90Ms <= operationLimitMs) &&
+        eventLoopBlockP90Ms <= eventLoopLimitMs;
       Object.assign(result, {
         operationMedianMs: Number(operationSamples[Math.floor(caseRuns / 2)].toFixed(2)),
         operationP90Ms,
         verifiedOperationMedianMs: Number(verifiedOperationSamples[Math.floor(caseRuns / 2)].toFixed(2)),
         verifiedOperationP90Ms: Number(verifiedOperationSamples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2)),
+        limitMs: operationLimitMs,
         operationLimitMs,
-        ...(referenceP90Ms === undefined
-          ? {}
-          : { referenceP90Ms, referenceRatio: Number((operationP90Ms / referenceP90Ms).toFixed(2)) }),
+        ...(reference
+          ? {
+              referenceP90Ms: p90Of(referenceSamples),
+              pairedRatioMedian: Number([...pairedRatios].sort((a, b) => a - b)[Math.floor(caseRuns / 2)].toFixed(2)),
+              pairedRatioP90,
+              pairedRatioLimit: reference.ratio,
+            }
+          : {}),
         healthP90Ms,
         healthLimitMs,
         eventLoopDelayP90Ms,
@@ -2571,7 +2596,7 @@ try {
               ? `${result.case} operation p90 ${result.p90Ms}/${result.limitMs} ms, transaction p90 ${result.transactionP90Ms}/${result.transactionLimitMs} ms`
               : result.operationP90Ms === undefined
                 ? `${result.case} p90 ${result.p90Ms} ms > ${result.limitMs} ms`
-                : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs} ms, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
+                : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs ?? "-"} ms${result.pairedRatioP90 === undefined ? "" : `, paired ratio p90 ${result.pairedRatioP90}/${result.pairedRatioLimit}`}, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
           )
           .join("; ")}`,
       );
