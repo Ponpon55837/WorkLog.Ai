@@ -1266,7 +1266,7 @@
           "from": 114300000,
           "to": 114305173,
           "issue": "#659",
-          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines. Here +5,001, measured in CI (Scale bench): 114,300,172 on 1e44fa33 before the merge, 114,305,173 on the merge. The other L cases gain +2,002: getContext (task)'s analyzed plan examines about 3,000 more Knowledge rows than its no-stats plan (rows read 120,371 against 117,371), a dependence on planner statistics older than the merge, and each examined row gains the same opcode. Statements, rows and bytes unchanged."
         }
       ]
     },

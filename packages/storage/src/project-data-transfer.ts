@@ -61,7 +61,13 @@ import {
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
-import { importedForm, importedRow, respelledKey, type RespelledTimes } from "./project-data-stored-lists.js";
+import {
+  importedForm,
+  importedRow,
+  respelledKey,
+  spelledBack,
+  type RespelledTimes,
+} from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -492,7 +498,7 @@ interface TransferPlan {
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
-  /** The bundle's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
+  /** The file's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
   respelledTimes: RespelledTimes;
   digest: string;
 }
@@ -2047,7 +2053,7 @@ function fillStateChangedAt(
 }
 
 /**
- * The written rows' respelled times as the file spelled them, where the written value is still the respelled one, for
+ * Each written column with respelled times, its written text with the file's spellings put back (`spelledBack`), for
  * `carryTimeHashesOverRespelling`. A streamed row reads its set-aside values back only when it has a respelled time.
  */
 function spelledAsBundled(plan: TransferPlan): SpelledValue[] {
@@ -2058,9 +2064,10 @@ function spelledAsBundled(plan: TransferPlan): SpelledValue[] {
       const times = plan.respelledTimes.get(respelledKey(table, row));
       if (times === undefined) return [];
       const written = hydrateRow(row);
-      return times.flatMap(({ column, from, to }) =>
-        written[column] === to ? [{ table, id: String(row.id), column, value: from }] : [],
-      );
+      return times.flatMap((time) => {
+        const value = spelledBack(time, written[time.column]);
+        return value === undefined ? [] : [{ table, id: String(row.id), column: time.column, value }];
+      });
     }),
   );
 }

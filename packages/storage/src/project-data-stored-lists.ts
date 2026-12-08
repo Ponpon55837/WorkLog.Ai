@@ -3,11 +3,13 @@ import {
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   readStoredJsonTimes,
   readStoredTime,
+  spellJsonTimesBack,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   type ProjectDataRow,
   type ProjectDataTable,
   type RedactionSummary,
+  type StoredJsonTimes,
   type TimeColumnEntry,
   type TimeJsonField,
 } from "@work-intelligence/core";
@@ -24,18 +26,32 @@ interface StoredListIssue {
   message: string;
 }
 
-/** A stored time the file spelled another way: the column's text in the file and as it is stored. */
-interface RespelledTime {
-  readonly column: string;
-  readonly from: string;
-  readonly to: string;
-}
+/**
+ * A stored time the file spelled another way, kept as the file's spelling only: of a column's time, or of each
+ * respelled element's field in a JSON column. Never the column's text, which is unmasked in the file and as long as
+ * the value (#659 merge red team M-1, M-2): `spelledBack` puts the spellings back into the stored text.
+ */
+type RespelledTime =
+  | { readonly column: string; readonly entry: TimeColumnEntry; readonly spelling: string }
+  | { readonly column: string; readonly field: TimeJsonField; readonly elements: StoredJsonTimes["respelled"] };
 
 /** Per table and row id (`respelledKey`), the times `importedRow` respelled in that row. */
 export type RespelledTimes = Map<string, readonly RespelledTime[]>;
 
 export function respelledKey(table: ProjectDataTable, row: ProjectDataRow): string {
   return JSON.stringify([table, String(row.id)]);
+}
+
+/**
+ * The stored text with the file's spellings of its respelled times put back, or undefined when `stored` no longer
+ * holds their stored values. A function of the stored text, which is masked, so a hash carried over the respelling is
+ * one over masked values: a 1.7 hash over text the current masker changes is not carried and turns stale (L-5).
+ */
+export function spelledBack(time: RespelledTime, stored: unknown): string | undefined {
+  if (typeof stored !== "string") return undefined;
+  if ("elements" in time) return spellJsonTimesBack(time.field, stored, time.elements);
+  const read = readStoredTime(time.entry, time.spelling);
+  return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
 }
 
 /** What `importedRow` gives a file's row: the row to store, or why the import refuses it. */
@@ -88,16 +104,15 @@ const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>;
 function storedTimesForm(
   table: ProjectDataTable,
   row: ProjectDataRow,
-): { row: ProjectDataRow; rewritten: number; columns: string[] } {
+): { row: ProjectDataRow; rewritten: number; respelled: RespelledTime[] } {
   const times = TABLE_TIMES.get(table);
-  if (times === undefined) return { row, rewritten: 0, columns: [] };
+  if (times === undefined) return { row, rewritten: 0, respelled: [] };
   let stored = row;
   let rewritten = 0;
-  const columns: string[] = [];
+  const respelled: RespelledTime[] = [];
   const set = (column: string, value: ProjectDataRow[string]) => {
     if (stored === row) stored = { ...row };
     stored[column] = value;
-    columns.push(column);
   };
   for (const [column, entry] of times.columns) {
     const value = row[column];
@@ -106,16 +121,18 @@ function storedTimesForm(
     if (read.kind !== "stored" || read.value === value) continue;
     set(column, read.value);
     rewritten += 1;
+    if (typeof read.value === "string") respelled.push({ column, entry, spelling: value });
   }
   for (const field of times.json) {
     const value = row[field.column];
     if (typeof value !== "string") continue;
     const read = readStoredJsonTimes(field, value);
-    if (read.rewritten === 0) continue;
+    if (read.respelled.length === 0) continue;
     set(field.column, read.value);
-    rewritten += read.rewritten;
+    rewritten += read.respelled.length;
+    respelled.push({ column: field.column, field, elements: read.respelled });
   }
-  return { row: stored, rewritten, columns };
+  return { row: stored, rewritten, respelled };
 }
 
 /**
@@ -186,8 +203,8 @@ export function importedForm(
  * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then redaction to its
  * fixed point (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions` counts the
  * first redaction, as an export of the file's row would. The respelling runs first so that the refusal bounds see the
- * stored text: a respelled baseline lengthens a page's sections by seven characters each. `respelled` pairs each
- * respelled column's text in the file with the text stored, for a column whose stored value is a text.
+ * stored text: a respelled baseline lengthens a page's sections by seven characters each. `respelled` keeps the file's
+ * spelling of each time respelled to a text (`spelledBack`).
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
   const timed = storedTimesForm(table, input);
@@ -195,12 +212,12 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
   const stored = importedForm(table, timed.row, redacted.row);
   const issue = storedRowIssue(table, stored, index);
   if (issue) return { issue };
-  const respelled = timed.columns.flatMap((column) => {
-    const from = input[column];
-    const to = stored![column];
-    return typeof from === "string" && typeof to === "string" ? [{ column, from, to }] : [];
-  });
-  return { row: stored!, redactions: redacted.redactions, instantsRewritten: timed.rewritten, respelled };
+  return {
+    row: stored!,
+    redactions: redacted.redactions,
+    instantsRewritten: timed.rewritten,
+    respelled: timed.respelled,
+  };
 }
 
 /**

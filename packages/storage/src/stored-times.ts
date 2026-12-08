@@ -346,7 +346,7 @@ function storedJsonOf(
     throw new StoredTimesNeedReadingError(
       read.refused.map((value) => storedTimeFinding(timeJsonFieldColumn(field), value, 1, readings)!),
     );
-  return { value: read.value, rewritten: read.rewritten };
+  return { value: read.value, rewritten: read.respelled.length };
 }
 
 /**

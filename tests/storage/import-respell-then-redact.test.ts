@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
+import { TIME_JSON_FIELDS, type ProjectDataExport, type ProjectDataRow } from "../../packages/core/src/index.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
-import { importedRow } from "../../packages/storage/src/project-data-stored-lists.js";
+import { importedRow, spelledBack } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
@@ -97,8 +97,11 @@ describe("the import respells stored times before it redacts (#659 mcp-a round 8
     // Redaction ran on the respelled text: redacting the stored row again changes nothing.
     expect(redactRow("knowledge_pages", imported.row, redactArchitectureDiagramSource).row).toBe(imported.row);
     expect(imported.respelled).toEqual([
-      { column: "sections_json", from: sectionsText("2026-01-01T08:00:00+08:00"), to: stored },
+      { column: "sections_json", field: TIME_JSON_FIELDS[0], elements: [[0, "2026-01-01T08:00:00+08:00"]] },
     ]);
+    expect(spelledBack(imported.respelled[0]!, stored)).toBe(
+      stored.replace("2026-01-01T00:00:00.000Z", "2026-01-01T08:00:00+08:00"),
+    );
   });
 
   it("checks the 2,000,000-character bound on the respelled, redacted text", () => {

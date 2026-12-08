@@ -170,8 +170,11 @@ export interface SpelledValue {
 /**
  * The import respells each row of the file in its row pipeline (`importedRow`, both import paths) before any row is
  * written, so the same carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the
- * values are spelled back as the file had them and the current hashes are read; the savepoint is rolled back, and the hashes that were current
- * are set to what the stored spelling gives (B32 round 4, MF-B). Nothing else changes.
+ * stored values get the file's time spellings back (`spelledBack`: the masked stored text, never the file's own) and
+ * the current hashes are read; the savepoint is rolled back, and the hashes that were current are set to what the
+ * stored spelling gives (B32 round 4, MF-B). Nothing else changes. The hashes are read through the services, over
+ * several columns and tables and SQL over the stored times, so they are not a function of one value: the spelled-back
+ * state has to be written for them to be read.
  *
  * When no holder holds a row, nothing is spelled back or read (B32 round 5, S-e); otherwise each column's write is
  * prepared once. Every respelled value is still spelled back: the hashes read sources across many tables (an

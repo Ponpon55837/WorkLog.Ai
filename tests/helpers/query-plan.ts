@@ -59,6 +59,11 @@ function planSteps(db: DatabaseSync, call: Captured): PlanStep[] {
   return db.prepare(`EXPLAIN QUERY PLAN ${call.sql}`).all(...(call.parameters as never[])) as PlanStep[];
 }
 
+/** The keys of a statement's final ORDER BY, whitespace made one space; a `LIMIT ?` after them is left out. */
+export function declaredOrder(sql: string): string | undefined {
+  return /ORDER BY ([^()]+?)(?:\s+LIMIT \?)?\s*$/.exec(sql)?.[1]?.replace(/\s+/g, " ");
+}
+
 export function explain(db: DatabaseSync, call: Captured): string {
   return planSteps(db, call)
     .map((step) => step.detail)

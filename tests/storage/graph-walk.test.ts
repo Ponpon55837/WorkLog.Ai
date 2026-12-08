@@ -4,7 +4,7 @@ import type { GraphResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { capture, explain, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, declaredOrder, explain, inBothStatStates } from "../helpers/query-plan.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
@@ -319,6 +319,18 @@ describe("the read cost of a graph page", () => {
     const joined = plans.map((entry) => entry.plan).join("\n");
     expect(joined).toMatch(/idx_knowledge_session_active/);
     expect(joined).toMatch(/idx_evidence_session_live/);
+  });
+
+  it("declares each anchored read's order in full, the anchor's place then its index keys", () => {
+    const { f, owner } = rich(12);
+    const first = f.store.getGraph({ projectId: owner.id, limit: 4 });
+    if (first.outcome !== "graph" || !first.nextCursor) throw new Error("Expected a cursor.");
+    const calls = capture(f.db, /page_anchors a CROSS JOIN (sessions|knowledge|evidence) /, () =>
+      f.store.getGraph({ projectId: owner.id, limit: 4, cursor: first.nextCursor }),
+    );
+    expect(new Set(calls.map((call) => declaredOrder(call.sql)))).toEqual(
+      new Set(["a.pos", "a.pos, k.updated_at DESC, k.walk_seq DESC", "a.pos, e.captured_at, e.walk_seq"]),
+    );
   });
 });
 
