@@ -2053,23 +2053,22 @@ function fillStateChangedAt(
 }
 
 /**
- * Each written column with respelled times, its written text with the file's spellings put back (`spelledBack`), for
- * `carryTimeHashesOverRespelling`. A streamed row reads its set-aside values back only when it has a respelled time.
+ * Each written respelled time with the file's spelling put back (`spelledBack`), for `carryTimeHashesOverRespelling`:
+ * a single lazy pass that reads a streamed row's set-aside values back only when the carrier asks for its values.
  */
-function spelledAsBundled(plan: TransferPlan): SpelledValue[] {
-  if (plan.respelledTimes.size === 0) return [];
-  return PROJECT_DATA_TABLES.flatMap((table) =>
-    plan.rows[table].flatMap(({ row, disposition }) => {
-      if (disposition !== "add" && disposition !== "update") return [];
+function* spelledAsBundled(plan: TransferPlan): Generator<SpelledValue> {
+  for (const table of PROJECT_DATA_TABLES) {
+    for (const { row, disposition } of plan.rows[table]) {
+      if (disposition !== "add" && disposition !== "update") continue;
       const times = plan.respelledTimes.get(respelledKey(table, row));
-      if (times === undefined) return [];
+      if (times === undefined) continue;
       const written = hydrateRow(row);
-      return times.flatMap((time) => {
+      for (const time of times) {
         const value = spelledBack(time, written[time.column]);
-        return value === undefined ? [] : [{ table, id: String(row.id), column: time.column, value }];
-      });
-    }),
-  );
+        if (value !== undefined) yield { table, id: String(row.id), column: time.column, value };
+      }
+    }
+  }
 }
 
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
@@ -3250,7 +3249,11 @@ export class ProjectDataTransferService {
         plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
       );
       // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B).
-      carryTimeHashesOverRespelling(this.db, spelledAsBundled(plan));
+      carryTimeHashesOverRespelling(
+        this.db,
+        (table) => written(table).map((entry) => String(entry.row.id)),
+        spelledAsBundled(plan),
+      );
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

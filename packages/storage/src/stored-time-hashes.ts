@@ -1,5 +1,5 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import type { AttentionKind } from "@work-intelligence/core";
+import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
 import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
@@ -20,6 +20,7 @@ import { quoteIdentifier } from "./stored-times.js";
 type Hashes = Map<string, { stored: string; current: string }>;
 
 interface HashHolder {
+  readonly table: ProjectDataTable;
   /** Whether any stored row could be carried: one indexed probe, so an empty holder costs no read of its sources. */
   holds(db: DatabaseSync): boolean;
   /** Each stored row whose source is still there, by key: the hash it stored and the one its sources give now. */
@@ -66,18 +67,21 @@ function readers(db: DatabaseSync) {
   return { attention, reviews };
 }
 
+// A visible preference's revision has no effect (`AttentionService` applies a preference only while hidden or snoozed).
 const ATTENTION_PREFERENCES: HashHolder = {
+  table: "attention_preferences",
   holds: (db) =>
     db
       .prepare(
-        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' LIMIT 1`,
+        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked'
+         WHERE a.state <> 'visible' LIMIT 1`,
       )
       .get() !== undefined,
   read(db) {
     const preferences = db
       .prepare(
         `SELECT a.id, a.kind, a.project_id, a.source_id, a.source_revision FROM attention_preferences a
-         JOIN projects p ON p.id = a.project_id AND p.status = 'tracked'`,
+         JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' WHERE a.state <> 'visible'`,
       )
       .all() as Array<{
       id: string;
@@ -105,6 +109,7 @@ const ATTENTION_PREFERENCES: HashHolder = {
 };
 
 const CLEANUP_SNAPSHOTS: HashHolder = {
+  table: "outstanding_cleanup_request_items",
   holds: (db) =>
     db
       .prepare(
@@ -119,6 +124,7 @@ const CLEANUP_SNAPSHOTS: HashHolder = {
 };
 
 const AGENT_REVIEW_ITEMS: HashHolder = {
+  table: "agent_review_request_items",
   holds: (db) =>
     db
       .prepare("SELECT 1 FROM agent_review_requests WHERE status IN (SELECT value FROM json_each(?)) LIMIT 1")
@@ -170,28 +176,37 @@ export interface SpelledValue {
 /**
  * The import respells each row of the file in its row pipeline (`importedRow`, both import paths) before any row is
  * written, so the same carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the
- * stored values get the file's time spellings back (`spelledBack`: the masked stored text, never the file's own) and
- * the current hashes are read; the savepoint is rolled back, and the hashes that were current are set to what the
- * stored spelling gives (B32 round 4, MF-B). Nothing else changes. The hashes are read through the services, over
- * several columns and tables and SQL over the stored times, so they are not a function of one value: the spelled-back
- * state has to be written for them to be read.
+ * stored values get the file's time spellings back (`spelledBack`) and the current hashes are read; the savepoint is
+ * rolled back, and the hashes that were current are set to what the stored spelling gives (B32 round 4, MF-B). The
+ * hashes are read through the services, over several columns and tables and SQL over the stored times, so the
+ * spelled-back state has to be written for them to be read.
  *
- * When no holder holds a row, nothing is spelled back or read (B32 round 5, S-e); otherwise each column's write is
- * prepared once. Every respelled value is still spelled back: the hashes read sources across many tables (an
- * Attention item's revision follows whatever its kind reads), and a value left out would turn a current hash stale.
+ * Only the holder rows this import writes are carried (`writtenIds`): their hashes were computed over the file's
+ * spellings. A hash the target already held was computed before the import, over a state without the file's rows, so
+ * it is checked against the stored state like any other (#659 red team mfix M-a). With no such row, `spelledBefore` is
+ * never iterated; otherwise it is walked once, lazily, each value written as it comes, so the values alive at once are
+ * one row's (M-b).
  */
-export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: readonly SpelledValue[]): void {
-  if (spelledBefore.length === 0 || !HOLDERS.some((holder) => holder.holds(db))) return;
-  let current: unknown;
+export function carryTimeHashesOverRespelling(
+  db: DatabaseSync,
+  writtenIds: (table: ProjectDataTable) => readonly string[],
+  spelledBefore: Iterable<SpelledValue>,
+): void {
+  const written = HOLDERS.map((holder) => new Set(writtenIds(holder.table)));
+  if (written.every((ids) => ids.size === 0)) return;
+  let current: CurrentTimeHashes | undefined;
   db.exec("SAVEPOINT carry_time_hashes");
   try {
-    const tables = [...new Set(spelledBefore.map((value) => value.table))];
-    const triggers = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))")
-      .all(JSON.stringify(tables)) as Array<{ name: string }>;
-    for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+    const untriggered = new Set<string>();
     const writes = new Map<string, StatementSync>();
     for (const { table, id, column, value } of spelledBefore) {
+      if (!untriggered.has(table)) {
+        const triggers = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
+          .all(table) as Array<{ name: string }>;
+        for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+        untriggered.add(table);
+      }
       const key = JSON.stringify([table, column]);
       let write = writes.get(key);
       if (!write) {
@@ -200,9 +215,13 @@ export function carryTimeHashesOverRespelling(db: DatabaseSync, spelledBefore: r
       }
       write.run(value, id);
     }
-    current = STORED_TIME_HASHES.current(db);
+    if (writes.size > 0)
+      current = HOLDERS.map((holder, index) => {
+        const ids = written[index]!;
+        return ids.size === 0 ? ids : new Set([...currentKeys(db, holder)].filter((key) => ids.has(key)));
+      });
   } finally {
     db.exec("ROLLBACK TO carry_time_hashes; RELEASE carry_time_hashes");
   }
-  STORED_TIME_HASHES.carry(db, current);
+  if (current) STORED_TIME_HASHES.carry(db, current);
 }

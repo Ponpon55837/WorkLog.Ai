@@ -332,6 +332,16 @@ describe("the read cost of a graph page", () => {
       new Set(["a.pos", "a.pos, k.updated_at DESC, k.walk_seq DESC", "a.pos, e.captured_at, e.walk_seq"]),
     );
   });
+
+  it("reads a declared order only from a final ORDER BY of plain keys", () => {
+    expect(declaredOrder("SELECT 1 FROM t ORDER BY t.a,\n t.b DESC LIMIT ?")).toBe("t.a, t.b DESC");
+    for (const sql of [
+      "SELECT 1 FROM t ORDER BY lower(t.a)",
+      "SELECT * FROM (SELECT 1 FROM t ORDER BY t.a)",
+      "SELECT 1",
+    ])
+      expect(() => declaredOrder(sql), sql).toThrow("No final ORDER BY");
+  });
 });
 
 /** Pages with no node and no edge. */

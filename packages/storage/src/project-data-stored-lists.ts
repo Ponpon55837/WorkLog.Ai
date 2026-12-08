@@ -3,13 +3,11 @@ import {
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   readStoredJsonTimes,
   readStoredTime,
-  spellJsonTimesBack,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   type ProjectDataRow,
   type ProjectDataTable,
   type RedactionSummary,
-  type StoredJsonTimes,
   type TimeColumnEntry,
   type TimeJsonField,
 } from "@work-intelligence/core";
@@ -27,13 +25,15 @@ interface StoredListIssue {
 }
 
 /**
- * A stored time the file spelled another way, kept as the file's spelling only: of a column's time, or of each
- * respelled element's field in a JSON column. Never the column's text, which is unmasked in the file and as long as
- * the value (#659 merge red team M-1, M-2): `spelledBack` puts the spellings back into the stored text.
+ * A stored time the file spelled another way, kept as the file's spelling of that column's time only, never the
+ * column's text. A JSON column's respelled times are not kept: no hash an import carries reads them (#659 red team
+ * mfix L-b, pinned by a test in import-respelled-times).
  */
-type RespelledTime =
-  | { readonly column: string; readonly entry: TimeColumnEntry; readonly spelling: string }
-  | { readonly column: string; readonly field: TimeJsonField; readonly elements: StoredJsonTimes["respelled"] };
+interface RespelledTime {
+  readonly column: string;
+  readonly entry: TimeColumnEntry;
+  readonly spelling: string;
+}
 
 /** Per table and row id (`respelledKey`), the times `importedRow` respelled in that row. */
 export type RespelledTimes = Map<string, readonly RespelledTime[]>;
@@ -43,13 +43,10 @@ export function respelledKey(table: ProjectDataTable, row: ProjectDataRow): stri
 }
 
 /**
- * The stored text with the file's spellings of its respelled times put back, or undefined when `stored` no longer
- * holds their stored values. A function of the stored text, which is masked, so a hash carried over the respelling is
- * one over masked values: a 1.7 hash over text the current masker changes is not carried and turns stale (L-5).
+ * The file's spelling of a respelled time, or undefined when `stored` no longer holds its stored value. Time spellings
+ * pass `readInstant`'s pattern only, so nothing the masker would change is ever spelled back.
  */
 export function spelledBack(time: RespelledTime, stored: unknown): string | undefined {
-  if (typeof stored !== "string") return undefined;
-  if ("elements" in time) return spellJsonTimesBack(time.field, stored, time.elements);
   const read = readStoredTime(time.entry, time.spelling);
   return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
 }
@@ -127,10 +124,9 @@ function storedTimesForm(
     const value = row[field.column];
     if (typeof value !== "string") continue;
     const read = readStoredJsonTimes(field, value);
-    if (read.respelled.length === 0) continue;
+    if (read.rewritten === 0) continue;
     set(field.column, read.value);
-    rewritten += read.respelled.length;
-    respelled.push({ column: field.column, field, elements: read.respelled });
+    rewritten += read.rewritten;
   }
   return { row: stored, rewritten, respelled };
 }

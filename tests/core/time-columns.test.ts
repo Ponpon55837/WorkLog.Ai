@@ -3,7 +3,6 @@ import {
   readInstant,
   readStoredJsonTimes,
   readStoredTime,
-  spellJsonTimesBack,
   StoredTimeFindings,
   storedTimeFinding,
   storedTimeFindingLine,
@@ -111,7 +110,7 @@ describe("readStoredJsonTimes", () => {
 
   it("returns a text that is not a JSON array unchanged, for its own check to refuse", () => {
     for (const text of ["{", '{"sourcedThrough":"2026-01-01T00:00:00Z"}', "null"])
-      expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, respelled: [], refused: [] });
+      expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, rewritten: 0, refused: [] });
   });
 
   it("reads each element's own key and keeps the text when nothing is respelled", () => {
@@ -123,7 +122,7 @@ describe("readStoredJsonTimes", () => {
       ["sourcedThrough"],
       "sourcedThrough",
     ]);
-    expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, respelled: [], refused: [] });
+    expect(readStoredJsonTimes(field!, text)).toEqual({ value: text, rewritten: 0, refused: [] });
   });
 
   it("respells other spellings, takes readings by text and lists what it cannot store", () => {
@@ -134,10 +133,7 @@ describe("readStoredJsonTimes", () => {
       { heading: "d", sourcedThrough: 5 },
     ]);
     const read = readStoredJsonTimes(field!, text, new Map([[BEFORE, "0000-01-01T00:00:00.000Z"]]));
-    expect(read.respelled).toEqual([
-      [0, "2026-01-01T08:00:00+08:00"],
-      [1, BEFORE],
-    ]);
+    expect(read.rewritten).toBe(2);
     expect(read.refused).toEqual(["2026-02-30T00:00:00Z", 5]);
     expect(JSON.parse(read.value)).toEqual([
       { heading: "a", sourcedThrough: "2026-01-01T00:00:00.000Z" },
@@ -145,39 +141,5 @@ describe("readStoredJsonTimes", () => {
       { heading: "c", sourcedThrough: "2026-02-30T00:00:00Z" },
       { heading: "d", sourcedThrough: 5 },
     ]);
-  });
-});
-
-describe("spellJsonTimesBack", () => {
-  const [field] = TIME_JSON_FIELDS;
-  const text = JSON.stringify([
-    { heading: "a", sourcedThrough: "2026-01-01T08:00:00+08:00" },
-    { heading: "b", sourcedThrough: "2026-01-02T00:00:00.000Z" },
-    { heading: "c", sourcedThrough: "2026-01-03T00:00Z" },
-  ]);
-
-  it("puts the respelled values back into the stored text, and only those", () => {
-    const read = readStoredJsonTimes(field!, text);
-    expect(spellJsonTimesBack(field!, read.value, read.respelled)).toBe(text);
-  });
-
-  it("keeps whatever else the stored text holds, as stored", () => {
-    const read = readStoredJsonTimes(field!, text);
-    const stored = read.value.replace('"heading":"b"', '"heading":"[masked]"');
-    expect(spellJsonTimesBack(field!, stored, read.respelled)).toBe(
-      text.replace('"heading":"b"', '"heading":"[masked]"'),
-    );
-  });
-
-  it("refuses a stored text that no longer holds a respelled value's stored form at its place", () => {
-    const read = readStoredJsonTimes(field!, text);
-    const moved = read.value.replace("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:01.000Z");
-    expect(spellJsonTimesBack(field!, moved, read.respelled)).toBeUndefined();
-    const shorter = JSON.stringify((JSON.parse(read.value) as unknown[]).slice(1));
-    expect(spellJsonTimesBack(field!, shorter, read.respelled)).toBeUndefined();
-    expect(spellJsonTimesBack(field!, "{", read.respelled)).toBeUndefined();
-    expect(spellJsonTimesBack(field!, "{}", read.respelled)).toBeUndefined();
-    for (const element of [null, "a", ["sourcedThrough"]])
-      expect(spellJsonTimesBack(field!, JSON.stringify([element]), read.respelled)).toBeUndefined();
   });
 });

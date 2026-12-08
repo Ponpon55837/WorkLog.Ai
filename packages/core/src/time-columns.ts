@@ -282,11 +282,10 @@ export function timeJsonFieldColumn(field: TimeJsonField): TimeColumn {
   return { table: field.table, column: `${field.column}[].${field.key}` };
 }
 
-/** What `readStoredJsonTimes` answers: the text to store, the values it respelled, and the values it cannot store. */
+/** What `readStoredJsonTimes` answers: the text to store, how many values it respelled, and the values it cannot store. */
 export interface StoredJsonTimes {
   value: string;
-  /** Each respelled element's index in the array and its field's value as the text had it, for `spellJsonTimesBack`. */
-  respelled: Array<readonly [index: number, spelling: unknown]>;
+  rewritten: number;
   refused: unknown[];
 }
 
@@ -304,50 +303,23 @@ export function readStoredJsonTimes(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { value: text, respelled: [], refused: [] };
+    return { value: text, rewritten: 0, refused: [] };
   }
-  if (!Array.isArray(parsed)) return { value: text, respelled: [], refused: [] };
-  const respelled: StoredJsonTimes["respelled"] = [];
+  if (!Array.isArray(parsed)) return { value: text, rewritten: 0, refused: [] };
+  let rewritten = 0;
   const refused: unknown[] = [];
-  (parsed as unknown[]).forEach((element, index) => {
+  for (const element of parsed as unknown[]) {
     if (typeof element !== "object" || element === null || Array.isArray(element) || !Object.hasOwn(element, field.key))
-      return;
+      continue;
     const record = element as Record<string, unknown>;
     const read = readStoredTime({}, record[field.key], readings);
     if (read.kind !== "stored") refused.push(record[field.key]);
     else if (read.value !== record[field.key]) {
-      respelled.push([index, record[field.key]]);
       record[field.key] = read.value;
+      rewritten += 1;
     }
-  });
-  return { value: respelled.length > 0 ? JSON.stringify(parsed) : text, respelled, refused };
-}
-
-/**
- * The inverse of `readStoredJsonTimes` on a stored text: each respelled element's field put back to the spelling it
- * had, when the stored text still holds that spelling's stored value there; otherwise undefined.
- */
-export function spellJsonTimesBack(
-  field: TimeJsonField,
-  stored: string,
-  respelled: StoredJsonTimes["respelled"],
-): string | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stored);
-  } catch {
-    return undefined;
   }
-  if (!Array.isArray(parsed)) return undefined;
-  for (const [index, spelling] of respelled) {
-    const element: unknown = parsed[index];
-    if (typeof element !== "object" || element === null || Array.isArray(element)) return undefined;
-    const record = element as Record<string, unknown>;
-    const read = readStoredTime({}, spelling);
-    if (read.kind !== "stored" || record[field.key] !== read.value) return undefined;
-    record[field.key] = spelling;
-  }
-  return JSON.stringify(parsed);
+  return { value: rewritten > 0 ? JSON.stringify(parsed) : text, rewritten, refused };
 }
 
 /** Findings of many rows, one per (column, value), in the order first met. */
