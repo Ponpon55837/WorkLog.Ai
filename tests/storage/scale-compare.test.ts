@@ -15,6 +15,7 @@ function report(
     lRows?: number;
     lStatements?: number;
     lVmSteps?: number;
+    lFinalize?: { p90Ms?: number; rows?: number; vmSteps?: number };
     violations?: string[];
   } = {},
 ) {
@@ -30,10 +31,10 @@ function report(
   return {
     tiers: ["S", "L"],
     results: {
-      S: { cases: [entry(overrides.sP90 ?? 5, 20)], finalize: { p90Ms: 3 } },
+      S: { cases: [entry(overrides.sP90 ?? 5, 20)], finalize: { p90Ms: 3, rows: 29, vmSteps: 3300 } },
       L: {
         cases: [entry(overrides.lP90 ?? 50, overrides.lRows ?? 400, overrides.lStatements, overrides.lVmSteps)],
-        finalize: { p90Ms: 8 },
+        finalize: { p90Ms: 8, rows: 29, vmSteps: 3300, ...overrides.lFinalize },
       },
     },
     knownViolationsReported: (overrides.violations ?? []).map((gate) => ({ name: "recall", gate, detail: "" })),
@@ -75,6 +76,14 @@ describe("scale-compare", () => {
     expect(steps.status).toBe(1);
     expect(steps.stdout).toContain("vmSteps 4000 -> 9000");
     expect(run(report(), report({ lVmSteps: 4130 })).status).toBe(0);
+  });
+
+  it("judges the finalize transaction by its work: rows exact and VM steps within the tolerance, not its p90", () => {
+    expect(run(report(), report({ lFinalize: { p90Ms: 80 } })).status).toBe(0);
+    const rows = run(report(), report({ lFinalize: { rows: 30 } }));
+    expect(rows.status).toBe(1);
+    expect(rows.stdout).toContain("finalizeSession: transaction work at L regressed, rows 29 -> 30");
+    expect(run(report(), report({ lFinalize: { vmSteps: 9000 } })).status).toBe(1);
   });
 
   it("compares the same tier with the work baseline's tolerance, not the growth rule between tiers", () => {

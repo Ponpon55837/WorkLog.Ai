@@ -23,6 +23,7 @@ import { withProcessReadProbe } from "../../packages/storage/src/query/read-prob
 import {
   CURRENT_PHASE,
   compareToBaseline,
+  finalizeWorkGrowth,
   knownCeilingProblems,
   phaseEnded,
   toleranceBand,
@@ -31,6 +32,25 @@ import {
 
 const clock = { version: "1.7.28" };
 const pending = { reason: "re-record with the timeline stream", issue: "#659", until: "1.8.0" };
+
+describe("finalize work gate", () => {
+  // The numbers of the finalize transaction before migration 63 (S 10,851 VM steps, M 33,381: a scan of
+  // outstanding_item_events for the Session's own transitions) and after it (3,307 at both).
+  it("fails a finalize whose VM steps grow with the tier, and one that writes another number of rows", () => {
+    expect(finalizeWorkGrowth({ rows: 29, vmSteps: 10_851 }, { rows: 29, vmSteps: 33_381 }, "M")).toBe(
+      "VM steps 10851 at S, 33381 at M",
+    );
+    expect(finalizeWorkGrowth({ rows: 29, vmSteps: 3_307 }, { rows: 30, vmSteps: 3_307 }, "L")).toBe(
+      "rows 29 at S, 30 at L",
+    );
+  });
+
+  it("allows no step of growth, the depth of a B-tree being no step, and compares rows alone without VM steps", () => {
+    expect(finalizeWorkGrowth({ rows: 29, vmSteps: 3_307 }, { rows: 29, vmSteps: 3_307 }, "L")).toBeUndefined();
+    expect(finalizeWorkGrowth({ rows: 29, vmSteps: 3_307 }, { rows: 29, vmSteps: 3_308 }, "L")).toMatch(/^VM steps/);
+    expect(finalizeWorkGrowth({ rows: 29 }, { rows: 29 }, "L")).toBeUndefined();
+  });
+});
 
 describe("scale growth gate", () => {
   it("fails F3: more statements at the larger tier", () => {

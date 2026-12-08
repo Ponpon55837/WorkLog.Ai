@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS session_work_summary_updates (
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
-CREATE INDEX IF NOT EXISTS idx_sessions_project_completed ON sessions(project_id, completed_at DESC);
+-- idx_sessions_project_completed, made here up to schema 62, is dropped by migration 63 (see there).
 -- Migration 55 rebuilds idx_sessions_completed on (completed_at DESC, walk_seq DESC) and idx_knowledge_audit_knowledge_occurred
 -- on (knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC); these are the forms a fresh database starts from.
 CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
@@ -276,6 +276,12 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_items",
     sql: `CREATE INDEX idx_outstanding_items_session
         ON outstanding_items(source_session_id, position, id)`,
+  },
+  // Partial: a statement that names it states `source = 'agent' AND from_status = 'pending'` as literals.
+  idx_outstanding_item_events_actor: {
+    table: "outstanding_item_events",
+    sql: `CREATE INDEX idx_outstanding_item_events_actor ON outstanding_item_events(actor_session_id, to_status, created_at, id)
+        WHERE source = 'agent' AND from_status = 'pending'`,
   },
   idx_outstanding_cleanup_requests_date: {
     table: "outstanding_cleanup_requests",

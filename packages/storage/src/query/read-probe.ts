@@ -729,9 +729,13 @@ function endProbe(totals: ReadProbeTotals): void {
 /**
  * @internal test-only. Counts the work of every statement `run` prepares on `db`: executions, rows, bytes, unbounded
  * plan steps and, where Node reports them, VM steps. Any other SQL run inside the probe, on `db` or another connection,
- * is uncounted work and fails the probe (`ReadProbeTotals.uncounted`).
+ * is uncounted work and fails the probe (`ReadProbeTotals.uncounted`). `run` gets the totals as they add up, each
+ * execution counted when it finishes, so it can read the work done between two points of its own.
  */
-export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; totals: ReadProbeTotals } {
+export function withReadProbe<T>(
+  db: DatabaseSync,
+  run: (totals: ReadProbeTotals) => T,
+): { value: T; totals: ReadProbeTotals } {
   const probe = beginProbe();
   const { totals } = probe;
   const ownPrepare = Object.prototype.hasOwnProperty.call(db, "prepare") ? db.prepare : undefined;
@@ -745,7 +749,7 @@ export function withReadProbe<T>(db: DatabaseSync, run: () => T): { value: T; to
   }) as DatabaseSync["prepare"];
   let value: T;
   try {
-    value = run();
+    value = run(totals);
   } finally {
     finishProbe(probe, ledger, () => {
       if (ownPrepare) db.prepare = ownPrepare;

@@ -1044,23 +1044,26 @@ export class OutstandingItemService {
     return (
       this.db
         .prepare(
-          `SELECT item_id FROM outstanding_item_events
-      WHERE actor_session_id = ? AND source = 'agent' AND from_status = 'pending' AND to_status = ?
-      ORDER BY created_at, id`,
+          `SELECT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
+      WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = ?
+      ORDER BY e.created_at, e.id`,
         )
         .all(actorSessionId, status) as Array<{ item_id: string }>
     ).map(({ item_id }) => item_id);
   }
 
-  /** Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. */
+  /**
+   * Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
+   * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
+   */
   public notNeededByActorSession(sessionId: string): { supersededIds: string[]; rewrittenIds: string[] } {
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.source_session_id FROM outstanding_items i
-         WHERE i.id IN (
-           SELECT item_id FROM outstanding_item_events
-           WHERE actor_session_id = ? AND source = 'agent' AND from_status = 'pending' AND to_status = 'not_needed'
-         )
+        `SELECT i.id, i.source_session_id FROM (
+           SELECT DISTINCT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
+           WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
+         ) moved
+         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
          ORDER BY i.position, i.id`,
       )
       .all(sessionId) as Array<{ id: string; source_session_id: string }>;

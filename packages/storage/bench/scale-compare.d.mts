@@ -10,7 +10,10 @@ export interface ScaleCase {
 }
 export interface ScaleReport {
   tiers?: string[];
-  results: Record<string, { cases: ScaleCase[]; finalize?: { p90Ms: number; medianMs?: number } }>;
+  results: Record<
+    string,
+    { cases: ScaleCase[]; finalize?: { p90Ms: number; medianMs?: number; rows?: number; vmSteps?: number } }
+  >;
   knownViolationsReported?: Array<{ name: string; gate: string; detail: string }>;
   exempted?: Array<{ name: string; gate: string; detail: string }>;
   failures?: string[];

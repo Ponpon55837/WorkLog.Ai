@@ -7,7 +7,7 @@ import {
   schemaMigrationSql,
 } from "../../packages/storage/src/schema-migrations.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 const migration31ProjectDataTables = [
   "projects",
@@ -182,6 +182,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   // Migration 62 indexes tables some of these partial fixtures lack; session-list-plans.test.ts checks its indexes.
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (62, 'session-feedback-successor-overturned-and-path-type-indexes', 'fixture')",
+  ).run();
+  // Migration 63 indexes `outstanding_item_events`, which some of these partial fixtures lack; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (63, 'sessions-prefix-indexes-and-actor-events-index', 'fixture')",
   ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
@@ -1146,7 +1150,8 @@ describe("candidate overlap and Session lookup migration", () => {
         VALUES ('meadow', 'Meadow', '/fictional/meadow', 'tracked', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`);
       const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      // Through 33 only: migration 63 drops the live-Session index again.
+      applyMigrationsThrough(db, 33);
 
       expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 33").get()).toEqual({ version: 33 });
       expect(
@@ -1785,6 +1790,38 @@ describe("knowledge page version list index migration", () => {
       expect(db.prepare("SELECT max(version) AS version FROM schema_migrations").get()).toEqual({
         version: LATEST_SCHEMA_VERSION,
       });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("sessions prefix indexes and actor events index migration", () => {
+  it("upgrades schema 62 by dropping two prefix indexes and adding the actor index, changing no row", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initializeWorkIntelligenceDatabase(db, ":memory:");
+      undoMigrationsAfter(db, 62);
+      const indexNames = () =>
+        (
+          db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?, ?, ?) ORDER BY name")
+            .all(
+              "idx_outstanding_item_events_actor",
+              "idx_sessions_live_project",
+              "idx_sessions_project_completed",
+            ) as Array<{
+            name: string;
+          }>
+        ).map((row) => row.name);
+      expect(indexNames()).toEqual(["idx_sessions_live_project", "idx_sessions_project_completed"]);
+      const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
+
+      applyRuntimeMigrations(db, { timeHashes: null });
+
+      expect(indexNames()).toEqual(["idx_outstanding_item_events_actor"]);
+      expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual(revisions);
+      expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 63").get()).toEqual({ version: 63 });
     } finally {
       db.close();
     }

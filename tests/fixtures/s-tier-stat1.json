@@ -236,6 +236,11 @@
   },
   {
     "tbl": "outstanding_item_events",
+    "idx": "idx_outstanding_item_events_actor",
+    "stat": "0 0 0 0 0"
+  },
+  {
+    "tbl": "outstanding_item_events",
     "idx": "idx_outstanding_item_events_item",
     "stat": "2510 1 1 1"
   },
@@ -428,16 +433,6 @@
     "tbl": "sessions",
     "idx": "idx_sessions_id_project",
     "stat": "5010 1 1"
-  },
-  {
-    "tbl": "sessions",
-    "idx": "idx_sessions_live_project",
-    "stat": "4907 491"
-  },
-  {
-    "tbl": "sessions",
-    "idx": "idx_sessions_project_completed",
-    "stat": "5010 501 1"
   },
   {
     "tbl": "sessions",

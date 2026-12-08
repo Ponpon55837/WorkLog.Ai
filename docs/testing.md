@@ -23,7 +23,7 @@ pnpm build        # 工作區套件、server／MCP 與 Vite 正式版
 pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 ```
 
-**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊，以及同一個 bench 的完成寫入交易（50 ms）與事件迴圈阻塞（100 ms）上限，仍是絕對毫秒預算，尚待改寫（#659）。
+**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊，以及同一個 bench 的事件迴圈阻塞（100 ms）上限，仍是絕對毫秒預算，尚待改寫（#659）。
 
 `pnpm db:redact` 的 dry-run 與 `--apply` 測試只使用暫存目錄內的合成 SQLite 資料庫；不會讀寫使用者的實際資料庫。測試中的憑證字串由執行期片段組合，不在原始碼保存完整假 token。
 
@@ -176,9 +176,10 @@ pnpm test:performance
 1.8.0（#659）起，讀取路徑以工作量判定，不以毫秒判定：每個讀取案例的語句數、列數、位元組與 VM steps 對照已提交的基準（見下一節「讀取工作量」）。`test:performance` 仍量每個案例的 median 與 p90 並印出，但只有下列項目仍以毫秒為門檻，因為它們的成本不在可計數的 SQL 裡：
 
 - 五個重操作（備份、整庫匯出、專案資料匯出、匯入預覽、線上匯入）的操作總時間、health p90 與 event loop 阻塞。這些操作大多在 SQLite 備份 API 或子行程裡，沒有語句可數；有行程內的量測方式之前保留時間門檻（後續工作）。
-- 兩個 `finalizeSession` 案例的寫入交易 p90（50 ms）：交易持有寫入鎖、擋住其他寫入者，時間本身就是契約。它們的操作總時間不再設門檻。
 - 三個 MCP runtime 案例（`getMcpRuntimeStatus` 兩種、`registerMcpProcess`）：成本在檔案與 lease 處理。
 - `knowledgeCandidateOverlaps`：成本在 JavaScript 的重疊評分。
+
+兩個 `finalizeSession` 案例的寫入交易 p90 仍會量並印出（`transactionMedianMs`、`transactionP90Ms`），但從 #659 Phase 1 D3 起不再是門檻：交易的工作由工作量基準（寫入列數精確、VM steps）與 scale bench 的寫入門檻判定（見「Scale 基準」的「寫入成本」）。
 
 vitest 裡也是同一條規則：**量工作量，不量毫秒**（#678）。用時間證明演算法是線性的斷言會因 runner 負載、GC 或覆蓋率模式而偶發失敗，比值加重量也只是用重試蓋住不確定性。改成：SQL 的一半用 `withReadProbe` 斷言語句數、列數與 `unbounded`（Node 26.8 起加 VM steps）；JavaScript 的一半讓演算法回報自己的步數或預算單位，斷言精確的閉式，在兩個大小都成立就是線性；計時器的行為用假時鐘（`vi.useFakeTimers({ toFake: [..., "performance"] })`）斷言確切的值。目前的例子：
 
@@ -212,7 +213,7 @@ Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛
 | 知識頁列表含過時判斷（3 頁 × 一年的 Session） | 250 ms |
 | finalize 知識頁維護提示（3 頁 × 5,000 個新 Session） | 250 ms |
 | task context 相關未結項（5,000 Sessions／1,000 項，含文字與路徑排名） | 500 ms |
-| finalize 相關未結項提示（5,000 Sessions／1,000 項；目標專案 500 項，唯一匹配加 23 個干擾詞） | 操作 p90 250 ms；交易 p90 50 ms |
+| finalize 相關未結項提示（5,000 Sessions／1,000 項；目標專案 500 項，唯一匹配加 23 個干擾詞） | 操作 p90 250 ms（交易 p90 只印出） |
 | 知識頁 review context（涵蓋範圍後的一年 Session，最多 60 筆） | 250 ms |
 | 知識頁只讀待核對段落（同一份資料，最多 60 筆新 Session 以關聯與改過的檔案對應段落） | 250 ms |
 | 知識頁 not_found 診斷（列出專案 slug、比對 id 與編輯距離） | 50 ms |
@@ -265,7 +266,7 @@ Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛
 
 備份、整庫匯出、專案資料匯出、匯入預覽與線上匯入各跑 10 次。操作總時間單獨量測，不同時送出 health 請求；health p90 另以另一個 client pass 量測，在整個重操作期間每 10 ms 持續呼叫 `/api/health`。API 程序在操作 pass 期間用 `monitorEventLoopDelay`（10 ms resolution）連續量測主執行緒延遲。每個案例 p90 是 10 次中第 9 小的值（nearest-rank；先前只跑 5 次時等於最大值）。300／300／360／1,500 ms 門檻（專案資料匯出於 1.6.45 由 400 收緊為 360，其餘不變），分別同時套用到 health p90 與 HTTP 操作總時間 p90。事件迴圈阻塞另設 100 ms p90 上限：既有 Ubuntu CI 四項 p90 約 11.26、13.30、44.83、13.66 ms，兩倍最高值為 89.66 ms，依既有規則進位到百毫秒為 100 ms。任一門檻超出都會令 gate 失敗。
 
-5.3 的 focused case 可用 `--case=finalize-related-reminder` 單獨執行。Bench 以唯一合成候選項和 23 個不匹配詞確認提醒內容只回傳該候選，並另外量測最外層 `BEGIN IMMEDIATE` 到 `COMMIT` 的 p90。操作總時間維持原有 250 ms 上限；寫入交易另設 50 ms 上限，低於 main 的三次交易 p90（54.67、75.40、126.44 ms），並高於 branch 的三次交易 p90（23.14、31.06、46.88 ms）。交易量只含寫入鎖持有時間，不含 commit 後的提醒查詢。
+5.3 的 focused case 可用 `--case=finalize-related-reminder` 單獨執行。Bench 以唯一合成候選項和 23 個不匹配詞確認提醒內容只回傳該候選，並另外量測最外層 `BEGIN IMMEDIATE` 到 `COMMIT` 的 p90。操作總時間維持原有 250 ms 上限；寫入交易當時另設 50 ms 上限（#659 Phase 1 D3 起改為只印出，交易由工作量判定），低於 main 的三次交易 p90（54.67、75.40、126.44 ms），並高於 branch 的三次交易 p90（23.14、31.06、46.88 ms）。交易量只含寫入鎖持有時間，不含 commit 後的提醒查詢。
 
 2026-11-06 在 Windows／Node 24.16.0 使用同一份 5,000 Sessions 合成快取，兩個專案共 1,000 個待辦（目標專案 500 個）；每個獨立 bench 行程跑 15 次，三組都依序 main → branch。每組操作 p90／交易 p90 為：main 89.77／54.67 → branch 83.79／23.14 ms；main 114.06／75.40 → branch 112.98／31.06 ms；main 146.99／126.44 → branch 146.95／46.88 ms。所有操作 p90 都在原有 250 ms 上限內；三組交易 p90 分別降低 57.7%、58.8%、62.9%。最後一組以含 50 ms 交易門檻的 bench 執行，main 如預期因交易 p90 超標失敗，branch 通過。
 
@@ -292,7 +293,7 @@ node packages/storage/bench/read-paths.bench.mjs 5000 --check --backup-worker-on
 
 `summarizeAgentReads (5,000 rows)` 在 bench 資料庫寫入一個完整保留窗（5,000 筆合成 Agent 讀取稽核，12 個工具、3 個 Agent，每 50 筆一筆 `database_busy`、每 20 筆一筆沒有耗時），以一次 SELECT 讀出 tool／耗時／錯誤代碼，在記憶體依工具分組並各排序一次求 nearest-rank p50／p95。計時前檢查 12 個工具都有 p95。2026-11-07 macOS 本機量測 p90 13.99 ms（median 12.7 ms），上限 100 ms 只擋數量級退化。
 
-`finalizeSession (changed files, Knowledge review)` 量測真實大小的收尾寫入：20 個變更路徑與待辦來源 Session 及 Knowledge `appliesTo` 重疊，相關未結項的路徑評分與 `knowledgeToReview` 掃描都實際執行；種子的模組 Knowledge 早已可能過時（提早結束），每次計時前另記錄一筆從未被改過、建立時間早於所有 Session 的 Knowledge，讓檢查走完所有後續 Session；計時前後檢查結果含相關未結項，且 `knowledgeToReview` 只列這筆。操作 p90 上限 250 ms、寫入交易 p90 上限 50 ms（與 `finalizeSession (related pending reminder)` 相同，兩者都量交易時間）。相關未結項改為一次讀出 pending 候選、在 JavaScript 評分；`tests/storage/outstanding-item-relevance.test.ts` 是改寫前以原 SQL 評分固定下來的特性測試，涵蓋同分依完成時間／Session id／位置排序、大小寫與反斜線、改名、目錄前綴與後綴、段落邊界及只折疊 ASCII 的大小寫規則。
+`finalizeSession (changed files, Knowledge review)` 量測真實大小的收尾寫入：20 個變更路徑與待辦來源 Session 及 Knowledge `appliesTo` 重疊，相關未結項的路徑評分與 `knowledgeToReview` 掃描都實際執行；種子的模組 Knowledge 早已可能過時（提早結束），每次計時前另記錄一筆從未被改過、建立時間早於所有 Session 的 Knowledge，讓檢查走完所有後續 Session；計時前後檢查結果含相關未結項，且 `knowledgeToReview` 只列這筆。操作 p90 上限 250 ms；寫入交易 p90 與 `finalizeSession (related pending reminder)` 一樣量並印出，不設門檻。相關未結項改為一次讀出 pending 候選、在 JavaScript 評分；`tests/storage/outstanding-item-relevance.test.ts` 是改寫前以原 SQL 評分固定下來的特性測試，涵蓋同分依完成時間／Session id／位置排序、大小寫與反斜線、改名、目錄前綴與後綴、段落邊界及只折疊 ASCII 的大小寫規則。
 
 `metadata follow-up count` 獨立量測 `work_get_context` 使用的 SQL 聚合，不建立完整預覽 DTO；bench 在計時前用 JavaScript 預覽 totals 驗證 SQL 結果完全相同。5,000 筆完整預覽的既有本機 p90 約 58 ms，因此 count-only 路徑設 100 ms 上限；完整明細預覽仍保留原本路徑與回傳內容。
 
@@ -447,9 +448,10 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 2. **工作成長**（1.8.0，#659 起；之前是 p90 毫秒比）：較大一級的語句數不得超過 S 級加 2，VM steps 不得超過 S 級的 1.25 倍加 500（`lib/work-gates.mjs` 的 `GROWTH`）。有界的讀取在兩級執行同樣的語句、走同樣多的索引步數；每列多一次讀取（F3）讓語句數成長，沒有界限的聚合或掃描讓 VM steps 成長。CI 的規模基準固定 Node 26.14.0 並要求 VM steps；在沒有 `StatementSync.stat` 的 Node 上只比語句數並印出「VM steps not checked」。每一級先在沒有統計時量計時與工作，再 `ANALYZE` 並對每個案例多跑一次只量工作（M 級 `ANALYZE` 約 1 秒）；成長、列數與預算門檻在兩種狀態都要過，報告的 `analyzed` 欄位記第二輪，`scale-compare` 也比較它。
 3. **列數成長**：沒有 `READ_BUDGETS` 項目的案例，L（或 M）的列數（回傳與排序的列，也就是頁面本身的工作，不含 `aggregatedRows`）不得超過 S 的 1.2 倍加 10。
    **計數列數成長**（`aggregated`，1.8.0 起）：每個案例（有預算的也算）的 `aggregatedRows`（精確 `COUNT(*)` 聚合的列）同樣不得超過 S 的 1.2 倍加 10，兩種統計狀態都要過。兩種工作各有一道門檻、一個已知違規的鍵與一個上限：登記的 `aggregated` 項目只蓋住計數，上限是它記錄的 `aggregatedRows`；頁面仍由 `rows` 門檻與它的上限把關，所以登記一個總數不會讓同一案例的頁面回歸只被回報。
-4. **寫入成本**：最大資料量下，`finalizeSession` 的交易 p90 不得超過 50 ms。計時從 `BEGIN IMMEDIATE` 返回到 `COMMIT` 返回，不含等鎖，也不含提交後的提示掃描；bench 檢查每次 finalize 剛好一筆寫入交易，所以每個樣本都是 finalize 那一筆。報告的 `finalize` 另記每個樣本的五段（等鎖、交易本體、COMMIT、提交後、整個呼叫）、寫入列數、COMMIT 附加的 WAL frame 數，以及該次 COMMIT 內是否跑了自動 checkpoint（讀 `-shm` 的 WAL-index header 的 `mxFrame` 與 `nBackfill`）；表格下印各段 median／p90，超過 50 ms 的樣本逐筆印出，下一次慢尾直接看得出時間花在哪一段。
-   **慢尾定性（2026-12-08，結論 c，門檻不變）**：CI 上 L 級交易 p90 偶爾到 102／118 ms（run 47347843155，`874961ee`），中位數仍約 9 ms。Scale bench 歷來約 120 次 L 執行中，L 超過 50 ms 的有 2 次（另一次 81.7 ms），S 級（中位數約 3 ms）也有 5 次（63–184 ms），其中一次在 Phase 1 剛開始的 `40fec88a`。本機 Node 26.14.0 上，base（`2fb14061`，本節 CI 基準）與 head（`1e44fa33`）的 L 級配對量測各 2 輪、順序交替、每輪 40 次：沒有任何樣本超過 19 ms，自動 checkpoint 在 COMMIT 內只多 2–4 ms；而且 S 級（含讀取案例）的 15 個計時樣本從 WAL frame 90 寫到 709，L 級第一次 checkpoint 落在第 19（head）或第 28（base）個樣本，計時窗內都沒有 checkpoint，所以 checkpoint 不是慢尾的原因。同一台機器上另開一個持續寫大檔並 fsync 的行程時，S 級 COMMIT 的 p90 從約 1 ms 變成 104–304 ms，最慢 1.2 s，交易本體不變，中位數幾乎不動，與 CI 上的形狀相同：慢尾是 COMMIT 的 fsync 卡在執行器的磁碟競爭，不是 finalize 的工作量。工作量方面，head 比 base 每次多寫 1 列（戳記觸發器）、VM 步數多 1.1 %（151,723 → 153,472）、WAL 位元組多約 29 %（`sessions` 由 8 個索引增為 14 個），交易中位數約 1.3 倍（6.3–7.1 → 8.4–9.0 ms）。原因明確，也不是慢尾的來源。50 ms 門檻與失敗後重量一次的規則都不變；改成配對比值需要另開議題。提交後的提示掃描在 L 級每次約 8–10 秒（base 與 head 相同），不在這個門檻內，留給階段 3 的 `page_freshness`。
-5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數、計數列數、預算與工作成長門檻都是確定的，一次通過就算過期；成長項目也不因同一案例還有列數或計數列數項目而略過過期檢查（countwork 串流原本在計時成長門檻上加的這個略過，整合時隨確定的工作成長門檻移除，所以沒有需要界定的略過範圍）；只有寫入門檻（finalize 交易 p90）有雜訊，通過的寫入項目會在新的子行程重新量測，兩次都通過才算過期。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長、列數與預算項目仍有上限：`at[層級][統計狀態]` 記錄該案例在 M 與 L 的工作，只記它的門檻比對的量值（成長：語句數與 VM steps；列數：列數；計數列數：`aggregatedRows`；預算：列數與位元組；預算的計數由計數列數門檻與它的上限約束），同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：降低直接寫，容差內的提高不寫，超出容差要 `--reason` 與 `--issue` 並記進該項的 `raised`；CI 用與工作量基準相同的歷史檢查比對上限，手改上限沒有對應的 `raised` 就失敗（見「讀取工作量」的「調整基準」）。每項的 `phase` 若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它。
+4. **寫入成本**（#659 Phase 1 D3 起是工作量；之前是 L 級交易 p90 不超過 50 ms）：`finalizeSession` 的寫入交易，從 `BEGIN IMMEDIATE` 到 `COMMIT`，在最大一級寫入的列數（SQLite 的 `total_changes`）與執行的 VM steps（含觸發器）都必須和 S 級完全相同（`lib/work-gates.mjs` 的 `finalizeWorkGrowth`）。公式：列數 `rows(N) = rows(S)`；VM steps `steps(N) = c(輸入) + 0 × depth(N)`。交易讀寫的每個 B-tree 都經一次 seek 或 insert 到達，不論樹多深都是一個 VM step；隨 log(N) 增加的深度只多讀頁面、多寫 WAL frame，不多 VM step，所以任何成長都是掃描。沒有 `StatementSync.stat` 的 Node（26.8 之前）只比列數。bench 檢查每次 finalize 剛好一筆寫入交易，而且同一輸入的每個樣本工作相同（不同就失敗）；事件的 `occurredAt` 放在呼叫之前，讓每個樣本都存開始時間：與完成時間同一毫秒時開始時間是空的，那個 Session 少 67 個 VM steps（少檢查一欄時間）。報告的 `finalize` 記錄 `rows`、`vmSteps`，以及每個樣本的五段時間（等鎖、交易本體、COMMIT、提交後、整個呼叫）、COMMIT 附加的 WAL frame 數與該次 COMMIT 內是否跑了自動 checkpoint（讀 `-shm` 的 WAL-index header 的 `mxFrame` 與 `nBackfill`）；時間只印出，不判定，所以也不再重量。`scale-compare.mjs` 用工作量基準的容差比較兩份報告同一級的 finalize 工作，不比 p90。
+   **量測（2026-12-08，本機 Node 26.14.0，S 與 M 各 8 個樣本）**：改前 S 10,851、M 33,381 VM steps（M 約 3.1 倍，列數都是 29）。成長來自 `notNeededByActorSession`：它找本 Session 自己做過的未結項轉換，`outstanding_item_events.actor_session_id` 沒有索引，交易內掃整張表。migration 63 加上部分索引 `idx_outstanding_item_events_actor`（只含 Agent 從 `pending` 移出的轉換，`NAMED_READ_INDEXES` 指名），兩條讀取改由它驅動後，S 與 M 都是 3,307 VM steps、29 列，WAL frame 31–48，交易 p90 5.23／6.67 ms。同一輪的「提交後」時間 S 約 45 ms、M 約 500 ms，不在交易內，也不在這道門檻內。同一次修改的 migration 63 也刪掉 `sessions` 的兩個前綴索引（`tests/storage/index-prefix-redundancy.test.ts`）：Session 的 INSERT 由 904 降到 890 VM steps（每個索引一次插入約 7 步），每筆 finalize 的 WAL frame 在相同樣本上都少 2 個（S 平均 38.9 → 36.9，M 39.3 → 36.9；頁面 4,096 位元組，每個 frame 4,120 位元組，每次少 8,240 位元組），寫入列數不變（索引項目不算 `total_changes`）。
+   **慢尾定性（2026-12-08，結論 c，門檻不變）**：CI 上 L 級交易 p90 偶爾到 102／118 ms（run 47347843155，`874961ee`），中位數仍約 9 ms。Scale bench 歷來約 120 次 L 執行中，L 超過 50 ms 的有 2 次（另一次 81.7 ms），S 級（中位數約 3 ms）也有 5 次（63–184 ms），其中一次在 Phase 1 剛開始的 `40fec88a`。本機 Node 26.14.0 上，base（`2fb14061`，本節 CI 基準）與 head（`1e44fa33`）的 L 級配對量測各 2 輪、順序交替、每輪 40 次：沒有任何樣本超過 19 ms，自動 checkpoint 在 COMMIT 內只多 2–4 ms；而且 S 級（含讀取案例）的 15 個計時樣本從 WAL frame 90 寫到 709，L 級第一次 checkpoint 落在第 19（head）或第 28（base）個樣本，計時窗內都沒有 checkpoint，所以 checkpoint 不是慢尾的原因。同一台機器上另開一個持續寫大檔並 fsync 的行程時，S 級 COMMIT 的 p90 從約 1 ms 變成 104–304 ms，最慢 1.2 s，交易本體不變，中位數幾乎不動，與 CI 上的形狀相同：慢尾是 COMMIT 的 fsync 卡在執行器的磁碟競爭，不是 finalize 的工作量。工作量方面，head 比 base 每次多寫 1 列（戳記觸發器）、VM 步數多 1.1 %（151,723 → 153,472）、WAL 位元組多約 29 %（`sessions` 由 8 個索引增為 14 個），交易中位數約 1.3 倍（6.3–7.1 → 8.4–9.0 ms）。原因明確，也不是慢尾的來源。50 ms 門檻與失敗後重量一次的規則都不變；改成配對比值需要另開議題。（兩條規則後來都由上面的工作量門檻取代。）提交後的提示掃描在 L 級每次約 8–10 秒（base 與 head 相同），不在這個門檻內，留給階段 3 的 `page_freshness`。
+5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交把它從名單移除。列數、計數列數、預算與工作成長門檻都是確定的，一次通過就算過期；成長項目也不因同一案例還有列數或計數列數項目而略過過期檢查（countwork 串流原本在計時成長門檻上加的這個略過，整合時隨確定的工作成長門檻移除，所以沒有需要界定的略過範圍）；寫入門檻（#659 Phase 1 D3 起）也是工作量，同樣一次通過就算過期。名單帶 `onlyAt: "L"` 的項目只在跑 L 級時才檢查是否過期。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長、列數與預算項目仍有上限：`at[層級][統計狀態]` 記錄該案例在 M 與 L 的工作，只記它的門檻比對的量值（成長：語句數與 VM steps；列數：列數；計數列數：`aggregatedRows`；預算：列數與位元組；預算的計數由計數列數門檻與它的上限約束），同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：降低直接寫，容差內的提高不寫，超出容差要 `--reason` 與 `--issue` 並記進該項的 `raised`；CI 用與工作量基準相同的歷史檢查比對上限，手改上限沒有對應的 `raised` 就失敗（見「讀取工作量」的「調整基準」）。每項的 `phase` 若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它。
 
 每個案例每條門檻的判定與所依規則寫在 JSON 報告的 `verdicts`（`pass`、`fail`、`known` 列在名單內、`not-applied`、`exempt`），結尾印出各判定的數量。列數成長公式不套用在有 `READ_BUDGETS` 的案例（由預算門檻判定）；公式在這種案例上不成立時判為 `exempt`，列在報告的 `exempted` 並印出 `exempt by budget:`，不算通過。名單裡的列數違規因為案例加了預算而不再出現時，失敗訊息寫的是「被預算豁免，不是修好」，`scale-compare` 也把它列成 `exempted, not fixed`，與真正通過規則的 `fixed` 分開計數。工作成長門檻與工作量基準沒有預算豁免；基準唯一的例外是 `pending`。
 
@@ -540,7 +542,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 | 索引追趕（秒） | 2.2 | 10.4 | 51.3 |
 | 檔案大小（MiB） | 85.8 | 360.5 | 2226.5 |
 | 行程 RSS（MiB） | 195 | 418 | 386 |
-| `finalizeSession` 交易 p90（ms，上限 50） | 3.53 | 4.42 | 7.75 |
+| `finalizeSession` 交易 p90（ms；當時上限 50，現在只印出） | 3.53 | 4.42 | 7.75 |
 
 | 案例 | S p90 ms | M p90 ms | L p90 ms | L／S | S 列數 | L 列數 | S 位元組 | L 位元組 | 已知違規（階段、issue） |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -629,7 +631,7 @@ pnpm run evidence:real /path/to/copy.sqlite --time     # E3 計時：每案例 p
 
 這個模式只輸出案例名稱與整數，由結構保證：ID 與分組都用「每次執行才產生、不落地」的鹽做雜湊；印表機只接受登錄過的案例名稱與整數；`--reveal` 一律拒絕；子行程的 stderr 在這個模式被丟棄。以下情況在建置任何東西之前就拒絕：路徑是正在使用的資料庫位置（`WORK_INTELLIGENCE_DB`、`<repo>/data/work-intelligence.sqlite`）、檔案在 repo 或 `~/.work-intelligence`／`WORK_INTELLIGENCE_CONFIG_DIR` 之內、旁邊有 `-wal`／`-shm`／`-journal`、或副本的 schema 比舊版建置新。工具先把副本複製到權限 0700 的私有暫存資料夾（結束時刪除），分支與舊版各自在自己的複本上執行。
 
-計時模式（`--time`，E3）：7 輪，三個建置輪流調換順序——舊版、分支，以及第二份舊版（A/A，用同一份程式碼量出這台機器的雜訊）；每個建置整個過程只用一份資料庫副本；每輪每個案例 5 次暖機、40 次計時，取該輪中位數，一個建置取各輪中位數的最小值。判定：決定性的門檻是每個讀取的列數與位元組不得多於舊版（ledger 允許 `old_dropped` 且已不在 pending 的案例例外）；計時門檻只在分支比舊版慢 30% 以上、慢超過 5 ms、且差距大於 A/A 差距的 2 倍時失敗；舊版時間低於 5 ms 的讀取只回報不判定（`gate` 欄為 2）；`finalizeSession`（在 40 次寫入中計時）同樣判定，另加絕對上限 50 ms。表中另列 `aa_spread_us`（每個讀取的 A/A 差距）。結尾列出分支升級後副本的 `integrityOk`（1 為通過）與 `foreignKeyViolations`。會寫入的兩個案例（`candidates.overlap`、`outstanding.selectAll`）不計時；`finalizeSession` 的探針 Session 在所有建置寫入完全相同的資料。判定失敗時以非零結束（`gate` 為 1 的列數印在 `timingFailures`）。
+計時模式（`--time`，E3）：7 輪，三個建置輪流調換順序——舊版、分支，以及第二份舊版（A/A，用同一份程式碼量出這台機器的雜訊）；每個建置整個過程只用一份資料庫副本；每輪每個案例 5 次暖機、40 次計時，取該輪中位數，一個建置取各輪中位數的最小值。判定：決定性的門檻是每個讀取的列數與位元組不得多於舊版（ledger 允許 `old_dropped` 且已不在 pending 的案例例外）；計時門檻只在分支比舊版慢 30% 以上、慢超過 5 ms、且差距大於 A/A 差距的 2 倍時失敗；舊版時間低於 5 ms 的讀取只回報不判定（`gate` 欄為 2）；`finalizeSession`（在 40 次寫入中計時）同樣判定；原本另加的絕對上限 50 ms 已移除，它的工作由 scale bench 與工作量基準判定。表中另列 `aa_spread_us`（每個讀取的 A/A 差距）。結尾列出分支升級後副本的 `integrityOk`（1 為通過）與 `foreignKeyViolations`。會寫入的兩個案例（`candidates.overlap`、`outstanding.selectAll`）不計時；`finalizeSession` 的探針 Session 在所有建置寫入完全相同的資料。判定失敗時以非零結束（`gate` 為 1 的列數印在 `timingFailures`）。
 
 ### ledger 的 pending 與重現的 open 狀態
 

@@ -298,6 +298,8 @@ describe("Sessions list query plans", () => {
         idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", page: 1, pageSize: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
+        // A finalize reads the transitions its Session made (the items it superseded).
+        idx_outstanding_item_events_actor: (opened) => unreportedKnowledgeSave(opened, "actor"),
         idx_outstanding_items_project_status: (opened) => opened.listOutstandingItems({ projectId: project.id }),
         idx_outstanding_items_project_status_walk: (opened) => opened.listOutstandingItemIds({ projectId: project.id }),
         idx_outstanding_cleanup_requests_date: (opened) => opened.listOutstandingCleanupRequests({}),
