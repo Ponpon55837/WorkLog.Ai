@@ -373,6 +373,34 @@ describe("Session start and update times", () => {
     expect(store.getSessionById(unknown.id)?.startedAt).toBe("2030-01-02T07:30:00.000Z");
   });
 
+  it("does not keep a start record's start that is after the backfilled completion, and says so (review F3b C2)", () => {
+    const { store, root } = setup();
+    const finalizeWith = (extra: Partial<FinalizeSessionInput>) =>
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "rewritten-start",
+        title: "Rewritten start",
+        summary: "Times.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        ...extra,
+      } as FinalizeSessionInput);
+    const started = finalizeWith({
+      startedAt: "2026-04-10T09:00:00.000Z",
+      completedAt: "2026-04-10T09:30:00.000Z",
+      verification: { status: "in_progress" },
+    });
+    expect(started.outcome).toBe("finalized");
+    const finished = finalizeWith({ completedAt: "2026-04-09T08:00:00.000Z", verification: { status: "passed" } });
+    if (finished.outcome !== "finalized") throw new Error(`Expected finalized: ${finished.outcome}`);
+    const stored = store.getSessionById(finished.session.id)!;
+    expect(stored.completedAt).toBe("2026-04-09T08:00:00.000Z");
+    expect(stored.startedAt).toBeUndefined();
+    expect(finished.timestampWarnings?.join(" ")).toContain(
+      "startedAt 2026-04-10T09:00:00.000Z is after completedAt 2026-04-09T08:00:00.000Z and was not applied",
+    );
+  });
+
   it("warns about supplied times that look estimated and still stores them", () => {
     const { store, root } = setup();
     const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();

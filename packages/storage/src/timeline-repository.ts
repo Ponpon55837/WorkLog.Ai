@@ -12,8 +12,9 @@ import type {
   PartialReason,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES, calendarRangeDays } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import { dayBucketsJson } from "./query/calendar-range.js";
+import { dayBucketSql, dayBucketsJson, intersectInstants } from "./query/calendar-range.js";
 import {
   clampLimit,
   keyBoundsSql,
@@ -28,6 +29,7 @@ import {
   type KeysetScope,
   type KeysetSpec,
 } from "./query/keyset.js";
+import { withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import {
   anchoredLinkCandidates,
   readBounded,
@@ -35,7 +37,7 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -56,6 +58,9 @@ export interface TimelineRows {
   /** Only on the first page: they cover the whole range, not the page. */
   totals?: TimelineTotals;
 }
+
+/** A project's live Sessions by completion, through the one index every timeline read of Sessions names. */
+const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
 
 /** Which list a stream row comes from. */
 type Source = "s" | "r" | "f" | "c";
@@ -151,11 +156,12 @@ function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
 
 /**
  * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
+ * Sessions `idx_sessions_project_voided_completed` (named with `throughIndex`: without statistics SQLite prefers
+ * `idx_sessions_project_completed_walk` for a cursor page, with them this one), created and superseded Knowledge `idx_knowledge_project_created_walk`
  * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`. `bounds` is the
  * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
  * row's `sub` is 0, so the row the cursor names is never read again.
- * Parameters: project, the range end for Sessions only, the bounds' parameters, then the row limit.
+ * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.
  */
 function sourceSql(source: Source, bounds: string): string {
   // The rank is a constant inside one source, so ordering by it would only cost a sort.
@@ -167,9 +173,9 @@ function sourceSql(source: Source, bounds: string): string {
       return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
                 ${STATUS} AS status,
                 ${GAPS} AS gaps
-              FROM sessions s
+              FROM ${SESSIONS_BY_COMPLETION}
               WHERE s.project_id = ? AND s.voided_at IS NULL
-                AND COALESCE(s.started_at, s.completed_at) < ? ${bounds} ${orderBySql} LIMIT ?`;
+                AND ${STARTED_BEFORE_SQL("s")} ${bounds} ${orderBySql} LIMIT ?`;
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
@@ -228,6 +234,9 @@ function positionOf(row: StreamRow): Position {
   return { at: row.at, source_rank: row.source_rank, walk_seq: row.walk_seq, sub: 0 };
 }
 
+/** A Session's completion as a key column of the totals' bounds. */
+const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", kind: "timestamp" };
+
 /** Counts of Sessions by verification status, from one aggregate row of `s`. */
 const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(${STATUS} = 'passed'), 0) AS passed,
   COALESCE(SUM(${STATUS} = 'failed'), 0) AS failed, COALESCE(SUM(${STATUS} = 'passed' AND ${GAPS} > 0), 0) AS partial`;
@@ -269,14 +278,7 @@ export class TimelineRepository {
     let last: Position | undefined;
     let cut: PartialReason | undefined;
 
-    const opened: AnchoredLinks[] = [];
-    /** The links of `ids` after `after`: as many as the meter can still decide, and one more to tell the end. */
-    const candidatesOf = (ids: readonly string[], after: number): AnchoredLinks => {
-      const links = anchoredLinkCandidates(this.db, ids, after, meter.remaining + 1);
-      opened.push(links);
-      return links;
-    };
-    /** Reads the link rows of `anchor`, the anchor `ordinal` of `candidates`; false when the page ends inside them. */
+    /** Reads the link rows of `anchor`, place `ordinal` of `candidates`; false when the page ends inside them. */
     const linksOf = (anchor: Anchor, ordinal: number, candidates: AnchoredLinks): boolean => {
       const read = this.linkRows(anchor, ordinal, candidates, options, limit - rows.length, meter);
       rows.push(...read.items.map((link): PageRow => ({ type: "link", link })));
@@ -286,51 +288,57 @@ export class TimelineRepository {
       cut = rows.length >= limit ? "page_limit" : "work_budget";
       return false;
     };
+    /** The links of the anchor list in scope: as many as the meter can still decide, and one more to tell the end. */
+    const candidatesOf = (anchors: PageAnchors) => anchoredLinkCandidates(anchors, meter.remaining + 1);
 
-    try {
-      // A cursor at a Session (or inside its link rows) first finishes that Session's link rows, if it is still a
-      // Session of the stream at the same place; otherwise its links are no rows of the stream any more.
-      if (from !== undefined && from[1] === SOURCE_RANK.s) {
-        const anchor = this.anchorAt(from[2] as number, from[0] as string, options);
-        if (anchor && !linksOf(anchor, 0, candidatesOf([anchor.id], from[3] as number)))
-          return this.finish(rows, options, from, query, scope, last!, cut!);
-      }
-
-      const streamFrom = from?.slice(0, 3);
-      const fetch = limit - rows.length + 1;
-      const partitions = SOURCES.flatMap((source) => {
-        const bounds = keyBoundsSql(sourceKey(source), sourceRange(source, options.range), streamFrom);
-        const sql = sourceSql(source, bounds.sql);
-        const sessionEnd = source === "s" ? [options.range.end] : [];
-        return options.projectIds.map((projectId) => {
-          const parameters: SQLInputValue[] = [projectId, ...sessionEnd, ...bounds.parameters, fetch];
-          return this.db.prepare(sql).iterate(...parameters) as Iterator<StreamRow>;
-        });
-      });
-      const stream = mergeInKeyOrder(partitions, compareStream, fetch);
-      // The Sessions the page can list: the last of `fetch` rows only tells that a row follows, so it is never listed.
-      // Each Session pushed below is the next place of this list, so `ordinal` must follow the same filter.
-      const anchors = stream.slice(0, fetch - 1).filter((row) => row.source === "s");
-      const candidates = candidatesOf(
-        anchors.map((row) => row.key),
-        0,
-      );
-      let ordinal = 0;
-      for (const row of stream) {
-        if (rows.length >= limit) {
-          cut = "page_limit";
-          break;
-        }
-        rows.push({ type: "stream", row });
-        last = positionOf(row);
-        if (row.source !== "s") continue;
-        if (!linksOf({ id: row.key, at: row.at, walk_seq: row.walk_seq }, ordinal, candidates)) break;
-        ordinal += 1;
-      }
-      return this.finish(rows, options, from, query, scope, last, cut);
-    } finally {
-      for (const links of opened) links.close();
+    // A cursor at a Session (or inside its link rows) first finishes that Session's link rows, if it is still a
+    // Session of the stream at the same place; otherwise its links are no rows of the stream any more.
+    if (from !== undefined && from[1] === SOURCE_RANK.s) {
+      const anchor = this.anchorAt(from[2] as number, from[0] as string, options);
+      if (
+        anchor &&
+        !withPageAnchors(this.db, [[anchor.id, from[3] as number]], (anchors) =>
+          linksOf(anchor, 0, candidatesOf(anchors)),
+        )
+      )
+        return this.finish(rows, options, from, query, scope, last!, cut!);
     }
+
+    const streamFrom = from?.slice(0, 3);
+    const fetch = limit - rows.length + 1;
+    const partitions = SOURCES.flatMap((source) => {
+      const bounds = keyBoundsSql(sourceKey(source), sourceRange(source, options.range), streamFrom);
+      const sql = sourceSql(source, bounds.sql);
+      const sessionEnd = source === "s" ? [options.range.end, options.range.end] : [];
+      return options.projectIds.map((projectId) => {
+        const parameters: SQLInputValue[] = [projectId, ...sessionEnd, ...bounds.parameters, fetch];
+        return this.db.prepare(sql).iterate(...parameters) as Iterator<StreamRow>;
+      });
+    });
+    const stream = mergeInKeyOrder(partitions, compareStream, fetch);
+    // The Sessions the page can list: the last of `fetch` rows only tells that a row follows, so it is never listed.
+    // Each Session pushed below is the next place of this list, so `ordinal` follows the same filter.
+    const listable = stream.slice(0, fetch - 1).filter((row) => row.source === "s");
+    withPageAnchors(
+      this.db,
+      listable.map((row) => [row.key, 0] as const),
+      (anchors) => {
+        const candidates = candidatesOf(anchors);
+        let ordinal = 0;
+        for (const row of stream) {
+          if (rows.length >= limit) {
+            cut = "page_limit";
+            return;
+          }
+          rows.push({ type: "stream", row });
+          last = positionOf(row);
+          if (row.source !== "s") continue;
+          if (!linksOf({ id: row.key, at: row.at, walk_seq: row.walk_seq }, ordinal, candidates)) return;
+          ordinal += 1;
+        }
+      },
+    );
+    return this.finish(rows, options, from, query, scope, last, cut);
   }
 
   private finish(
@@ -362,10 +370,16 @@ export class TimelineRepository {
       .prepare(
         `SELECT s.id, s.completed_at AS at, s.walk_seq FROM sessions s
          WHERE s.walk_seq = ? AND s.voided_at IS NULL AND s.completed_at = ? AND s.completed_at >= ?
-           AND COALESCE(s.started_at, s.completed_at) < ? AND s.project_id IN (SELECT value FROM json_each(?))`,
+           AND ${STARTED_BEFORE_SQL("s")} AND s.project_id IN (SELECT value FROM json_each(?))`,
       )
-      .get(walkSeq, at, options.range.start, options.range.end, JSON.stringify(options.projectIds)) as
-      Anchor | undefined;
+      .get(
+        walkSeq,
+        at,
+        options.range.start,
+        options.range.end,
+        options.range.end,
+        JSON.stringify(options.projectIds),
+      ) as Anchor | undefined;
     return row;
   }
 
@@ -406,7 +420,8 @@ export class TimelineRepository {
       if (candidate.other_id === null || candidate.voided_at !== null || candidate.completed_at === null)
         return undefined;
       if (candidate.project_id === null || !projects.has(candidate.project_id)) return undefined;
-      if (candidate.completed_at < start || (candidate.started_at ?? candidate.completed_at) >= end) return undefined;
+      const { started_at, completed_at } = candidate;
+      if (completed_at < start || effectiveStart({ started_at, completed_at }) >= end) return undefined;
       const newer =
         candidate.completed_at > anchor.at ||
         (candidate.completed_at === anchor.at && candidate.other_walk_seq! > anchor.walk_seq);
@@ -430,22 +445,28 @@ export class TimelineRepository {
     const { range } = options;
     const { start, end } = range;
     const projects = JSON.stringify(options.projectIds);
-    const inRange = `s.project_id IN (SELECT value FROM json_each(?1)) AND s.voided_at IS NULL
-      AND s.completed_at >= ?2 AND COALESCE(s.started_at, s.completed_at) < ?3`;
+    // Both counts read a project's live Sessions by completion through the index the stream reads (named: without it,
+    // statistics of two ages turned the count after the range into a scan of every Session).
+    // Which Sessions count: live ones of the scope. A day bucket bounds `completed_at` before the range's end, which
+    // holds the start too (a Session starts no later than it completes); one completed from the end on counts when it
+    // started before it.
+    const eligible = `s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL`;
     const days = this.db
       .prepare(
         `SELECT day.value ->> 0 AS date, ${COUNTS_SQL}
-           FROM json_each(?4) day
-           CROSS JOIN sessions s ON ${inRange}
-             AND s.completed_at >= day.value ->> 1 AND s.completed_at < day.value ->> 2
+           FROM json_each(?) day
+           CROSS JOIN ${SESSIONS_BY_COMPLETION} ON ${eligible} AND ${dayBucketSql("s.completed_at", "day")}
            GROUP BY day.key ORDER BY day.key`,
       )
-      .all(projects, start, end, dayBucketsJson(calendarRangeDays(range))) as unknown as Array<
+      .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
     >;
+    const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
     const completedAfterRange = this.db
-      .prepare(`SELECT ${COUNTS_SQL} FROM sessions s WHERE ${inRange} AND s.completed_at >= ?3`)
-      .get(projects, start, end) as unknown as TimelineSessionCounts;
+      .prepare(
+        `SELECT ${COUNTS_SQL} FROM ${SESSIONS_BY_COMPLETION} WHERE ${eligible} AND ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
+      )
+      .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(

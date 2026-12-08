@@ -6,6 +6,7 @@ import {
   SESSION_LINKS_BY_WALK,
   type WalkKeyRow,
 } from "../../packages/storage/src/query/keyset-specs.js";
+import { STARTED_BEFORE_SQL } from "../../packages/storage/src/query/validity.js";
 import { capture, explain, type Captured } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -196,12 +197,13 @@ describe("a range and a cursor on one key column are one bound", () => {
     for (const call of calls) {
       const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
       const label = `${source}:\n${call.sql}\n${explain(f.db, call)}`;
-      expect(upperBounds(call.sql, time[source]!), label).toBe(1);
-      // A Session overlaps the range by its start, so only it binds the range's end, and not on its time column.
+      // The start rule is one disjunction (`STARTED_BEFORE_SQL`), not a bound: its `completed_at < ?` bounds no range.
+      expect(upperBounds(call.sql.replace(STARTED_BEFORE_SQL("s"), ""), time[source]!), label).toBe(1);
+      // A Session overlaps the range by its start, so only it binds the range's end (both sides of that disjunction).
       expect(
         call.parameters.filter((value) => value === NARROW_END),
         label,
-      ).toHaveLength(source === "s" ? 1 : 0);
+      ).toHaveLength(source === "s" ? 2 : 0);
       expect(explain(f.db, call), label).not.toMatch(/TEMP B-TREE/);
     }
   });

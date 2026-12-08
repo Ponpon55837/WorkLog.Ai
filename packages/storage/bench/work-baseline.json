@@ -1924,12 +1924,13 @@
       ]
     },
     "getGraph": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "bytes",
@@ -1958,16 +1959,31 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getGraph (with derived)": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "bytes",
@@ -1996,6 +2012,20 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
@@ -2017,17 +2047,13 @@
       ]
     },
     "getTimeline (month)": {
-      "pending": {
-        "reason": "re-record at integration with the timeline stream (F3: per-project source reads)",
-        "issue": "#659",
-        "until": "1.8.0"
-      },
-      "executions": 19,
+      "executions": 22,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 93293,
-      "changes": 0,
+      "vmSteps": 84591,
+      "changes": 852,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "bytes",
@@ -2035,21 +2061,31 @@
           "to": 67950,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 852,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getTimeline (year)": {
-      "pending": {
-        "reason": "re-record at integration with the timeline stream (F3: per-project source reads)",
-        "issue": "#659",
-        "until": "1.8.0"
-      },
-      "executions": 19,
+      "executions": 22,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 306227,
-      "changes": 0,
+      "vmSteps": 272431,
+      "changes": 1000,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "bytes",
@@ -2057,6 +2093,20 @@
           "to": 93754,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 1000,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
@@ -4456,12 +4506,13 @@
       ]
     },
     "getGraph [analyzed]": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 3,
       "raised": [
         {
           "measure": "bytes",
@@ -4490,16 +4541,31 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getGraph (with derived) [analyzed]": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 3,
       "raised": [
         {
           "measure": "bytes",
@@ -4528,6 +4594,20 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
@@ -4549,17 +4629,13 @@
       ]
     },
     "getTimeline (month) [analyzed]": {
-      "pending": {
-        "reason": "re-record at integration with the timeline stream (F3: per-project source reads)",
-        "issue": "#659",
-        "until": "1.8.0"
-      },
-      "executions": 19,
+      "executions": 22,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 135244,
-      "changes": 0,
+      "vmSteps": 84703,
+      "changes": 852,
       "appliesToUnits": 0,
+      "ftsSegments": 3,
       "raised": [
         {
           "measure": "bytes",
@@ -4567,21 +4643,31 @@
           "to": 67950,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 852,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getTimeline (year) [analyzed]": {
-      "pending": {
-        "reason": "re-record at integration with the timeline stream (F3: per-project source reads)",
-        "issue": "#659",
-        "until": "1.8.0"
-      },
-      "executions": 19,
+      "executions": 22,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 6703658,
-      "changes": 0,
+      "vmSteps": 272543,
+      "changes": 1000,
       "appliesToUnits": 0,
+      "ftsSegments": 3,
       "raised": [
         {
           "measure": "bytes",
@@ -4589,6 +4675,20 @@
           "to": 93754,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 1000,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
@@ -5066,12 +5166,13 @@
       "appliesToUnits": 0
     },
     "getGraph (default first page)": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 13116,
       "vmSteps": 195580,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 2,
       "raised": [
         {
           "measure": "executions",
@@ -5093,16 +5194,31 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getGraph (default first page) [analyzed]": {
-      "executions": 37,
+      "executions": 49,
       "rows": 110,
       "bytes": 14201,
       "vmSteps": 196006,
-      "changes": 0,
+      "changes": 100,
       "appliesToUnits": 0,
+      "ftsSegments": 3,
       "raised": [
         {
           "measure": "executions",
@@ -5124,32 +5240,97 @@
           "to": 39,
           "issue": "#649",
           "reason": "Graph red team round 3, H1: the read of Knowledge citing a Session outside the scope is one statement per project, pinned to idx_knowledge_project_status_updated_walk and merged in key order, so its plan is the same in every statistics state and a project's pages no longer grow with other projects' Knowledge (one statement more per tracked project on an all-projects first page: getGraph 38 -> 39 executions with two projects). The open's named-read-index check now reads that index's definition too (recall evaluator +119 bytes per open set). New cases: a 10-Knowledge project beside 30,000 Knowledge (first page) and 600 Knowledge citing another project's Sessions (next page)."
+        },
+        {
+          "measure": "executions",
+          "from": 37,
+          "to": 49,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 100,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
         }
       ]
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
-      "executions": 19,
+      "executions": 22,
       "rows": 21,
       "bytes": 2641,
       "vmSteps": 737,
-      "changes": 0,
-      "appliesToUnits": 0
+      "changes": 2,
+      "appliesToUnits": 0,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 2,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ]
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page) [analyzed]": {
-      "executions": 19,
+      "executions": 22,
       "rows": 21,
       "bytes": 2641,
       "vmSteps": 693,
-      "changes": 0,
-      "appliesToUnits": 0
+      "changes": 2,
+      "appliesToUnits": 0,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 22,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 2,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ]
     },
     "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": {
-      "executions": 614,
+      "executions": 617,
       "rows": 706,
       "bytes": 108475,
       "vmSteps": 28379,
-      "changes": 0,
-      "appliesToUnits": 0
+      "changes": 2,
+      "appliesToUnits": 0,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 614,
+          "to": 617,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 2,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ]
     },
     "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": {
       "executions": 202,
@@ -5160,12 +5341,29 @@
       "appliesToUnits": 0
     },
     "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page) [analyzed]": {
-      "executions": 614,
+      "executions": 617,
       "rows": 706,
       "bytes": 108475,
       "vmSteps": 25592,
-      "changes": 0,
-      "appliesToUnits": 0
+      "changes": 2,
+      "appliesToUnits": 0,
+      "ftsSegments": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 614,
+          "to": 617,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "changes",
+          "from": 0,
+          "to": 2,
+          "issue": "#659",
+          "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ]
     },
     "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page) [analyzed]": {
       "executions": 202,

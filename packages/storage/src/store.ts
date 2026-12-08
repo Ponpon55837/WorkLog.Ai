@@ -2194,16 +2194,22 @@ export class WorkIntelligenceStore {
       const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
       const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
 
+      // A start record's start is kept only while it is not after the completion this call sets: a backfilled
+      // completion can land before it, and every other path already refuses a start after the completion.
+      const storedStart = rewritten?.startedAt;
+      const lateStoredStart = storedStart !== undefined && storedStart > completedAt ? storedStart : undefined;
+      const keptStart = lateStoredStart === undefined ? storedStart : undefined;
       const keepsStoredStart =
-        resolvedStart?.source === "server_observed" &&
-        rewritten?.startedAt !== undefined &&
-        rewritten.startedAt !== resolvedStart.value;
+        resolvedStart?.source === "server_observed" && keptStart !== undefined && keptStart !== resolvedStart.value;
       const effectiveStart = keepsStoredStart ? undefined : resolvedStart;
-      const startedAtStored = effectiveStart?.value ?? rewritten?.startedAt;
+      const startedAtStored = effectiveStart?.value ?? keptStart;
       const timestampWarnings = [
         ...suppliedCompletedAtWarnings(input.completedAt),
         ...(input.startedAt && input.startedAt > completedAt
           ? [startedAfterCompletedWarning(input.startedAt, completedAt)]
+          : []),
+        ...(lateStoredStart !== undefined && effectiveStart === undefined && lateStoredStart !== input.startedAt
+          ? [startedAfterCompletedWarning(lateStoredStart, completedAt)]
           : []),
         ...segmentLengthWarnings(startedAtStored ?? undefined, completedAt),
       ];

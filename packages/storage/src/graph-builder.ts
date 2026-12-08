@@ -38,6 +38,7 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
+import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -181,22 +182,24 @@ const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq 
 const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
   WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
 /*
- * The anchored reads take the anchor Session IDs as a JSON array and return rows in (list place, index order); only the
- * list place is declared, a declared index order would sort every anchor's rows (see `ANCHORED_LINK_READS`). The
- * after-key applies to every anchor, so a non-sentinel key goes with one anchor only.
+ * The anchored reads read a batch's anchor list (`withPageAnchors`, the same list as the batch's link read) in (list
+ * place, index order), declared in full: the list is the outer loop, one row per place, so SQLite joins each anchor's
+ * index range in its order without a temporary B-tree, whatever plan it picks. The list's own `after` is the links'
+ * resume point; the Knowledge and Evidence after-keys are pairs, bound as parameters for every anchor, so a non-sentinel
+ * key goes with one anchor only.
  */
-const SESSION_BODIES_SQL = `SELECT a.key AS anchor, s.title, s.changed_files_json, s.verification_json
-  FROM json_each(?1) a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.value ORDER BY a.rowid`;
-const SESSION_KNOWLEDGE_SQL = `SELECT a.key AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
+const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, s.verification_json
+  FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.id ORDER BY a.pos`;
+const SESSION_KNOWLEDGE_SQL = `SELECT a.pos AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq
-  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_knowledge_session_active", "k")}
-  WHERE k.session_id = a.value AND k.status = 'active' AND (k.updated_at, k.walk_seq) < (?2, ?3)
-  ORDER BY a.rowid`;
-const SESSION_EVIDENCE_SQL = `SELECT a.key AS anchor, e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary,
+  FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("idx_knowledge_session_active", "k")}
+  WHERE k.session_id = a.id AND k.status = 'active' AND (k.updated_at, k.walk_seq) < (?, ?)
+  ORDER BY a.pos, k.updated_at DESC, k.walk_seq DESC`;
+const SESSION_EVIDENCE_SQL = `SELECT a.pos AS anchor, e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary,
     e.captured_at, e.walk_seq
-  FROM json_each(?1) a CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")}
-  WHERE e.session_id = a.value AND e.voided_at IS NULL AND (e.captured_at, e.walk_seq) > (?2, ?3)
-  ORDER BY a.rowid`;
+  FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")}
+  WHERE e.session_id = a.id AND e.voided_at IS NULL AND (e.captured_at, e.walk_seq) > (?, ?)
+  ORDER BY a.pos, e.captured_at, e.walk_seq`;
 /*
  * A Knowledge item belongs to the scope when its own project does, and cites a Session of its own project or none (a
  * trigger holds that since migration 61). It is listed once: under its Session when that Session is live (the Session
@@ -243,33 +246,19 @@ function newestStampFirst(a: SessionKey, b: SessionKey): number {
 
 /**
  * The rows of an anchored read, one anchor at a time: the next row of the anchor at list place `ordinal`, without
- * taking it. Throws when a row leaves (list place, `order`) order: the walk would silently build a wrong page.
+ * taking it. The read declares its (list place, key) order; its anchor list's scope closes it.
  */
 class AnchoredRows<Row extends { anchor: number }> {
   private head: Row | undefined;
-  private previous: Row | undefined;
   private ended = false;
 
-  public constructor(
-    private readonly rows: Iterator<Row>,
-    private readonly order: (a: Row, b: Row) => number,
-  ) {}
+  public constructor(private readonly rows: Iterator<Row>) {}
 
   public peek(ordinal: number): Row | undefined {
     if (this.head === undefined && !this.ended) {
       const next = this.rows.next();
       if (next.done) this.ended = true;
-      else {
-        const row = next.value;
-        const previous = this.previous;
-        if (
-          previous !== undefined &&
-          (row.anchor < previous.anchor || (row.anchor === previous.anchor && this.order(previous, row) >= 0))
-        )
-          throw new Error("An anchored graph read left its key order.");
-        this.head = row;
-        this.previous = row;
-      }
+      else this.head = next.value;
     }
     return this.head?.anchor === ordinal ? this.head : undefined;
   }
@@ -277,27 +266,14 @@ class AnchoredRows<Row extends { anchor: number }> {
   public take(): void {
     this.head = undefined;
   }
-
-  public close(): void {
-    this.rows.return?.();
-  }
 }
 
-/** The reads of one batch of Sessions: their bodies, Knowledge, Evidence and links, each one statement. */
+/** The reads of one batch of Sessions over its anchor list: their bodies, Knowledge, Evidence and links. */
 interface SessionBatch {
-  keys: SessionKey[];
   bodies: AnchoredRows<SessionBody>;
   knowledge: AnchoredRows<KnowledgeRow>;
   evidence: AnchoredRows<EvidenceRow>;
   links: AnchoredLinks;
-}
-
-function closeBatch(batch: SessionBatch | undefined): void {
-  if (!batch) return;
-  batch.bodies.close();
-  batch.knowledge.close();
-  batch.evidence.close();
-  batch.links.close();
 }
 
 function verificationStatus(json: string | null): string {
@@ -747,29 +723,18 @@ export class GraphBuilder {
       return true;
     };
 
-    const openBatch = (keys: SessionKey[], start?: GraphPosition): SessionBatch => {
-      const ids = JSON.stringify(keys.map((key) => key.id));
+    /**
+     * The reads of a batch over its anchor list. `start` resumes inside the list's one Session: the links after the
+     * list's own `after`, Knowledge or Evidence after the parameters here.
+     */
+    const openBatch = (anchors: PageAnchors, start?: GraphPosition): SessionBatch => {
       const knowledgeAfter: SQLInputValue[] = start?.stage === KNOWLEDGE ? [start.subAt, start.subSeq] : [NEWEST, LAST];
       const evidenceAfter: SQLInputValue[] = start?.stage === EVIDENCE ? [start.subAt, start.subSeq] : [OLDEST, 0];
-      const linksAfter = start?.stage === LINKS ? start.subSeq : 0;
       return {
-        keys,
-        bodies: new AnchoredRows(this.db.prepare(SESSION_BODIES_SQL).iterate(ids) as Iterator<SessionBody>, () => -1),
-        knowledge: new AnchoredRows(
-          this.db.prepare(SESSION_KNOWLEDGE_SQL).iterate(ids, ...knowledgeAfter) as Iterator<KnowledgeRow>,
-          descendingKnowledge,
-        ),
-        evidence: new AnchoredRows(
-          this.db.prepare(SESSION_EVIDENCE_SQL).iterate(ids, ...evidenceAfter) as Iterator<EvidenceRow>,
-          (a, b) =>
-            a.captured_at !== b.captured_at ? (a.captured_at < b.captured_at ? -1 : 1) : a.walk_seq - b.walk_seq,
-        ),
-        links: anchoredLinkCandidates(
-          this.db,
-          keys.map((key) => key.id),
-          linksAfter,
-          meter.remaining + 1,
-        ),
+        bodies: new AnchoredRows(anchors.iterate<SessionBody>(SESSION_BODIES_SQL)),
+        knowledge: new AnchoredRows(anchors.iterate<KnowledgeRow>(SESSION_KNOWLEDGE_SQL, ...knowledgeAfter)),
+        evidence: new AnchoredRows(anchors.iterate<EvidenceRow>(SESSION_EVIDENCE_SQL, ...evidenceAfter)),
+        links: anchoredLinkCandidates(anchors, meter.remaining + 1),
       };
     };
 
@@ -780,12 +745,11 @@ export class GraphBuilder {
       if (position.stage < DONE) {
         const anchor = this.db.prepare(SESSION_AT_SQL).get(position.seq, position.at) as SessionKey | undefined;
         if (anchor && projectIds.has(anchor.project_id)) {
-          const batch = openBatch([anchor], position);
-          try {
-            open = walkSession(anchor, batch, 0, position);
-          } finally {
-            closeBatch(batch);
-          }
+          const start = position;
+          const linksAfter = start.stage === LINKS ? start.subSeq : 0;
+          open = withPageAnchors(this.db, [[anchor.id, linksAfter]], (anchors) =>
+            walkSession(anchor, openBatch(anchors, start), 0, start),
+          );
           if (open) count += 1;
         }
         if (open) position = { ...position, stage: DONE, subAt: OLDEST, subSeq: 0 };
@@ -799,62 +763,54 @@ export class GraphBuilder {
               .iterate(project.id, position.at, position.seq, room + 1) as Iterator<SessionKey>,
         );
         const keys = mergedInKeyOrder(sources, newestFirst);
-        let batch: SessionBatch | undefined;
-        let ordinal = 0;
+        const full = () => count >= sessionLimit || nodes.length >= nodeLimit;
+        /** Ends the page on a full page with a Session left (the look-ahead key, or a key of the batch). */
+        const pageLimit = () => {
+          if (nodes.length >= nodeLimit) nodesCut = true;
+          cut = "page_limit";
+          return false;
+        };
+        /** Walks one batch over its anchor list; false when the page ended inside it. */
+        const walkBatch = (batchKeys: readonly SessionKey[]): boolean =>
+          withPageAnchors(
+            this.db,
+            batchKeys.map((key) => [key.id, 0] as const),
+            (anchors) => {
+              const batch = openBatch(anchors);
+              for (const [ordinal, key] of batchKeys.entries()) {
+                if (full()) return pageLimit();
+                if (!walkSession(key, batch, ordinal, { stage: DONE, subAt: OLDEST, subSeq: 0 })) return false;
+                position = { ...START, phase: SESSIONS, at: key.completed_at, seq: key.walk_seq };
+                count += 1;
+              }
+              return true;
+            },
+          );
         let batchSize = FIRST_BATCH;
         let ended = true;
         try {
-          for (let next = keys.next(); !next.done; next = keys.next()) {
-            const key = next.value;
-            if (count >= sessionLimit || nodes.length >= nodeLimit) {
-              // The look-ahead key: a Session remains.
-              if (nodes.length >= nodeLimit) nodesCut = true;
-              cut = "page_limit";
+          // Each batch's keys are taken from the merge whole before its anchor list is written, and walked to its end
+          // (or the page's) inside that list's scope.
+          for (;;) {
+            if (full()) {
+              if (!keys.next().done) ended = pageLimit();
+              break;
+            }
+            const size = Math.min(batchSize, sessionLimit - count, nodeLimit - nodes.length);
+            const batchKeys: SessionKey[] = [];
+            while (batchKeys.length < size) {
+              const next = keys.next();
+              if (next.done) break;
+              batchKeys.push(next.value);
+            }
+            if (batchKeys.length === 0) break;
+            batchSize *= 2;
+            if (!walkBatch(batchKeys)) {
               ended = false;
               break;
             }
-            if (batch === undefined || ordinal >= batch.keys.length) {
-              closeBatch(batch);
-              const size = Math.min(batchSize, sessionLimit - count, nodeLimit - nodes.length);
-              const batchKeys = [key];
-              while (batchKeys.length < size) {
-                const more = keys.next();
-                if (more.done) break;
-                batchKeys.push(more.value);
-              }
-              batch = openBatch(batchKeys);
-              ordinal = 0;
-              batchSize *= 2;
-            }
-            const current = batch.keys[ordinal]!;
-            if (!walkSession(current, batch, ordinal, { stage: DONE, subAt: OLDEST, subSeq: 0 })) {
-              ended = false;
-              break;
-            }
-            position = { ...START, phase: SESSIONS, at: current.completed_at, seq: current.walk_seq };
-            count += 1;
-            ordinal += 1;
-            // Keys already taken into the batch are walked before the merge is asked for another.
-            while (batch.keys.length > ordinal && ended) {
-              if (count >= sessionLimit || nodes.length >= nodeLimit) {
-                if (nodes.length >= nodeLimit) nodesCut = true;
-                cut = "page_limit";
-                ended = false;
-                break;
-              }
-              const queued = batch.keys[ordinal]!;
-              if (!walkSession(queued, batch, ordinal, { stage: DONE, subAt: OLDEST, subSeq: 0 })) {
-                ended = false;
-                break;
-              }
-              position = { ...START, phase: SESSIONS, at: queued.completed_at, seq: queued.walk_seq };
-              count += 1;
-              ordinal += 1;
-            }
-            if (!ended) break;
           }
         } finally {
-          closeBatch(batch);
           keys.return();
         }
         if (ended) {
@@ -886,12 +842,19 @@ export class GraphBuilder {
         position = here(key, DONE, OLDEST, 0);
         return true;
       };
-      const knowledgeOf = (keys: readonly SessionKey[], after: readonly SQLInputValue[]) =>
-        new AnchoredRows(
-          this.db
-            .prepare(SESSION_KNOWLEDGE_SQL)
-            .iterate(JSON.stringify(keys.map((key) => key.id)), ...after) as Iterator<KnowledgeRow>,
-          descendingKnowledge,
+      /** The active Knowledge of `keys` after `after`, read over their anchor list, the walk of each in its scope. */
+      const walkVoidedBatch = (keys: readonly SessionKey[], after: readonly SQLInputValue[], each: () => void) =>
+        withPageAnchors(
+          this.db,
+          keys.map((key) => [key.id, 0] as const),
+          (anchors) => {
+            const knowledge = new AnchoredRows(anchors.iterate<KnowledgeRow>(SESSION_KNOWLEDGE_SQL, ...after));
+            for (const [ordinal, key] of keys.entries()) {
+              each();
+              if (!walkVoided(key, knowledge, ordinal)) return false;
+            }
+            return true;
+          },
         );
       let open = true;
       // A cursor inside a voided Session first finishes it, when it is still voided and in the scope.
@@ -899,12 +862,7 @@ export class GraphBuilder {
         const anchor = this.db.prepare(VOIDED_SESSION_AT_SQL).get(position.seq) as SessionKey | undefined;
         if (anchor && projectIds.has(anchor.project_id)) {
           meter.remaining -= 1;
-          const knowledge = knowledgeOf([anchor], [position.subAt, position.subSeq]);
-          try {
-            open = walkVoided(anchor, knowledge, 0);
-          } finally {
-            knowledge.close();
-          }
+          open = walkVoidedBatch([anchor], [position.subAt, position.subSeq], () => undefined);
         }
         if (open) position = { ...position, stage: DONE, subAt: OLDEST, subSeq: 0 };
       }
@@ -916,37 +874,26 @@ export class GraphBuilder {
               .iterate(project.id, position.seq, Math.max(0, meter.remaining) + 1) as Iterator<SessionKey>,
         );
         const keys = mergedInKeyOrder(sources, newestStampFirst);
-        let batch: { keys: SessionKey[]; knowledge: AnchoredRows<KnowledgeRow> } | undefined;
-        let ordinal = 0;
         let batchSize = FIRST_BATCH;
         try {
           for (;;) {
-            if (batch === undefined || ordinal >= batch.keys.length) {
-              batch?.knowledge.close();
-              batch = undefined;
-              // A spent meter only asks whether a voided Session remains; it opens no Knowledge read for it.
-              if (meter.remaining <= 0) {
-                if (!keys.next().done) cut = "work_budget";
-                break;
-              }
-              const batchKeys: SessionKey[] = [];
-              while (batchKeys.length < Math.min(batchSize, meter.remaining)) {
-                const next = keys.next();
-                if (next.done) break;
-                batchKeys.push(next.value);
-              }
-              if (batchKeys.length === 0) break;
-              batch = { keys: batchKeys, knowledge: knowledgeOf(batchKeys, [NEWEST, LAST]) };
-              ordinal = 0;
-              batchSize *= 2;
+            // A spent meter only asks whether a voided Session remains; it opens no Knowledge read for it.
+            if (meter.remaining <= 0) {
+              if (!keys.next().done) cut = "work_budget";
+              break;
             }
+            const batchKeys: SessionKey[] = [];
+            while (batchKeys.length < Math.min(batchSize, meter.remaining)) {
+              const next = keys.next();
+              if (next.done) break;
+              batchKeys.push(next.value);
+            }
+            if (batchKeys.length === 0) break;
+            batchSize *= 2;
             // A batch holds no more keys than the meter has left: each key costs one.
-            meter.remaining -= 1;
-            if (!walkVoided(batch.keys[ordinal]!, batch.knowledge, ordinal)) break;
-            ordinal += 1;
+            if (!walkVoidedBatch(batchKeys, [NEWEST, LAST], () => (meter.remaining -= 1))) break;
           }
         } finally {
-          batch?.knowledge.close();
           keys.return();
         }
       }

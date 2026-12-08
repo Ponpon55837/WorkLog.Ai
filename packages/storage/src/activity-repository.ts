@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { calendarRangeDays, type ActivityDay, type ClosedCalendarRange } from "@work-intelligence/core";
-import { dayBucketsJson } from "./query/calendar-range.js";
+import { dayBucketSql, dayBucketsJson } from "./query/calendar-range.js";
 
 export interface ActivityOptions {
   projectIds: readonly string[];
@@ -17,10 +17,10 @@ export class ActivityRepository {
       .prepare(
         `SELECT day.value ->> 0 AS date, (
            SELECT COUNT(*) FROM sessions s
-           WHERE s.project_id IN (SELECT value FROM json_each(?1)) AND s.voided_at IS NULL
-             AND s.completed_at >= day.value ->> 1 AND s.completed_at < day.value ->> 2
+           WHERE s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL
+             AND ${dayBucketSql("s.completed_at", "day")}
          ) AS sessions
-         FROM json_each(?2) day
+         FROM json_each(?) day
          WHERE sessions > 0
          ORDER BY date`,
       )

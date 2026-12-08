@@ -1,5 +1,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { openDatabaseConnection } from "../database-connection.js";
+import { PAGE_ANCHORS } from "./page-anchors.js";
 
 export interface ReadProbeSqlTotals {
   executions: number;
@@ -107,6 +108,8 @@ const UNBOUNDED_TREE = /^USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY)$/;
 const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 /** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
+/** The alias a statement reads a page's anchor list under (`withPageAnchors`). */
+const ANCHOR_LIST = new RegExp(`\\b${PAGE_ANCHORS.replace(".", "\\.")}\\s+(?:AS\\s+)?(\\w+)`, "i");
 
 let activeProbe: Probe | undefined;
 
@@ -180,8 +183,9 @@ interface PlanClass {
  * (tests/helpers/query-plan.ts). A step is bounded when it is a SEARCH (an index seek), or a SCAN in a statement that
  * ends in LIMIT with no full sort, so the walk stops at the page. Every other SCAN is unbounded, with or without an index
  * (an index walk without a LIMIT still reads every entry), as is a temporary B-tree for GROUP BY, DISTINCT or a full
- * ORDER BY. Not listed: a scan of a virtual table such as `json_each` (its rows are the bound argument), of an
- * intermediate result the plan built (its rows were counted where they were read), and of a constant row. A read's
+ * ORDER BY. Not listed: a scan of a virtual table such as `json_each` (its rows are the bound argument) or of a page's
+ * anchor list (its rows are the list the read wrote, `withPageAnchors`), of an intermediate result the plan built (its
+ * rows were counted where they were read), and of a constant row. A read's
  * returned rows say nothing about such a step, so it is listed by plan.
  */
 export function classifyPlan(sql: string, plan: readonly PlanStep[]): PlanClass {
@@ -189,12 +193,19 @@ export function classifyPlan(sql: string, plan: readonly PlanStep[]): PlanClass 
   const intermediate = new Set(details.flatMap((detail) => INTERMEDIATE.exec(detail)?.[1] ?? []));
   const fullSort = sortsEveryMatch(plan);
   const paged = PAGE_CLAUSE.test(sql) && !fullSort;
+  const anchors = ANCHOR_LIST.exec(sql)?.[1];
   const unbounded = details.filter((detail) => {
     if (UNBOUNDED_TREE.test(detail)) return true;
     const scan = SCAN_STEP.exec(detail);
     if (!scan) return false;
     const [, name, kind] = scan;
-    if (kind === "VIRTUAL TABLE" || name === "CONSTANT" || name!.startsWith("(") || intermediate.has(name!))
+    if (
+      kind === "VIRTUAL TABLE" ||
+      name === anchors ||
+      name === "CONSTANT" ||
+      name!.startsWith("(") ||
+      intermediate.has(name!)
+    )
       return false;
     return !paged;
   });

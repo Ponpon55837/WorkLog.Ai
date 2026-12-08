@@ -10,6 +10,15 @@ export function dayBucketsJson({ days, end }: DayBoundaries): string {
 }
 
 /**
+ * The condition that `column` lies in the day bucket `day`, a `json_each` row of `dayBucketsJson`: the read end of that
+ * format. Buckets made from a range cover it exactly, so the range's own bounds on `column` are implied and a reader
+ * writes only these (two conditions on one side of an indexed column would let SQLite bound the index by the wider one).
+ */
+export function dayBucketSql(column: string, day: string): string {
+  return `${column} >= ${day}.value ->> 1 AND ${column} < ${day}.value ->> 2`;
+}
+
+/**
  * SQL clauses bounding `column` to `[from, before)` (either end may be open), with their parameters: the one way a reader
  * turns instants into a comparison.
  */

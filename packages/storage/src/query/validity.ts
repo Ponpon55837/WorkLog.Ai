@@ -32,3 +32,25 @@ export function LIVE_LINK_SQL(alias: string): string {
 export function isLiveLink(row: { removed_at?: StateValue }): boolean {
   return row.removed_at === null || row.removed_at === undefined;
 }
+
+/**
+ * Whether a Session counts as started before a bound, the one question a range rule asks of its start, in SQL. The
+ * effective start (`effectiveStart`) is before a bound `e` exactly when `started_at < e OR completed_at < e`: a
+ * completion before `e` puts the effective start, which is never after the completion, before it; a completion at or
+ * after `e` makes `started_at < e` imply `started_at < completed_at`, so the stored start is the effective one; a
+ * missing start makes the left side NULL and leaves the completion to decide. Two parameters, both the bound. It costs
+ * a row what the old `COALESCE` cost and less than computing the start with a `CASE` (red team timeline2, L1).
+ */
+export function STARTED_BEFORE_SQL(alias: string): string {
+  return `(${alias}.started_at < ? OR ${alias}.completed_at < ?)`;
+}
+
+/**
+ * When a Session counts as started, for every range rule: its stored start, unless that is missing or not before its
+ * completion, then its completion. A start is stored as read (an import or the time repair can keep one after the
+ * completion), so a reader never takes it raw: with this, every Session lies within [start, completion] and a range that
+ * holds its completion also holds its start.
+ */
+export function effectiveStart(row: { started_at: string | null; completed_at: string }): string {
+  return row.started_at !== null && row.started_at < row.completed_at ? row.started_at : row.completed_at;
+}

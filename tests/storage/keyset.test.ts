@@ -5,6 +5,7 @@ import {
   finishKeyset,
   keyBoundsSql,
   mergeInKeyOrder,
+  mergedInKeyOrder,
   planKeyset,
   runKeyset,
   type KeyColumnSql,
@@ -155,6 +156,43 @@ describe("keyset helper", () => {
     expect(mergeInKeyOrder([partition(0, [3, 2]), partition(1, [1])], descending, 10)).toEqual([3, 2, 1]);
     expect(mergeInKeyOrder([partition(0, [3])], descending, 0)).toEqual([]);
     expect(closed.sort()).toEqual([0, 0, 1]);
+  });
+
+  it("pulls a partition's next row only when the consumer asks for the row after the one it took", () => {
+    const pulled: number[] = [];
+    const closed: number[] = [];
+    const partition = (index: number, values: number[]): Iterator<number> => {
+      let position = 0;
+      return {
+        next: () => {
+          if (position >= values.length) return { done: true, value: undefined };
+          pulled.push(index);
+          return { done: false, value: values[position++]! };
+        },
+        return: () => {
+          closed.push(index);
+          return { done: true, value: undefined };
+        },
+      };
+    };
+    const descending = (a: number, b: number) => b - a;
+    const sources = () => [partition(0, [90, 80, 70]), partition(1, [85, 20]), partition(2, [95, 5])];
+    const merged = mergedInKeyOrder(sources(), descending);
+    const taken: number[] = [];
+    for (let next = merged.next(); !next.done; next = merged.next()) {
+      taken.push(next.value);
+      // Every head, then one row per row taken before this one.
+      expect(pulled.length).toBeLessThanOrEqual(3 + taken.length - 1);
+      if (taken.length === 3) break;
+    }
+    expect(taken).toEqual([95, 90, 85]);
+    // Stopping early (the consumer's `return()`) closes every partition.
+    merged.return();
+    expect(closed.sort()).toEqual([0, 1, 2]);
+    closed.length = 0;
+    // A merge never started runs no `finally`: the first `limit` form closes its partitions itself.
+    expect(mergeInKeyOrder(sources(), descending, 0)).toEqual([]);
+    expect(closed.sort()).toEqual([0, 1, 2]);
   });
 
   it("does not skip or repeat rows tied on every non-unique column", () => {

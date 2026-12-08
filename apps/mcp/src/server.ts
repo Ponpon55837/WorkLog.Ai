@@ -772,7 +772,7 @@ export function createWorkIntelligenceMcpServer(
     schema: mcpFinalizeSessionInputSchema,
     validationNotes: [
       "A changedFileChanges entry with status=renamed must include previousPath.",
-      "Timestamps with offsets are normalized to UTC; future values are rejected. startedAt after completedAt is rejected when both are supplied.",
+      "Timestamps with offsets are normalized to UTC; future values are rejected. startedAt after completedAt is rejected when both are supplied; a start record's later start is dropped with a warning.",
     ],
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid finalize payload.",

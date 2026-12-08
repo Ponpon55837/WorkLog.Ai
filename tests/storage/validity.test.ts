@@ -4,6 +4,8 @@ import {
   LIVE_DECISION_SQL,
   LIVE_FEEDBACK_SQL,
   LIVE_LINK_SQL,
+  STARTED_BEFORE_SQL,
+  effectiveStart,
   isLiveDecision,
   isLiveFeedback,
   isLiveLink,
@@ -37,6 +39,51 @@ describe("kept-state definitions", () => {
       ).map((row) => row.id);
       expect(liveIds).toEqual(STATES.flatMap((state, index) => (live(state) ? [index] : [])));
       expect(live(undefined)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("the effective start (review F3b C1)", () => {
+  it("agrees in SQL and in memory: the stored start only when it is before the completion", () => {
+    const completed = "2031-03-10T12:00:00.000Z";
+    const starts = [
+      null,
+      "2031-03-10T11:59:59.999Z",
+      completed,
+      "2031-03-10T12:00:00.001Z",
+      "2031-03-12T09:00:00.000Z",
+    ];
+    expect(starts.map((started) => effectiveStart({ started_at: started, completed_at: completed }))).toEqual([
+      completed,
+      "2031-03-10T11:59:59.999Z",
+      completed,
+      completed,
+      completed,
+    ]);
+    // Every bound around each start and the completion, so each side of every comparison is taken.
+    const bounds = [
+      "2031-03-10T11:59:59.998Z",
+      "2031-03-10T11:59:59.999Z",
+      completed,
+      "2031-03-10T12:00:00.001Z",
+      "2031-03-10T12:00:00.002Z",
+      "2031-03-12T09:00:00.000Z",
+      "2031-03-12T09:00:00.001Z",
+    ];
+    const db = new DatabaseSync(":memory:");
+    try {
+      const read = db.prepare(
+        `SELECT ${STARTED_BEFORE_SQL("s")} IS 1 AS before FROM (SELECT ? AS started_at, ? AS completed_at) s`,
+      );
+      for (const started of starts)
+        for (const bound of bounds) {
+          const inSql = (read.get(bound, bound, started, completed) as { before: number }).before === 1;
+          expect(inSql, `${started} before ${bound}`).toBe(
+            effectiveStart({ started_at: started, completed_at: completed }) < bound,
+          );
+        }
     } finally {
       db.close();
     }

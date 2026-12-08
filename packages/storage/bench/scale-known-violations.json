@@ -192,22 +192,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 24,
+            "statements": 30,
             "vmSteps": 692592
           },
           "analyzed": {
-            "statements": 24,
+            "statements": 30,
             "vmSteps": 643831
           }
         },
         "L": {
           "no-stats": {
-            "statements": 25,
-            "vmSteps": 3109773
+            "statements": 30,
+            "vmSteps": 3033165
           },
           "analyzed": {
-            "statements": 25,
-            "vmSteps": 2865440
+            "statements": 30,
+            "vmSteps": 2788832
           }
         }
       },
@@ -319,6 +319,42 @@
           "to": 2865440,
           "issue": "#649",
           "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 24,
+          "to": 30,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 24,
+          "to": 30,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 25,
+          "to": 30,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 25,
+          "to": 30,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
         }
       ]
     }
@@ -595,35 +631,73 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "note": "Reads every Session of the range up to the 2,000 window; the first page's Session source and completedAfterRange also check the effective start of each Session completed after the range (bench:timeline-range-in-history-vmsteps)",
       "at": {
         "M": {
           "no-stats": {
-            "statements": 91,
-            "vmSteps": 118920
+            "statements": 94,
+            "vmSteps": 107290
           },
           "analyzed": {
-            "statements": 91,
-            "vmSteps": 157289
+            "statements": 94,
+            "vmSteps": 107290
           }
         },
         "L": {
           "no-stats": {
-            "statements": 211,
-            "vmSteps": 459229
+            "statements": 214,
+            "vmSteps": 381037
           },
           "analyzed": {
-            "statements": 211,
-            "vmSteps": 459229
+            "statements": 214,
+            "vmSteps": 381037
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 91,
+          "to": 94,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 91,
+          "to": 94,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 211,
+          "to": 214,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 211,
+          "to": 214,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        }
+      ]
     },
     {
       "gate": "rows",
       "phase": 3,
       "issue": "#659",
-      "note": "Reads every Session of the range up to the 2,000 window. Pending: the timeline stream (claude/backend-redesign-1.8-timeline) may remove it (F3 read per Session; executions 149 -> 499 from S to M); re-measure at integration.",
+      "note": "Reads every Session of the range up to the 2,000 window (rows 170 at S, 557 at M, 641 at L): one row per listed Session and event, bounded by the page and the range. The per-Session link read that grew the executions is gone since timeline round 1 (one anchored read per page).",
       "at": {
         "M": {
           "no-stats": {
@@ -1921,29 +1995,67 @@
       "gate": "growth",
       "phase": 3,
       "issue": "#659",
-      "note": "Executions 458 -> 491 from S to M: one read per source and tracked project (the M tier has more projects), and the day totals aggregate every Session of the year (114,750 -> 333,696 VM steps). Pending: the timeline stream (claude/backend-redesign-1.8-timeline) changes these reads; re-measure at integration.",
+      "note": "Timeline round 1 made the S year first page 6.5 times cheaper (458 -> 51 statements, p90 114.8 -> 17.7 ms) and L only 1.8 times (166 -> 82-94 ms), so the S -> L ratio crossed the gate: the growth shown is what that improvement exposed, not a regression (the last L run before round 1 passed at 1.45x). What remains grows with the Sessions of the year: the day buckets count every Session of the range row by row (95.5% of the L first page's VM steps; 1,278,054 at L against 142,658 at S on the integration line). Statements 54 at S, 94 at M, 214 at L: one read per source and tracked project (the M and L tiers have more projects), two anchor lists. Phase 3 day-bucket aggregation removes it; no phase 1 read bounds it (a single GROUP BY pass counts the same rows; a generated column measured 7% less).",
       "at": {
         "M": {
           "no-stats": {
-            "statements": 91,
-            "vmSteps": 366049
+            "statements": 94,
+            "vmSteps": 341515
           },
           "analyzed": {
-            "statements": 91,
-            "vmSteps": 6593162
+            "statements": 94,
+            "vmSteps": 341515
           }
         },
         "L": {
           "no-stats": {
-            "statements": 211,
-            "vmSteps": 1437345
+            "statements": 214,
+            "vmSteps": 1278054
           },
           "analyzed": {
-            "statements": 211,
-            "vmSteps": 1437345
+            "statements": 214,
+            "vmSteps": 1278054
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 91,
+          "to": 94,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 91,
+          "to": 94,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 211,
+          "to": 214,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 211,
+          "to": 214,
+          "issue": "#659",
+          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "candidates.context": [

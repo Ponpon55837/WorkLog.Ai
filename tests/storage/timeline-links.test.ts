@@ -317,7 +317,7 @@ describe("timeline link rows (review F3)", () => {
       expect(new Set(calls.map((call) => call.sql))).toEqual(new Set(ANCHORED_LINK_READS));
       const indexes = calls.map((call) => {
         const detail = explain(f.db, call);
-        expect(detail.split("\n")[0], state).toMatch(/^SCAN a VIRTUAL TABLE/);
+        expect(detail.split("\n")[0], state).toBe("SCAN a");
         expect(detail, state).not.toMatch(/TEMP B-TREE/);
         const used = detail.match(/idx_session_links_(from|to)_walk/g) ?? [];
         expect(used, state).toHaveLength(1);
@@ -325,32 +325,20 @@ describe("timeline link rows (review F3)", () => {
       });
       expect(new Set(indexes)).toEqual(new Set(["idx_session_links_from_walk", "idx_session_links_to_walk"]));
     });
-    for (const sql of ANCHORED_LINK_READS) {
-      // Fails to compile when an `INDEXED BY` index is renamed or dropped.
-      expect(() => f.db.prepare(sql)).not.toThrow();
-      expect(sql).toMatch(/ORDER BY a\.rowid LIMIT \?3$/);
-      // Declaring the order within an anchor sorts every anchor's links, so the read checks it per row instead.
-      const declared = sql.replace("ORDER BY a.rowid", "ORDER BY a.rowid, l.walk_seq");
-      const plan = f.db.prepare(`EXPLAIN QUERY PLAN ${declared}`).all("[]", 0, 1) as Array<{ detail: string }>;
-      expect(plan.map((step) => step.detail)).toContain("USE TEMP B-TREE FOR ORDER BY");
-    }
+    for (const sql of ANCHORED_LINK_READS) expect(sql).toMatch(/ORDER BY a\.pos, l\.walk_seq LIMIT \?$/);
   });
 
-  it("fails loudly when a link range leaves its order within an anchor", () => {
-    const { f, ids, link } = sessions(5);
-    for (const id of ids.slice(1)) link(id, ids[0]!);
-    const prepare = f.db.prepare.bind(f.db);
-    f.db.prepare = ((sql: string) => {
-      const statement = prepare(sql);
-      if (!ANCHORED.test(sql)) return statement;
-      const iterate = statement.iterate.bind(statement);
-      statement.iterate = ((...values: never[]) => [...iterate(...values)].reverse()[Symbol.iterator]()) as never;
-      return statement;
-    }) as typeof f.db.prepare;
+  it("lists the same pages when SQLite reverses every order it was not asked for", () => {
+    const { f, ids, link } = sessions(40);
+    for (const id of ids.slice(1, 31)) link(id, ids[0]!);
+    for (const id of ids.slice(5, 25)) link(ids[35]!, id, "continues");
+    for (const id of ids.slice(10, 20)) link(id, ids[38]!, "related");
+    const reference = walk(f, { limit: 7 });
+    f.db.exec("PRAGMA reverse_unordered_selects = 1");
     try {
-      expect(() => f.store.getTimeline({ ...RANGE, limit: 50 })).toThrow(/left its key order/);
+      expect(walk(f, { limit: 7 })).toEqual(reference);
     } finally {
-      f.db.prepare = prepare;
+      f.db.exec("PRAGMA reverse_unordered_selects = 0");
     }
   });
 });
