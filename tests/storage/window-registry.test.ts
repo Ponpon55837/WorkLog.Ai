@@ -86,8 +86,8 @@ describe("window registry", () => {
   });
 
   it("lowers the number of silent windows as batch C1 turns lists into cursors", () => {
-    // C1 ends with one: search.weightedReferences (Phase 2). Lower this with every list that gains a cursor.
-    const MAX_SILENT_WINDOWS = 1;
+    // None left: search.weightedReferences reports its cut through the context's completeness.
+    const MAX_SILENT_WINDOWS = 0;
     const silent = WINDOW_REGISTRY.filter((entry) => entry.signal === "none").map((entry) => entry.id);
     expect(silent.length, silent.join(", ")).toBeLessThanOrEqual(MAX_SILENT_WINDOWS);
   });
@@ -96,6 +96,12 @@ describe("window registry", () => {
     for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.signal === "exact")) {
       expect(entry.boundedBy?.trim().length ?? 0, entry.id).toBeGreaterThan(10);
     }
+  });
+
+  it("removes the appliesTo load bound with the appliesTo scan in Phase 3 (knowledge_applies stops reading the lists)", () => {
+    const byId = new Map(WINDOW_REGISTRY.map((entry) => [entry.id, entry.removedIn]));
+    expect(byId.get("knowledge.appliesTo.scan")).toBe(3);
+    expect(byId.get("knowledge.appliesToRowBytes")).toBe(3);
   });
 
   it("explains every window that is kept", () => {

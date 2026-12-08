@@ -28,11 +28,13 @@ import {
   reportCalendarParts,
   resolveCalendarRange,
   storedCalendarRange,
+  windowCut,
   type CalendarRangeIssue,
   type ClosedCalendarRange,
   type ReportCalendarParts,
 } from "@work-intelligence/core";
 import { createPageInfo } from "./pagination.js";
+import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
@@ -157,6 +159,7 @@ type ReportProjectMetricsRow = {
 type ReportTimelineQueryRow = { completed_at: string; events: number };
 
 const REPORT_SESSION_LIMIT = 200;
+const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
 const REPORT_VERIFICATION_JSON = "CASE WHEN json_valid(s.verification_json) THEN s.verification_json END";
@@ -303,8 +306,9 @@ export class ReportReadService {
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
     const currentMetrics = this.getReportPeriodMetrics(range, project?.id);
     const previousMetrics = this.getReportPeriodMetrics(previous, project?.id);
+    const completeness = windowScan(REPORT_SESSION_WINDOW_ID, currentMetrics.sessions, REPORT_SESSION_LIMIT);
     const sessionTruncation = {
-      currentPeriod: currentMetrics.sessions > REPORT_SESSION_LIMIT,
+      currentPeriod: windowCut(completeness, REPORT_SESSION_WINDOW_ID) !== undefined,
       previousPeriod: previousMetrics.sessions > REPORT_SESSION_LIMIT,
     };
     const sessionIds = sessions.map((session) => session.id);
@@ -512,6 +516,7 @@ export class ReportReadService {
       sourceSessionIds: sessionIds,
       sessions,
       sessionTruncation,
+      completeness,
       completedWork: sessions.slice(0, 10),
       projects: projectSummaries.sort((left, right) => {
         if (right.sessionCount !== left.sessionCount) {

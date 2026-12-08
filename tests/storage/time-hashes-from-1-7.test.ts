@@ -8,12 +8,14 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { copyOf17Database, export17, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 
 /*
  * B32 round 4, MF-B. The hashes 1.7.28 stored over times it spelled with an offset stay current on every path a 1.7
  * file reaches 1.8 by: the upgrade in place, a restore of a 1.7 backup (the staging file runs migration 57) and an
- * import of a 1.7 export (the importer respells the bundle's times). The data is what the real 1.7.28 build wrote.
+ * import of a 1.7 export, whole or streamed (each row's times are respelled in the import's row pipeline). The data is
+ * what the real 1.7.28 build wrote.
  */
 
 const directories: string[] = [];
@@ -78,14 +80,15 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
     }
   });
 
-  it("stay current when a 1.7 export with offset times is imported", () => {
+  it.each(IMPORT_PATHS)("stay current when a 1.7 export with offset times is imported (%s)", (path) => {
     const { directory, backup } = fixture();
     const store = new WorkIntelligenceStore(join(directory, "imported.sqlite"), { backup });
     try {
       const bundle = export17(directory) as ProjectDataExport;
-      const preview = store.previewProjectDataImport({ bundle });
+      const input = importInputThrough(path, bundle);
+      const preview = store.previewProjectDataImport(input);
       expect(preview.instantsRewritten).toBeGreaterThan(0);
-      const imported = store.importProjectData({ bundle, expectedPlanDigest: preview.planDigest });
+      const imported = store.importProjectData(input);
       expect(imported.outcome).toBe("project_data_imported");
       // The import makes a new project paused; tracking it shows what the user sees.
       for (const { id } of store.listProjects()) store.updateProject(id, { status: "tracked" });

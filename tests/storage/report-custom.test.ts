@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toAgentReport } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Storage tests run with TZ=UTC, so calendar days match the ISO dates.
@@ -114,6 +115,16 @@ describe("custom-range reports", () => {
     }
     expect(currentReport.sessions).toHaveLength(200);
     expect(currentReport.sessionTruncation).toEqual({ currentPeriod: true, previousPeriod: false });
+    expect(currentReport.completeness).toEqual({
+      state: "partial",
+      reason: "scan_window",
+      unresumable: { window: "report.sessions", examined: 200, limit: 200 },
+    });
+    // The Agent view says it once, in completeness: no legacy flags beside it.
+    const agent = toAgentReport(currentReport);
+    expect(agent).toMatchObject({ completeness: currentReport.completeness });
+    expect(agent).not.toHaveProperty("sessionTruncation");
+    expect(agent.outcome === "report" ? agent.sourcePageInfo : {}).not.toHaveProperty("truncated");
     expect(currentReport.totals).toMatchObject({ sessions: 201, verification: { passed: 201 } });
     expect(currentReport.comparison.sessions).toMatchObject({ current: 201, previous: 200, delta: 1 });
     expect(currentReport.projects).toMatchObject([{ projectName: "Apiary", sessionCount: 201 }]);
@@ -131,6 +142,7 @@ describe("custom-range reports", () => {
     expect(followingReport).toMatchObject({
       outcome: "report",
       sessionTruncation: { currentPeriod: false, previousPeriod: true },
+      completeness: { state: "complete" },
       comparison: { sessions: { current: 0, previous: 201 } },
     });
   });

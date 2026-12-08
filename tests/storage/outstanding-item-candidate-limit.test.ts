@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OutstandingItem } from "../../packages/core/src/index.js";
+import type { OutstandingItem, ScanCompleteness } from "../../packages/core/src/index.js";
 import type { OutstandingItemFocus } from "../../packages/storage/src/outstanding-item-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
@@ -11,12 +11,21 @@ import { isStampColumn } from "../helpers/stamp-invariant.js";
 type StoreInternals = {
   db: DatabaseSync;
   outstandingItems: {
-    relatedPending(input: OutstandingItemFocus): { items: OutstandingItem[]; total: number; truncated?: true };
+    relatedPending(input: OutstandingItemFocus): {
+      items: OutstandingItem[];
+      total: number;
+      completeness: ScanCompleteness;
+    };
   };
 };
 
 // The service reads at most this many pending items per call.
 const CANDIDATE_LIMIT = 2_000;
+const CUT = {
+  state: "partial",
+  reason: "scan_window",
+  unresumable: { window: "outstanding.relatedPending", examined: CANDIDATE_LIMIT, limit: CANDIDATE_LIMIT },
+};
 
 const cleanups: Array<() => void> = [];
 
@@ -75,13 +84,15 @@ describe("related pending candidate limit", () => {
     const result = outstandingItems.relatedPending({ projectId, task: "lease renewal" });
     expect(result.total).toBe(CANDIDATE_LIMIT);
     expect(result.items).toHaveLength(5);
+    expect(result.completeness).toEqual({ state: "complete" });
     expect(result).not.toHaveProperty("truncated");
   });
 
   it("reads only the limit when more qualify and reports it to finalize", () => {
     const { store, root, projectId, outstandingItems } = setup(CANDIDATE_LIMIT + 1);
     const result = outstandingItems.relatedPending({ projectId, task: "lease renewal" });
-    expect(result).toMatchObject({ total: CANDIDATE_LIMIT, truncated: true });
+    expect(result).toMatchObject({ total: CANDIDATE_LIMIT, completeness: CUT });
+    expect(result).not.toHaveProperty("truncated");
     expect(result.items.map((item) => item.position)).toEqual([0, 1, 2, 3, 4]);
     const finalized = store.finalizeSession({
       projectRoot: root,
@@ -93,7 +104,7 @@ describe("related pending candidate limit", () => {
     });
     expect(finalized).toMatchObject({
       outcome: "finalized",
-      relatedOutstandingItems: { total: CANDIDATE_LIMIT, truncated: true },
+      relatedOutstandingItems: { total: CANDIDATE_LIMIT, completeness: CUT },
     });
   });
 });

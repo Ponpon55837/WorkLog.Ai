@@ -1,8 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContextResult } from "../../packages/core/src/index.js";
+import {
+  MAX_APPLIES_TO_ENTRIES,
+  MAX_APPLIES_TO_ENTRY_LENGTH,
+  MAX_APPLIES_TO_GLOB_STARS,
+  MAX_STORED_APPLIES_TO_ENTRIES,
+  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  windowCut,
+  type ContextResult,
+} from "../../packages/core/src/index.js";
+import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
+import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 interface ServiceInternals {
@@ -11,15 +19,18 @@ interface ServiceInternals {
 }
 
 const stores: WorkIntelligenceStore[] = [];
-const tempDirs: string[] = [];
+/**
+ * A fixed project root: the root is part of the measured context, so a temporary directory (whose length differs by
+ * platform, and is long on Windows) changed what fit in the budget. Nothing here reads the directory.
+ */
+const FIXTURE_ROOT = resolve("/wi-fixture/lantern-works");
 const filler = "The fictional lantern ledger keeps its verified wick spacing window and its source notes. ";
 const BURNER_TITLE = `Burner tolerance rule ${"for the valve and dial assembly ".repeat(10)}`.trim();
 const TASK = "rework swarm frame splitting";
 const LONG_FILLER = "x ".repeat(60);
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-inferred-paths-"));
-  tempDirs.push(root);
+  const root = FIXTURE_ROOT;
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const project = store.addProject("Fictional Lantern Works", root);
@@ -138,7 +149,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
-  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
 describe("work_get_context inferred-path Knowledge supplements", () => {
@@ -299,5 +309,149 @@ describe("work_get_context inferred-path budget yield", () => {
     expect(kept?.ids ?? []).not.toContain(matchedRecent!.id);
     expect((kept?.ids?.length ?? 0) + (kept?.moreIds ?? 0)).toBe(kept?.count);
     expect(servedLength(on)).toBeLessThanOrEqual(9_800);
+  });
+});
+
+describe("work_get_context inferred-path completeness", () => {
+  it("turns partial (work_budget) on the record whose appliesTo comparison spends the match budget, and not before", () => {
+    const { store, root, scoped, record } = lanternFixture();
+    const pointerIds = (context: ContextResult) => (context.relevant?.supplements ?? []).map((item) => item.id);
+    let before = contextOf(store, root, { task: TASK });
+    expect(before.completeness).toEqual({ state: "complete" });
+    expect(pointerIds(before)).toContain(scoped.id);
+    // Newer valid Knowledge with 30 long entries each: the newest-first scan compares them before the scoped record.
+    for (let heavy = 0; heavy < 400; heavy += 1) {
+      record(
+        `heavy-${heavy}`,
+        `Synthetic heavy rule ${heavy}`,
+        "Fictional.",
+        Array.from(
+          { length: 30 },
+          (_, entry) => `docs/${String(heavy).padStart(3, "0")}-${entry}-${"a".repeat(960)}.md`,
+        ),
+      );
+      const after = contextOf(store, root, { task: TASK });
+      if (after.completeness.state === "complete") {
+        expect(pointerIds(after)).toContain(scoped.id);
+        before = after;
+        continue;
+      }
+      expect(before.completeness).toEqual({ state: "complete" });
+      expect(after.completeness).toMatchObject({
+        state: "partial",
+        reason: "work_budget",
+        unresumable: { window: "knowledge.appliesTo.scan" },
+      });
+      expect(pointerIds(after)).not.toContain(scoped.id);
+      return;
+    }
+    throw new Error("The match budget never ran out.");
+  });
+
+  it("cannot reach the inferred-path cut: at most 5 Sessions of at most 20 changed files are read", () => {
+    const { store, root, finalize } = setup();
+    const limit = WINDOW_REGISTRY.find((entry) => entry.id === "search.weightedPaths")!.limit;
+    // Six similar Sessions of 20 distinct files and one of 21 (above the ordinary change size, so never weighed).
+    for (let session = 0; session < 6; session += 1) {
+      finalize(
+        `wide-${session}`,
+        `Swarm frame splitting part ${session}`,
+        Array.from({ length: CHANGED_FILES_NORMAL }, (_, file) => `src/s${session}/f${file}.ts`),
+      );
+    }
+    finalize(
+      "too-wide",
+      "Swarm frame splitting everything",
+      Array.from({ length: CHANGED_FILES_NORMAL + 1 }, (_, file) => `src/wide/f${file}.ts`),
+    );
+
+    const context = contextOf(store, root, { task: TASK });
+
+    expect(5 * CHANGED_FILES_NORMAL).toBe(limit);
+    expect(windowCut(context.completeness, "search.weightedPaths")).toBeUndefined();
+  });
+});
+
+describe("stored appliesTo above the write limits (#659 mcp-a round 4)", () => {
+  function storedFixture(list: string[]) {
+    const fixture = lanternFixture();
+    const knowledge = fixture.record("stored", "Stored wide rule", "Fictional.", ["docs/legacy/**"]);
+    // An imported list stored unchanged: the import bound is wider than the write limits.
+    (fixture.store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db
+      .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+      .run(JSON.stringify(list), knowledge.id);
+    return { ...fixture, knowledge };
+  }
+
+  function expectFound(fixture: { store: WorkIntelligenceStore; root: string }, id: string, path: string) {
+    const context = contextOf(fixture.store, fixture.root, { paths: [path] });
+    expect(context.completeness).toEqual({ state: "complete" });
+    expect(context.relevant?.knowledge.map((item) => item.id)).toContain(id);
+    const history = fixture.store.getFileHistory({ projectRoot: fixture.root, paths: [path] });
+    if (history.outcome !== "file_history") throw new Error("Expected file history.");
+    expect(history.completeness).toEqual({ state: "complete" });
+    expect(history.knowledge.map((item) => item.id)).toContain(id);
+    for (const recall of [
+      fixture.store.recall({ projectRoot: fixture.root, paths: [path], limit: 8 }),
+      fixture.store.recall({ paths: [path], limit: 8 }),
+    ]) {
+      if (recall.outcome !== "recall") throw new Error("Expected recall.");
+      expect(recall.completeness).toEqual({ state: "complete" });
+      expect(recall.hits.map((hit) => hit.id)).toContain(id);
+      expect(recall).not.toHaveProperty("warnings");
+    }
+  }
+
+  it("compares every entry an import can store: 100 entries, one of 4,096 characters, the last one matching", () => {
+    const list = [
+      `docs/legacy/${"l".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH - 15)}.md`,
+      ...Array.from({ length: MAX_STORED_APPLIES_TO_ENTRIES - 2 }, (_, entry) => `docs/legacy/x${entry}.md`),
+      "src/legacy/last.md",
+    ];
+    expect(list[0]).toHaveLength(MAX_STORED_APPLIES_TO_ENTRY_LENGTH);
+    const fixture = storedFixture(list);
+
+    expectFound(fixture, fixture.knowledge.id, "src/legacy/last.md");
+    expect(contextOf(fixture.store, fixture.root, { task: TASK }).completeness).toEqual({ state: "complete" });
+  });
+
+  it("matches a stored glob above the star bound, so a complete read never hides it", () => {
+    const fixture = storedFixture([`src/${"*a".repeat(MAX_APPLIES_TO_GLOB_STARS + 1)}/**`]);
+
+    expectFound(fixture, fixture.knowledge.id, `src/${"a".repeat(2 * MAX_APPLIES_TO_GLOB_STARS + 2)}/x.ts`);
+  });
+
+  it("matches entries the write path lengthened: credential redaction and lowercasing", () => {
+    const fixture = lanternFixture();
+    const dotted = `docs/${"İ".repeat(600)}/x.md`;
+    const credentials = `src/${Array.from({ length: 45 }, () => "AKIAABCDEFGHIJKLMNOP").join("/")}/x.ts`;
+    const lowered = fixture.record("dotted", "Dotted rule", "Fictional.", [dotted]);
+    const redacted = fixture.record("redacted", "Redacted rule", "Fictional.", [credentials]);
+    expect(dotted.toLowerCase().length).toBeGreaterThan(MAX_APPLIES_TO_ENTRY_LENGTH);
+    expect(redacted.appliesTo[0]!.length).toBeGreaterThan(MAX_APPLIES_TO_ENTRY_LENGTH);
+
+    expectFound(fixture, lowered.id, dotted);
+    expect(contextOf(fixture.store, fixture.root, { paths: ["zzz/none.txt"] }).completeness).toEqual({
+      state: "complete",
+    });
+  });
+
+  it("leaves the finalize hint complete when a stored list is above the write limits", () => {
+    const fixture = storedFixture([
+      "docs/legacy/**",
+      ...Array.from({ length: MAX_APPLIES_TO_ENTRIES }, (_, entry) => `docs/legacy/x${entry}.md`),
+    ]);
+    for (const key of ["g0", "g1"]) {
+      const result = fixture.store.finalizeSession({
+        projectRoot: fixture.root,
+        idempotencyKey: key,
+        title: `Unrelated change ${key}`,
+        summary: "Fictional.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: ["zzz/unrelated.ts"],
+        verification: { status: "passed" },
+      });
+      expect(result).not.toHaveProperty("knowledgeToReviewTruncated");
+    }
   });
 });

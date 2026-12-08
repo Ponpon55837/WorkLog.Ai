@@ -1761,9 +1761,16 @@ try {
       const budgets = [];
       setAppliesToBudgetProbe(budgets);
       try {
-        const ranked = weightedStore.searchIndex.knowledgeForWeightedPaths(weightedFiles, weightedProjectId, 15);
-        if (ranked.length !== 15 || budgets[0]?.exhausted)
-          throw new Error("The weighted scan must rank 15 Knowledge without exhausting the match budget.");
+        const scans = [];
+        const ranked = weightedStore.searchIndex.knowledgeForWeightedPaths(
+          weightedFiles,
+          weightedProjectId,
+          15,
+          undefined,
+          scans,
+        );
+        if (ranked.length !== 15 || budgets[0]?.exhausted || scans.some((scan) => scan.state !== "complete"))
+          throw new Error("The weighted scan must rank 15 Knowledge completely, without exhausting the match budget.");
         return ranked;
       } finally {
         setAppliesToBudgetProbe(undefined);
@@ -1971,14 +1978,12 @@ try {
       for (const path of ["a".repeat(500), `${"a/".repeat(249)}a`, "ba".repeat(250)])
         if (appliesToStrength(pattern, path) !== 0) throw new Error("The star-heavy pattern must not match.");
     },
-    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths)": () => {
+    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": () => {
       const budget = createAppliesToBudget();
       const pattern = "a*".repeat(500);
       for (let entry = 0; entry < 30; entry += 1)
-        for (let path = 0; path < 20; path += 1)
-          if (appliesToStrength(pattern, "a".repeat(1_000), budget) !== 0)
-            throw new Error("A glob above the star bound must not match.");
-      if (budget.exhausted) throw new Error("Over-complex pairs must be rejected without simulating them.");
+        for (let path = 0; path < 20; path += 1) appliesToStrength(pattern, "a".repeat(1_000), budget);
+      if (!budget.exhausted) throw new Error("A stored glob above the star bound is simulated and charged.");
     },
     "appliesTo scan (16-star patterns until the match budget runs out)": () => {
       const budget = createAppliesToBudget();
@@ -1999,8 +2004,8 @@ try {
     "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": () => {
       const budget = createAppliesToBudget();
       const crafted = JSON.stringify([`src/*${"a".repeat(2_000_000)}*.ts`, "src/*.ts"]);
-      if (appliesToEntries(crafted, [], budget).length !== 1 || budget.skippedEntries !== 1)
-        throw new Error("The oversized entry must be skipped without normalizing it.");
+      if (appliesToEntries(crafted, [], budget).length !== 2 || budget.unloadedRows !== 0)
+        throw new Error("A loaded entry is normalized and charged, whatever its length.");
       for (let entry = 0; !budget.exhausted; entry += 1)
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
     },

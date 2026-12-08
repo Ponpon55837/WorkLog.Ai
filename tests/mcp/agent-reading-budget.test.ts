@@ -7,9 +7,11 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
-// Budgets are the measured fixed reading in UTF-16 code units plus about 10%; lower them whenever the contracts or skills shrink.
+// Budgets in UTF-16 code units; lower them whenever the contracts or skills shrink. The fixed reading is the measurement
+// rounded up to hundreds, and the test fails when the reading shrinks by 100 or more without the budget following it.
 const CORE_SKILL_CHARACTER_BUDGET = 9_800;
-const FIXED_READING_CHARACTER_BUDGET = 32_900;
+const FIXED_READING_CHARACTER_BUDGET = 32_500;
+const FIXED_READING_SLACK = 100;
 const FORMAT_RESOURCE_CHARACTER_BUDGET = 8_500;
 const GUIDE_CHARACTER_BUDGET = 9_000;
 /** A rare flow (core, format and its guide) costs less than the old complete skill and format did (47,343). */
@@ -181,6 +183,9 @@ describe("Agent reading before the first useful call", () => {
     );
     expect(core.length).toBeLessThanOrEqual(CORE_SKILL_CHARACTER_BUDGET);
     expect(fixed).toBeLessThanOrEqual(FIXED_READING_CHARACTER_BUDGET);
+    expect(FIXED_READING_CHARACTER_BUDGET - fixed, "lower FIXED_READING_CHARACTER_BUDGET").toBeLessThan(
+      FIXED_READING_SLACK,
+    );
     expect(format.length).toBeLessThanOrEqual(FORMAT_RESOURCE_CHARACTER_BUDGET);
     expect(largestGuide).toBeLessThanOrEqual(GUIDE_CHARACTER_BUDGET);
     expect(core.length + format.length + largestGuide).toBeLessThanOrEqual(RARE_FLOW_CHARACTER_BUDGET);
@@ -230,7 +235,7 @@ describe("Agent reading before the first useful call", () => {
     const { resources } = await client.listResources();
     const listed = new Set(resources.map((resource) => resource.uri));
     const index = await readText(client, CONTRACT_INDEX_URI);
-    const operations = new Set([...index.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1]));
+    const operations = new Set([...index.matchAll(/^- (work_\w+)(?::|$)/gm)].map((match) => match[1]));
     const texts = new Map<string, string>([
       ["instructions", client.getInstructions() ?? ""],
       [CORE_URI, await readText(client, CORE_URI)],

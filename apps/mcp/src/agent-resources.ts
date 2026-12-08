@@ -5,6 +5,7 @@ import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/serv
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { architectureDiagramSchema } from "@work-intelligence/schema";
 import { z } from "zod";
+import { COMPLETENESS_RESOURCE_URI, completenessResource } from "./completeness-windows.js";
 
 export interface AgentToolContractOperation {
   name: string;
@@ -130,22 +131,28 @@ function requiredInputKeys(schema: z.ZodType): string[] {
   return keys.filter((key) => branches.every((branch) => branch.required.has(key)));
 }
 
-/** Drops the shared `work_` and `work_write_` prefixes so the always-read index stays small. */
-function dispatcherTag(dispatcherName: string): string {
-  return dispatcherName.replace(/^work_(?:write_)?/, "");
-}
+/** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
+const COMPLETENESS_RULE = `Completeness: a result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass it as cursor to read that list's next page alone; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
 function buildToolContractIndex(operations: readonly AgentToolContractOperation[]): string {
   const dispatchers = [...new Set(operations.map((operation) => operation.dispatcherName))];
   return [
     "# Work Intelligence MCP operation index",
     "",
-    `Line: operation [dispatcher] req: required keys. Dispatchers: ${dispatchers.map((name) => `${dispatcherTag(name)}=${name}`).join(", ")}. Optional keys: ${TOOL_CONTRACT_RESOURCE_URI}/<operation>, read before its first call.`,
+    `Line: operation: required keys, under its dispatcher. Optional keys: ${TOOL_CONTRACT_RESOURCE_URI}/<operation>, read before its first call.`,
     "",
-    ...operations.map((operation) => {
-      const required = requiredInputKeys(operation.schema);
-      return `- ${operation.name} [${dispatcherTag(operation.dispatcherName)}] req: ${required.join(", ") || "-"}`;
-    }),
+    COMPLETENESS_RULE,
+    ...dispatchers.flatMap((dispatcher) => [
+      "",
+      `## ${dispatcher}`,
+      "",
+      ...operations
+        .filter((operation) => operation.dispatcherName === dispatcher)
+        .map((operation) => {
+          const required = requiredInputKeys(operation.schema);
+          return required.length > 0 ? `- ${operation.name}: ${required.join(", ")}` : `- ${operation.name}`;
+        }),
+    ]),
   ].join("\n");
 }
 
@@ -196,6 +203,16 @@ function toJsonSchema(schema: z.ZodType): unknown {
 }
 
 export function registerAgentResources(server: McpServer): void {
+  server.registerResource(
+    "completeness",
+    COMPLETENESS_RESOURCE_URI,
+    {
+      title: "Completeness windows",
+      mimeType: "text/markdown",
+      description: "For a partial completeness with unresumable: what each window left unread and what to do.",
+    },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: completenessResource() }] }),
+  );
   server.registerResource(
     "architecture-diagram-v1",
     "work-intelligence://agent/architecture-diagram-v1",

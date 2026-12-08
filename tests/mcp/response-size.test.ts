@@ -1904,6 +1904,7 @@ describe("synthetic MCP response-size baseline", () => {
       reason: expect.stringContaining('slug "architecture"'),
       suggestedSlug: "architecture",
       existingSlugs: ["architecture", "pitfalls", "response-budget"],
+      idRule: "IDs match whole; a prefix or short form is not accepted.",
     });
     expect(typo.value).toMatchObject({ reasonCode: "slug_near_match", suggestedSlug: "pitfalls" });
     expect(

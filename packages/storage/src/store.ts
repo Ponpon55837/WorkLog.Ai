@@ -1789,7 +1789,6 @@ export class WorkIntelligenceStore {
       timeZone: range.timeZone,
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
       ...rows,
-      truncated: rows.completeness.state === "partial",
     };
   }
 

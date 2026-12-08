@@ -1,4 +1,9 @@
-import type { AgentReviewedKnowledge, AgentReviewItemKind, OverturnAgentReviewResult } from "@work-intelligence/core";
+import type {
+  AgentReviewedKnowledge,
+  AgentReviewItemKind,
+  AgentReviewUnchecked,
+  OverturnAgentReviewResult,
+} from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useAgentReviewStore } from "../stores/agent-review";
 import { errorMessage } from "../utils/format";
@@ -39,6 +44,11 @@ function overturnedMessage(result: OverturnedResult): string {
   return t("knowledge.overturned");
 }
 
+/** `unchecked.reason` is written for the Agent and is not shown. */
+function uncheckedMessage(unchecked: AgentReviewUnchecked): string {
+  return t("knowledge.agentReviewUncheckedBudget", { count: unchecked.comparisonBudget });
+}
+
 /** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
 const CHANGED_REASONS = new Set(["decision_changed", "knowledge_changed"]);
 
@@ -56,6 +66,10 @@ export function useAgentReviewActions() {
       const result = await store.createRequest(projectId);
       if (result.outcome === "agent_review_request") {
         showToast(result.duplicate ? t("knowledge.agentReviewAlreadyOpen") : t("knowledge.agentReviewRequested"));
+        if (result.unchecked) showToast(uncheckedMessage(result.unchecked));
+      } else if (result.outcome === "agent_review_unchecked") {
+        // Not "nothing to review": staleness of some Knowledge was not computed.
+        showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_not_needed" || result.outcome === "skipped") {
         showToast(result.reason ?? t("common.trackingIsNotEnabledFor"));
       } else {

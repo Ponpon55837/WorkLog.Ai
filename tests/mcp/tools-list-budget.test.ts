@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
 const TOOLS_LIST_CHARACTER_BUDGET = 4_800;
-const CONTRACT_INDEX_CHARACTER_BUDGET = 3_750;
+const CONTRACT_INDEX_CHARACTER_BUDGET = 3_600;
 const LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET = 10_100;
 const CONTRACT_INDEX_URI = "work-intelligence://agent/tool-contracts";
 const PROJECT_ROOT = "/fictional/work-intelligence-mcp-tools-budget";
@@ -188,7 +188,7 @@ async function readText(client: Client, uri: string): Promise<string> {
 
 async function readAllOperationContracts(client: Client): Promise<string> {
   const index = await readText(client, CONTRACT_INDEX_URI);
-  const operations = [...index.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1] ?? "");
+  const operations = [...index.matchAll(/^- (work_\w+)(?::|$)/gm)].map((match) => match[1] ?? "");
   const contracts = await Promise.all(
     operations.map((operation) => readText(client, `${CONTRACT_INDEX_URI}/${operation}`)),
   );
@@ -355,7 +355,11 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(resourceTemplates.map((template) => template.uriTemplate)).toContain(`${CONTRACT_INDEX_URI}/{operation}`);
     expect(index.length).toBeLessThanOrEqual(CONTRACT_INDEX_CHARACTER_BUDGET);
     expect(largest.length).toBeLessThanOrEqual(LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET);
-    for (const operationId of Object.values(EXPECTED_OPERATIONS).flat()) expect(index).toContain(`- ${operationId} [`);
+    for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
+      const section = index.split(`\n## ${dispatcher}\n`)[1]?.split("\n## ")[0] ?? "";
+      for (const operationId of operationIds)
+        expect(section, dispatcher).toMatch(new RegExp(`^- ${operationId}(?::|$)`, "m"));
+    }
     await expect(readText(client, `${CONTRACT_INDEX_URI}/work_unknown_operation`)).rejects.toThrow();
   });
 

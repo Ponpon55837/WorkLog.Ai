@@ -593,7 +593,12 @@ function replay(store, rows, limit, started) {
                 ids: new Set(result.knowledge.map((item) => item.id)),
                 count: result.knowledge.length,
                 omitted: result.knowledgeOmitted ?? 0,
-                truncated: result.appliesToScanTruncated === true,
+                // The appliesTo scan's cut lives in completeness (window knowledge.appliesTo.scan) since 1.8.0.
+                truncated:
+                  result.completeness?.state === "partial" &&
+                  [result.completeness.unresumable, ...(result.completeness.alsoUnresumable ?? [])].some(
+                    (window) => window?.window === "knowledge.appliesTo.scan",
+                  ),
               }
             : { ids: new Set(), count: 0, omitted: 0, truncated: false },
         );

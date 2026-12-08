@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { omitWhenComplete } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 
 const cleanup: Array<() => void | Promise<void>> = [];
@@ -60,7 +61,8 @@ describe("MCP projected Session wire contract", () => {
     const fullText = full.content.find((c) => c.type === "text");
     if (fullText?.type !== "text") throw new Error("No text");
     expect(JSON.parse(fullText.text)).toEqual(
-      JSON.parse(JSON.stringify(store.getSessionDetailForAgent({ sessionId: id }))),
+      // The Agent form: a complete completeness is left out at any depth.
+      JSON.parse(JSON.stringify(omitWhenComplete(store.getSessionDetailForAgent({ sessionId: id })))),
     );
     const result = await call({ view: "completion" });
     const text = result.content.find((c) => c.type === "text");

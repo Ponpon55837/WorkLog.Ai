@@ -9,9 +9,6 @@ import {
   APPLIES_TO_TOKEN_ONE,
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
-  MAX_APPLIES_TO_ENTRIES,
-  MAX_APPLIES_TO_ENTRY_LENGTH,
-  MAX_APPLIES_TO_GLOB_STARS,
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   tokenizeAppliesToGlobCompact,
@@ -22,7 +19,8 @@ export interface AppliesToBudget {
   limit: number;
   units: number;
   exhausted: boolean;
-  skippedEntries: number;
+  /** Rows whose stored text was above MAX_STORED_APPLIES_TO_JSON_BYTES, so they were not loaded or compared. */
+  unloadedRows: number;
 }
 
 export type AppliesToMatcher = (path: string, budget?: AppliesToBudget) => boolean;
@@ -38,7 +36,6 @@ export interface AppliesToWorkCounter {
 }
 
 interface CompiledGlob {
-  overComplex: boolean;
   prefix: string;
   suffix: string;
   kinds: Uint8Array;
@@ -72,11 +69,23 @@ export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
  */
 export const APPLIES_TO_GRANT_FACTOR = 3;
 
-/** @internal test-only */
+/**
+ * The load bound: the import bound with every character a six-byte JSON escape, compactly serialized. Every list an
+ * import stores fits (it checks the import bound on the stored, compact value), and so does every list a write stores
+ * (30 entries of 1,000 characters; redaction lengthened an entry at most 4.11 times in about 490,000 fuzzed rows, so
+ * a write stores about a third of this at most: measured, not proved). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
+ * and is counted in `unloadedRows`.
+ */
 export const MAX_STORED_APPLIES_TO_JSON_BYTES =
   MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
 
-/** The write limit (200 paths of 1,000 characters) with every character a six-byte JSON escape. */
+/**
+ * The read bound of a Session's changed files: one request's limit (200 paths of 1,000 characters), every character
+ * escaped. It is not a bound on what is stored: `changedFilesMode: "merge"` adds to the stored list with no total, and
+ * one finalize stores up to 800 paths (changed files, provenance, renames and their previous paths). A read that meets
+ * a longer list does not load it and says so (the staleness check marks the project unchecked, related outstanding
+ * items return `work_budget`), and an import stores such a list as it is (compacted), never refusing it.
+ */
 export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
 
 const JSON_UNITS_PER_CHAR = 4;
@@ -227,7 +236,6 @@ function compileGlob(pattern: string): CompiledGlob {
   }
   count(length);
   return {
-    overComplex: tokens.stars > MAX_APPLIES_TO_GLOB_STARS,
     prefix: text(0, first),
     suffix: text(last + 1, length),
     kinds: kinds.slice(first, last + 1),
@@ -324,7 +332,7 @@ function simulate(glob: CompiledGlob, path: string, start: number, end: number, 
 
 /** The rejections before the simulation are exact, never heuristics: a failed check proves there is no match. */
 function globMatches(glob: CompiledGlob, path: string, budget: AppliesToBudget | undefined): boolean {
-  if (glob.overComplex || path.length < glob.minLength) return false;
+  if (path.length < glob.minLength) return false;
   if (!chargedHasAt(path, 0, glob.prefix, budget)) return false;
   if (!chargedHasAt(path, path.length - glob.suffix.length, glob.suffix, budget)) return false;
   const start = glob.prefix.length;
@@ -365,7 +373,7 @@ function plainStrength(stored: string, queried: string, budget: AppliesToBudget 
 }
 
 export function createAppliesToBudget(limit = APPLIES_TO_MATCH_UNIT_LIMIT): AppliesToBudget {
-  const budget = { limit, units: 0, exhausted: false, skippedEntries: 0 };
+  const budget = { limit, units: 0, exhausted: false, unloadedRows: 0 };
   budgetProbe?.push(budget);
   return budget;
 }
@@ -373,10 +381,6 @@ export function createAppliesToBudget(limit = APPLIES_TO_MATCH_UNIT_LIMIT): Appl
 /** @internal test-only */
 export function setAppliesToBudgetProbe(probe: AppliesToBudget[] | undefined): void {
   budgetProbe = probe;
-}
-
-export function appliesToScanIncomplete(budget: AppliesToBudget): boolean {
-  return budget.exhausted || budget.skippedEntries > 0;
 }
 
 export function grantAppliesTo(budget: AppliesToBudget, units: number): void {
@@ -418,7 +422,7 @@ export function storedAppliesTo(
 ): Array<{ raw: string; pattern: string }> {
   // appliesToColumnSql found the text above MAX_STORED_APPLIES_TO_JSON_BYTES and did not load it.
   if (stored === null) {
-    budget.skippedEntries += 1;
+    budget.unloadedRows += 1;
     return [];
   }
   if (!charge(budget, JSON_UNITS_PER_CHAR * stored.length + 1)) return [];
@@ -436,15 +440,10 @@ export function normalizedAppliesTo(
   contexts: PathContext[],
   budget: AppliesToBudget,
 ): Array<{ raw: string; pattern: string }> {
-  if (list.length > MAX_APPLIES_TO_ENTRIES) budget.skippedEntries += list.length - MAX_APPLIES_TO_ENTRIES;
   const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
   const entries: Array<{ raw: string; pattern: string }> = [];
-  for (const raw of list.slice(0, MAX_APPLIES_TO_ENTRIES)) {
+  for (const raw of list) {
     if (typeof raw !== "string") continue;
-    if (raw.length > MAX_APPLIES_TO_ENTRY_LENGTH) {
-      budget.skippedEntries += 1;
-      continue;
-    }
     if (!charge(budget, NORMALIZE_UNITS_PER_CHAR * (raw.length + context) + 1)) return entries;
     const pattern = normalizePath(raw, contexts);
     if (pattern) entries.push({ raw, pattern });
@@ -452,9 +451,21 @@ export function normalizedAppliesTo(
   return entries;
 }
 
-/** octet_length reads only the record header, so a value above the bound is never loaded into memory. */
+/**
+ * The value, or NULL when it is above the bound. `octet_length` of a TEXT value is the stored length, so SQLite reads
+ * the record header and not the value's overflow pages; an expression that compares the value itself (`<> '[]'`, a
+ * LIKE) would read every page of it. So the filter below and this CASE are the only places a scan names the column.
+ */
 export function appliesToColumnSql(column: string): string {
   return `CASE WHEN octet_length(${column}) > ${MAX_STORED_APPLIES_TO_JSON_BYTES} THEN NULL ELSE COALESCE(${column}, '[]') END`;
+}
+
+/**
+ * True for a row with a stored list: an import and every write store the empty list as `[]`, the only two-byte list,
+ * and the test reads only the length (see appliesToColumnSql).
+ */
+export function hasAppliesToSql(column: string): string {
+  return `octet_length(${column}) <> 2`;
 }
 
 export function chargeStoredJson(budget: AppliesToBudget, text: string, granted = false): boolean {
@@ -486,20 +497,15 @@ export function compileAppliesToEntry(pattern: string, budget?: AppliesToBudget)
   if (!pattern) {
     return never;
   }
-  if (pattern.length > MAX_APPLIES_TO_ENTRY_LENGTH) {
-    if (budget) budget.skippedEntries += 1;
-    return never;
-  }
   const isGlob = chargedIsGlob(pattern, budget);
   if (isGlob === undefined) return never;
   if (isGlob) {
     const glob = cachedGlob(pattern, budget);
     if (!glob) return never;
     return {
-      // An over-complex glob still charges each pair; globMatches rejects it first.
       matches: (path, pathBudget) =>
         Boolean(path) && charge(pathBudget, PAIR_UNITS) && globMatches(glob, path, pathBudget),
-      never: glob.overComplex,
+      never: false,
       glob: { prefix: glob.prefix, suffix: glob.suffix },
     };
   }
@@ -520,10 +526,6 @@ export function matchesAppliesTo(path: string, pattern: string): boolean {
 }
 
 export function appliesToStrength(pattern: string, path: string, budget?: AppliesToBudget): number {
-  if (pattern.length > MAX_APPLIES_TO_ENTRY_LENGTH) {
-    if (budget) budget.skippedEntries += 1;
-    return 0;
-  }
   const isGlob = chargedIsGlob(pattern, budget);
   if (isGlob === undefined) return 0;
   if (isGlob) return compileAppliesTo(pattern, budget)(path, budget) ? 0.8 : 0;
@@ -545,10 +547,6 @@ export interface CompiledAppliesToStrength {
 
 export function compileAppliesToStrengthEntry(pattern: string, budget?: AppliesToBudget): CompiledAppliesToStrength {
   const never: CompiledAppliesToStrength = { strength: () => 0, never: true };
-  if (pattern.length > MAX_APPLIES_TO_ENTRY_LENGTH) {
-    if (budget) budget.skippedEntries += 1;
-    return never;
-  }
   const isGlob = chargedIsGlob(pattern, budget);
   if (isGlob === undefined) return never;
   if (isGlob) {

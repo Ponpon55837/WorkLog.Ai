@@ -354,10 +354,12 @@ const CASES: ParityCase[] = [
     name: "string of 2,000,001 characters",
     body: (bundle) =>
       requestWith(bundle, (copy) => Object.assign(sessionRow(copy), { summary: "x".repeat(2_000_001) })),
+    // Intended change (1.8.0): the message names the table and column; it was zod's
+    // "Too big: expected string to have <=2000000 characters".
     expected: {
       status: 400,
       code: "invalid_input",
-      message: "匯入檔格式錯誤：Too big: expected string to have <=2000000 characters",
+      message: "匯入檔格式錯誤：tables.sessions[0].summary 超過每個值 2,000,000 字元的大小上限。",
     },
   },
   {

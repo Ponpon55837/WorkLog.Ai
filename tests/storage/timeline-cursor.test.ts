@@ -158,7 +158,8 @@ describe("timeline stream (timeline.stream)", () => {
       const slice = new Set(stream.slice(offset, offset + size));
       for (const session of page.sessions) expect(slice.has(`s:${session.id}`), session.id).toBe(true);
       offset += size;
-      expect(page.truncated).toBe(page !== pages[pages.length - 1]);
+      expect(page.completeness.state === "partial").toBe(page !== pages[pages.length - 1]);
+      expect(page).not.toHaveProperty("truncated");
       expect(page.totals === undefined).toBe(page !== pages[0]);
     }
   });

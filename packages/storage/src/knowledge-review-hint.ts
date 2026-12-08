@@ -5,7 +5,6 @@ import {
   APPLIES_TO_GRANT_FACTOR,
   appliesToColumnSql,
   appliesToPairEstimate,
-  appliesToScanIncomplete,
   chargeAppliesTo,
   chargeNormalizePath,
   chargeStoredJson,
@@ -13,6 +12,7 @@ import {
   compileAppliesTo,
   createAppliesToBudget,
   grantAppliesTo,
+  hasAppliesToSql,
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
   storedAppliesTo,
   type AppliesToBudget,
@@ -217,7 +217,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
               k.created_at, k.session_id,
               k.last_confirmed_at, k.last_confirmed_session_id
        FROM knowledge k
-       WHERE k.project_id = ? AND k.status = 'active' AND k.applies_to_json <> '[]'
+       WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
          AND (k.session_id IS NULL OR k.session_id <> ?)
          AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
                          WHERE f.knowledge_id = k.id AND f.session_id = ? AND ${LIVE_FEEDBACK_SQL("f")})
@@ -230,7 +230,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
       APPLIES_TO_FETCH_ROWS,
     ) as Iterable<KnowledgeAppliesToRow>;
   const budget = createAppliesToBudget();
-  const window = new AppliesToScanWindow();
+  const window = new AppliesToScanWindow(budget);
   const candidates: Candidate[] = [];
   for (const row of window.rows(rows)) {
     let best = { strength: 0, path: "", appliesTo: "" };
@@ -263,5 +263,5 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
-  return { hints, truncated: truncated || window.cut || appliesToScanIncomplete(budget) };
+  return { hints, truncated: truncated || window.cut || budget.exhausted };
 }

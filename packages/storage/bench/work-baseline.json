@@ -1216,9 +1216,18 @@
       "executions": 4,
       "rows": 2016,
       "bytes": 577295,
-      "vmSteps": 66257,
+      "vmSteps": 68257,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "vmSteps",
+          "from": 66257,
+          "to": 68257,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the scans test a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row examined: +2,000 steps for the 2,000 rows of this fixture in both statistics states; rows, bytes and executions unchanged."
+        }
+      ]
     },
     "finalizeSession (related pending reminder)": {
       "executions": 27,
@@ -2193,14 +2202,6 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths)": {
-      "executions": 0,
-      "rows": 0,
-      "bytes": 0,
-      "vmSteps": 0,
-      "changes": 0,
-      "appliesToUnits": 7800
-    },
     "appliesTo scan (16-star patterns until the match budget runs out)": {
       "executions": 0,
       "rows": 0,
@@ -2223,7 +2224,16 @@
       "bytes": 0,
       "vmSteps": 0,
       "changes": 0,
-      "appliesToUnits": 19986711
+      "appliesToUnits": 19999068,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 19986711,
+          "to": 19999068,
+          "issue": "#659",
+          "reason": "mcp-a round 4 (merged into the integration line): an oversized stored entry is loaded, normalized and charged like any other instead of being skipped, so the 2 MB entry charges its characters before the distinct 1,000-character entries exhaust the budget; the total stays under APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), +12,357 units (0.06%)."
+        }
+      ]
     },
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": {
       "executions": 2,
@@ -2373,12 +2383,12 @@
       ]
     },
     "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": {
-      "executions": 11,
-      "rows": 257,
-      "bytes": 1517982,
-      "vmSteps": 75962,
+      "executions": 8,
+      "rows": 256,
+      "bytes": 1517742,
+      "vmSteps": 75904,
       "changes": 0,
-      "appliesToUnits": 2528350,
+      "appliesToUnits": 0,
       "raised": [
         {
           "measure": "bytes",
@@ -3791,9 +3801,18 @@
       "executions": 4,
       "rows": 2016,
       "bytes": 577295,
-      "vmSteps": 52266,
+      "vmSteps": 54266,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "vmSteps",
+          "from": 52266,
+          "to": 54266,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the scans test a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row examined: +2,000 steps for the 2,000 rows of this fixture in both statistics states; rows, bytes and executions unchanged."
+        }
+      ]
     },
     "finalizeSession (related pending reminder) [analyzed]": {
       "executions": 27,
@@ -4775,14 +4794,6 @@
       "changes": 0,
       "appliesToUnits": 0
     },
-    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths) [analyzed]": {
-      "executions": 0,
-      "rows": 0,
-      "bytes": 0,
-      "vmSteps": 0,
-      "changes": 0,
-      "appliesToUnits": 7800
-    },
     "appliesTo scan (16-star patterns until the match budget runs out) [analyzed]": {
       "executions": 0,
       "rows": 0,
@@ -4805,7 +4816,16 @@
       "bytes": 0,
       "vmSteps": 0,
       "changes": 0,
-      "appliesToUnits": 19986711
+      "appliesToUnits": 19999068,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 19986711,
+          "to": 19999068,
+          "issue": "#659",
+          "reason": "mcp-a round 4 (merged into the integration line): an oversized stored entry is loaded, normalized and charged like any other instead of being skipped, so the 2 MB entry charges its characters before the distinct 1,000-character entries exhaust the budget; the total stays under APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), +12,357 units (0.06%)."
+        }
+      ]
     },
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge) [analyzed]": {
       "executions": 2,
@@ -4983,12 +5003,12 @@
       ]
     },
     "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words) [analyzed]": {
-      "executions": 11,
-      "rows": 257,
-      "bytes": 1517982,
-      "vmSteps": 76170,
+      "executions": 8,
+      "rows": 256,
+      "bytes": 1517742,
+      "vmSteps": 76112,
       "changes": 0,
-      "appliesToUnits": 2528350,
+      "appliesToUnits": 0,
       "raised": [
         {
           "measure": "bytes",
@@ -5388,6 +5408,31 @@
       "vmSteps": 28084,
       "changes": 0,
       "appliesToUnits": 0
+    },
+    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "changes": 0,
+      "appliesToUnits": 19999168,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 7800,
+          "to": 19999168,
+          "issue": "#659",
+          "reason": "mcp-a round 4 (merged into the integration line): matching compares every stored appliesTo entry, so a stored glob above the 16-star write bound is simulated and charged instead of never matching while reads said complete (red team M1). The case now measures 30 x 20 such pairs until the match budget runs out; its units are bounded by APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), as the other budget cases are."
+        }
+      ]
+    },
+    "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out) [analyzed]": {
+      "executions": 0,
+      "rows": 0,
+      "bytes": 0,
+      "vmSteps": 0,
+      "changes": 0,
+      "appliesToUnits": 19999168
     }
   },
   "retired": [
@@ -5442,6 +5487,18 @@
       "name": "getGraph (200 tracked projects, every project, next page) [analyzed]",
       "issue": "#649",
       "reason": "Migration 61 (1.8.0) makes a Knowledge item cite a Session of its own project or none. The graph walk's step for Knowledge citing another project's Session is deleted with it, so its cases are retired; the 200-tracked-projects cases are replaced by ones with 600 Knowledge citing no Session."
+    },
+    {
+      "name": "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths)",
+      "issue": "#659",
+      "reason": "mcp-a round 4 (merged into the integration line): matching compares every stored appliesTo entry, so a stored glob above the 16-star write bound is simulated and charged instead of never matching while reads said complete (red team M1). The case now measures 30 x 20 such pairs until the match budget runs out; its units are bounded by APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), as the other budget cases are.",
+      "renamedTo": "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)"
+    },
+    {
+      "name": "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths) [analyzed]",
+      "issue": "#659",
+      "reason": "mcp-a round 4 (merged into the integration line): matching compares every stored appliesTo entry, so a stored glob above the 16-star write bound is simulated and charged instead of never matching while reads said complete (red team M1). The case now measures 30 x 20 such pairs until the match budget runs out; its units are bounded by APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), as the other budget cases are.",
+      "renamedTo": "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out) [analyzed]"
     }
   ]
 }

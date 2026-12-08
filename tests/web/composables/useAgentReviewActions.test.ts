@@ -91,3 +91,35 @@ describe("useAgentReviewActions overturn", () => {
     expect(showToast).toHaveBeenCalledWith(t("knowledge.couldNotFindTheTracked"), "danger");
   });
 });
+
+describe("useAgentReviewActions requestReview", () => {
+  const unchecked = { comparisonBudget: 2, reason: "Fictional Agent guidance: do not retry." };
+
+  it("tells the person about unchecked Knowledge in their language, never the Agent's guidance", async () => {
+    harness = createStoreHarness(({ method }) =>
+      method === "POST" ? { outcome: "agent_review_unchecked", projectId: "p1", unchecked } : {},
+    );
+    await useAgentReviewActions().requestReview("p1");
+    expect(showToast.mock.calls).toEqual([[t("knowledge.agentReviewUncheckedBudget", { count: 2 })]]);
+    expect(JSON.stringify(showToast.mock.calls)).not.toContain(unchecked.reason);
+    expect(t("knowledge.agentReviewUncheckedBudget", { count: 1 })).toMatch(/^1 Knowledge record could not /);
+  });
+
+  it("adds the unchecked count to an opened request", async () => {
+    harness = createStoreHarness(({ method }) =>
+      method === "POST"
+        ? {
+            outcome: "agent_review_request",
+            duplicate: false,
+            request: { id: "r1", projectId: "p1" },
+            unchecked: { ...unchecked, comparisonBudget: 1 },
+          }
+        : {},
+    );
+    await useAgentReviewActions().requestReview("p1");
+    expect(showToast.mock.calls).toEqual([
+      [t("knowledge.agentReviewRequested")],
+      [t("knowledge.agentReviewUncheckedBudget", { count: 1 })],
+    ]);
+  });
+});
