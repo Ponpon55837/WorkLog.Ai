@@ -12,11 +12,15 @@ export interface ReadBudget {
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
-  "sessions.list": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, voided only)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, one Agent)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
-  "sessions.cursor (all projects, commit)": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  // Sessions list pages read each project on the page's name once, in a statement of its own (a projects join no
+  // longer folds it into the row; docs/architecture.md, "查詢計畫不依賴統計"). One project's page: per item its Session
+  // row, and one name read for the page (its one partition). A page across projects: per item the Session row and at
+  // most one name read, since each project on the page is read once (at L a voided-only page read 33 rows for 20 items).
+  "sessions.list": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, voided only)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, one Agent)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  "sessions.cursor (all projects, commit)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   // Per item one 36-byte id. Fixed: the two project-row reads of the scope check (about 121 bytes plus the root path
   // each; the test fixture pins the root at 96 characters), the 32-byte database id and the look-ahead id. Times 1.5.
   "outstanding.ids": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 54, bytesFixed: 760 },
@@ -130,7 +134,9 @@ export function budgetViolation(
 export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegExp; reason: string }> = [
   {
     step: /^USE TEMP B-TREE FOR ORDER BY$/,
-    sql: /WHERE .*s\.rowid IN \(SELECT rowid FROM sessions WHERE commit_sha >= \? AND commit_sha < \?/,
+    sql: new RegExp(
+      `FROM \\(SELECT c\\.id FROM ${throughIndex("idx_sessions_commit_sha", "c")} WHERE c\\.commit_sha >= \\? AND c\\.commit_sha < \\?`,
+    ),
     reason:
       "The Sessions of one commit prefix, sought through idx_sessions_commit_sha, are sorted before the LIMIT; bounded by the Sessions that share the prefix, which the probe counts (`sortedRows`) against the budget.",
   },

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { KEYSET_CURSOR_SHAPES, type AgentReviewedKnowledge, type Completeness } from "@work-intelligence/core";
 import { effectiveDecisionIdSql } from "./agent-decision-order.js";
 import { throughIndex } from "./database-schema.js";
+import { TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { readDatabaseId, runKeysetMerged, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 
 type ReviewedKnowledgeRow = {
@@ -70,9 +71,7 @@ export function readReviewedKnowledgePage(
 ): ReviewedKnowledgePage {
   const projects = projectId
     ? [projectId]
-    : (db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY id").all() as Array<{ id: string }>).map(
-        (row) => row.id,
-      );
+    : (db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.id`).all() as Array<{ id: string }>).map((row) => row.id);
   const scope = { databaseId: readDatabaseId(db) };
   const page = runKeysetMerged(
     db,

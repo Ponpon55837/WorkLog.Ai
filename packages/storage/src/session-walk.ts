@@ -17,7 +17,7 @@ export type SessionWalkPage =
  */
 export function walkSessionIds(
   db: DatabaseSync,
-  filter: { clauses: readonly string[]; parameters: ReadonlyArray<string | number | null> },
+  filter: { from: string; clauses: readonly string[]; parameters: ReadonlyArray<string | number | null> },
   options: SessionWalkOptions,
   request: { cursor?: string; limit?: number },
 ): SessionWalkPage {
@@ -28,7 +28,7 @@ export function walkSessionIds(
     { ...request, filter: sessionListFilter(options) },
     (plan) => ({
       sql: `SELECT s.id, s.walk_seq
-          FROM sessions s CROSS JOIN projects p ON p.id = s.project_id
+          FROM ${filter.from}
           WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [...filter.parameters, ...plan.whereParameters],
     }),

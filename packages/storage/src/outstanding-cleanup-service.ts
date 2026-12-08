@@ -30,6 +30,8 @@ import type {
 import { OUTSTANDING_CLEANUP_VERDICT_STATUSES } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { createPageInfo } from "./pagination.js";
+import { throughIndex } from "./database-schema.js";
+import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -96,10 +98,20 @@ const REQUEST_CLOSED_HINT =
 const MAX_SNAPSHOT_ITEMS = 10_000;
 const COMPLETED_AFTER_REQUEST_LIMIT = 10;
 const CONTEXT_BUDGET = 24_000;
-const REQUEST_SELECT = `SELECT r.*, p.name AS project_name,
-  (SELECT COUNT(*) FROM outstanding_cleanup_request_items ci WHERE ci.request_id = r.id AND ci.examined_submission_id IS NOT NULL) AS examined_count,
-  (SELECT COUNT(*) FROM outstanding_cleanup_proposals cp WHERE cp.request_id = r.id AND cp.review_status = 'accepted') AS proposal_count
-  FROM outstanding_cleanup_requests r JOIN projects p ON p.id = r.project_id`;
+// One table read: the project and the two counts are lookups by key. Three indexes of the items start with request_id,
+// and once planner statistics said the table was small the examined count scanned it per request, so the count names
+// its index until the counts are stored (#659 phase 3).
+const REQUEST_SELECT = `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name,
+  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_items_page", "ci")}
+   WHERE ci.request_id = r.id AND ci.examined_submission_id IS NOT NULL) AS examined_count,
+  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_proposals_review", "cp")}
+   WHERE cp.request_id = r.id AND cp.review_status = 'accepted') AS proposal_count
+  FROM outstanding_cleanup_requests r`;
+/**
+ * The requests of a list, by project and request time: the project, the time order and the page all come from this
+ * one index. Without the name, the planner statistics chose between it, a scan of the table and its other indexes.
+ */
+const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
 const SNAPSHOT_SELECT = `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text
   FROM outstanding_cleanup_request_items ci JOIN outstanding_items i ON i.id = ci.item_id AND i.project_id = ci.project_id`;
 
@@ -243,18 +255,20 @@ export class OutstandingCleanupService {
       const denied = this.denied(projectId);
       if (denied) return denied;
     }
-    const where = `WHERE p.status = 'tracked' ${projectId ? "AND r.project_id = ?" : ""} ${input.status ? "AND r.status = ?" : ""}`;
+    // A project was checked above, so its read is one table; across projects, the tracked projects are read once.
+    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${input.status ? "AND r.status = ?" : ""}`;
     const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
     const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM outstanding_cleanup_requests r JOIN projects p ON p.id = r.project_id ${where}`,
-        )
-        .get(...parameters) as { count: number }
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${LISTED_REQUESTS} ${where}`).get(...parameters) as {
+        count: number;
+      }
     ).count;
     const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
     const rows = this.db
-      .prepare(`${REQUEST_SELECT} ${where} ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `${REQUEST_SELECT.replace(/FROM outstanding_cleanup_requests r$/, `FROM ${LISTED_REQUESTS}`)} ${where}
+         ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+      )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
     return { outcome: "outstanding_cleanup_requests", requests: rows.map(toRequest), pageInfo };
   }

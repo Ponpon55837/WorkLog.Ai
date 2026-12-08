@@ -185,13 +185,13 @@ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_w
 
 /**
  * The indexes a read names with `INDEXED BY`, each with its table and either its form after the last migration or, for
- * the index SQLite makes for a table's PRIMARY KEY, `origin: "pk"`. A statement that names a missing index fails instead
- * of reading another way, so the open-time check of the base schema's objects (`schemaObjectsCurrent`) checks these too,
- * from the one `sqlite_master` read it already makes: a created index by name and definition, a primary-key index by
- * name and its origin in `pragma_index_list`. The migration path puts back a created index that is missing or in another
- * form (a base-schema index comes back from the base schema in its first form, before the migration that rebuilt it). A
- * primary-key index cannot be dropped and keeps its name unless its table is rebuilt with other constraints, so it is
- * never put back: a file without it is refused. A migration that changes one of these changes its entry here. Reads
+ * the index SQLite makes for a table's PRIMARY KEY or UNIQUE constraint, its origin (`"pk"` or `"u"`). A statement that
+ * names a missing index fails instead of reading another way, so the open-time check of the base schema's objects
+ * (`schemaObjectsCurrent`) checks these too, from the one `sqlite_master` read it already makes: a created index by name
+ * and definition, a constraint index by name and its origin in `pragma_index_list`. The migration path puts back a
+ * created index that is missing or in another form (a base-schema index comes back from the base schema in its first
+ * form, before the migration that rebuilt it). A constraint index cannot be dropped and keeps its name unless its table
+ * is rebuilt with other constraints, so it is never put back: a file without it is refused. A migration that changes one of these changes its entry here. Reads
  * name them only through `throughIndex`, so a name outside this list does not compile; `session-list-plans.test.ts`
  * checks that a fresh and an upgraded database have exactly these, that each created index is put back after it is
  * dropped, and that no product statement names an index another way.
@@ -221,6 +221,57 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge_feedback",
     sql: `CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk
       ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC)`,
+  },
+  idx_sessions_project_voided_completed: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC)",
+  },
+  idx_sessions_id_project: {
+    table: "sessions",
+    sql: "CREATE UNIQUE INDEX idx_sessions_id_project ON sessions(id, project_id)",
+  },
+  // Partial: a statement that names it states `receipt_revision > 0` as a literal (a bound value fails at prepare).
+  idx_sessions_project_receipt: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_project_receipt ON sessions(project_id, receipt_revision) WHERE receipt_revision > 0",
+  },
+  idx_outstanding_items_session: {
+    table: "outstanding_items",
+    sql: `CREATE INDEX idx_outstanding_items_session
+        ON outstanding_items(source_session_id, position, id)`,
+  },
+  idx_outstanding_cleanup_requests_date: {
+    table: "outstanding_cleanup_requests",
+    sql: "CREATE INDEX idx_outstanding_cleanup_requests_date ON outstanding_cleanup_requests(project_id, requested_at, id)",
+  },
+  idx_outstanding_cleanup_items_page: {
+    table: "outstanding_cleanup_request_items",
+    sql: "CREATE INDEX idx_outstanding_cleanup_items_page ON outstanding_cleanup_request_items(request_id, position)",
+  },
+  idx_outstanding_cleanup_proposals_review: {
+    table: "outstanding_cleanup_proposals",
+    sql: "CREATE INDEX idx_outstanding_cleanup_proposals_review ON outstanding_cleanup_proposals(request_id, review_status, created_at, id)",
+  },
+  idx_knowledge_project_status_updated_walk: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC)",
+  },
+  idx_sessions_commit_sha: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_commit_sha ON sessions(commit_sha)",
+  },
+  idx_outstanding_items_project_status: {
+    table: "outstanding_items",
+    sql: `CREATE INDEX idx_outstanding_items_project_status
+        ON outstanding_items(project_id, status, source_session_id, position)`,
+  },
+  idx_outstanding_items_project_status_walk: {
+    table: "outstanding_items",
+    sql: "CREATE INDEX idx_outstanding_items_project_status_walk ON outstanding_items(project_id, status, walk_seq)",
+  },
+  idx_projects_status_id: {
+    table: "projects",
+    sql: "CREATE INDEX idx_projects_status_id ON projects(status, id)",
   },
   idx_session_links_from_walk: {
     table: "session_links",
@@ -252,7 +303,9 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
-} as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" }>;
+  // UNIQUE(project_id, kind, source_id), the table's second constraint.
+  sqlite_autoindex_attention_preferences_2: { table: "attention_preferences", origin: "u" },
+} as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" | "u" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
 
@@ -271,9 +324,9 @@ export function indexDefinition(sql: string): string {
 
 /**
  * What the open-time check compares for a named index: its definition with the whitespace made one space, or
- * `origin pk` for a primary-key index (the form `SCHEMA_OBJECTS_SQL` reads for it).
+ * `origin pk` or `origin u` for a constraint index (the form `SCHEMA_OBJECTS_SQL` reads for it).
  */
 export function namedIndexForm(index: NamedReadIndex): string {
-  const entry: { sql: string } | { origin: "pk" } = NAMED_READ_INDEXES[index];
+  const entry: { sql: string } | { origin: "pk" | "u" } = NAMED_READ_INDEXES[index];
   return "sql" in entry ? indexDefinition(entry.sql) : `origin ${entry.origin}`;
 }

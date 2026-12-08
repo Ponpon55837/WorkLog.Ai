@@ -77,6 +77,7 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
+import { byIdList } from "./query/single-candidate.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -905,8 +906,7 @@ export class AgentReviewService {
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
-         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
          WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
@@ -1569,8 +1569,7 @@ export class AgentReviewService {
     if (ids.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM json_each(?) ids
-         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
          ${projectId ? "WHERE k.project_id = ?" : ""}`,
       )

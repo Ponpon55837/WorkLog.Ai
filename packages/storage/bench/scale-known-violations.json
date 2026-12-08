@@ -8,25 +8,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 6483613
+            "statements": 3,
+            "vmSteps": 6477052
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 6483653
+            "statements": 3,
+            "vmSteps": 6477052
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 32401200
+            "statements": 3,
+            "vmSteps": 32368453
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 32401240
+            "statements": 3,
+            "vmSteps": 32368453
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -36,21 +74,59 @@
       "at": {
         "M": {
           "no-stats": {
-            "rows": 3294
+            "rows": 3304
           },
           "analyzed": {
-            "rows": 3294
+            "rows": 3304
           }
         },
         "L": {
           "no-stats": {
-            "rows": 16387
+            "rows": 16397
           },
           "analyzed": {
-            "rows": 16387
+            "rows": 16397
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 3294,
+          "to": 3304,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 3294,
+          "to": 3304,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 16387,
+          "to": 16397,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 16387,
+          "to": 16397,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "knowledge.search.compact": [
@@ -116,12 +192,12 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 25,
-            "vmSteps": 707998
+            "statements": 24,
+            "vmSteps": 692592
           },
           "analyzed": {
-            "statements": 25,
-            "vmSteps": 659237
+            "statements": 24,
+            "vmSteps": 643831
           }
         },
         "L": {
@@ -578,21 +654,21 @@
         "M": {
           "no-stats": {
             "statements": 236,
-            "vmSteps": 8550724
+            "vmSteps": 8158188
           },
           "analyzed": {
             "statements": 236,
-            "vmSteps": 8587743
+            "vmSteps": 8195141
           }
         },
         "L": {
           "no-stats": {
             "statements": 258,
-            "vmSteps": 8336695
+            "vmSteps": 8072382
           },
           "analyzed": {
             "statements": 258,
-            "vmSteps": 8588180
+            "vmSteps": 8232792
           }
         }
       }
@@ -631,25 +707,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 4,
+            "statements": 5,
             "vmSteps": 921591
           },
           "analyzed": {
-            "statements": 4,
+            "statements": 5,
             "vmSteps": 980555
           }
         },
         "L": {
           "no-stats": {
-            "statements": 4,
+            "statements": 5,
             "vmSteps": 4611423
           },
           "analyzed": {
-            "statements": 4,
+            "statements": 5,
             "vmSteps": 4905836
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 4,
+          "to": 5,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 4,
+          "to": 5,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 4,
+          "to": 5,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 4,
+          "to": 5,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "knowledgePages.list": [
@@ -662,21 +776,21 @@
         "M": {
           "no-stats": {
             "statements": 445,
-            "vmSteps": 14134926
+            "vmSteps": 12339638
           },
           "analyzed": {
             "statements": 445,
-            "vmSteps": 14135006
+            "vmSteps": 12339638
           }
         },
         "L": {
           "no-stats": {
             "statements": 2109,
-            "vmSteps": 333506994
+            "vmSteps": 289815255
           },
           "analyzed": {
             "statements": 2109,
-            "vmSteps": 333506994
+            "vmSteps": 289815255
           }
         }
       }
@@ -747,21 +861,21 @@
         "M": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 224704
+            "vmSteps": 209021
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 424978
+            "vmSteps": 209021
           }
         },
         "L": {
           "no-stats": {
             "statements": 12,
-            "vmSteps": 1106304
+            "vmSteps": 1027901
           },
           "analyzed": {
             "statements": 12,
-            "vmSteps": 2121936
+            "vmSteps": 1027901
           }
         }
       }
@@ -777,7 +891,7 @@
             "rows": 4048
           },
           "analyzed": {
-            "rows": 11769
+            "rows": 4048
           }
         },
         "L": {
@@ -785,7 +899,7 @@
             "rows": 19728
           },
           "analyzed": {
-            "rows": 58809
+            "rows": 19728
           }
         }
       }
@@ -800,22 +914,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 202,
-            "vmSteps": 5294845
+            "statements": 203,
+            "vmSteps": 4659802
           },
           "analyzed": {
-            "statements": 202,
-            "vmSteps": 7128709
+            "statements": 203,
+            "vmSteps": 6504897
           }
         },
         "L": {
           "no-stats": {
-            "statements": 522,
-            "vmSteps": 121179398
+            "statements": 523,
+            "vmSteps": 105463323
           },
           "analyzed": {
-            "statements": 522,
-            "vmSteps": 129964040
+            "statements": 523,
+            "vmSteps": 114300000
           }
         }
       },
@@ -828,6 +942,42 @@
           "to": 129964206,
           "issue": "#659",
           "reason": "vmSteps 129,804,621 -> 129,964,206 (1.001x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 202,
+          "to": 203,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 202,
+          "to": 203,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 522,
+          "to": 523,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 522,
+          "to": 523,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
     },
@@ -839,21 +989,59 @@
       "at": {
         "M": {
           "no-stats": {
-            "rows": 24257
+            "rows": 24258
           },
           "analyzed": {
-            "rows": 24257
+            "rows": 24258
           }
         },
         "L": {
           "no-stats": {
-            "rows": 117370
+            "rows": 117371
           },
           "analyzed": {
-            "rows": 120370
+            "rows": 120371
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 24257,
+          "to": 24258,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 24257,
+          "to": 24258,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 117370,
+          "to": 117371,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 120370,
+          "to": 120371,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "recall": [
@@ -919,22 +1107,22 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 6,
-            "vmSteps": 198004
+            "statements": 7,
+            "vmSteps": 117741
           },
           "analyzed": {
-            "statements": 6,
-            "vmSteps": 165094
+            "statements": 7,
+            "vmSteps": 117741
           }
         },
         "L": {
           "no-stats": {
-            "statements": 8,
-            "vmSteps": 1034916
+            "statements": 9,
+            "vmSteps": 195777
           },
           "analyzed": {
-            "statements": 8,
-            "vmSteps": 173866
+            "statements": 9,
+            "vmSteps": 195777
           }
         }
       },
@@ -1010,6 +1198,51 @@
           "to": 173866,
           "issue": "#659",
           "reason": "vmSteps 48,700 -> 173,866 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 6,
+          "to": 7,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 6,
+          "to": 7,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 8,
+          "to": 9,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 8,
+          "to": 9,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 173866,
+          "to": 195777,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
     },
@@ -1021,18 +1254,18 @@
       "at": {
         "M": {
           "no-stats": {
-            "rows": 2557
+            "rows": 2558
           },
           "analyzed": {
-            "rows": 2557
+            "rows": 2558
           }
         },
         "L": {
           "no-stats": {
-            "rows": 4287
+            "rows": 4288
           },
           "analyzed": {
-            "rows": 4287
+            "rows": 4288
           }
         }
       },
@@ -1072,6 +1305,42 @@
           "to": 4287,
           "issue": "#659",
           "reason": "rows 1,202 -> 4,287 (3.6x) at L (analyzed). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+        },
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 2557,
+          "to": 2558,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 2557,
+          "to": 2558,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 4287,
+          "to": 4288,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 4287,
+          "to": 4288,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
     }
@@ -1085,25 +1354,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 17,
+            "statements": 18,
             "vmSteps": 10936795
           },
           "analyzed": {
-            "statements": 17,
+            "statements": 18,
             "vmSteps": 10797585
           }
         },
         "L": {
           "no-stats": {
-            "statements": 17,
+            "statements": 18,
             "vmSteps": 50309166
           },
           "analyzed": {
-            "statements": 17,
+            "statements": 18,
             "vmSteps": 49541889
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 17,
+          "to": 18,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 17,
+          "to": 18,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 17,
+          "to": 18,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 17,
+          "to": 18,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1113,21 +1420,59 @@
       "at": {
         "M": {
           "no-stats": {
-            "rows": 7277
+            "rows": 7294
           },
           "analyzed": {
-            "rows": 7277
+            "rows": 7294
           }
         },
         "L": {
           "no-stats": {
-            "rows": 27048
+            "rows": 27065
           },
           "analyzed": {
-            "rows": 27048
+            "rows": 27065
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 7277,
+          "to": 7294,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 7277,
+          "to": 7294,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "rows",
+          "from": 27048,
+          "to": 27065,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "rows",
+          "from": 27048,
+          "to": 27065,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "agentReview.pending": [
@@ -1194,24 +1539,62 @@
         "M": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 30646
+            "vmSteps": 32328
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 21236
+            "vmSteps": 32320
           }
         },
         "L": {
           "no-stats": {
             "statements": 4,
-            "vmSteps": 145846
+            "vmSteps": 153928
           },
           "analyzed": {
             "statements": 4,
-            "vmSteps": 98246
+            "vmSteps": 153928
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 30646,
+          "to": 32328,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 21236,
+          "to": 32320,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 145846,
+          "to": 153928,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 98246,
+          "to": 153928,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -1224,21 +1607,21 @@
         "M": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 80102
+            "vmSteps": 80100
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 80102
+            "vmSteps": 80100
           }
         },
         "L": {
           "no-stats": {
             "statements": 2,
-            "vmSteps": 400222
+            "vmSteps": 400220
           },
           "analyzed": {
             "statements": 2,
-            "vmSteps": 400222
+            "vmSteps": 400220
           }
         }
       }
@@ -1253,25 +1636,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 36159
+            "statements": 3,
+            "vmSteps": 12485
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 12826
+            "statements": 3,
+            "vmSteps": 12485
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 177279
+            "statements": 3,
+            "vmSteps": 59525
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 60076
+            "statements": 3,
+            "vmSteps": 59525
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "sessions.list (page 40)": [
@@ -1283,25 +1704,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 44739
+            "statements": 3,
+            "vmSteps": 15605
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 22966
+            "statements": 3,
+            "vmSteps": 15605
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2,
-            "vmSteps": 185859
+            "statements": 3,
+            "vmSteps": 62645
           },
           "analyzed": {
-            "statements": 2,
-            "vmSteps": 70216
+            "statements": 3,
+            "vmSteps": 62645
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "sessions.list (all projects)": [
@@ -1313,25 +1772,63 @@
       "at": {
         "M": {
           "no-stats": {
-            "statements": 2,
+            "statements": 3,
             "vmSteps": 59841
           },
           "analyzed": {
-            "statements": 2,
+            "statements": 3,
             "vmSteps": 59841
           }
         },
         "L": {
           "no-stats": {
-            "statements": 2,
+            "statements": 3,
             "vmSteps": 295321
           },
           "analyzed": {
-            "statements": 2,
+            "statements": 3,
             "vmSteps": 295321
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "executions",
+          "from": 2,
+          "to": 3,
+          "issue": "#659",
+          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        }
+      ]
     }
   ],
   "agentReads.list": [

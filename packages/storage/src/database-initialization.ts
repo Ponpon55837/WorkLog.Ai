@@ -211,8 +211,8 @@ function canonicalizeProjectRoots(db: DatabaseSync): void {
 const NAMED_INDEX_NAMES = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
 const quotedNames = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(", ");
 /**
- * Every table and index by name. Only the named read indexes carry a form: a created one its definition, a primary-key
- * one `origin pk` from `pragma_index_list` (SQLite stores no definition for it).
+ * Every table and index by name. Only the named read indexes carry a form: a created one its definition, a constraint
+ * one `origin pk` or `origin u` from `pragma_index_list` (SQLite stores no definition for it).
  */
 const SCHEMA_OBJECTS_SQL = `SELECT m.name, CASE
     WHEN m.name IN (${quotedNames(NAMED_INDEX_NAMES.filter((name) => "sql" in NAMED_READ_INDEXES[name]))}) THEN m.sql
@@ -244,13 +244,13 @@ function namedReadIndexesToRestore(objects: ReadonlyMap<string, string | null>):
 
 /**
  * Puts back, after the migrations, each created index a read names that is missing or in another form
- * (`NAMED_READ_INDEXES`). A primary-key index cannot be made again without rebuilding its table, so its absence fails
+ * (`NAMED_READ_INDEXES`). A constraint index cannot be made again without rebuilding its table, so its absence fails
  * the upgrade instead of letting every read that names it fail.
  */
 function restoreNamedReadIndexes(db: DatabaseSync): void {
   for (const name of namedReadIndexesToRestore(schemaObjects(db))) {
-    const entry: { table: string; sql: string } | { table: string; origin: "pk" } = NAMED_READ_INDEXES[name];
-    if (!("sql" in entry)) throw new Error(`The ${entry.table} table has no primary-key index named ${name}.`);
+    const entry: { table: string; sql: string } | { table: string; origin: "pk" | "u" } = NAMED_READ_INDEXES[name];
+    if (!("sql" in entry)) throw new Error(`The ${entry.table} table has no constraint index named ${name}.`);
     db.exec(`DROP INDEX IF EXISTS ${name}; ${entry.sql}`);
   }
 }

@@ -24,7 +24,8 @@ export function takeStats(db: DatabaseSync): StatRow[] {
   return rows;
 }
 
-function mixedStats(old: StatRow[], fresh: StatRow[], inverse: boolean): StatRow[] {
+/** Within each table, every other index keeps its row from `old` and the rest take theirs from `fresh`. */
+export function mixedStats(old: StatRow[], fresh: StatRow[], inverse: boolean): StatRow[] {
   const oldOf = new Map(old.map((row) => [`${row.tbl}\u0000${row.idx ?? ""}`, row]));
   const byTable = new Map<string, StatRow[]>();
   for (const row of fresh) byTable.set(row.tbl, [...(byTable.get(row.tbl) ?? []), row]);
@@ -66,8 +67,8 @@ const claim = (stat: string, rows: string, perKey: (position: number) => string)
 
 /**
  * Statistics no `ANALYZE` of the data writes but a file can hold, each made from the fresh rows: hand edits, a tool
- * that wrote its own, or statistics taken under a schema whose indexes have since changed. A read whose plan holds in
- * these holds in any statistics.
+ * that wrote its own, or statistics taken under a schema whose indexes have since changed. They widen the states a
+ * read is checked in; passing them does not prove a plan holds in every statistics a file could hold.
  * - `one-row`: every table and every index prefix claims one row.
  * - `garbage`: numbers SQLite reads as zero or not at all.
  * - `unique-all`: a billion rows, every index prefix unique.

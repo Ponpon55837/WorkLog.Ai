@@ -18,6 +18,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
+import { byIdList, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { answersReportRequestSql } from "./report-versions.js";
 
@@ -151,9 +152,10 @@ export class AttentionService {
     const preferences = items.length
       ? (this.db
           .prepare(
-            `SELECT a.* FROM attention_preferences a JOIN projects p ON p.id=a.project_id
-      WHERE p.status='tracked' AND (a.project_id,a.kind,a.source_id) IN
-      (SELECT json_extract(value,'$[1]'),json_extract(value,'$[0]'),json_extract(value,'$[2]') FROM json_each(?))`,
+            `SELECT a.* FROM ${byIdList("sqlite_autoindex_attention_preferences_2", "a")}
+      ON a.project_id = json_extract(ids.value, '$[1]') AND a.kind = json_extract(ids.value, '$[0]')
+        AND a.source_id = json_extract(ids.value, '$[2]')
+      WHERE ${TRACKED_PROJECT_SQL("a")}`,
           )
           .all(
             JSON.stringify(

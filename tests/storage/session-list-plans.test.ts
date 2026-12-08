@@ -16,7 +16,7 @@ import { copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 
-const SESSIONS = /FROM sessions s\b/;
+const SESSIONS = /\bsessions s\b/;
 
 function seeded() {
   const f = fixture();
@@ -157,9 +157,9 @@ function productSources(): Array<{ path: string; text: string }> {
     .map((path) => ({ path, text: readFileSync(path, "utf8") }));
 }
 
-/** The form a named index has in a database: its definition, or `origin pk` for a primary-key index. */
+/** The form a named index has in a database: its definition, or `origin pk` or `origin u` for a constraint index. */
 function namedIndexFormIn(db: DatabaseSync, name: NamedReadIndex): string | undefined {
-  const entry: { table: string; sql: string } | { table: string; origin: "pk" } = NAMED_READ_INDEXES[name];
+  const entry: { table: string; sql: string } | { table: string; origin: "pk" | "u" } = NAMED_READ_INDEXES[name];
   if ("origin" in entry) {
     const row = db.prepare("SELECT origin FROM pragma_index_list(?) WHERE name = ?").get(entry.table, name) as
       { origin: string } | undefined;
@@ -170,7 +170,23 @@ function namedIndexFormIn(db: DatabaseSync, name: NamedReadIndex): string | unde
   return row ? indexDefinition(row.sql) : undefined;
 }
 
-/** The named indexes a migration creates; the primary-key ones cannot be dropped. */
+/** Every statement text `action` prepares on `db`. */
+function preparedSql(db: DatabaseSync, action: () => unknown): string[] {
+  const texts: string[] = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = ((sql: string) => {
+    texts.push(sql);
+    return prepare(sql);
+  }) as typeof db.prepare;
+  try {
+    action();
+  } finally {
+    db.prepare = prepare;
+  }
+  return texts;
+}
+
+/** The named indexes a migration creates; the constraint ones cannot be dropped. */
 type CreatedNamedIndex = {
   [K in NamedReadIndex]: (typeof NAMED_READ_INDEXES)[K] extends { sql: string } ? K : never;
 }[NamedReadIndex];
@@ -209,13 +225,31 @@ describe("Sessions list query plans", () => {
       let store = new WorkIntelligenceStore(path, options);
       const project = store.addProject("Named indexes", projectRoot);
       store.updateProject(project.id, { status: "tracked" });
+      const finalize = (key: string, completedAt: string) => {
+        const result = store.finalizeSession({
+          projectRoot,
+          idempotencyKey: key,
+          title: `Session ${key}`,
+          summary: `${key} summary.`,
+          completedAt,
+          git: { branch: "main", commitSha: "abc1234" },
+          workSummary: { outcomes: ["Done"], scope: ["src"], decisions: [], verification: [], nextSteps: ["Next"] },
+          changedFiles: ["src/a.ts"],
+          verification: { status: "passed" },
+        });
+        if (result.outcome !== "finalized") throw new Error(`Could not finalize ${key}.`);
+        return result.session.id;
+      };
+      const cited = finalize("named-indexes-cited", "2026-01-01T00:00:00.000Z");
       store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
       store.saveKnowledgePage({
         projectRoot,
         slug: "architecture",
         idempotencyKey: "named-indexes-page",
-        sections: [{ heading: "Layout", content: "資料不足", sourceSessionIds: [] }],
+        sections: [{ heading: "Layout", content: "資料不足", sourceSessionIds: [cited] }],
       });
+      // A Session after the page's review, so its context reads the late Sessions (the partial receipt index).
+      finalize("named-indexes-later", "2026-01-02T00:00:00.000Z");
       const pageId = (store.databaseHandle.prepare("SELECT id FROM knowledge_pages").get() as { id: string }).id;
       // Knowledge to list, so the trust counts read the feedback index.
       store.recordKnowledge({
@@ -242,6 +276,20 @@ describe("Sessions list query plans", () => {
         idx_agent_review_items_project_kind_decided: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_knowledge_page_versions_list: (opened) => opened.listKnowledgePageVersions(pageId, { limit: 5 }),
         idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
+        idx_sessions_project_voided_completed: (opened) =>
+          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
+        idx_sessions_id_project: (opened) => opened.getRelatedWork(cited),
+        idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
+        idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", page: 1, pageSize: 5 }),
+        idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
+        idx_outstanding_items_project_status: (opened) => opened.listOutstandingItems({ projectId: project.id }),
+        idx_outstanding_items_project_status_walk: (opened) => opened.listOutstandingItemIds({ projectId: project.id }),
+        idx_outstanding_cleanup_requests_date: (opened) => opened.listOutstandingCleanupRequests({}),
+        idx_outstanding_cleanup_items_page: (opened) => opened.listOutstandingCleanupRequests({}),
+        idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
+        idx_knowledge_project_status_updated_walk: (opened) =>
+          opened.getAttention({ projectId: project.id, kind: "knowledge" }),
+        idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
         idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),
@@ -269,7 +317,13 @@ describe("Sessions list query plans", () => {
         store = new WorkIntelligenceStore(path, options);
         try {
           expect(definitions(store.databaseHandle), `${name} reopened`).toEqual(current);
-          expect(() => reads[name](store), name).not.toThrow();
+          // The read prepares a statement that names the index, so a missing index, or a partial one whose condition
+          // the statement does not state as a literal (`no query solution`), fails here at prepare.
+          const prepared = preparedSql(store.databaseHandle, () => reads[name](store));
+          expect(
+            prepared.some((sql) => new RegExp(`\\bINDEXED BY ${name}\\b`).test(sql)),
+            name,
+          ).toBe(true);
         } finally {
           store.close();
         }

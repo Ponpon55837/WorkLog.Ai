@@ -69,6 +69,7 @@ import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
+import { byIdList } from "./query/single-candidate.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -153,8 +154,12 @@ interface FeedbackTargetRow extends KnowledgeRow {
   reported_contradicted: number;
 }
 
-const IN_DOUBT_COLUMNS = `k.id, k.project_id, p.name AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
+function inDoubtColumns(projectName: string): string {
+  return `k.id, k.project_id, ${projectName} AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
   k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
+}
+
+const IN_DOUBT_COLUMNS = inDoubtColumns("p.name");
 const ACTIVE_TRACKED_SQL = "p.status = 'tracked' AND k.status = 'active'";
 
 export const CONVENTION_WITHDRAWN_WARNING =
@@ -849,21 +854,47 @@ export class KnowledgeService {
     });
   }
 
-  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
-    const where = `${ACTIVE_TRACKED_SQL}${projectId ? " AND k.project_id = ?" : ""}`;
-    const parameters = projectId ? [projectId] : [];
+  /**
+   * One project is checked once and read as one table, its active Knowledge by their index and then sorted (the read
+   * has no LIMIT, so an index order would save nothing); a joined `projects` was read first or per row as the planner
+   * statistics decided (docs/architecture.md, "查詢計畫不依賴統計").
+   */
+  private inDoubtRowsOf(projectId: string): { available: number; rows: InDoubtRow[] } {
+    const project = this.db.prepare("SELECT name FROM projects WHERE id = ? AND status = 'tracked'").get(projectId) as
+      { name: string } | undefined;
+    if (!project) return { available: 0, rows: [] };
     const { available } = this.db
-      .prepare(`SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${where}`)
-      .get(...parameters) as { available: number };
-    const candidates = (
-      this.db
-        .prepare(
-          `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE ${where} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
-           ORDER BY k.created_at ASC, k.id ASC`,
-        )
-        .all(...parameters) as InDoubtRow[]
-    ).map(toInDoubtCandidate);
+      .prepare("SELECT COUNT(*) AS available FROM knowledge k WHERE k.project_id = ? AND k.status = 'active'")
+      .get(projectId) as { available: number };
+    const rows = this.db
+      .prepare(
+        `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+         WHERE k.project_id = ? AND k.status = 'active' AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         ORDER BY k.created_at ASC, k.id ASC`,
+      )
+      .all(project.name, projectId) as InDoubtRow[];
+    return { available, rows };
+  }
+
+  private inDoubtRowsAcross(): { available: number; rows: InDoubtRow[] } {
+    const { available } = this.db
+      .prepare(
+        `SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${ACTIVE_TRACKED_SQL}`,
+      )
+      .get() as { available: number };
+    const rows = this.db
+      .prepare(
+        `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
+         WHERE ${ACTIVE_TRACKED_SQL} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         ORDER BY k.created_at ASC, k.id ASC`,
+      )
+      .all() as InDoubtRow[];
+    return { available, rows };
+  }
+
+  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
+    const { available, rows } = projectId ? this.inDoubtRowsOf(projectId) : this.inDoubtRowsAcross();
+    const candidates = rows.map(toInDoubtCandidate);
     const { results } = this.computeStaleness(
       groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)),
       limits,
@@ -896,8 +927,7 @@ export class KnowledgeService {
                 SUM(kind = 'contradicted') AS contradicted,
                 MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
                 MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM json_each(?) ids
-         CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
+         FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
          WHERE ${LIVE_FEEDBACK_SQL("f")}
          GROUP BY f.knowledge_id`,
       )
@@ -913,32 +943,44 @@ export class KnowledgeService {
     return evidence;
   }
 
-  /** Read one row at a time: one .all() of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB. */
+  /**
+   * The project's live Sessions completed after `since`, and its newest `BREADTH_SCAN_LIMIT` focused ones, oldest first.
+   * Both sets lie at or after the older of `since` and the oldest of those focused Sessions (`floor`), so the walk is one
+   * range of the project's live-Session index from there: its cost is the Sessions after that bound, not the project's
+   * history. The two conditions only filter that range (the hint leaves the walk one index): as an `OR` of two ranges,
+   * the planner statistics chose between reading every live Session of the project and a `MULTI-INDEX OR` that sorted
+   * every match with its changed files (docs/architecture.md, "查詢計畫不依賴統計"). Read one row at a time: one .all()
+   * of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB.
+   */
   private loadLaterSessions(
     projectId: string,
     since: string,
     contexts: PathContext[],
     history: AppliesToBudget,
   ): LaterChangeIndex | undefined {
+    const live = throughIndex("idx_sessions_project_voided_completed", "s");
     const floor = this.db
       .prepare(
-        `SELECT completed_at, walk_seq FROM sessions
-         WHERE project_id = ? AND voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-         ORDER BY completed_at DESC, walk_seq DESC
+        `SELECT s.completed_at, s.walk_seq FROM ${live}
+         WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
+         ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT 1 OFFSET ?`,
       )
       .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; walk_seq: number } | undefined;
+    // With fewer focused Sessions than the limit, every focused one is read: the floor is the start of the index.
+    const floorKey = floor ?? { completed_at: "", walk_seq: 0 };
+    const lower = floorKey.completed_at < since ? floorKey.completed_at : since;
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at,
-                CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                     THEN changed_files_json END AS changed_files_json
-         FROM sessions
-         WHERE project_id = ? AND voided_at IS NULL
-           AND (completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (completed_at, walk_seq) >= (?, ?)))
-         ORDER BY completed_at ASC, walk_seq ASC`,
+        `SELECT s.id, s.title, s.completed_at,
+                CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+                     THEN s.changed_files_json END AS changed_files_json
+         FROM ${live}
+         WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
+           AND (s.completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (s.completed_at, s.walk_seq) >= (?, ?)))
+         ORDER BY s.completed_at ASC, s.walk_seq ASC`,
       )
-      .iterate(projectId, since, floor?.completed_at ?? "", floor?.walk_seq ?? 0) as Iterable<{
+      .iterate(projectId, lower, since, floorKey.completed_at, floorKey.walk_seq) as Iterable<{
       id: string;
       title: string;
       completed_at: string;

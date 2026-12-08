@@ -131,6 +131,11 @@ describe("Session list commitSha filter", () => {
     }) as typeof db.prepare;
     store.listSessionsForAgent({ projectId: meadow.id, commitSha: "abc1234" });
     expect(plans.length).toBeGreaterThan(0);
-    for (const plan of plans) expect(plan).toContain("USING COVERING INDEX idx_sessions_commit_sha");
+    // Each prefix range is a seek of the commit index, and each hit a seek of the primary key: no scan of Sessions.
+    for (const plan of plans) {
+      expect(plan).toContain("SEARCH c USING INDEX idx_sessions_commit_sha (commit_sha>? AND commit_sha<?)");
+      expect(plan).toContain("SEARCH s USING INDEX sqlite_autoindex_sessions_1 (id=?)");
+      expect(plan).not.toMatch(/SCAN (s|sessions)\b/);
+    }
   });
 });

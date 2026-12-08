@@ -148,6 +148,26 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 
 檔案歷史（`work_get_file_history`）的 `recent` 是內嵌的 `Page`：一個路徑的 Session 依 `(completed_at, walk_seq)` 由新到舊排序（display 類，`fileHistory.sessions` 游標綁定專案與正規化路徑）。第一次讀取同時算出整段歷史的 `totals` 與 `attention`，仍讀入該路徑的全部 Session（階段 2 以 `session_paths` 的聚合取代，已列為已知違規）；帶 cursor 的呼叫是一次 keyset 查詢，只回傳 `file_history_page` 這一頁，不重算 totals 與 attention。列出的每個 Session 的待處理未結項只讀它顯示得到的列：每個 Session 一次 `ORDER BY position, id LIMIT n` 的索引查找（n 是文字層級表裡最多顯示的項目數，目前 2），加上同一批 Session 一次 `GROUP BY source_session_id` 的 `COUNT(*)`，只用 `idx_outstanding_items_project_status` 回答（不讀資料表）；`pendingItemsOmitted` 是計數減去顯示數，路徑的 `totals.pendingItems` 也讀同一個計數。回傳的列數最多是「Session 數 × n」加上每個 Session 一列計數；計數的工作量是這些 Session 的索引項目數（和時間軸的 totals 一樣），若 C4 顯示它超過門檻，改存計數是階段 2 的事，不在這裡設上限。
 
+### 查詢計畫不依賴統計
+
+`pnpm db:maintain` 會執行 `ANALYZE`，升級則不會，所以同一個版本的資料庫可能沒有 `sqlite_stat1`、有最新的統計、有表還小時留下的舊統計、同一張表裡有些索引的統計比其他索引舊，或是舊版分析過、升級後只有舊索引有統計；後兩者也會疊在表還小時的統計上（小庫時分析過再升級，或同一張表裡舊的那一半是小庫時的統計）。`tests/storage/stat-independent-plans.test.ts` 列出的讀取，在這些狀態下，以及在 `ANALYZE` 不會寫出、但檔案可能有的統計下（每張表只有 1 列、無法解讀的數字、每個前綴都唯一、沒有前綴有用、只有一張表有統計等），計畫（`EXPLAIN QUERY PLAN`）、回傳列與工作量都必須相同。保證只及於測試列出的讀取與狀態，不是「任何統計」；其他讀取仍可能隨統計改變（見下）。統計只能讓 SQLite 在多個候選裡選，不能決定一條讀取讀多少。做法只有兩種，依讀取選擇：
+
+- **指名索引**：只有一個索引對的讀取，用 `throughIndex(index, alias)`（`database-schema.ts`）指名它，名稱必須在 `NAMED_READ_INDEXES` 裡，否則無法編譯。開啟資料庫時會檢查每個被指名的索引；一般索引缺少或形式不同時會補回，主鍵或 `UNIQUE` 約束的索引無法補回，缺少時拒絕升級。部分索引（`idx_sessions_project_receipt`，`WHERE receipt_revision > 0`）的條件必須在語句裡寫成字面值；綁定參數時準備語句就會失敗（`no query solution`）。`tests/storage/session-list-plans.test.ts` 逐一刪除每個建立的索引，重新開啟後確認它已補回，而且指名它的讀取確實準備了這條語句。
+- **改寫成只有一個候選**（`query/single-candidate.ts`）：
+  - id 清單當驅動表，經過指名的索引：`FROM ${byIdList(index, "t")} ON t.id = ids.value`。索引是必要參數，因為只有清單還不夠：統計說表只有幾列時，規劃器會對每個 id 掃一次整張表（contracts 第一輪紅隊 H1：小庫時 `ANALYZE`、之後資料長大，工作量是基底的 23 倍）。
+  - 以唯一鍵讀單一表的純量子查詢（`(SELECT ... FROM t WHERE id = x.id)`）：專案名稱、Agent 審查的「另一端是否屬於這個專案」、未結項依項目順序走訪時「來源 Session 是否有效」。寫成 join 或 `EXISTS`（SQLite 會把它轉成 join）時，統計可能讓 SQLite 先掃過整張 `sessions` 建 Bloom filter。
+  - 列表不 join `projects`：有統計時 SQLite 認為 `projects` 很小，改成每列掃一次 `projects`，或先讀 `projects`。一頁裡各專案的名稱以一條語句、由 `byIdList("sqlite_autoindex_projects_1", ...)` 依主鍵讀出，每個專案一列；單一專案的列表改為一條 `SELECT name, status FROM projects WHERE id = ?`，同時是追蹤檢查與名稱來源；「專案為追蹤中」寫成 `project_id IN (追蹤中的專案 id)`，專案 id 經 `idx_projects_status_id` 讀出，放在條件最後，只在走法已由其他條件固定時當過濾。跨專案的計數改成 `projects p CROSS JOIN t ON t.project_id = p.id`，每個專案一次索引查找。
+  - commit 前綴：每個前綴是 `idx_sessions_commit_sha` 的一段範圍，讀出 id，再以主鍵索引讀 Session。`s.rowid IN (...)` 有統計時曾變成整表掃描；以 rowid join 時，統計說只有 1 列就變成每個命中掃一次 `sessions`。
+  - 一個專案的未結項計數，走它的條件能界定的那一側：有完成日期範圍時走範圍內的 Session，沒有時走該狀態的項目。
+  - 兩段範圍的聯集寫成一段範圍加過濾：Knowledge「之後的 Session」要的是「`since` 之後的 Session」與「最新 200 個聚焦 Session」，兩者都在兩個下界中較早的那個之後，所以讀取是 live-Session 索引從那裡開始的一段範圍，兩個條件只當過濾（索引已由提示指定，欄位不必加 `+`）。寫成兩段範圍的 `OR` 時，統計決定讀完專案所有有效 Session，或 `MULTI-INDEX OR` 後把每一列連同 changed files 排序（contracts 第二輪紅隊 M1：小庫時分析過再升級，2.3 倍 VM steps）。
+  - 外層走訪寫成子查詢：一個專案的未結項列表依 Session 順序走，每個 Session 查一次項目索引。直接 join 時，Session 的統計新、項目的統計舊，SQLite 會先把該專案該狀態的所有項目讀進 Bloom filter（contracts 第二輪紅隊 M2，6.6 倍）。SQLite 只在 join 前面每張表都有統計時才建 Bloom filter，所以 Session 走訪寫成帶 `LIMIT -1` 的子查詢：`LIMIT` 讓它不會被攤平進 join，以 co-routine 執行，沒有統計。id 清單驅動的讀取（`byIdList`）不會有 Bloom filter，也是同一個原因。
+  - 計數走的索引與列表相同：Session 計數經 live-Session 索引（`idx_sessions_project_voided_completed`）讀，以專案開頭的索引有好幾個，統計會在其中選，或掃整張表。依 Agent 篩選的計數仍交給規劃器（它會走 Agent 索引），不在保證範圍內。
+  - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，傳不傳由統計決定，計畫文字相同但工作量不同。
+
+判斷用計畫比對，不只用 VM steps：一條契約是「不讀列本體」的讀取，換到非覆蓋索引時 VM steps 只多約 10%，但讀入的位元組多約 100 倍（溢位頁不計入 VM steps）。`tests/storage/stat-independent-plans.test.ts` 在 19 種統計狀態下逐條比對 19 條讀取的每一條語句的計畫與回傳列，Node 有 `StatementSync.stat` 時也比對 VM steps（`tests/helpers/stat-states.ts`；狀態見 docs/testing.md）。手寫游標裡的 `x < ? OR (x = ? ...)` 由 `tests/storage/query-contract-inventory.test.ts` 計數；改成 `x <= ? AND (x < ? OR ...)` 不會消除 OR 帶來的計畫選擇，所以這類讀取靠指名索引固定，不靠寫法。
+
+`ANALYZE` 仍留在 `db:maintain`，也沒有清除統計的 migration。仍會因統計而改變計畫的讀取：加權 `appliesTo` 掃描與兩個 recall 路徑查詢（`search-repository.ts`，P2-8）、`matchingProjects`（19 步）、`previewMetadataBackfill`（未分頁讀取），以及只在有統計時才更好或更差、未修正的幾條（Knowledge page 新鮮度的 `void_audit` 掃描、只看作廢 Session 的單一專案列表、Session 文字查詢頁的事件位元組子查詢、`getAttention` 不指定種類時的讀取等，見 1.8.0 發行說明）。
+
 ### 游標分頁：範圍與游標是同一個界線（1.8.0，#659 查詢契約第 1 點）
 
 keyset 清單的一頁只讀索引上的一段範圍。清單同時有「第一個排序欄位的範圍」（例如 Sessions 的 `from`／`to` 是 `completed_at` 的 `[開始, 結束)`）與 cursor 時，兩者都在限制同一段範圍：在由新到舊的清單裡，範圍的結束與 cursor 都是「從某個位置之後的列」，兩個條件的交集就是較後面那個位置之後的列。所以讀取端不自己寫範圍條件，而是交給共用的 keyset helper（`packages/storage/src/query/keyset.ts` 的 `keyBoundsSql`；`planKeyset` 從 `KeysetRequest.range` 取範圍），由它在每一側只寫一個條件：cursor 在範圍內時只寫 cursor 的 row value（`(completed_at, walk_seq) < (?, ?)`），範圍的結束已被它蘊含；cursor 在範圍的結束或之後（例如被竄改）時只寫範圍的結束，cursor 已被它蘊含。另一側（由新到舊時是範圍的開始）只有一個條件，照常是純量。兩個位置的先後在 Node.js 裡比較；helper 只接受符合欄位種類的界線值（`cursor-codec.ts` 的 `assertKeyValue`：`timestamp` 是標準時刻文字、`integer` 是安全整數），其他值直接丟出錯誤。同一種類的值屬於同一個儲存類別，而且是 ASCII 文字或整數，這時 JavaScript 的 `<` 就是 SQLite 的 BINARY 順序。跨類別（SQLite 把所有數字排在文字之前）或非 ASCII 文字（SQLite 比 UTF-8 位元組，JavaScript 比 UTF-16 碼元：SQLite 認為 U+FFFF 在 U+1F600 之前，JavaScript 相反）時兩邊順序不同，比錯會靜默選錯列，所以不接受。不做「與 SQLite 完全相同的比較函式」：參數和欄位比較時還會套用欄位的親和性（affinity）與定序（collation），Node.js 端拿不到這些資訊，限定種類才是能保證的前提。
