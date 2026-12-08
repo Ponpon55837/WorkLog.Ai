@@ -977,17 +977,19 @@ export function restoreDatabase(options: {
   // restore is refused. An unreadable database leaves with its side files, so none of them is emptied.
   const sideFiles = SQLITE_SIDE_FILE_SUFFIXES.map((suffix) => `${databasePath}${suffix}`);
   let setAside: string | undefined;
-  // Until the swap below, the staging copy is this restore's own and nothing else holds or names it, so any failure
-  // up to there takes it away whole. The swap stays outside: a rename or publish that fails moved nothing and discards
-  // the copy itself; one that succeeds made the staging file the database, which no cleanup here may reach.
+  // Copying through SQLite, not the file system, includes writes still in the source's WAL. The copy takes the staging
+  // name without replacing anything there: when it fails, nothing at that name is this restore's (a file found there
+  // belongs to whoever put it, such as another restore of the same database), so it stays out of the cleanup below.
+  const reader = openDatabaseConnection(source, { readOnly: true });
   try {
-    // Copying through SQLite, not the file system, includes writes still in the source's WAL.
-    const reader = openDatabaseConnection(source, { readOnly: true });
-    try {
-      writeSnapshot(reader, staging);
-    } finally {
-      reader.close();
-    }
+    writeSnapshot(reader, staging);
+  } finally {
+    reader.close();
+  }
+  // From the copy taking that name until the swap below, the staging copy is this restore's own, so any failure up to
+  // there takes it away whole. The swap stays outside: a rename or publish that fails moved nothing and discards the
+  // copy itself; one that succeeds made the staging file the database, which no cleanup here may reach.
+  try {
     const db = openDatabaseConnection(staging);
     try {
       options.initializeStaging(db);
