@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -20,7 +21,9 @@ import {
   listDatabaseBackups,
   restoreDatabase,
   RestoreDatabaseError,
+  SnapshotTargetExistsError,
 } from "../../packages/storage/src/backup.js";
+import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -28,6 +31,10 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const failures = vi.hoisted(() => ({
   rename: undefined as { code: string; message: string; times: number } | undefined,
+  /** The error object the last refused staging rename threw, so a test can tell it from a copy. */
+  renameError: undefined as unknown,
+  /** Another writer puts a file at this name right before a hard link publishes to it. */
+  plantAt: undefined as string | undefined,
   /** Renames from a kept `.replaced-` name back to the database's own name are refused with this code. */
   renameBack: undefined as string | undefined,
   /** Only the database file is refused on its way back; its side files go back. */
@@ -38,6 +45,8 @@ const failures = vi.hoisted(() => ({
   locked: [] as string[],
   removed: [] as string[],
   unremovable: [] as string[],
+  /** `path` cannot be removed while `whilePresent` exists (a staging name kept open once the restored file took its place). */
+  unremovableWhile: undefined as { path: string; whilePresent: string } | undefined,
   /** Paths that hold stale content right before they are emptied (SQLite deletes a WAL when its last connection closes). */
   stale: [] as string[],
 }));
@@ -49,6 +58,10 @@ vi.mock("node:fs", async (importOriginal) => {
     rmSync: vi.fn((...args: Parameters<typeof actual.rmSync>) => {
       failures.removed.push(String(args[0]));
       if (failures.unremovable.includes(String(args[0]))) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      const held = failures.unremovableWhile;
+      if (held && String(args[0]) === held.path && actual.existsSync(held.whilePresent)) {
+        throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      }
       return actual.rmSync(...args);
     }),
     truncateSync: vi.fn((...args: Parameters<typeof actual.truncateSync>) => {
@@ -67,7 +80,8 @@ vi.mock("node:fs", async (importOriginal) => {
       if (failure && String(args[0]).endsWith(".restoring")) {
         failure.times -= 1;
         if (failure.times <= 0) failures.rename = undefined;
-        throw Object.assign(new Error(failure.message), { code: failure.code });
+        failures.renameError = Object.assign(new Error(failure.message), { code: failure.code });
+        throw failures.renameError;
       }
       const [from, to] = [String(args[0]), String(args[1])];
       const goingBack = from.includes(".replaced-") && !to.includes(".replaced-");
@@ -82,6 +96,13 @@ vi.mock("node:fs", async (importOriginal) => {
       if (goingBack) failures.returned.push(to);
       return result;
     }),
+    linkSync: vi.fn((...args: Parameters<typeof actual.linkSync>) => {
+      if (failures.plantAt !== undefined && String(args[1]) === failures.plantAt) {
+        actual.writeFileSync(failures.plantAt, "another restore's staging copy");
+        failures.plantAt = undefined;
+      }
+      return actual.linkSync(...args);
+    }),
   };
 });
 
@@ -90,12 +111,15 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
   failures.rename = undefined;
+  failures.renameError = undefined;
+  failures.plantAt = undefined;
   failures.renameBack = undefined;
   failures.renameBackMainOnly = false;
   failures.moveAgainRefused = false;
   failures.returned = [];
   failures.locked = [];
   failures.unremovable = [];
+  failures.unremovableWhile = undefined;
   failures.stale = [];
   failures.removed = [];
   for (const store of stores.splice(0)) store.close();
@@ -627,6 +651,194 @@ describe("a restore that cannot finish never loses data", () => {
     expect((thrown as Error).message).toContain("could not be put back together");
     expect((thrown as Error).message).toContain(`as "${keptAs}"`);
     expect((thrown as Error).message).toContain(`still under "${basename(databasePath)}"`);
+  });
+
+  /**
+   * What the restore's second look for another user meets when it opens the file as it is now: the same open and lock,
+   * so the error a restore reports can be told apart from a copy or a wrapper of it.
+   */
+  function secondLookError(databasePath: string): unknown {
+    let probe: DatabaseSync | undefined;
+    try {
+      probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
+      probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      return undefined;
+    } catch (error) {
+      return error;
+    } finally {
+      probe?.close();
+    }
+  }
+
+  /** What sits in the folder besides the backups and the restore's own staging names: bytes per file, "folder" for one. */
+  function filesBeside(root: string): Record<string, string> {
+    return Object.fromEntries(
+      readdirSync(root)
+        .filter((name) => name !== "backups" && name !== "snapshot.sqlite" && !name.includes(".restoring"))
+        .map((name) => {
+          const path = join(root, name);
+          return [name, statSync(path).isDirectory() ? "folder" : readFileSync(path).toString("base64")];
+        }),
+    );
+  }
+
+  // 672g L1: the second look for another user fails for a reason that is not a lock. The staging copy is this restore's
+  // own, so it goes with every side file, and the failure is the answer unchanged.
+  it.each([
+    {
+      change: "is no longer a database",
+      inject: (databasePath: string) => {
+        for (const suffix of ["-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+        writeFileSync(databasePath, Buffer.alloc(8192, 0x5a));
+      },
+      failure: { primary: 26 },
+    },
+    {
+      change: "is replaced by a folder",
+      inject: (databasePath: string) => {
+        for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+        mkdirSync(databasePath);
+      },
+      failure: { primary: 14 },
+    },
+    {
+      change: "is left with an unfinished change",
+      inject: (databasePath: string) => {
+        cutOffWrite(databasePath);
+      },
+      failure: { code: "DATABASE_NEEDS_RECOVERY" },
+    },
+  ])(
+    "takes its staging copy away whole when the database $change during the restore, and the next restore finishes",
+    ({ inject, failure }) => {
+      const { root, store, databasePath, snapshot } = fixture();
+      closeStore(store);
+      let injected: Record<string, string> = {};
+      let thrown: unknown;
+      try {
+        restoreDatabase({
+          source: snapshot,
+          databasePath,
+          initializeStaging: (database) => {
+            initializeStaging(database);
+            inject(databasePath);
+            injected = filesBeside(root);
+          },
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).not.toBeInstanceOf(RestoreDatabaseError);
+      // SQLite's primary result code: Windows answers a folder with the extended SQLITE_CANTOPEN_ISDIR (526).
+      const { errcode, code } = thrown as { errcode?: number; code?: string };
+      expect(errcode === undefined ? { code } : { primary: errcode % 256 }).toEqual(failure);
+      expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
+      expect(filesBeside(root)).toEqual(injected);
+      // Unchanged, not wrapped: the same kind of error with the same words and codes as the look meets on its own.
+      const expected = secondLookError(databasePath) as Error & { errcode?: number; code?: string };
+      expect(expected).toBeInstanceOf(Error);
+      expect((thrown as Error).constructor).toBe(expected.constructor);
+      expect((thrown as Error).message).toBe(expected.message);
+      expect({ errcode, code }).toEqual({ errcode: expected.errcode, code: expected.code });
+
+      const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+      expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+      expect(result.previousKeptAs).toBeDefined();
+      expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
+    },
+  );
+
+  // Red team rstage M1 (B1 before 672g L1): the swap is refused after the unreadable set moved aside, and the staging
+  // copy can no longer be removed (a scanner holding it). The cleanup that fails must not hide the swap's error or keep
+  // the set from going back: the answer is that error itself, the set is back under its own names, and nothing is left
+  // under a kept name nobody is told about.
+  it("answers the refused swap and puts the set back even when its staging copy cannot be removed", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const journal = cutOffWrite(databasePath);
+    const file = readFileSync(databasePath);
+    const staging = `${databasePath}.restoring`;
+    failures.rename = { code: "EIO", message: "EIO: i/o error", times: Infinity };
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({
+        source: snapshot,
+        databasePath,
+        initializeStaging: (database) => {
+          initializeStaging(database);
+          // Only from here: the restore's own clearing before it writes the copy still works.
+          failures.unremovable = [staging];
+        },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(failures.renameError).toBeDefined();
+    expect(thrown).toBe(failures.renameError);
+    expect(readFileSync(databasePath).equals(file)).toBe(true);
+    expect(readFileSync(`${databasePath}-journal`).equals(journal)).toBe(true);
+    // The one name left beside the set is the staging copy that would not go; no kept set is left unnamed.
+    expect(
+      readdirSync(root)
+        .filter((name) => name !== "backups")
+        .sort(),
+    ).toEqual(
+      [basename(databasePath), `${basename(databasePath)}-journal`, basename(staging), "snapshot.sqlite"].sort(),
+    );
+
+    // With the lock gone, the next restore removes that name first, keeps the set under a name it reports and finishes.
+    failures.rename = undefined;
+    failures.unremovable = [];
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(replacedSet(root, result.previousKeptAs)).toEqual({ "": file, "-journal": journal });
+    expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
+  });
+
+  // Red team rstage L1: nothing keeps two restores of one database apart (the App and the command line are separate
+  // processes), so another restore can put its staging copy at the name between this one's clearing and its publish.
+  // The publish refuses to replace it; that file is not this restore's and stays where it is.
+  it("leaves a staging copy it did not write when its own copy finds the name taken", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const staging = `${databasePath}.restoring`;
+    const before = filesBeside(root);
+    failures.plantAt = staging;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(SnapshotTargetExistsError);
+    expect(readFileSync(staging, "utf8")).toBe("another restore's staging copy");
+    expect(filesBeside(root)).toEqual(before);
+  });
+
+  // The other side of that boundary: once the restored file has taken the database's name, the staging name is only a
+  // second name of it. A failure to remove that name is no failure of the restore, and the restored file stays.
+  it("keeps the restored file and its answer when the staging name cannot go after the file took its place", () => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
+    const staging = `${databasePath}.restoring`;
+    failures.unremovableWhile = { path: staging, whilePresent: databasePath };
+
+    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+
+    expect(result.projects).toBe(2);
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(statSync(staging).ino).toBe(statSync(databasePath).ino);
+
+    failures.unremovableWhile = undefined;
+    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+    expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
   });
 
   // issue 677 (red team M4): a hot journal beside the current database. A writable connection to it would make SQLite
