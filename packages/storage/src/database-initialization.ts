@@ -799,6 +799,20 @@ function readMaxPageCount(db: DatabaseSync): number {
   return Number((db.prepare("PRAGMA max_page_count").get() as { max_page_count?: number }).max_page_count);
 }
 
+/**
+ * Takes the exclusive lock a maintenance command writes under, then refuses a schema this program does not support,
+ * before the command's backup and first write. `locking_mode = EXCLUSIVE` keeps the lock until the connection closes, so
+ * no upgrade lands between the verdict and the writes. A lock that cannot be taken is answered by `lockError`.
+ */
+export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unknown) => Error): void {
+  try {
+    db.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+  } catch (error) {
+    throw lockError(error);
+  }
+  assertSchemaVersionSupported(db);
+}
+
 /*
  * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that

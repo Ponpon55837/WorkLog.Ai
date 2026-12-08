@@ -90,10 +90,6 @@ const STORE_OPEN_FAILURES = {
     code: "REPAIR_REQUIRED",
     detail: "the database's schema version record is invalid",
   },
-  DATABASE_SCHEMA_VERSION_MISMATCH: {
-    code: "REPAIR_REQUIRED",
-    detail: "the database schema is not the version this process expects",
-  },
   DATABASE_MIGRATION_BACKUP_FAILED: {
     code: "SCHEMA_MIGRATION_BACKUP_FAILED",
     detail: "the pre-migration backup failed",
