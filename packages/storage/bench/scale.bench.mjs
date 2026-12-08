@@ -40,7 +40,7 @@ if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--ti
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetViolation, vmStepsAvailable, withReadProbe } = await import(
+const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 
@@ -292,6 +292,22 @@ function buildCases(context) {
   return caseFilter ? cases.filter((entry) => entry.name.includes(caseFilter)) : cases;
 }
 
+/**
+ * A probed run's work as the gates read it: executions, VM steps, the rows the reads returned or sorted past (the rows
+ * gate), the rows an exact COUNT(*) aggregated (the aggregated gate), bytes and, for a case with a budget, the rows its
+ * budget counts (`budgetRows`: every count but the list's exact total).
+ */
+function workOf(entry, totals) {
+  return {
+    statements: totals.executions,
+    vmSteps: totals.vmSteps,
+    rows: totals.rows,
+    aggregatedRows: totals.aggregatedRows,
+    bytes: totals.bytes,
+    ...(entry.budget ? { budgetRows: budgetRows(entry.budget, totals) } : {}),
+  };
+}
+
 function measureCase(context, entry) {
   const first = entry.run();
   checkResult(entry, first, context);
@@ -315,10 +331,7 @@ function measureCase(context, entry) {
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
     runs: timing.runs,
-    statements: totals.executions,
-    vmSteps: totals.vmSteps,
-    rows: totals.rows,
-    bytes: totals.bytes,
+    ...workOf(entry, totals),
     heapDeltaMb: round(heapDeltaMb),
   };
 }
@@ -327,7 +340,7 @@ function measureCase(context, entry) {
 function measureWork(context, entry) {
   entry.run();
   const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
-  return { statements: totals.executions, vmSteps: totals.vmSteps, rows: totals.rows, bytes: totals.bytes };
+  return workOf(entry, totals);
 }
 
 function measureFinalize(context) {
@@ -384,6 +397,7 @@ const RULES = {
   budget: "rows and bytes within READ_BUDGETS (page size x constant + constant), in both statistics states",
   growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}, in both statistics states`,
   rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states; not applied to a case with a budget`,
+  aggregated: `rows an exact COUNT(*) aggregated <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states`,
   ceiling:
     "its recorded ceiling at the largest tier (the work baseline's tolerance) during its phase (lib/work-gates.mjs, knownCeilingProblems)",
 };
@@ -405,7 +419,8 @@ function evaluate(results, finalizeByTier) {
       if (!entry.budget) continue;
       const details = STAT_STATES.flatMap((state) => {
         const work = workIn(entry, state);
-        const violation = work && budgetViolation(entry.budget, entry.items, work);
+        const violation =
+          work && budgetViolation(entry.budget, entry.items, { rows: work.budgetRows, bytes: work.bytes });
         return violation ? [`${state} ${JSON.stringify(violation)}`] : [];
       });
       if (details.length > 0) note(entry.name, "budget", `${tier}: ${details.join("; ")}`);
@@ -418,6 +433,7 @@ function evaluate(results, finalizeByTier) {
       if (!big) continue;
       const growth = [];
       const rows = [];
+      const aggregated = [];
       for (const state of STAT_STATES) {
         const [before, after] = [workIn(small, state), workIn(big, state)];
         if (!before || !after) continue;
@@ -425,12 +441,18 @@ function evaluate(results, finalizeByTier) {
         if (grew) growth.push(`${state}: ${grew}`);
         if (after.rows > before.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
           rows.push(`${state}: rows ${before.rows} at S, ${after.rows} at ${largest}`);
+        if (after.aggregatedRows > before.aggregatedRows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
+          aggregated.push(
+            `${state}: counted rows ${before.aggregatedRows} at S, ${after.aggregatedRows} at ${largest}`,
+          );
       }
       if (growth.length > 0) note(small.name, "growth", `${growth.join("; ")} from S to ${largest}`);
       if (rows.length > 0) {
         if (small.budget) exempted.set(`${small.name}|rows`, rows.join("; "));
         else note(small.name, "rows", rows.join("; "));
       }
+      // Every case, a budget's too: the budget takes the list's exact total out, and this gate is where it is measured.
+      if (aggregated.length > 0) note(small.name, "aggregated", aggregated.join("; "));
     }
   }
   if (largest) {
@@ -477,7 +499,7 @@ function evaluate(results, finalizeByTier) {
     for (const entry of entries) {
       const key = `${name}|${entry.gate}`;
       if (observed.has(key)) continue;
-      const needsGrowth = entry.gate === "growth" || entry.gate === "rows";
+      const needsGrowth = entry.gate === "growth" || entry.gate === "rows" || entry.gate === "aggregated";
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
       if (entry.gate === "write" && !largest) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
@@ -496,7 +518,7 @@ function evaluate(results, finalizeByTier) {
   }
   // Every case's verdict per gate and the rule it was judged by: pass, fail, known (listed violation), exempt.
   const verdicts = results[tiers[0]].cases.flatMap((entry) =>
-    ["budget", "growth", "rows"]
+    ["budget", "growth", "rows", "aggregated"]
       .filter((gate) => (gate === "budget" ? entry.budget : comparedGrowth))
       .map((gate) => {
         const key = `${entry.name}|${gate}`;

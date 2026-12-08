@@ -8,6 +8,12 @@ export interface ReadBudget {
   readonly rowsPerPartition?: number;
   readonly bytesPerItem: number;
   readonly bytesFixed: number;
+  /**
+   * A page-number list's exact total: the statement, by its SQL, whose `COUNT(*)` is the list's `pageInfo.total`. Its
+   * aggregated rows grow with the matches until Phase 3 replaces it with a counter, and the scale bench's `aggregated`
+   * gate measures them; the budget holds the page and every other count the path runs (`budgetRows`).
+   */
+  readonly exactTotal?: RegExp;
 }
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
@@ -16,7 +22,15 @@ export const READ_BUDGETS = {
   // longer folds it into the row; docs/architecture.md, "查詢計畫不依賴統計"). One project's page: per item its Session
   // row, and one name read for the page (its one partition). A page across projects: per item the Session row and at
   // most one name read, since each project on the page is read once (at L a voided-only page read 33 rows for 20 items).
-  "sessions.list": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  // The page-number lists (this one, outstanding.list, agentReads.list) name their exact total's statement.
+  "sessions.list": {
+    rowsPerItem: 1,
+    rowsPerPartition: 1,
+    rowsFixed: 12,
+    bytesPerItem: 3500,
+    bytesFixed: 500,
+    exactTotal: /^SELECT COUNT\(\*\) AS count FROM sessions s\b/,
+  },
   "sessions.cursor": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, voided only)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, one Agent)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
@@ -24,8 +38,20 @@ export const READ_BUDGETS = {
   // Per item one 36-byte id. Fixed: the two project-row reads of the scope check (about 121 bytes plus the root path
   // each; the test fixture pins the root at 96 characters), the 32-byte database id and the look-ahead id. Times 1.5.
   "outstanding.ids": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 54, bytesFixed: 760 },
-  "outstanding.list": { rowsPerItem: 1, rowsFixed: 15, bytesPerItem: 400, bytesFixed: 500 },
-  "agentReads.list": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 200, bytesFixed: 500 },
+  "outstanding.list": {
+    rowsPerItem: 1,
+    rowsFixed: 15,
+    bytesPerItem: 400,
+    bytesFixed: 500,
+    exactTotal: /^SELECT COUNT\(\*\) AS count FROM outstanding_items i\b/,
+  },
+  "agentReads.list": {
+    rowsPerItem: 1,
+    rowsFixed: 12,
+    bytesPerItem: 200,
+    bytesFixed: 500,
+    exactTotal: /^SELECT COUNT\(\*\) AS count FROM agent_read_audit a\b/,
+  },
   // Per item a revision, its time and its actor. Fixed: the report row and its source check, the database id and the
   // look-ahead row. Measured 15 rows and 1,088 bytes for 10 items at 40 and 400 revisions; times 1.5.
   "report.presentationHistory": { rowsPerItem: 1, rowsFixed: 8, bytesPerItem: 60, bytesFixed: 1100 },
@@ -108,6 +134,21 @@ export type ReadPathName = keyof typeof READ_BUDGETS;
 export interface ReadBudgetViolation {
   rows?: { used: number; allowed: number };
   bytes?: { used: number; allowed: number };
+}
+
+/**
+ * @internal test-only. The rows a budget holds a path to: the rows it returned or sorted past, and the rows every
+ * `COUNT(*)` it ran aggregated, but for its exact total (`ReadBudget.exactTotal`). The total is taken out only when one
+ * statement matches it and ran once; none, two, or a total read twice take nothing out, so the budget fails closed.
+ */
+export function budgetRows(
+  name: ReadPathName,
+  totals: Pick<ReadProbeTotals, "rows" | "aggregatedRows" | "bySql">,
+): number {
+  const pattern = (READ_BUDGETS[name] as ReadBudget).exactTotal;
+  const matched = pattern ? [...totals.bySql].filter(([sql]) => pattern.test(sql)) : [];
+  const total = matched.length === 1 && matched[0]![1].executions === 1 ? matched[0]![1].aggregatedRows : 0;
+  return totals.rows + totals.aggregatedRows - total;
 }
 
 /** @internal test-only */

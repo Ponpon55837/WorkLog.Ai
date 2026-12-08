@@ -299,12 +299,17 @@ describe("timeline link rows (review F3)", () => {
       // The hub is on the first page, and every one of its links is a candidate there.
       const hub = ids[1_005]!;
       for (let index = 0; index < degree; index += 1) link(hub, ids[index]!);
-      return withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 20 })).totals.rows;
+      return withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 20 })).totals;
     };
-    // Two tracked projects, four sources each; fixed: the database id and the first page's totals.
+    // Two tracked projects, four sources each; fixed: the database id and the first page's total rows. The totals'
+    // exact counts read every Session of the range (`aggregatedRows`, the known `timeline (month)` entry, Phase 3
+    // counters); they do not depend on the links.
     const bound = 2 * 20 + 2 * 4 + 12;
-    expect(rowsAt(10)).toBeLessThanOrEqual(bound);
-    expect(rowsAt(1_000)).toBeLessThanOrEqual(bound);
+    const few = rowsAt(10);
+    const many = rowsAt(1_000);
+    expect(few.rows).toBeLessThanOrEqual(bound);
+    expect(many.rows).toBeLessThanOrEqual(bound);
+    expect(many.aggregatedRows).toBe(few.aggregatedRows);
   });
 
   it("reads a page's links with four statements, each through its own relation-keyed index without a sort", () => {

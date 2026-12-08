@@ -357,6 +357,30 @@
           "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Graph totals: COUNT(*) of the project's live Sessions with their changed-file sum and COUNT(*) over the DISTINCT (project, file) pairs of those Sessions, plus the Knowledge, Evidence and link totals. 11,663 rows at S, 24,251 at M, 50,523 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 24251
+          },
+          "analyzed": {
+            "aggregatedRows": 24251
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 50523
+          },
+          "analyzed": {
+            "aggregatedRows": 50523
+          }
+        }
+      }
     }
   ],
   "graph (path search)": [
@@ -412,6 +436,30 @@
           }
         }
       }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The scan-cost count liveSessionCount, SELECT COUNT(*) over the project's live Sessions. 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 3921
+          },
+          "analyzed": {
+            "aggregatedRows": 3921
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 19601
+          },
+          "analyzed": {
+            "aggregatedRows": 19601
+          }
+        }
+      }
     }
   ],
   "fileHistory (hot file)": [
@@ -463,6 +511,30 @@
           },
           "analyzed": {
             "rows": 10769
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Pending outstanding items per source Session of the file's Sessions, COUNT(*) GROUP BY source_session_id; grows with the Sessions that touched the hot file. 132 rows at S, 504 at M, 2,549 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 504
+          },
+          "analyzed": {
+            "aggregatedRows": 504
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 2549
+          },
+          "analyzed": {
+            "aggregatedRows": 2549
           }
         }
       }
@@ -716,6 +788,30 @@
           }
         }
       }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Range totals recomputed on read: per-day COUNT(*) of the range's Sessions and COUNT(*) of the range's Knowledge. 124 rows at S, 501 at M, 2,507 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 501
+          },
+          "analyzed": {
+            "aggregatedRows": 501
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 2507
+          },
+          "analyzed": {
+            "aggregatedRows": 2507
+          }
+        }
+      }
     }
   ],
   "attention": [
@@ -767,6 +863,30 @@
           },
           "analyzed": {
             "rows": 20905
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "COUNT(*) of the Knowledge pages of tracked projects. 110 rows at S, 420 at M, 2,054 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 420
+          },
+          "analyzed": {
+            "aggregatedRows": 420
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 2054
+          },
+          "analyzed": {
+            "aggregatedRows": 2054
           }
         }
       }
@@ -838,6 +958,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Counts recomputed on read: COUNT(*) of tracked projects, of live Sessions and of their work events. 53,997 rows at S, 215,873 at M, 1,079,486 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 215873
+          },
+          "analyzed": {
+            "aggregatedRows": 215873
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 1079486
+          },
+          "analyzed": {
+            "aggregatedRows": 1079486
+          }
+        }
+      }
     }
   ],
   "knowledgePages.list": [
@@ -920,6 +1064,30 @@
           "analyzed": {
             "statements": 4,
             "vmSteps": 213
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "The delete confirmation's version count: COUNT(*) of the page's versions (the synthetic page gains versions with the tier). 10 rows at S, 50 at M, 200 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 50
+          },
+          "analyzed": {
+            "aggregatedRows": 50
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 200
+          },
+          "analyzed": {
+            "aggregatedRows": 200
           }
         }
       }
@@ -1116,6 +1284,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "COUNT(*) of search_chunks and of the FTS matches per term, plus the pending item, decision and Knowledge totals. Phase 3 counters, and a bounded match count for search. 50,888 rows at S, 203,328 at M, 1,016,231 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 203328
+          },
+          "analyzed": {
+            "aggregatedRows": 203328
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 1016231
+          },
+          "analyzed": {
+            "aggregatedRows": 1016231
+          }
+        }
+      }
     }
   ],
   "recall": [
@@ -1167,6 +1359,30 @@
           },
           "analyzed": {
             "rows": 118913
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "COUNT(*) of search_chunks and of the FTS matches per term. Phase 3 counters, and a bounded match count for search. 50,131 rows at S, 200,357 at M, 1,001,324 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 200357
+          },
+          "analyzed": {
+            "aggregatedRows": 200357
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 1001324
+          },
+          "analyzed": {
+            "aggregatedRows": 1001324
           }
         }
       }
@@ -1547,6 +1763,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Aggregates of the year: decision totals, per-project Session counts and per-project work event counts. 25,897 rows at S, 103,537 at M, 517,603 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 103537
+          },
+          "analyzed": {
+            "aggregatedRows": 103537
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 517603
+          },
+          "analyzed": {
+            "aggregatedRows": 517603
+          }
+        }
+      }
     }
   ],
   "agentReview.pending": [
@@ -1669,6 +1909,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Page-number total: COUNT(*) of the project's pending items, each checked against its live Session. The page is held to its budget without it (READ_BUDGETS exactTotal). 401 rows at S, 1,601 at M, 8,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 1601
+          },
+          "analyzed": {
+            "aggregatedRows": 1601
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 8001
+          },
+          "analyzed": {
+            "aggregatedRows": 8001
+          }
+        }
+      }
     }
   ],
   "sessions.cursor (all projects, rare Agent)": [
@@ -1767,6 +2031,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Page-number total: SELECT COUNT(*) over the project's live Sessions. The page is held to its budget without it (READ_BUDGETS exactTotal). 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 3921
+          },
+          "analyzed": {
+            "aggregatedRows": 3921
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 19601
+          },
+          "analyzed": {
+            "aggregatedRows": 19601
+          }
+        }
+      }
     }
   ],
   "sessions.list (page 40)": [
@@ -1835,6 +2123,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Same page-number total as sessions.list. 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 3921
+          },
+          "analyzed": {
+            "aggregatedRows": 3921
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 19601
+          },
+          "analyzed": {
+            "aggregatedRows": 19601
+          }
+        }
+      }
     }
   ],
   "sessions.list (all projects)": [
@@ -1903,6 +2215,30 @@
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Page-number total: SELECT COUNT(*) over every live Session of tracked projects. The page itself is constant work and stays under the rows gate. 4,907 rows at S, 19,613 at M, 98,036 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 19613
+          },
+          "analyzed": {
+            "aggregatedRows": 19613
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 98036
+          },
+          "analyzed": {
+            "aggregatedRows": 98036
+          }
+        }
+      }
     }
   ],
   "agentReads.list": [
@@ -1930,6 +2266,30 @@
           "analyzed": {
             "statements": 3,
             "vmSteps": 65691
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Page-number total: COUNT(*) over every Agent read record of tracked or no project, an index scan. The page is held to its budget without it (READ_BUDGETS exactTotal). 501 rows at S, 2,001 at M, 5,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 2001
+          },
+          "analyzed": {
+            "aggregatedRows": 2001
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 5001
+          },
+          "analyzed": {
+            "aggregatedRows": 5001
           }
         }
       }
@@ -1985,6 +2345,30 @@
           },
           "analyzed": {
             "rows": 74
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Page-number total: SELECT COUNT(*) over the project's Knowledge of the status. 251 rows at S, 1,001 at M, 5,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 1001
+          },
+          "analyzed": {
+            "aggregatedRows": 1001
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 5001
+          },
+          "analyzed": {
+            "aggregatedRows": 5001
           }
         }
       }
@@ -2056,6 +2440,30 @@
           "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
         }
       ]
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "Same range totals as timeline (month) over a year. 1,354 rows at S, 5,398 at M, 26,938 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 5398
+          },
+          "analyzed": {
+            "aggregatedRows": 5398
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 26938
+          },
+          "analyzed": {
+            "aggregatedRows": 26938
+          }
+        }
+      }
     }
   ],
   "candidates.context": [
@@ -2083,6 +2491,30 @@
           "analyzed": {
             "statements": 34,
             "vmSteps": 25838
+          }
+        }
+      }
+    },
+    {
+      "gate": "aggregated",
+      "phase": 3,
+      "issue": "#659",
+      "note": "COUNT(*) of the project's candidates per status. 300 rows at S, 1,301 at M, 5,301 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "at": {
+        "M": {
+          "no-stats": {
+            "aggregatedRows": 1301
+          },
+          "analyzed": {
+            "aggregatedRows": 1301
+          }
+        },
+        "L": {
+          "no-stats": {
+            "aggregatedRows": 5301
+          },
+          "analyzed": {
+            "aggregatedRows": 5301
           }
         }
       }

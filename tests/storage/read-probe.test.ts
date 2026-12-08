@@ -136,6 +136,117 @@ describe("read probe", () => {
     expect(totals.bySql.get(latestPerItem.replace(/\s+/g, " "))).toMatchObject({ rows: 3, sortedRows: 0 });
   });
 
+  it("counts the rows an exact COUNT(*) aggregated, so a total grows with what it counts", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT, client TEXT)");
+    db.exec("CREATE INDEX k_project ON k (project)");
+    const insert = db.prepare("INSERT INTO k (project, client) VALUES (?, ?)");
+    const total = "SELECT COUNT(*) AS total FROM k WHERE project = ?";
+    const measureTotal = () => withReadProbe(db, () => db.prepare(total).get("a")).totals;
+    for (let index = 0; index < 10; index += 1) insert.run("a", "x");
+    const small = measureTotal();
+    for (let index = 0; index < 990; index += 1) insert.run("a", index % 2 ? "x" : "y");
+    for (let index = 0; index < 30; index += 1) insert.run("b", "z");
+    const large = measureTotal();
+    // One row comes back at both sizes; the rows it counted are the work, kept apart from the rows it returned.
+    expect(small).toMatchObject({ rows: 1, aggregatedRows: 10 });
+    expect(large).toMatchObject({ rows: 1, aggregatedRows: 1_000 });
+    expect(large.bySql.get(total)).toMatchObject({ executions: 1, rows: 1, aggregatedRows: 1_000 });
+
+    const grouped = "SELECT project, COUNT(*) FROM k GROUP BY project ORDER BY project";
+    const commented = `SELECT /* (a, b */ count( * ) "n", 'x)(' AS t FROM k -- COUNT(*) AS c, (
+      WHERE project = 'b'`;
+    const withCte =
+      "WITH p AS (SELECT DISTINCT project FROM k) SELECT COUNT(*) FROM k WHERE project IN (SELECT project FROM p)";
+    const grouping = withReadProbe(db, () => {
+      db.prepare(grouped).all();
+      db.prepare(commented).get();
+      db.prepare(withCte).get();
+      const arrays = db.prepare(total);
+      arrays.setReturnArrays(true);
+      return arrays.get("b");
+    });
+    expect(grouping.value).toEqual([30]);
+    expect(grouping.totals.bySql.get(grouped)).toMatchObject({ rows: 2, aggregatedRows: 1_030 });
+    expect(grouping.totals.bySql.get(commented.replace(/\s+/g, " ").trim())).toMatchObject({ aggregatedRows: 30 });
+    expect(grouping.totals.bySql.get(withCte)).toMatchObject({ aggregatedRows: 1_030 });
+    expect(grouping.totals.bySql.get(total)).toMatchObject({ rows: 1, aggregatedRows: 30 });
+    expect(grouping.totals.aggregatedRows).toBe(1_030 + 30 + 1_030 + 30);
+  });
+
+  it("reads COUNT(1) and quoted aliases as the count, and a count whose name another column shares by position", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT)");
+    const insert = db.prepare("INSERT INTO k (project) VALUES (?)");
+    for (let index = 0; index < 100; index += 1) insert.run(index % 10 ? "a" : "b");
+    const reads = [
+      "SELECT COUNT(1) FROM k",
+      'SELECT COUNT(*) AS "row count" FROM k',
+      "SELECT COUNT(*) AS `a(b` FROM k",
+      "SELECT COUNT(*) 'it''s' FROM k",
+      // An object row keeps one value per name, here the project: the count must not be read from it.
+      "SELECT COUNT(*) AS project, project FROM k GROUP BY project",
+    ];
+    const { totals, value } = withReadProbe(db, () => reads.map((sql) => db.prepare(sql).all()));
+    expect(value.at(-1)).toEqual([{ project: "a" }, { project: "b" }]);
+    for (const sql of reads) expect(totals.bySql.get(sql), sql).toMatchObject({ aggregatedRows: 100 });
+    expect(totals.rows).toBe(4 + 2);
+    expect(totals.aggregatedRows).toBe(5 * 100);
+  });
+
+  it("does not take a count that is not the outer query's exact COUNT(*) for the rows it read", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT, client TEXT)");
+    const insert = db.prepare("INSERT INTO k (project, client) VALUES (?, ?)");
+    for (let index = 0; index < 40; index += 1) insert.run(index % 4 ? "a" : "b", `c${index % 3}`);
+    const reads = [
+      "SELECT COUNT(DISTINCT client) AS n FROM k",
+      "SELECT COUNT(client) AS n FROM k",
+      "SELECT (SELECT COUNT(*) FROM k) AS n",
+      "SELECT project, (SELECT COUNT(*) FROM k i WHERE i.project = o.project) AS n FROM k o WHERE o.id = 1",
+      "SELECT COUNT(*) AS n FROM k WHERE project = 'a' UNION ALL SELECT COUNT(*) FROM k WHERE project = 'b'",
+      "SELECT 'COUNT(*)' AS label FROM k WHERE id = 1",
+    ];
+    const { totals } = withReadProbe(db, () => {
+      for (const sql of reads) db.prepare(sql).all();
+    });
+    expect(totals.aggregatedRows).toBe(0);
+    expect(totals.rows).toBe(1 + 1 + 1 + 1 + 2 + 1);
+  });
+
+  it("never runs a write again to read a count, and takes none from its SELECT or RETURNING", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, project TEXT)");
+    db.exec("CREATE TABLE log (id INTEGER PRIMARY KEY, a INTEGER)");
+    const insert = db.prepare("INSERT INTO k (project) VALUES (?)");
+    for (let index = 0; index < 100; index += 1) insert.run("a");
+    const writes = [
+      // The names collide, which made the probe read the count by running the statement again in array mode.
+      "INSERT INTO log (a) SELECT COUNT(*) AS a FROM k RETURNING a, a",
+      "WITH c AS (SELECT 1) INSERT INTO log (a) SELECT COUNT(*) FROM k RETURNING id",
+    ];
+    const { totals } = withReadProbe(db, () => {
+      for (const sql of writes) db.prepare(sql).all();
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM log").get()).toEqual({ n: 2 });
+    expect(totals.aggregatedRows).toBe(0);
+  });
+
+  it("refuses to read a count it cannot place because a * expands the select list", () => {
+    const db = new DatabaseSync(":memory:");
+    databases.push(db);
+    db.exec("CREATE TABLE k (id INTEGER PRIMARY KEY, grp INTEGER, label TEXT)");
+    const insert = db.prepare("INSERT INTO k (grp, label) VALUES (?, ?)");
+    for (let index = 0; index < 1_000; index += 1) insert.run(index % 10, "x");
+    // The count's place in the text is 1; in the row it is 3, and place 1 holds grp, an integer the probe would sum.
+    for (const sql of ["SELECT *, COUNT(*) AS n FROM k GROUP BY grp", "SELECT k.*, COUNT(*) AS n FROM k GROUP BY grp"])
+      expect(() => withReadProbe(db, () => db.prepare(sql).all()), sql).toThrow(/cannot place the COUNT\(\*\)/);
+  });
+
   it("lists the plan steps no index bounds, even when a read returns few rows", () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);

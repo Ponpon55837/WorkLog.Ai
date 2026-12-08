@@ -42,9 +42,14 @@ export const BASELINE_TOLERANCE = {
   changes: { factor: 0, cap: 0, slack: 0 },
   appliesToUnits: { factor: 0, cap: 0, slack: 0 },
   ftsSegments: { factor: 0, cap: 0, slack: 0 },
+  aggregatedRows: { factor: 0, cap: 0, slack: 0 },
 };
 
-export const BASELINE_MEASURES = Object.keys(BASELINE_TOLERANCE);
+/**
+ * The measures the work baseline records: every one above but `aggregatedRows` (the rows an exact COUNT(*) aggregated),
+ * which only the scale bench's `aggregated` ceilings bound; the baseline's VM steps already see a count's work.
+ */
+export const BASELINE_MEASURES = Object.keys(BASELINE_TOLERANCE).filter((measure) => measure !== "aggregatedRows");
 
 /** Why `big` did more SQL work than `small` (two tiers of one case), or undefined. VM steps only when both have them. */
 export function workGrowth(small, big) {
@@ -201,6 +206,7 @@ export const CEILING_MEASURES = {
     ["vmSteps", "vmSteps"],
   ],
   rows: [["rows", "rows"]],
+  aggregated: [["aggregatedRows", "aggregatedRows"]],
   budget: [
     ["rows", "rows"],
     ["bytes", "bytes"],
@@ -594,8 +600,8 @@ export function ledgerProblems(kind, history, head) {
 
 /**
  * A known scale violation still has an upper bound: `at[tier][state]` records the work its case did at that tier
- * (`statements`, `vmSteps`, `rows`, `bytes`; growth is bounded by the first two, rows by rows, a budget by rows and
- * bytes), and a run at the same tier, which is the same seeded data, may not exceed it beyond
+ * (`statements`, `vmSteps`, `rows`, `aggregatedRows`, `bytes`; growth is bounded by the first two, rows by rows,
+ * aggregated by aggregatedRows, a budget by rows and bytes), and a run at the same tier, which is the same seeded data, may not exceed it beyond
  * the work baseline's tolerance. Without it a listed case could grow two or three times further and still read as
  * "known" (red team F4). Returns the problems for one case; `work(state)` is the case's work at `tier` in a state.
  */

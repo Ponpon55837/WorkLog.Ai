@@ -137,6 +137,7 @@ export {
   type RewordPreviousItem,
 } from "./outstanding-item-matching.js";
 export {
+  budgetRows,
   budgetViolation,
   READ_BUDGETS,
   type ReadBudget,

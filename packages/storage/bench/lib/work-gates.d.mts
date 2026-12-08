@@ -6,6 +6,7 @@ export interface WorkValues {
   changes?: number;
   appliesToUnits?: number;
   ftsSegments?: number;
+  aggregatedRows?: number;
 }
 export interface PendingMark {
   reason: string;
@@ -53,6 +54,7 @@ export interface ScaleWork {
   statements?: number;
   vmSteps?: number;
   rows?: number;
+  aggregatedRows?: number;
   bytes?: number;
 }
 export interface KnownScaleViolation {
