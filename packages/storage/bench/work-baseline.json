@@ -1836,10 +1836,10 @@
         },
         {
           "measure": "executions",
-          "from": 273,
+          "from": 274,
           "to": 275,
           "issue": "#659",
-          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps. (Recorded from 273: the base already holds a record keyed executions 274 -> 275, from the B32 gate, and the ledger keys records by measure, from and to, so a second 274 -> 275 would read as the base's own and explain nothing.)"
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         },
         {
           "measure": "rows",
@@ -4428,10 +4428,10 @@
         },
         {
           "measure": "executions",
-          "from": 273,
+          "from": 274,
           "to": 275,
           "issue": "#659",
-          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps. (Recorded from 273: the base already holds a record keyed executions 274 -> 275, from the B32 gate, and the ledger keys records by measure, from and to, so a second 274 -> 275 would read as the base's own and explain nothing.)"
+          "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
         },
         {
           "measure": "rows",

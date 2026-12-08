@@ -27,7 +27,8 @@
 //   M1).
 // - Records added since the base, and every `retired` entry, are append-only, so the head carries every record of its
 //   own history and a record added later repairs a raise pushed without one (history is never rewritten); a record
-//   the base already had explains nothing and may go. A baseline case that leaves needs a `retired` entry, a measure
+//   may only be corrected by narrowing it (the same measure and to, a higher from). A record the base already had
+//   explains nothing and may go; records of one step are counted, so a second one with its own reason is new. A baseline case that leaves needs a `retired` entry, a measure
 //   cannot disappear, and every pending mark of the checked-out baseline must hold now (pendingProblems).
 //
 // `read-paths.bench.mjs --work --update-baseline` and `scale-compare.mjs --record-ceilings` write the records. The base
