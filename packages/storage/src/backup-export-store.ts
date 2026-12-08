@@ -42,7 +42,7 @@ export class BackupExportStore {
     if (databasePath === ":memory:") {
       throw new Error("A BackupExportStore requires an existing database file.");
     }
-    this.backupOptions = options.backup ?? {};
+    this.backupOptions = { ...options.backup, expectedSchemaVersion: options.expectedSchemaVersion };
     this.db = openDatabaseConnection(databasePath, {
       readOnly: true,
       busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS,

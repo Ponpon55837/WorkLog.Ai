@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
   initializeWorkIntelligenceDatabase,
@@ -10,10 +11,11 @@ const MAX_HOLD_MS = 120_000;
 
 type Hold = (inTransaction: boolean) => never;
 
-const [role, databasePath, backupDirectory, restoreSource] = process.argv.slice(2) as [
+const [role, databasePath, backupDirectory, restoreSource, signalPath] = process.argv.slice(2) as [
   string,
   string,
   string,
+  string | undefined,
   string | undefined,
 ];
 
@@ -45,6 +47,18 @@ function wrappedForMigration(db: DatabaseSync): DatabaseSync {
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+/** Waits inside the restore for the test to write "continue" or "fail" to `path`; the restore is synchronous, so no IPC. */
+function awaitSignal(path: string): string {
+  process.send?.({ type: "mid", inTransaction: false });
+  const started = Date.now();
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() - started < MAX_HOLD_MS) {
+    if (existsSync(path)) return readFileSync(path, "utf8");
+    Atomics.wait(cell, 0, 0, 10);
+  }
+  process.exit(3);
 }
 
 /** The pre-migration backup reads through its own connection, so the hold is installed on every connection. */
@@ -94,6 +108,21 @@ if (role === "open-store") {
     },
   });
   finish();
+} else if (role === "pause-restore" && restoreSource && signalPath) {
+  try {
+    const result = restoreDatabase({
+      source: restoreSource,
+      databasePath,
+      backupDirectory,
+      initializeStaging: (staging) => {
+        initializeWorkIntelligenceDatabase(staging, ":memory:");
+        if (awaitSignal(signalPath) === "fail") throw new Error("told to stop before its swap");
+      },
+    });
+    process.send?.({ type: "outcome", restored: result.projects }, () => process.exit(0));
+  } catch (error) {
+    process.send?.({ type: "outcome", failed: (error as Error).message }, () => process.exit(0));
+  }
 } else {
   throw new Error(`Unknown worker role: ${String(role)}`);
 }

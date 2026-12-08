@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -341,17 +341,22 @@ describe("restoring the pre-migration backup after an upgrade", () => {
     });
     expect(inspectDatabase(location.databasePath).projectNames).not.toContain("Late Orchard");
     expect(fingerprintDatabase(location.databasePath, RESTORE_COMPARISON)).toEqual(reference);
-    expect(existsSync(`${location.databasePath}.restoring`)).toBe(false);
+    expect(stagingEntries(dirname(location.databasePath))).toEqual([]);
   });
 
   it("killed before it replaces the database: the live database is unchanged and the next restore cleans the staging copy", async () => {
     const location = upgradedWithLaterRows();
     const live = fingerprintDatabase(location.databasePath);
 
-    const { mid } = await killWhenHeld("hold-restore", location, location.backupPath);
+    const { mid, pid } = await killWhenHeld("hold-restore", location, location.backupPath);
 
     expect(mid.inTransaction).toBe(false);
-    expect(existsSync(`${location.databasePath}.restoring`)).toBe(true);
+    // The killed restore's copy is in its own directory, named with its process id, and nowhere else.
+    const left = stagingEntries(dirname(location.databasePath));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(new RegExp(`^\\.wi-${pid}-`));
+    expect(existsSync(join(dirname(location.databasePath), left[0]!, basename(location.databasePath)))).toBe(true);
+    expect(readdirSync(dirname(location.databasePath)).filter((name) => name.includes(".restoring"))).toEqual([]);
     expect(fingerprintDatabase(location.databasePath)).toEqual(live);
     expect(inspectDatabase(location.databasePath)).toMatchObject({
       integrity: "ok",
@@ -371,8 +376,7 @@ describe("restoring the pre-migration backup after an upgrade", () => {
     });
 
     expect(result.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
-    for (const suffix of ["", "-wal", "-shm"])
-      expect(existsSync(`${location.databasePath}.restoring${suffix}`)).toBe(false);
+    expect(stagingEntries(dirname(location.databasePath))).toEqual([]);
     expect(inspectDatabase(location.databasePath).projectNames).not.toContain("Late Orchard");
   });
 });

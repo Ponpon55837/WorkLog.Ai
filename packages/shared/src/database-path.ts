@@ -43,7 +43,11 @@ export { SQLITE_SIDE_FILE_SUFFIXES };
 
 /** Appended to the database path: the name a restore keeps an unreadable set under, then the time and an id. */
 export const KEPT_SET_MARK = ".replaced-";
-/** Appended to the database path: where a restore builds the replacement before it takes the database's name. */
+/**
+ * Appended to the database path: the one staging name restores of earlier versions shared. A restore now builds its
+ * copy in a directory of its own, so nothing writes this name; one left by an earlier version is still recognized
+ * (`leftoversWithoutDatabase`) and never removed, since nothing can tell whether it is the only copy of a restore.
+ */
 export const RESTORE_STAGING_MARK = ".restoring";
 
 /** Anything at the path, even a link to nothing; an error other than "not there" counts as something there. */
@@ -58,9 +62,10 @@ function somethingAt(path: string): boolean {
 
 /**
  * What is left of a database at its name while its file is not there: its side files ("side-files"), or only a set a
- * restore keeps aside or is putting in place ("restore-set"); `undefined` when the file is there or nothing is. The one
- * check for "do not create a database here": SQLite would delete or apply a leftover "-journal" beside a new file, and a
- * new file would take the place a restore is filling. A restore reads it too: the side files leave with the set.
+ * restore keeps aside or an earlier version's restore left at its staging name ("restore-set"); `undefined` when the
+ * file is there or nothing is. The one check for "do not create a database here": SQLite would delete or apply a
+ * leftover "-journal" beside a new file, and a new file would take the place those files hold. A restore reads it too:
+ * the side files leave with the set.
  */
 export function leftoversWithoutDatabase(databasePath: string): "side-files" | "restore-set" | undefined {
   if (databasePath === ":memory:" || somethingAt(databasePath)) return undefined;

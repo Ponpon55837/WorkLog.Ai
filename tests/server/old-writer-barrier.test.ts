@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,31 @@ function backupDirectory(sandbox: BarrierSandbox): string {
 function backupFiles(sandbox: BarrierSandbox): string[] {
   const directory = backupDirectory(sandbox);
   return existsSync(directory) ? readdirSync(directory).sort() : [];
+}
+
+/** Every entry of the backup folder with a hash of its bytes: equal before and after means nothing was added, removed or changed. */
+function backupFolder(sandbox: BarrierSandbox): Record<string, string> {
+  const directory = backupDirectory(sandbox);
+  return Object.fromEntries(
+    backupFiles(sandbox).map((name) => [
+      name,
+      createHash("sha256")
+        .update(readFileSync(join(directory, name)))
+        .digest("hex"),
+    ]),
+  );
+}
+
+/** An in-process API whose background worker keeps one backup per retention group and is already open. */
+async function apiWithOpenWorker(sandbox: BarrierSandbox): Promise<string> {
+  const backup = { directory: backupDirectory(sandbox), keep: 1, automaticKeep: 1 };
+  const store = new WorkIntelligenceStore(sandbox.databasePath, { backup });
+  cleanups.push(() => store.close());
+  const worker = new BackupWorkerClient(sandbox.databasePath, backup, LATEST_SCHEMA_VERSION, {
+    idleTimeoutMs: 600_000,
+  });
+  cleanups.push(() => worker.close());
+  return listen(createApiHandler(store, { backgroundStore: worker }));
 }
 
 /** Every row of every table, hashed: equal before and after means no fact, index or queue row changed. */
@@ -477,25 +502,19 @@ describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
 
   it("6b. a streamed import of a valid file is refused by the schema gate when the import worker was already open", async () => {
     const sandbox = createSandbox();
-    const store = new WorkIntelligenceStore(sandbox.databasePath, { backup: { directory: backupDirectory(sandbox) } });
-    cleanups.push(() => store.close());
-    const worker = new BackupWorkerClient(
-      sandbox.databasePath,
-      { directory: backupDirectory(sandbox) },
-      LATEST_SCHEMA_VERSION,
-      { idleTimeoutMs: 600_000 },
-    );
-    cleanups.push(() => worker.close());
-    const baseUrl = await listen(createApiHandler(store, { backgroundStore: worker }));
+    const baseUrl = await apiWithOpenWorker(sandbox);
     expect(await postImport(baseUrl, importableBundle(sandbox, "Burrow"))).toMatchObject({ status: 200 });
     const bundle = importableBundle(sandbox, "Cellar");
 
     const migration = await migrateInAnotherProcess(sandbox);
     const facts = factsDigest(sandbox.databasePath);
+    const backupsBefore = backupFolder(sandbox);
+    expect(Object.keys(backupsBefore)).toHaveLength(1);
     const refused = await postImport(baseUrl, bundle);
 
     expect(refused).toMatchObject({ status: 503, body: { code: "server_restart_required" } });
     expect(factsDigest(sandbox.databasePath)).toBe(facts);
+    expect(backupFolder(sandbox)).toEqual(backupsBefore);
     const database = inspectDatabase(sandbox.databasePath);
     expect(database.projectNames).toEqual(["Apiary", "Burrow"]);
     expect(database.integrity).toBe("ok");
@@ -503,6 +522,33 @@ describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
       "HTTP streamed import, worker open before migration",
       migration,
       `HTTP ${refused.status} ${String(refused.body.code)}`,
+      database,
+    );
+  });
+
+  it("6c. a manual backup is refused when the backup worker was already open, and the backup folder is left as it was", async () => {
+    const sandbox = createSandbox();
+    const baseUrl = await apiWithOpenWorker(sandbox);
+    const createBackup = () =>
+      fetch(`${baseUrl}/api/backups`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect((await createBackup()).status).toBe(201);
+
+    const migration = await migrateInAnotherProcess(sandbox);
+    const facts = factsDigest(sandbox.databasePath);
+    const backupsBefore = backupFolder(sandbox);
+    expect(Object.keys(backupsBefore)).toHaveLength(1);
+    const refused = await createBackup();
+    const body = (await refused.json()) as Record<string, unknown>;
+
+    expect({ status: refused.status, code: body.code }).toEqual({ status: 503, code: "server_restart_required" });
+    expect(factsDigest(sandbox.databasePath)).toBe(facts);
+    expect(backupFolder(sandbox)).toEqual(backupsBefore);
+    const database = inspectDatabase(sandbox.databasePath);
+    expect(database.integrity).toBe("ok");
+    recordRow(
+      "HTTP manual backup, worker open before migration",
+      migration,
+      `HTTP ${refused.status} ${String(body.code)}`,
       database,
     );
   });

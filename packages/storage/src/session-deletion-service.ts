@@ -88,7 +88,7 @@ export class SessionDeletionService {
       backupFileName = backupDatabaseBeforeSessionDeletion(this.db, this.databasePath, this.backupOptions).created
         .fileName;
     } catch (error) {
-      if (databaseUnavailableReason(error)) {
+      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) {
         throw error;
       }
       throw new SessionDeletionError("session_backup_failed");
