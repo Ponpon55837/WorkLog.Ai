@@ -23,6 +23,8 @@ import { reportBlockShapes, redactStored } from "./stored-json-shapes.js";
 import { reportPresentationMarkdown } from "./report-presentation-export.js";
 import { readPresentationHistoryPage } from "./report-presentation-history.js";
 import { runReadTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
@@ -40,7 +42,9 @@ export class ReportPresentationService {
   public base(summaryId: string): ReportSummary {
     const row = this.db
       .prepare(
-        `SELECT s.id,s.request_id,s.project_id,s.source_session_ids_json FROM report_summaries s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=? AND (s.project_id IS NULL OR p.status='tracked')`,
+        `SELECT s.id,s.request_id,s.project_id,s.source_session_ids_json
+         FROM ${throughIndex("sqlite_autoindex_report_summaries_1", "s")}
+         WHERE s.id=? AND (s.project_id IS NULL OR ${TRACKED_PROJECT_SQL("s")})`,
       )
       .get(summaryId) as Base | undefined;
     if (!row) throw new ReportPresentationError("not_found");
@@ -54,9 +58,10 @@ export class ReportPresentationService {
       throw new ReportPresentationError("not_found");
     const valid = this.db
       .prepare(
-        `SELECT COUNT(DISTINCT s.id) AS n FROM sessions s JOIN projects p ON p.id=s.project_id WHERE s.id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL AND p.status='tracked' AND (? IS NULL OR s.project_id=?)`,
+        `SELECT COUNT(*) AS n FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id=?)`,
       )
-      .get(JSON.stringify(ids), row.project_id, row.project_id) as { n: number };
+      .get(idListJson(ids), row.project_id, row.project_id) as { n: number };
     if (valid.n !== new Set(ids).size) throw new ReportPresentationError("not_found");
     const summary = this.summaries(summaryId);
     if (!summary) throw new ReportPresentationError("not_found");

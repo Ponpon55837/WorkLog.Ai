@@ -74,7 +74,7 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
-import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { throughIndex } from "./database-schema.js";
 import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
@@ -2102,19 +2102,24 @@ export class ContextRecallService {
   private getRecentDecisions(projectId?: string): RelevantDecisionDigest[] {
     const rows = this.db
       .prepare(
-        // Newest first through a completion index, stopping at the limit: one project's live Sessions, or every
-        // Session checked against the tracked projects (docs/architecture.md, "查詢計畫不依賴統計").
+        // Newest first through a completion index, stopping at the limit: one project's live Sessions, its tracked check
+        // a constant tested before the walk (`GIVEN_PROJECT_TRACKED_SQL`), or every Session checked against the tracked
+        // projects (docs/architecture.md, "查詢計畫不依賴統計").
         `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-         FROM ${projectId ? throughIndex("idx_sessions_project_voided_completed", "s") : throughIndex("idx_sessions_completed", "s")}
-         WHERE ${projectId ? "s.project_id = ? AND" : ""} s.voided_at IS NULL
-           AND ${TRACKED_PROJECT_SQL("s")}
+         FROM ${
+           projectId
+             ? throughIndex("idx_sessions_project_voided_completed", "s")
+             : throughIndex("idx_sessions_completed", "s")
+         }
+         WHERE ${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND s.project_id = ?` : TRACKED_PROJECT_SQL("s")}
+           AND s.voided_at IS NULL
            AND json_valid(s.work_summary_json)
            AND json_type(s.work_summary_json, '$.decisions') = 'array'
            AND json_array_length(s.work_summary_json, '$.decisions') > 0
          ORDER BY s.completed_at DESC, s.walk_seq DESC
          LIMIT ${RECENT_DECISION_LIMIT}`,
       )
-      .all(...(projectId ? [projectId] : [])) as Array<{
+      .all(...(projectId ? [projectId, projectId] : [])) as Array<{
       id: string;
       title: string;
       completed_at: string;

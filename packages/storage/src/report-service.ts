@@ -57,6 +57,7 @@ import {
   PROJECT_NAME_SQL,
   SESSION_EVENTS_FROM,
   SESSION_TITLE_SQL,
+  GIVEN_PROJECT_TRACKED_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 
@@ -564,9 +565,9 @@ export class ReportReadService {
     const index = "idx_sessions_project_voided_completed";
     return {
       from: projectId ? throughIndex(index, "s") : perTrackedProject(index, "s"),
-      sql: `${projectId ? `s.project_id = ? AND ${TRACKED_PROJECT_SQL("s")} AND` : ""} s.voided_at IS NULL
+      sql: `${projectId ? `s.project_id = ? AND ${GIVEN_PROJECT_TRACKED_SQL} AND` : ""} s.voided_at IS NULL
            AND s.completed_at >= ? AND s.completed_at < ? AND ${progress}`,
-      parameters: [...(projectId ? [projectId] : []), range.start, range.end],
+      parameters: [...(projectId ? [projectId, projectId] : []), range.start, range.end],
     };
   }
 
@@ -652,12 +653,13 @@ export class ReportReadService {
 
   private getAgentAutonomousDecisions(range: ClosedCalendarRange, projectId?: string): WorkReportAgentDecisions {
     const { start: from, end: to } = range;
-    const scopeClause = projectId ? `AND d.project_id = ? AND ${TRACKED_PROJECT_SQL("d")}` : "";
     const scopeParams = projectId ? [projectId] : [];
-    // The Agent's decisions drive, each project's through its partial index, then each one's Session by its key: a
-    // year covers every Session, so driving from the completion range would read them all and probe decisions per
-    // Session (docs/architecture.md, "查詢計畫不依賴統計").
-    const decisions = `${projectId ? throughIndex("idx_session_decisions_pending_project", "d") : perTrackedProject("idx_session_decisions_pending_project", "d")}
+    // The Agent's decisions drive, each tracked project's (or the one project's) through its partial index, then each
+    // one's Session by its key: a year covers every Session, so driving from the completion range would read them all
+    // and probe decisions per Session (docs/architecture.md, "查詢計畫不依賴統計"). The project ids lead even for one
+    // project, so the Session seek follows a loop without statistics and gets no Bloom filter. Cost: the tracked
+    // project ids, then the project's decisions and a Session seek each.
+    const decisions = `${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}
          CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`;
     const totals = this.db
       .prepare(
@@ -666,9 +668,9 @@ export class ReportReadService {
          FROM ${decisions}
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}`,
+           AND s.completed_at >= ? AND s.completed_at < ?`,
       )
-      .get(from, to, ...scopeParams) as { total: number; pending: number | null };
+      .get(...scopeParams, from, to) as { total: number; pending: number | null };
     const rows = this.db
       .prepare(
         `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
@@ -677,11 +679,11 @@ export class ReportReadService {
          FROM ${decisions}
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}
+           AND s.completed_at >= ? AND s.completed_at < ?
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ${REPORT_PENDING_DECISION_LIMIT}`,
       )
-      .all(from, to, ...scopeParams) as Array<{
+      .all(...scopeParams, from, to) as Array<{
       id: string;
       session_id: string;
       project_id: string;

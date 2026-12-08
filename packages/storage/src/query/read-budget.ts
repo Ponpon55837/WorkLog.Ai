@@ -197,16 +197,4 @@ export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegEx
     reason:
       "The trust counts of the listed Knowledge: each ID's live feedback, a range of idx_knowledge_feedback_knowledge_occurred_walk sought from the ID list, is grouped by ID; bounded by those IDs' feedback, which any plan reads. The list drives the read so that no statistics can turn it into a scan of all feedback (as `IN (...)` did with statistics of different ages).",
   },
-  // The entries below show only after ANALYZE (tests/helpers/query-plan.ts, inBothStatStates).
-  {
-    step: /^SCAN s$/,
-    sql: /FROM report_summaries s (LEFT )?JOIN .* WHERE s\.id ?= ?\?/,
-    reason:
-      "After ANALYZE of a database with one report the planner scans report_summaries (one row) instead of seeking its key; more reports make the statistics choose the seek. Statistics taken at one report stay until the next maintenance ANALYZE: a follow-up to pin the seek (#659).",
-  },
-  {
-    step: /^SCAN r$/,
-    sql: /FROM report_summaries s JOIN report_synthesis_requests r ON r\.id = s\.request_id/,
-    reason: "Same one-report statistics as SCAN s above, on its synthesis request (one row).",
-  },
 ];

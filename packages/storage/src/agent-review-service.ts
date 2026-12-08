@@ -79,7 +79,12 @@ import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-service.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList } from "./query/single-candidate.js";
+import { byIdList, ofProject, perTrackedProjectRow, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import {
+  projectOverturnedPendingDecisionsSql,
+  projectPendingDecisionsSql,
+  trackedPendingDecisionsSql,
+} from "./query/pending-decisions.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -216,24 +221,57 @@ const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
   " laterSessions 的工作記錄，不可只因檔案改過就封存。理由要具體，證據不足的項目不提交，留給使用者。" +
   "已有結果、stale 或已被審查的項目不需處理。verdict 直接生效，使用者之後可以推翻。";
-const REQUEST_SELECT = `SELECT r.*, p.name AS project_name
-  FROM agent_review_requests r JOIN projects p ON p.id = r.project_id`;
+/**
+ * The requests `from` reads (alias `r`), with their project's name by its key. Joined to `projects` without names, the
+ * statistics chose which side drove.
+ */
+function requestSelect(from: string, projectName = PROJECT_NAME_SQL("r")): string {
+  return `SELECT r.*, ${projectName} AS project_name FROM ${from}`;
+}
+/**
+ * The requests of the tracked projects, newest first per project (`perTrackedProjectRow`; `given` binds one project's
+ * id first). Cost: those projects' requests and a sort.
+ */
+function trackedRequests(given: boolean): string {
+  return perTrackedProjectRow("idx_agent_review_requests_date", "r", given);
+}
 
 /** An item a person once overturned stays in their queue, so a later request never hands it to an Agent again. */
 function notOverturned(kind: AgentReviewItemKind, alias: string): string {
   return `AND NOT EXISTS (
-         SELECT 1 FROM agent_review_request_items i
+         SELECT 1 FROM ${throughIndex("idx_agent_review_items_overturned", "i")}
          WHERE i.project_id = ${alias}.project_id AND i.item_kind = '${kind}' AND i.item_id = ${alias}.id
            AND i.overturned_at IS NOT NULL)`;
 }
 
-function decisionWhere(projectRef: string): string {
-  return `d.project_id = ${projectRef} AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
-      AND ${LIVE_DECISION_SQL("d")} AND s.voided_at IS NULL ${notOverturned("decision", "d")}`;
+/** The bound project's pending Agent decisions, none overturned by a review. */
+const GIVEN_PROJECT_DECISIONS_SQL = `${trackedPendingDecisionsSql(true)} ${notOverturned("decision", "d")}`;
+
+/** One project's proposed Knowledge candidates in creation order, none overturned by a review. */
+function candidatesOf(projectRef: string): string {
+  return `FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
+    WHERE c.project_id = ${projectRef} AND c.status = 'proposed' ${notOverturned("candidate", "c")}`;
 }
 
-function candidateWhere(projectRef: string): string {
-  return `c.project_id = ${projectRef} AND c.status = 'proposed' ${notOverturned("candidate", "c")}`;
+/**
+ * How many of one project's (`projectRef`, read twice) pending decisions and proposed candidates no review overturned,
+ * by inclusion–exclusion: |pending| − |pending ∩ overturned|. The pending rows are counted with no per-row probe, and
+ * the project's overturned items (a person's reversals, few) each seek the row they name, counted once however many
+ * requests overturned it. Cost: the pending rows plus the overturned items, where a probe per pending row read the
+ * item index once for each.
+ */
+function liveCountsOf(projectRef: string): { decisions: string; candidates: string } {
+  return {
+    decisions: `(SELECT COUNT(*) ${projectPendingDecisionsSql(projectRef)})
+      - (SELECT COUNT(DISTINCT i.item_id) ${projectOverturnedPendingDecisionsSql(projectRef)})`,
+    candidates: `(SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
+        WHERE c.project_id = ${projectRef} AND c.status = 'proposed')
+      - (SELECT COUNT(DISTINCT i.item_id) FROM ${ofProject(projectRef, "idx_agent_review_items_overturned", "i")}
+          AND i.item_kind = 'candidate' AND i.overturned_at IS NOT NULL
+        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_candidates_1", "c")}
+          ON c.id = i.item_id AND c.project_id = i.project_id
+        WHERE c.status = 'proposed')`,
+  };
 }
 
 function parseStoredPages(json: string | null): AgentReviewKnowledgePage[] | undefined {
@@ -464,18 +502,18 @@ export class AgentReviewService {
       const policy = this.dependencies.checkProjectById(input.projectId);
       if (!policy.allowed) return skippedById(input.projectId, policy);
     }
-    const where = `WHERE p.status = 'tracked' ${input.projectId ? "AND r.project_id = ?" : ""} ${input.status ? "AND r.status = ?" : ""}`;
+    const from = trackedRequests(input.projectId !== undefined);
+    const where = `WHERE 1 ${input.status ? "AND r.status = ?" : ""}`;
     const parameters = [...(input.projectId ? [input.projectId] : []), ...(input.status ? [input.status] : [])];
     const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM agent_review_requests r JOIN projects p ON p.id = r.project_id ${where}`,
-        )
-        .get(...parameters) as { count: number }
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${where}`).get(...parameters) as { count: number }
     ).count;
     const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 20);
     const rows = this.db
-      .prepare(`${REQUEST_SELECT} ${where} ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `${requestSelect(from, "tracked_project.name")} ${where}
+         ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+      )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
     return {
       outcome: "agent_review_requests",
@@ -486,13 +524,14 @@ export class AgentReviewService {
 
   /** Counts what a request would hand an Agent per tracked project, without the fingerprints and rows a snapshot builds. */
   public listPending(): AgentReviewPendingListResult {
+    // One row per tracked project in name order, its counts correlated subqueries (liveCountsOf). Cost: each project's
+    // pending rows and overturned items, with no sort beyond the projects'.
+    const live = liveCountsOf("p.id");
     const counts = this.db
       .prepare(
-        `SELECT p.id, p.name,
-           (SELECT COUNT(*) FROM session_decisions d JOIN sessions s ON s.id = d.session_id
-             WHERE ${decisionWhere("p.id")}) AS decision_count,
-           (SELECT COUNT(*) FROM knowledge_candidates c WHERE ${candidateWhere("p.id")}) AS candidate_count
-         FROM projects p WHERE p.status = 'tracked' ORDER BY p.name COLLATE NOCASE, p.id`,
+        `SELECT p.id, p.name, ${live.decisions} AS decision_count, ${live.candidates} AS candidate_count
+         FROM ${throughIndex("idx_projects_status_id", "p")}
+         WHERE p.status = 'tracked' ORDER BY p.name COLLATE NOCASE, p.id`,
       )
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
@@ -856,25 +895,22 @@ export class AgentReviewService {
     omitted: number;
     unchecked?: AgentReviewUnchecked;
   } {
-    const decisionFilter = decisionWhere("?");
-    const candidateFilter = candidateWhere("?");
-    const count = (sql: string): number => (this.db.prepare(sql).get(projectId) as { count: number }).count;
-    const decisionTotal = count(
-      `SELECT COUNT(*) AS count FROM session_decisions d JOIN sessions s ON s.id = d.session_id WHERE ${decisionFilter}`,
-    );
-    const candidateTotal = count(`SELECT COUNT(*) AS count FROM knowledge_candidates c WHERE ${candidateFilter}`);
+    const live = liveCountsOf("?");
+    const count = (sql: string): number =>
+      (this.db.prepare(`SELECT ${sql} AS count`).get(projectId, projectId) as { count: number }).count;
+    const decisionTotal = count(live.decisions);
+    const candidateTotal = count(live.candidates);
     const decisions = this.db
       .prepare(
         `SELECT d.*, s.voided_at AS session_voided_at, s.completed_at AS session_completed_at
-         FROM session_decisions d JOIN sessions s ON s.id = d.session_id
-         WHERE ${decisionFilter}
+         ${GIVEN_PROJECT_DECISIONS_SQL}
          ORDER BY s.completed_at ASC, d.session_id ASC, d.position ASC LIMIT ?`,
       )
       .all(projectId, MAX_SNAPSHOT_ITEMS) as DecisionRow[];
     const candidates = this.db
       .prepare(
-        `SELECT c.*, NULL AS project_name, NULL AS session_title FROM knowledge_candidates c
-         WHERE ${candidateFilter} ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
+        `SELECT c.*, NULL AS project_name, NULL AS session_title ${candidatesOf("?")}
+         ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
       )
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
     const { rows: knowledge, unchecked } = this.knowledgeInDoubt(projectId);
@@ -1641,7 +1677,8 @@ export class AgentReviewService {
       if (!policy.allowed || !policy.project) return skippedByRoot(policy);
       row = this.db
         .prepare(
-          `${REQUEST_SELECT} WHERE r.project_id = ? AND r.status IN ${OPEN_STATUSES} ORDER BY r.requested_at DESC LIMIT 1`,
+          `${requestSelect(throughIndex("idx_agent_review_requests_open_project", "r"))}
+           WHERE r.project_id = ? AND r.status IN ${OPEN_STATUSES}`,
         )
         .get(policy.project.id) as RequestRow | undefined;
     }
@@ -1651,7 +1688,9 @@ export class AgentReviewService {
   }
 
   private requestRow(id: string): RequestRow | undefined {
-    return this.db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id) as RequestRow | undefined;
+    return this.db
+      .prepare(`${requestSelect(throughIndex("sqlite_autoindex_agent_review_requests_1", "r"))} WHERE r.id = ?`)
+      .get(id) as RequestRow | undefined;
   }
 
   private request(id: string): AgentReviewRequest | undefined {

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,9 +29,10 @@ import {
 // file analyzed while small and then upgraded (`seed-upgraded`); statistics of different ages on one table where the
 // old ones are those of the small file (`seed-mixed`); the statistics the product's own Database maintenance wrote for
 // a file of three Sessions, kept while the data grew (`real-seed`); and statistics no
-// ANALYZE of the data writes (`HOSTILE_STAT_STATES`). Each read runs on a store opened afresh in each state, so no
-// result cache answers it; its statements, their plans, the rows they returned and the VM steps (where Node counts
-// them) must match.
+// ANALYZE of the data writes (`HOSTILE_STAT_STATES`); and the S tier's statistics on this small file, alone, mixed and
+// made hostile (`S_TIER`). Each read runs on a store opened afresh in each state, so no result cache answers it; its
+// statements, the rows they returned and the VM steps (where Node counts them) must match: for one statement and one
+// page size, the same work in every state.
 
 type Project = { id: string; root: string };
 
@@ -48,6 +49,7 @@ let realSeed: StatRow[] = [];
 /** The indexes an analyzed 1.7 file has statistics for after its upgrade: those 1.8 kept in the same form. */
 let releasedIndexes = new Set<string>();
 let relatedSessionId = "";
+let seedKnowledgeId = "";
 
 function dbOf(store: WorkIntelligenceStore): DatabaseSync {
   return (store as unknown as { db: DatabaseSync }).db;
@@ -173,6 +175,10 @@ function grow(db: DatabaseSync, from: number, count: number, place: (index: numb
     `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
      VALUES (?, ?, ?, 'completed', ?, ?, 0)`,
   );
+  const addEvent = db.prepare(
+    `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
+     VALUES (?, ?, 'execution', ?, NULL, ?)`,
+  );
   db.exec("BEGIN");
   for (let index = from; index < from + count; index += 1) {
     const { project, voided } = place(index);
@@ -194,6 +200,8 @@ function grow(db: DatabaseSync, from: number, count: number, place: (index: numb
       work_summary_json: index % 7 === 0 ? session.work_summary_json : JSON.stringify({ decisions: [] }),
     });
     if (index % 7 === 0) addDecision({ id: `st-decision-${index}`, session_id: id, project_id: project.id });
+    // Two events per Session, so a read by Session walks its events and a text search reaches them.
+    for (const step of [0, 1]) addEvent.run(`st-event-${index}-${step}`, id, `Step ${step} of ${index}.`, stamp(index));
     if (index % 4 === 0) {
       const status = decided === null ? "proposed" : index % 3 === 1 ? "accepted" : "rejected";
       const reviewer = decided === null ? null : index % 8 === 0 ? "agent" : "user";
@@ -257,6 +265,7 @@ beforeAll(() => {
       appliesTo: ["src/area-1.ts"],
     });
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not record the seed Knowledge.");
+    seedKnowledgeId = recorded.knowledge.id;
     store.requestKnowledgePageUpdate({ projectRoot: alpha.root, slug: "pitfalls" });
     const saved = store.saveKnowledgePage({
       projectRoot: alpha.root,
@@ -343,8 +352,59 @@ function keptStats(stats: StatRow[]): StatRow[] {
   return stats.filter((row) => releasedIndexes.has(row.idx === null ? `table ${row.tbl}` : `index ${row.idx}`));
 }
 
+/**
+ * The `sqlite_stat1` an ANALYZE wrote for the S tier (5,000 Sessions, `packages/storage/bench/lib/synthetic-scale.mjs`).
+ * The planner reads only these numbers, not the rows, so the small fixture plans as the S tier would; mixed with the
+ * small file's statistics and turned hostile, they make the plan choices the S tier showed that the small numbers do
+ * not. Regenerate it with `ANALYZE` of an S-tier file when an index it names changes (the first test fails).
+ */
+const S_TIER: StatRow[] = JSON.parse(
+  readFileSync(new URL("../fixtures/s-tier-stat1.json", import.meta.url), "utf8"),
+) as StatRow[];
+
+/**
+ * The statements whose work still depends on the statistics, each with the states it may differ in (all when none are
+ * named) and why no statistics-free form exists; only their text and rows are compared. Each must still differ in some
+ * state, so an entry that no longer does is removed (the last test).
+ */
+const STATISTICS_DEPENDENT: Array<{ sql: string; states?: ReadonlySet<string>; reason: string }> = [
+  {
+    sql: "search_chunks c NOT INDEXED ON c.id = search_fts.rowid",
+    states: new Set(["one-row", "garbage"]),
+    reason:
+      "A full-text hit's chunk is a join on `search_chunks`'s rowid (`byRowid`), and a rowid table always offers the " +
+      "planner a full scan beside the rowid seek. When the statistics say the table holds at most one row, the scan's " +
+      "prerequisites are a subset of the seek's at no higher cost or output, so SQLite discards the seek " +
+      "(`whereLoopFindLesser`) and scans the chunks per hit; only `INDEXED BY` takes the scan away, and no index leads " +
+      "with the rowid. ANALYZE writes such numbers only for a file that held one indexed chunk at the time.",
+  },
+  {
+    sql: "SELECT source_session_id, COUNT(*) AS count FROM outstanding_items WHERE project_id = ?",
+    reason:
+      "File history's pending counts per listed Session: `source_session_id IN (...)` after the two equality columns of " +
+      "`idx_outstanding_items_project_status`, where the statistics choose between a seek per id and stepping past " +
+      "them (`OP_SeekScan`); the same plan text, the groups in index order. Each statistics-free form measured costs " +
+      "more in every state or breaks another gate: driven by a `json_each` list, the grouping sorts every counted entry " +
+      "in a temporary B-tree (review r7 B16); a count per Session is one statement per listed Session (12 to 337 " +
+      "executions in getFileHistory (3 paths)); the ids as `IN` on the Sessions' key differ by state too; an ordered " +
+      "id list sorts the ids (30% more VM steps on 70 ids). Worst x1.1 at the S tier.",
+  },
+];
+const dependentSeen = new Set<string>();
+
+/** The listed statement `sql` is, when its work may differ in `state`. */
+function statisticsDependent(sql: string, state: string): string | undefined {
+  return STATISTICS_DEPENDENT.find((entry) => sql.includes(entry.sql) && (entry.states?.has(state) ?? true))?.sql;
+}
+
 /** Every statistics state, by name, and how it fills `sqlite_stat1`. */
 const STATES: Record<string, (db: DatabaseSync) => void> = {
+  "s-tier": (db) => enterStats(db, S_TIER),
+  "s-tier-seed-mixed": (db) => enterStats(db, mixedStats(seedOnly, S_TIER, false)),
+  "s-tier-seed-mixed-inverse": (db) => enterStats(db, mixedStats(seedOnly, S_TIER, true)),
+  "s-tier-real-mixed": (db) => enterStats(db, mixedStats(realSeed, S_TIER, false)),
+  "s-tier-real-mixed-inverse": (db) => enterStats(db, mixedStats(realSeed, S_TIER, true)),
+  "s-tier-flags": (db) => enterStats(db, HOSTILE_STAT_STATES.flags(S_TIER)),
   ...Object.fromEntries(
     STAT_STATES.map((state) => [state, (db: DatabaseSync) => enterStatState(db, state, old, fresh)] as const),
   ),
@@ -526,6 +586,62 @@ function gapReads(): Record<string, (store: Store) => unknown> {
       "no hit": (store) => store.getFileHistory({ projectRoot: alpha.root, paths: ["src/none.ts"] }),
       "prefix excluded": (store) => store.getFileHistory({ projectRoot: alpha.root, paths: ["src/shared.ts"] }),
     },
+    "listSessionsPage (text query)": {
+      "first page": (store) => store.listSessionsPage({ query: "summary", page: 1, pageSize: 20 }),
+      "deep page": (store) => store.listSessionsPage({ query: "summary", page: 10, pageSize: 20 }),
+      "no hit": (store) => store.listSessionsPage({ query: "zzzqqq", page: 1, pageSize: 20 }),
+      "prefix excluded": (store) =>
+        store.listSessionsPage({ query: "step", projectId: alpha.id, page: 1, pageSize: 20 }),
+    },
+    getSessionDetail: {
+      "first page": (store) => store.getSessionDetail(relatedSessionId),
+      "deep page": (store) => store.getSessionDetail("st-session-2800"),
+      "no hit": (store) => store.getSessionDetail("st-session-missing"),
+      "prefix excluded": (store) => store.getSessionDetail("st-session-3100"),
+    },
+    getKnowledgeHistory: {
+      "first page": (store) => store.getKnowledgeHistory({ projectRoot: alpha.root, knowledgeId: seedKnowledgeId }),
+      "deep page": (store) => {
+        const first = store.getKnowledgeHistory({ projectRoot: alpha.root, knowledgeId: seedKnowledgeId, limit: 1 });
+        const completeness = first.outcome === "knowledge_history" ? first.history.completeness : undefined;
+        const cursor = completeness && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+        return store.getKnowledgeHistory({ projectRoot: alpha.root, knowledgeId: seedKnowledgeId, limit: 1, cursor });
+      },
+      "no hit": (store) => store.getKnowledgeHistory({ projectRoot: alpha.root, knowledgeId: "st-knowledge-missing" }),
+      "prefix excluded": (store) => store.getKnowledgeHistory({ projectRoot: beta.root, knowledgeId: seedKnowledgeId }),
+    },
+    listAgentReads: {
+      "first page": (store) => store.listAgentReads({ page: 1, pageSize: 20 }),
+      "deep page": (store) => store.listAgentReads({ page: 5, pageSize: 20 }),
+      "no hit": (store) => store.listAgentReads({ agentClient: "absent-agent", page: 1, pageSize: 20 }),
+      "prefix excluded": (store) => store.listAgentReads({ projectId: alpha.id, page: 1, pageSize: 20 }),
+    },
+    getGraphPath: {
+      "first page": (store) =>
+        store.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: `file:${alpha.id}:src/area-1.ts` }),
+      "deep page": (store) =>
+        store.getGraphPath({ projectId: beta.id, from: `project:${beta.id}`, to: `file:${beta.id}:src/area-3.ts` }),
+      "no hit": (store) =>
+        store.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: `file:${alpha.id}:src/none.ts` }),
+      "prefix excluded": (store) =>
+        store.getGraphPath({
+          projectId: sparse.id,
+          from: `project:${sparse.id}`,
+          to: `file:${sparse.id}:src/shared.ts`,
+        }),
+    },
+    getTimeline: {
+      "first page": (store) => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }),
+      "deep page": (store) => store.getTimeline({ from: "2026-01-01", to: "2026-12-31", limit: 50 }),
+      "no hit": (store) => store.getTimeline({ from: "2025-01-01", to: "2025-12-31" }),
+      "prefix excluded": (store) => store.getTimeline({ from: "2026-01-01", to: "2026-12-31", projectId: alpha.id }),
+    },
+    "pending Agent review and candidates": {
+      "first page": (store) => store.listAgentReviewPending(),
+      "deep page": (store) => store.getKnowledgeCandidateContext({ requestId: "st-candidates" }),
+      "no hit": (store) => store.getAttention({ projectId: sparse.id, kind: "decision" }),
+      "prefix excluded": (store) => store.getAttention({ kind: "decision" }),
+    },
     getHotspots: {
       "first page": (store) => store.getHotspots({ limit: 20 }),
       "deep page": (store) =>
@@ -553,73 +669,12 @@ function observe(state: string, read: (store: WorkIntelligenceStore) => unknown)
 }
 
 /**
- * Statements of the reads above whose plan or work still depends on the statistics, each by the start of its text,
- * with why it is not fixed here. A listed statement is still compared by text and rows; its plan and VM steps are
- * not. The list only shrinks: an entry that no longer varies in any state fails the last test below.
+ * The work of each statement: its text, the rows it returned and its VM steps, where Node counts them. The plan is
+ * not compared: two plans that do the same work are the same read, and one plan can do different work (a Bloom filter
+ * or a seek key the statistics chose prints the same); it is printed to diagnose a difference.
  */
-const UNSTABLE_STATEMENTS: Record<string, string> = {
-  "SELECT * FROM knowledge_pages WHERE project_id IN":
-    "Knowledge pages of a project list, an IN list the planner seeks or scans. Not rewritten in this change; worst x1.5 at the S tier.",
-  "SELECT 1 FROM knowledge_candidate_requests WHERE status = 'processing'":
-    "A one-row probe of the candidate requests; the planner picks the status index or the table. Not rewritten in this change; worst x1.0 at the S tier.",
-  "SELECT COALESCE(SUM(CASE WHEN (CASE WHEN json_valid(s.changed_files_json)":
-    "The context's file totals over the project's Sessions, joined to projects. Not rewritten in this change; worst x1.2 at the S tier.",
-  "SELECT COUNT(*) AS available FROM knowledge k JOIN projects p":
-    "Active Knowledge count joined to projects. Not rewritten in this change; worst x1.0 at the S tier.",
-  "SELECT COUNT(*) AS count FROM knowledge_pages k JOIN projects p":
-    "Knowledge page count joined to projects. Not rewritten in this change; worst x11.7 at the S tier.",
-  "SELECT COUNT(*) AS count FROM outstanding_items i JOIN projects p":
-    "Outstanding count across projects (the planner walk of baseSelect), joined to projects and sessions. Not rewritten in this change; worst x2694.4 at the S tier.",
-  "SELECT COUNT(*) AS count FROM session_decisions d JOIN projects p":
-    "Pending decision count joined to projects and sessions. Not rewritten in this change; worst x2679.4 at the S tier.",
-  "SELECT DISTINCT f.session_id, f.knowledge_id FROM knowledge_feedback f":
-    "Applied Knowledge of a Session list: no knowledge_feedback index leads with session_id, so no index can be named without a schema change; worst x996.9 at the S tier.",
-  "SELECT d.id AS source_id, d.project_id, p.name AS project_name":
-    "Attention decisions joined to sessions and projects. Not rewritten in this change; worst x566.1 at the S tier.",
-  "SELECT i.*, p.name AS project_name, s.title AS source_session_title":
-    "Outstanding items across projects or candidates (the planner walk of baseSelect). Not rewritten in this change; worst x64.4 at the S tier.",
-  "SELECT id, CASE WHEN octet_length(changed_files_json) <= 1200602":
-    "Changed files of an id list read with IN. Not rewritten in this change; worst x1.0 at the S tier.",
-  "SELECT id, title FROM knowledge WHERE project_id = ? AND convention_confirmed_at":
-    "Confirmed conventions of a project; the planner picks among the project indexes. Not rewritten in this change; worst x2.8 at the S tier.",
-  "SELECT k.* FROM knowledge_pages k JOIN projects p":
-    "Knowledge pages joined to projects. Not rewritten in this change; worst x2.1 at the S tier.",
-  "SELECT k.id, CASE WHEN octet_length(k.applies_to_json) > 2457902":
-    "Knowledge path scopes joined to projects. Not rewritten in this change; worst x4.9 at the S tier.",
-  "SELECT k.id, k.project_id, k.updated_at, CASE WHEN octet_length(k.applies_to_json)":
-    "Knowledge path scopes of a project; the planner picks among the project indexes. Not rewritten in this change; worst x1.0 at the S tier.",
-  "SELECT k.id, k.project_id, p.name AS project_name, k.session_id, k.title":
-    "Attention Knowledge joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
-  "SELECT kp.id,json_array(COUNT(s.id)":
-    "Knowledge page fingerprints joined to projects and sessions. Not rewritten in this change; worst x3.2 at the S tier.",
-  "SELECT l.session_id AS later, l.related_session_id AS earlier FROM session_links l":
-    "Continuation links of a Session list; the planner picks between the two link indexes. Not rewritten in this change; worst x193.3 at the S tier.",
-  "SELECT r.*, p.name AS project_name FROM knowledge_candidate_requests r JOIN projects p":
-    "Candidate requests joined to projects. Not rewritten in this change; worst x2.1 at the S tier.",
-  "SELECT r.*, p.name AS project_name FROM metadata_backfill_requests r LEFT JOIN projects p":
-    "Backfill requests left-joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
-  "SELECT r.*, p.name AS project_name FROM report_synthesis_requests r LEFT JOIN projects p":
-    "Report requests left-joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
-  "SELECT s.id, s.project_id, s.completed_at, COALESCE( (SELECT SUM(d.review_status = 'confirmed')":
-    "Candidate backlog Sessions with correlated decision sums over unnamed tables. Not rewritten in this change; worst x87.5 at the S tier.",
-  "SELECT source_session_id, COUNT(*) AS count FROM outstanding_items WHERE project_id = ?":
-    "Pending item counts of a Session list; the planner picks between the project and the Session item indexes. Not rewritten in this change; worst x1.1 at the S tier.",
-  "SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date FROM search_paths sp":
-    "Path references joined to projects. Not rewritten in this change; worst x1.0 at the S tier.",
-  "WITH ranked AS (SELECT r.id, r.project_id, r.status, r.source_session_ids_json, r.requested_at FROM":
-    "Attention backfill requests, a window over the table. Not rewritten in this change; worst x1.0 at the S tier.",
-  "WITH ranked AS (SELECT r.id, r.project_id, r.status, r.source_session_ids_json, r.requested_at, r.pe":
-    "Attention report requests, NOT EXISTS over the table. Not rewritten in this change; worst x1.0 at the S tier.",
-};
-const unstableSeen = new Set<string>();
-
-function unstableKey(sql: string): string | undefined {
-  return Object.keys(UNSTABLE_STATEMENTS).find((prefix) => sql.startsWith(prefix));
-}
-
-/** The plan and work of each statement, without the text of the result. */
 function shape(reads: ObservedRead[]) {
-  return reads.map(({ sql, plan, rows, vmSteps }) => ({ sql: sql.replace(/\s+/g, " ").trim(), plan, rows, vmSteps }));
+  return reads.map(({ sql, rows, vmSteps }) => ({ sql: sql.replace(/\s+/g, " ").trim(), rows, vmSteps }));
 }
 
 /** The result without the server clock, which differs between any two calls. */
@@ -628,6 +683,22 @@ function withoutClock(result: unknown): unknown {
 }
 
 describe("reads whose plan does not depend on the planner statistics", () => {
+  it("has S-tier statistics for indexes and tables this schema has", () => {
+    const store = new WorkIntelligenceStore(databasePath);
+    try {
+      const names = new Set(
+        (
+          dbOf(store).prepare("SELECT name FROM sqlite_schema WHERE type IN ('table', 'index')").all() as Array<{
+            name: string;
+          }>
+        ).map((row) => row.name),
+      );
+      expect(S_TIER.filter((row) => !names.has(row.idx ?? row.tbl))).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
   it("has statistics that differ between the states", () => {
     expect(old.length).toBeGreaterThan(0);
     expect(fresh.map((row) => row.stat)).not.toEqual(old.map((row) => row.stat));
@@ -639,35 +710,31 @@ describe("reads whose plan does not depend on the planner statistics", () => {
   });
 
   for (const [name, read] of Object.entries(READS)) {
-    it(`${name}: the same statements, plans, rows and VM steps in every statistics state`, () => {
+    it(`${name}: the same statements, rows and VM steps in every statistics state`, () => {
       const none = observe("none", read);
       expect(none.reads.length, name).toBeGreaterThan(0);
       for (const state of Object.keys(STATES).filter((state) => state !== "none")) {
         const other = observe(state, read);
         const expected = shape(none.reads);
         const actual = shape(other.reads);
-        if (process.env.STAT_STATES_DEBUG) {
-          actual.forEach((entry, index) => {
-            const base = expected[index];
-            if (JSON.stringify(entry) !== JSON.stringify(base))
-              console.log(
-                `${name} [${state}] #${index}\n  ${entry.sql.slice(0, 300)}\n  NONE ${JSON.stringify({ ...base, sql: undefined })}\n  THIS ${JSON.stringify({ ...entry, sql: undefined })}`,
-              );
-          });
-        }
         expect.soft(actual.length, `${name} [${state}]: statements`).toBe(expected.length);
         actual.forEach((entry, index) => {
           const base = expected[index];
-          const key = unstableKey(entry.sql);
-          if (key !== undefined && base !== undefined && base.sql === entry.sql) {
-            if (entry.plan !== base.plan || entry.vmSteps !== base.vmSteps) unstableSeen.add(key);
+          const dependent = statisticsDependent(entry.sql, state);
+          if (dependent !== undefined && base !== undefined && base.sql === entry.sql) {
+            if (entry.vmSteps !== base.vmSteps) dependentSeen.add(dependent);
             expect.soft({ sql: entry.sql, rows: entry.rows }, `${name} [${state}]: ${entry.sql}`).toEqual({
               sql: base.sql,
               rows: base.rows,
             });
             return;
           }
-          expect.soft(entry, `${name} [${state}]: ${entry.sql}`).toEqual(base);
+          expect
+            .soft(
+              entry,
+              `${name} [${state}]: ${entry.sql}\n${none.reads[index]?.plan}\n-- ${state}:\n${other.reads[index]?.plan}`,
+            )
+            .toEqual(base);
         });
         expect.soft(withoutClock(other.result), `${name} [${state}]`).toEqual(withoutClock(none.result));
       }
@@ -676,10 +743,9 @@ describe("reads whose plan does not depend on the planner statistics", () => {
 });
 
 describe("the statements still listed as depending on the statistics", () => {
-  // Most entries differ in VM steps only, which this Node counts from 26.8 (`StatementSync.stat`).
   it.skipIf(!vmStepsAvailable())("each still differs in some state (an entry that no longer does is removed)", () => {
-    expect(Object.keys(UNSTABLE_STATEMENTS).filter((key) => !unstableSeen.has(key))).toEqual([]);
-    expect(Object.values(UNSTABLE_STATEMENTS).every((reason) => reason.trim().length > 0)).toBe(true);
+    expect(STATISTICS_DEPENDENT.filter((entry) => !dependentSeen.has(entry.sql)).map((entry) => entry.sql)).toEqual([]);
+    expect(STATISTICS_DEPENDENT.every((entry) => entry.reason.trim().length > 0)).toBe(true);
   });
 });
 

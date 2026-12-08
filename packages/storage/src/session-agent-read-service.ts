@@ -43,6 +43,8 @@ import {
 } from "./session-decision-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import { SESSION_PART_SQL } from "./query/session-parts.js";
 
 export interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -308,7 +310,8 @@ export class SessionAgentReadService {
       result.decisions = (
         this.db
           .prepare(
-            `SELECT * FROM session_decisions d WHERE d.session_id = ? AND ${LIVE_DECISION_SQL("d")}
+            `SELECT d.* FROM ${throughIndex("idx_session_decisions_session_position", "d")}
+             WHERE d.session_id = ? AND ${LIVE_DECISION_SQL("d")}
              ORDER BY d.position ASC, d.id ASC`,
           )
           .all(query.sessionId) as SessionDecisionDbRow[]
@@ -316,47 +319,27 @@ export class SessionAgentReadService {
     if (selected.has("links")) result.links = this.dependencies.getSessionLinks(query.sessionId);
     if (selected.has("verificationHistory"))
       result.verificationHistory = (
-        this.db
-          .prepare(
-            "SELECT * FROM session_verification_updates WHERE session_id = ? ORDER BY created_at DESC, rowid DESC",
-          )
-          .all(query.sessionId) as VerificationUpdateRow[]
+        this.db.prepare(SESSION_PART_SQL.verificationHistory).all(query.sessionId) as VerificationUpdateRow[]
       ).map(toVerificationUpdate);
     if (selected.has("voidHistory"))
-      result.voidHistory = (
-        this.db
-          .prepare("SELECT * FROM void_audit WHERE session_id = ? ORDER BY occurred_at DESC, rowid DESC")
-          .all(query.sessionId) as VoidAuditRow[]
-      ).map(toVoidAudit);
+      result.voidHistory = (this.db.prepare(SESSION_PART_SQL.voidHistory).all(query.sessionId) as VoidAuditRow[]).map(
+        toVoidAudit,
+      );
     if (selected.has("events"))
-      result.events = (
-        this.db
-          .prepare("SELECT * FROM work_events WHERE session_id = ? ORDER BY occurred_at ASC")
-          .all(query.sessionId) as EventRow[]
-      ).map(toEvent);
+      result.events = (this.db.prepare(SESSION_PART_SQL.events).all(query.sessionId) as EventRow[]).map(toEvent);
     if (selected.has("evidence"))
-      result.evidence = (
-        this.db
-          .prepare("SELECT * FROM evidence WHERE session_id = ? ORDER BY captured_at ASC, rowid ASC")
-          .all(query.sessionId) as EvidenceRow[]
-      ).map(toEvidence);
+      result.evidence = (this.db.prepare(SESSION_PART_SQL.evidence).all(query.sessionId) as EvidenceRow[]).map(
+        toEvidence,
+      );
     if (selected.has("knowledge"))
       result.knowledge = this.dependencies.withKnowledgeTrustMany(
-        (
-          this.db
-            .prepare(
-              "SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id=k.project_id WHERE k.session_id = ? ORDER BY k.updated_at DESC, k.id ASC",
-            )
-            .all(query.sessionId) as KnowledgeRow[]
-        ).map(toKnowledge),
+        (this.db.prepare(SESSION_PART_SQL.knowledge).all(query.sessionId) as KnowledgeRow[]).map(toKnowledge),
       );
     if (selected.has("diagrams")) result.diagrams = this.dependencies.listDiagrams(query.sessionId);
     if (selected.has("rawSnapshots")) {
       if (query.includeRawSnapshots)
         result.rawSnapshots = (
-          this.db
-            .prepare("SELECT * FROM raw_snapshots WHERE session_id = ? ORDER BY captured_at ASC")
-            .all(query.sessionId) as SnapshotRow[]
+          this.db.prepare(SESSION_PART_SQL.rawSnapshots).all(query.sessionId) as SnapshotRow[]
         ).map(toSnapshot);
       else
         result.rawSnapshots = (

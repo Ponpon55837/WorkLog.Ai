@@ -17,6 +17,8 @@ import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
+import { throughIndex } from "./database-schema.js";
+import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
 
 /**
  * Work a recorded-relation path search may do: candidate relations it reads (valid or not, from every node it expands;
@@ -44,6 +46,8 @@ interface Neighbour {
 /** One candidate relation of a node as read: a neighbour, or null for a row read and found not to be one. */
 type Candidate = Neighbour | null;
 
+type TrackedProjectRow = { id: string; name: string; root_path: string; status: string };
+
 interface SearchSide {
   /** Every node this side reached, with the node it came from and its distance from this side's start. */
   reached: Map<string, { previous: string; edge: GraphEdge; depth: number }>;
@@ -66,6 +70,9 @@ function newSide(start: string): SearchSide {
     cut: undefined,
   };
 }
+
+/** A project's live Sessions, newest first: `s.project_id = ? AND s.voided_at IS NULL` is the index's key. */
+const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "s");
 
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
     THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
@@ -105,6 +112,7 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
   private readonly sessionCounts = new Map<string, number>();
+  private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
   private scopeProjectId: string | undefined;
 
   public constructor(
@@ -310,10 +318,30 @@ export class GraphPathSearch {
     return parsed?.kind === "project" ? this.liveSessionCount(parsed.parts[0]!) : 1;
   }
 
-  private scopeSql(alias = "p"): { sql: string; parameters: string[] } {
-    return this.scopeProjectId
-      ? { sql: `${alias}.status = 'tracked' AND ${alias}.id = ?`, parameters: [this.scopeProjectId] }
-      : { sql: `${alias}.status = 'tracked'`, parameters: [] };
+  /**
+   * The project's row when it is tracked and in this search's scope: one primary-key read per project, remembered, which
+   * both the project's node and the scope check of every other node use. Each statement below reads its own table by a
+   * named index and leaves the project to this check; a joined `projects` was read first or scanned per row as the
+   * planner statistics decided.
+   */
+  private trackedProject(projectId: string): TrackedProjectRow | undefined {
+    if (this.scopeProjectId !== undefined && projectId !== this.scopeProjectId) return undefined;
+    let row = this.projectsInScope.get(projectId);
+    if (row === undefined) {
+      row =
+        (this.db
+          .prepare(
+            `SELECT p.id, p.name, p.root_path, p.status FROM ${throughIndex("sqlite_autoindex_projects_1", "p")}
+             WHERE p.id = ? AND p.status = 'tracked'`,
+          )
+          .get(projectId) as TrackedProjectRow | undefined) ?? null;
+      this.projectsInScope.set(projectId, row);
+    }
+    return row ?? undefined;
+  }
+
+  private inScope(projectId: string): boolean {
+    return this.trackedProject(projectId) !== undefined;
   }
 
   /** Node as the graph read shapes it, or undefined when it does not exist in this scope. */
@@ -328,13 +356,9 @@ export class GraphPathSearch {
   private loadNode(id: string): GraphNode | undefined {
     const parsed = parseNodeId(id);
     if (!parsed) return undefined;
-    const scope = this.scopeSql();
     switch (parsed.kind) {
       case "project": {
-        const row = this.db
-          .prepare(`SELECT p.id, p.name, p.root_path, p.status FROM projects p WHERE p.id = ? AND ${scope.sql}`)
-          .get(parsed.parts[0]!, ...scope.parameters) as
-          { id: string; name: string; root_path: string; status: string } | undefined;
+        const row = this.trackedProject(parsed.parts[0]!);
         return row
           ? {
               id,
@@ -363,12 +387,12 @@ export class GraphPathSearch {
       }
       case "file": {
         const [projectId, path] = parsed.parts as [string, string];
-        if (this.scopeProjectId && projectId !== this.scopeProjectId) return undefined;
+        if (!this.inScope(projectId)) return undefined;
         // A file node exists when a live Session of a tracked project changed it.
         const row = this.db
           .prepare(
-            `SELECT 1 AS found FROM sessions s JOIN projects p ON p.id = s.project_id
-             WHERE s.project_id = ? AND p.status = 'tracked' AND s.voided_at IS NULL
+            `SELECT 1 AS found FROM ${LIVE_SESSIONS_OF_PROJECT}
+             WHERE s.project_id = ? AND s.voided_at IS NULL
                AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?) LIMIT 1`,
           )
           .get(projectId, path);
@@ -378,21 +402,22 @@ export class GraphPathSearch {
         const row = this.db
           .prepare(
             `SELECT k.id, k.project_id, k.session_id, k.kind, k.title, k.status, k.tags_json
-             FROM knowledge k JOIN projects p ON p.id = k.project_id
-             WHERE k.id = ? AND k.status = 'active' AND ${scope.sql}`,
+             FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.status = 'active'`,
           )
-          .get(parsed.parts[0]!, ...scope.parameters) as KnowledgeNodeRow | undefined;
-        return row ? this.knowledgeNode(row) : undefined;
+          .get(parsed.parts[0]!) as KnowledgeNodeRow | undefined;
+        return row && this.inScope(row.project_id) ? this.knowledgeNode(row) : undefined;
       }
       default: {
         const row = this.db
           .prepare(
-            `SELECT e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary, e.captured_at
-             FROM evidence e JOIN sessions s ON s.id = e.session_id JOIN projects p ON p.id = s.project_id
-             WHERE e.id = ? AND s.voided_at IS NULL AND e.voided_at IS NULL AND ${scope.sql}`,
+            `SELECT e.id, e.session_id, e.project_id, e.kind, e.reference, e.summary, e.captured_at,
+                    s.project_id AS session_project_id
+             FROM ${throughIndex("sqlite_autoindex_evidence_1", "e")}
+             CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = e.session_id
+             WHERE e.id = ? AND s.voided_at IS NULL AND e.voided_at IS NULL`,
           )
-          .get(parsed.parts[0]!, ...scope.parameters) as EvidenceNodeRow | undefined;
-        return row ? this.evidenceNode(row) : undefined;
+          .get(parsed.parts[0]!) as (EvidenceNodeRow & { session_project_id: string }) | undefined;
+        return row && this.inScope(row.session_project_id) ? this.evidenceNode(row) : undefined;
       }
     }
   }
@@ -420,15 +445,13 @@ export class GraphPathSearch {
   }
 
   private session(id: string) {
-    const scope = this.scopeSql();
     const row = this.db
       .prepare(
         `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json
-         FROM sessions s JOIN projects p ON p.id = s.project_id
-         WHERE s.id = ? AND s.voided_at IS NULL AND ${scope.sql}`,
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
       )
-      .get(id, ...scope.parameters) as SessionNodeRow | undefined;
-    return row
+      .get(id) as SessionNodeRow | undefined;
+    return row && this.inScope(row.project_id)
       ? {
           id: row.id,
           projectId: row.project_id,
@@ -452,7 +475,7 @@ export class GraphPathSearch {
     if (cached !== undefined) return cached;
     const count = (
       this.db
-        .prepare("SELECT COUNT(*) AS n FROM sessions WHERE project_id = ? AND voided_at IS NULL")
+        .prepare(`SELECT COUNT(*) AS n FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL`)
         .get(projectId) as { n: number }
     ).n;
     this.sessionCounts.set(projectId, count);
@@ -486,21 +509,19 @@ export class GraphPathSearch {
       // Knowledge of the project that no live Session holds (a live Session's Knowledge is reached through it).
       for (const row of this.db
         .prepare(
-          `SELECT k.id, s.voided_at AS session_voided_at, s.id AS session_found FROM knowledge k
-             LEFT JOIN sessions s ON s.id = k.session_id
+          `SELECT k.id,
+                  (SELECT s.voided_at IS NULL FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+                   WHERE s.id = k.session_id) AS session_live
+             FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
             WHERE k.project_id = ? AND k.status = 'active'
             ORDER BY k.updated_at DESC, k.walk_seq DESC`,
         )
-        .iterate(projectId) as Iterable<{
-        id: string;
-        session_voided_at: string | null;
-        session_found: string | null;
-      }>) {
-        yield row.session_found === null || row.session_voided_at !== null ? this.knowledgeEdge(row.id, id) : null;
+        .iterate(projectId) as Iterable<{ id: string; session_live: number | null }>) {
+        yield row.session_live !== 1 ? this.knowledgeEdge(row.id, id) : null;
       }
       for (const row of this.db
         .prepare(
-          `SELECT s.id FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
+          `SELECT s.id FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL
             ORDER BY s.completed_at DESC, s.walk_seq DESC`,
         )
         .iterate(projectId) as Iterable<{ id: string }>) {
@@ -527,12 +548,18 @@ export class GraphPathSearch {
         };
       }
       for (const row of this.db
-        .prepare("SELECT k.id, k.status FROM knowledge k WHERE k.session_id = ? ORDER BY k.updated_at DESC")
+        .prepare(
+          `SELECT k.id, k.status FROM ${throughIndex("idx_knowledge_session_updated", "k")}
+           WHERE k.session_id = ? ORDER BY k.updated_at DESC`,
+        )
         .iterate(session.id) as Iterable<{ id: string; status: string }>) {
         yield row.status === "active" ? this.knowledgeEdge(row.id, id) : null;
       }
       for (const row of this.db
-        .prepare("SELECT e.id, e.voided_at FROM evidence e WHERE e.session_id = ? ORDER BY e.captured_at ASC")
+        .prepare(
+          `SELECT e.id, e.voided_at FROM ${throughIndex("idx_evidence_session_captured", "e")}
+           WHERE e.session_id = ? ORDER BY e.captured_at ASC`,
+        )
         .iterate(session.id) as Iterable<{ id: string; voided_at: string | null }>) {
         yield row.voided_at === null
           ? {
@@ -583,7 +610,7 @@ export class GraphPathSearch {
       const [projectId, path] = parsed.parts as [string, string];
       for (const row of this.db
         .prepare(
-          `SELECT s.id FROM sessions s
+          `SELECT s.id FROM ${LIVE_SESSIONS_OF_PROJECT}
             WHERE s.project_id = ? AND s.voided_at IS NULL
               AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?)
             ORDER BY s.completed_at DESC, s.walk_seq DESC`,
@@ -634,8 +661,9 @@ export class GraphPathSearch {
   private parentOfKnowledge(knowledgeId: string, node: GraphNode): string {
     const row = this.db
       .prepare(
-        `SELECT s.voided_at, s.project_id, p.status AS project_status FROM knowledge k
-           JOIN sessions s ON s.id = k.session_id JOIN projects p ON p.id = s.project_id WHERE k.id = ?`,
+        `SELECT s.voided_at, s.project_id, ${PROJECT_COLUMN_SQL("s", "status")} AS project_status
+         FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = k.session_id WHERE k.id = ?`,
       )
       .get(knowledgeId) as { voided_at: string | null; project_id: string; project_status: string } | undefined;
     return node.sessionId && row && this.sessionNodeAllowed(row)

@@ -35,10 +35,27 @@ describe("CROSS JOIN naming", () => {
     expect(unnamedCrossJoins("`FROM a CROSS JOIN (SELECT id FROM sessions) s ON s.id = a.id`")).toHaveLength(1);
     // Accepted: a named index, a module constant that is one, and a bound list.
     expect(unnamedCrossJoins('`FROM a CROSS JOIN ${throughIndex("idx", "s")} ON s.id = a.id`')).toEqual([]);
+    expect(unnamedCrossJoins('`FROM f CROSS JOIN ${byRowid("search_chunks", "c")} ON c.id = f.rowid`')).toEqual([]);
+    expect(unnamedCrossJoins("`FROM f CROSS JOIN search_chunks c NOT INDEXED ON c.id = f.rowid`")).toHaveLength(1);
     expect(unnamedCrossJoins('const S = throughIndex("idx", "s");\n`FROM a CROSS JOIN ${S} ON s.id = a.id`')).toEqual(
       [],
     );
     expect(unnamedCrossJoins("`FROM json_each(?) n CROSS JOIN json_each(?) c`")).toEqual([]);
+    expect(unnamedCrossJoins('`FROM r CROSS JOIN ${TRACKED_PROJECT_OF("r")}`')).toEqual([]);
+    expect(unnamedCrossJoins('`FROM o CROSS JOIN ${perTrackedProject("idx", "r")} AND r.status = o.value`')).toEqual(
+      [],
+    );
+    expect(unnamedCrossJoins('`FROM o CROSS JOIN ${trackedProjects("idx", "r")} AND r.status = o.value`')).toHaveLength(
+      1,
+    );
+    // A common table expression of the file is accepted; a table that only shares a word with one is not.
+    expect(
+      unnamedCrossJoins("`WITH top AS (SELECT 1) SELECT * FROM latest CROSS JOIN top ON +top.a = latest.a`"),
+    ).toEqual([]);
+    expect(
+      unnamedCrossJoins("`WITH top AS (SELECT 1) SELECT * FROM latest CROSS JOIN sessions s ON s.id = latest.a`"),
+    ).toHaveLength(1);
+    expect(unnamedCrossJoins("`SELECT * FROM latest CROSS JOIN top ON +top.a = latest.a`")).toHaveLength(1);
     // Prose in a comment is not a query.
     expect(unnamedCrossJoins(" * (`FROM projects p CROSS JOIN t ON t.project_id = p.id`)")).toEqual([]);
   });

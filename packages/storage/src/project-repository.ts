@@ -69,9 +69,16 @@ export class ProjectRepository {
     return rows.map(toProject);
   }
 
+  /**
+   * The registered roots a path may fall under: one pass over the project rows, which the match reads whole anyway.
+   * Through a status index it cost two seeks and a row lookup per project, 41 VM steps for two projects against 22,
+   * and the statistics chose between the two (docs/architecture.md, "查詢計畫不依賴統計").
+   */
   public matching(projectRoot: string): MatchingProject[] {
     const rows = this.db
-      .prepare("SELECT name, root_path AS rootPath, status FROM projects WHERE status IN ('tracked', 'paused')")
+      .prepare(
+        "SELECT p.name, p.root_path AS rootPath, p.status FROM projects p NOT INDEXED WHERE p.status IN ('tracked', 'paused')",
+      )
       .all() as unknown as MatchingProject[];
     return matchRegisteredRoots(canonicalizeProjectRoot(projectRoot), rows, MATCHING_PROJECT_LIMIT);
   }

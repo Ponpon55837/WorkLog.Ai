@@ -20,13 +20,7 @@ import {
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
-import {
-  byIdList,
-  idListJson,
-  perTrackedProject,
-  PROJECT_NAME_SQL,
-  TRACKED_PROJECT_SQL,
-} from "./query/single-candidate.js";
+import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -85,21 +79,23 @@ const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "appl
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
-const RECORD_COLUMNS = `k.*, ${PROJECT_NAME_SQL("k")} AS project_name`;
-const COMPACT_COLUMNS = `k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.kind, k.status, k.title, k.updated_at,
+const RECORD_COLUMNS = "k.*, tracked_project.name AS project_name";
+const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
   COALESCE(k.review_json, '') <> '' AS needs_review`;
 
 /**
- * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one project's rows of the
- * asked status are one seek in display order, so a page stops at its LIMIT; every tracked project's are a seek per
- * project (`perTrackedProject`). The project's name is a lookup by its key (`PROJECT_NAME_SQL`), not a join the
- * statistics ordered (docs/architecture.md, "查詢計畫不依賴統計").
+ * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one tracked project's rows of
+ * the asked status are one seek in display order, so a page stops at its LIMIT (`givenTrackedProject`, bound to the
+ * project id first); every tracked project's are a seek per project (`perTrackedProjectRow`). Either way the project's
+ * row (alias `tracked_project`, for its name) is read once per project, ahead of its Knowledge
+ * (docs/architecture.md, "查詢計畫不依賴統計").
  */
-function knowledgeSource(projectId: string | undefined): string {
+function knowledgeSource(projectId: string | undefined): { from: string; parameters: string[] } {
+  const index = "idx_knowledge_project_status_updated_walk";
   return projectId
-    ? throughIndex("idx_knowledge_project_status_updated_walk", "k")
-    : perTrackedProject("idx_knowledge_project_status_updated_walk", "k");
+    ? { from: givenTrackedProject(index, "k"), parameters: [projectId, projectId] }
+    : { from: perTrackedProjectRow(index, "k"), parameters: [] };
 }
 
 function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem {
@@ -170,7 +166,7 @@ export class KnowledgeRepository {
       projectId = decision.project.id;
     }
 
-    const { where, parameters, terms, warnings } = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings } = this.whereClause(options);
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const trackedProjects = this.dependencies.listTrackedProjects();
     const page =
@@ -191,16 +187,17 @@ export class KnowledgeRepository {
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
-    const { where, parameters, terms } = this.whereClause(options, options.projectId);
+    const { where, parameters, terms } = this.whereClause(options);
+    const source = knowledgeSource(options.projectId);
     const countWhere = () =>
       (
         this.db
           .prepare(
             `SELECT COUNT(*) AS count
-             FROM ${knowledgeSource(options.projectId)}
+             FROM ${source.from}
              WHERE ${where}`,
           )
-          .get(...parameters) as { count: number }
+          .get(...source.parameters, ...parameters) as { count: number }
       ).count;
     if (terms.length === 0) return { count: countWhere(), truncated: false };
     const { value, scan } = runListSearchScan(this.db, 1, countWhere, KNOWLEDGE_SEARCH_ROW_BYTES);
@@ -215,25 +212,26 @@ export class KnowledgeRepository {
     pageSize: number,
     projectId: string | undefined,
   ): KnowledgePage<Row> {
+    const source = knowledgeSource(projectId);
     const total = (
       this.db
         .prepare(
           `SELECT COUNT(*) AS count
-           FROM ${knowledgeSource(projectId)}
+           FROM ${source.from}
            WHERE ${where}`,
         )
-        .get(...parameters) as { count: number }
+        .get(...source.parameters, ...parameters) as { count: number }
     ).count;
     const pageInfo = this.buildPageInfo(page, pageSize, total, 200);
     const rows = this.db
       .prepare(
         `SELECT ${columns}
-         FROM ${knowledgeSource(projectId)}
+         FROM ${source.from}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
+      .all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
     return { rows, pageInfo, warnings: [] };
   }
 
@@ -245,6 +243,7 @@ export class KnowledgeRepository {
     pageSize: number,
     projectId: string | undefined,
   ): KnowledgePage<Row> {
+    const source = knowledgeSource(projectId);
     const { value: ids, scan } = runListSearchScan(
       this.db,
       1,
@@ -253,11 +252,11 @@ export class KnowledgeRepository {
           this.db
             .prepare(
               `SELECT k.id
-             FROM ${knowledgeSource(projectId)}
+             FROM ${source.from}
              WHERE ${where}
              ORDER BY k.updated_at DESC, k.walk_seq DESC`,
             )
-            .all(...parameters) as Array<{ id: string }>
+            .all(...source.parameters, ...parameters) as Array<{ id: string }>
         ).map((row) => row.id),
       KNOWLEDGE_SEARCH_ROW_BYTES,
     );
@@ -270,6 +269,8 @@ export class KnowledgeRepository {
             .prepare(
               `SELECT ${columns}
                FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+               CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
+                 ON tracked_project.id = k.project_id
                ORDER BY ids.key`,
             )
             .all(idListJson(pageIds)) as Row[]);
@@ -277,16 +278,15 @@ export class KnowledgeRepository {
     return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
   }
 
-  private whereClause(
-    options: KnowledgeQuery,
-    projectId: string | undefined,
-  ): { where: string; parameters: Array<string | number>; terms: string[]; warnings: string[] } {
+  /** The conditions on the Knowledge row; its project is the source's (`knowledgeSource`). */
+  private whereClause(options: KnowledgeQuery): {
+    where: string;
+    parameters: Array<string | number>;
+    terms: string[];
+    warnings: string[];
+  } {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
-    if (projectId) {
-      clauses.push("k.project_id = ?", TRACKED_PROJECT_SQL("k"));
-      parameters.push(projectId);
-    }
     if (options.kind) {
       clauses.push("k.kind = ?");
       parameters.push(options.kind);
@@ -313,6 +313,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND "), parameters, terms, warnings };
+    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings };
   }
 }

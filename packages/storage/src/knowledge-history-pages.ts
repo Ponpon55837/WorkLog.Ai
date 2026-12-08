@@ -6,7 +6,9 @@ import {
   type KnowledgeFeedbackKind,
   type KnowledgeFeedbackRecord,
 } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
 import { readDatabaseId, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
+import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
 import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 
 const HISTORY_PAGE_DEFAULT = 100;
@@ -78,7 +80,7 @@ export function readAuditPage(
     (plan) => ({
       sql: `SELECT a.id, a.knowledge_id, a.project_id, a.action, a.before_json, a.after_json, a.changed_fields_json,
                    a.occurred_at, a.sequence, a.walk_seq
-            FROM knowledge_audit a
+            FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
             WHERE a.knowledge_id = ? AND a.project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, projectId, ...plan.whereParameters],
     }),
@@ -99,8 +101,9 @@ export function readFeedbackPage(
     KNOWLEDGE_FEEDBACK_BY_OCCURRED,
     { ...request, filter: { knowledgeId } },
     (plan) => ({
-      sql: `SELECT f.id, f.kind, f.session_id, s.title AS session_title, f.occurred_at, f.reversed_at, f.walk_seq
-            FROM knowledge_feedback f LEFT JOIN sessions s ON s.id = f.session_id
+      sql: `SELECT f.id, f.kind, f.session_id, ${SESSION_TITLE_SQL("f")} AS session_title, f.occurred_at, f.reversed_at,
+                   f.walk_seq
+            FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
             WHERE f.knowledge_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],
     }),

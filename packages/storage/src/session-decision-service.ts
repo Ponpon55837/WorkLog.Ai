@@ -12,6 +12,9 @@ import type {
   WorkSummaryDecisionOrigin,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { throughIndex } from "./database-schema.js";
+import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
+import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
@@ -43,14 +46,18 @@ const REWRITE_POSITION_OFFSET = 1_000_000;
 /**
  * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
  * in an open Agent review request. Such a row is never deleted by a rewrite or an import; it is retired instead.
- * A non-autonomous decision is confirmed by default, which is not a verdict.
+ * A non-autonomous decision is confirmed by default, which is not a verdict. A request reviews its own project's
+ * items (their foreign key holds the request's project) and a project has at most one open request (a unique partial
+ * index), so the open-request test is two key probes: that request, then its item of this decision. Joined without
+ * names, the statistics chose between scanning the items and the requests.
  */
 export function DECISION_VERDICT_SQL(alias: string): string {
   return `(${alias}.reviewed_at IS NOT NULL OR ${alias}.knowledge_id IS NOT NULL OR ${alias}.review_request_id IS NOT NULL
     OR (${alias}.origin = 'agent_autonomous' AND ${alias}.review_status <> 'pending')
-    OR EXISTS (SELECT 1 FROM agent_review_request_items i JOIN agent_review_requests r ON r.id = i.request_id
-               WHERE i.item_kind = 'decision' AND i.item_id = ${alias}.id
-                 AND r.status IN ('pending', 'processing', 'failed')))`;
+    OR EXISTS (SELECT 1 FROM ${throughIndex("idx_agent_review_requests_open_project", "r")}
+               CROSS JOIN ${throughIndex("sqlite_autoindex_agent_review_request_items_2", "i")}
+                 ON i.request_id = r.id AND i.item_kind = 'decision' AND i.item_id = ${alias}.id
+               WHERE r.project_id = ${alias}.project_id AND r.status IN ('pending', 'processing', 'failed')))`;
 }
 
 type VerdictValue = string | number | null | undefined;
@@ -196,6 +203,25 @@ export function replaceSessionDecisions(
   retired.forEach((row, index) => retire.run(decisions.length + index, now, row.id));
 }
 
+/**
+ * The decisions a list of one status reads (alias `d`, its Session `s`), the tracked project ids driving
+ * (`perTrackedProject`; `given` binds one project's id first): pending and Agent-reviewed ones through their
+ * partial indexes on (project, status), each one's Session by its key; every decision through each project's live
+ * Sessions, then each Session's decisions by position. Cost: the listed decisions (for `all`, the live Sessions as
+ * well) and a sort. Joined to `projects` and `sessions` without named indexes, the statistics chose the walk: the
+ * pending list cost 2,000 VM steps more in one statistics state than the other.
+ */
+const DECISION_LIST_FROM: Record<"pending" | "agent_reviewed" | "all", (given: boolean) => string> = {
+  pending: (given) => `${perTrackedProject("idx_session_decisions_pending_project", "d", given)}
+    AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
+    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`,
+  agent_reviewed: (given) => `${perTrackedProject("idx_session_decisions_agent_reviewed", "d", given)}
+    AND d.origin = 'agent_autonomous' AND d.reviewed_by = 'agent'
+    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`,
+  all: (given) => `${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
+    CROSS JOIN ${throughIndex("idx_session_decisions_session_position", "d")} ON d.session_id = s.id`,
+};
+
 export class SessionDecisionService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -216,7 +242,6 @@ export class SessionDecisionService {
       }
       projectId = decision.project.id;
     }
-    const projectFilter = projectId ? "AND d.project_id = ?" : "";
     const scopeParams = projectId ? [projectId] : [];
     const retired = input.retired ?? "exclude";
     const retiredFilter =
@@ -227,34 +252,16 @@ export class SessionDecisionService {
           : "";
     const pendingCount = (
       this.db
-        .prepare(
-          `SELECT COUNT(*) AS count
-           FROM session_decisions d
-           JOIN projects p ON p.id = d.project_id
-           JOIN sessions s ON s.id = d.session_id
-           WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
-             ${projectFilter}`,
-        )
+        .prepare(`SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`)
         .get(...scopeParams) as { count: number }
     ).count;
     const status = input.status ?? "pending";
-    const statusFilter =
-      status === "pending"
-        ? "AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'"
-        : status === "agent_reviewed"
-          ? "AND d.origin = 'agent_autonomous' AND d.reviewed_by = 'agent'"
-          : "";
     const rows = this.db
       .prepare(
         `SELECT d.*, s.title AS session_title, s.completed_at AS session_completed_at
-         FROM session_decisions d
-         JOIN projects p ON p.id = d.project_id
-         JOIN sessions s ON s.id = d.session_id
-         WHERE p.status = 'tracked' AND s.voided_at IS NULL
-           ${statusFilter}
+         FROM ${DECISION_LIST_FROM[status](projectId !== undefined)}
+         WHERE s.voided_at IS NULL
            ${retiredFilter}
-           ${projectFilter}
          ORDER BY ${
            status === "agent_reviewed"
              ? "d.reviewed_at DESC, d.id ASC"
@@ -269,15 +276,7 @@ export class SessionDecisionService {
   public countPending(projectId?: string): number {
     return (
       this.db
-        .prepare(
-          `SELECT COUNT(*) AS count
-           FROM session_decisions d
-           JOIN projects p ON p.id = d.project_id
-           JOIN sessions s ON s.id = d.session_id
-           WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
-             ${projectId ? "AND d.project_id = ?" : ""}`,
-        )
+        .prepare(`SELECT COUNT(*) AS count ${trackedPendingDecisionsSql(projectId !== undefined)}`)
         .get(...(projectId ? [projectId] : [])) as { count: number }
     ).count;
   }

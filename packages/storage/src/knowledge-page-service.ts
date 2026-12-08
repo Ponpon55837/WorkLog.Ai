@@ -62,6 +62,7 @@ import {
   ID_PROJECT_MATCH,
   idListJson,
   idProjectListJson,
+  perTrackedProject,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
@@ -844,19 +845,12 @@ export class KnowledgePageService {
   }
 
   public attentionPages(projectId?: string): { items: KnowledgePageRecord[]; total: number } {
-    const scope = projectId ? "AND p.id = ?" : "";
+    // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
+    const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
     const args = projectId ? [projectId] : [];
-    const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked' ${scope}`,
-        )
-        .get(...args) as { count: number }
-    ).count;
+    const total = (this.db.prepare(`SELECT COUNT(*) AS count ${from}`).get(...args) as { count: number }).count;
     const rows = this.db
-      .prepare(
-        `SELECT k.* FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked' ${scope} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`,
-      )
+      .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
       .all(...args) as PageRow[];
     return { items: this.toRecords(rows), total };
   }
@@ -1411,8 +1405,8 @@ export class KnowledgePageService {
     }
     const rows = this.db
       .prepare(
-        `SELECT * FROM knowledge_pages WHERE project_id IN (SELECT value FROM json_each(?))
-         ORDER BY project_id, created_at ASC, slug ASC`,
+        `SELECT k.* FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
+         ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
       )
       .all(JSON.stringify(projectIds)) as PageRow[];
     const defaultOrder = new Map(KNOWLEDGE_PAGE_DEFAULTS.map((page, index) => [page.slug as string, index]));

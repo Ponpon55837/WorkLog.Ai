@@ -459,9 +459,10 @@ export class FileHistoryService {
     if (keys.length === 0) return { items: [], omitted: 0, scan: COMPLETE };
     const rows = this.db
       .prepare(
-        `SELECT id, title, ${appliesToColumnSql("applies_to_json")} AS applies_to_json, updated_at FROM knowledge
-         WHERE project_id = ? AND status = 'active' AND ${hasAppliesToSql("applies_to_json")}
-         ORDER BY updated_at DESC, id ASC LIMIT ?`,
+        `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at
+         FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+         WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
+         ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
       .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
     const budget = createAppliesToBudget();

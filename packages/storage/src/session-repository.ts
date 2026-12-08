@@ -26,8 +26,10 @@ import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js"
 import {
   byIdList,
   idListJson,
+  perProject,
   perTrackedProject,
   PROJECT_NAME_SQL,
+  SESSION_BY_KEY,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
@@ -167,8 +169,9 @@ function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSh
 
 /**
  * What a count or a distinct read walks, and how it checks the project is tracked. A commit prefix names a few rows,
- * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across tracked
- * projects, the projects come first and each one's Sessions are a seek (`perTrackedProject`), where walking the
+ * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across projects
+ * (tracked or all), the project ids come first and each one's Sessions are a seek (`perTrackedProject`, `perProject`):
+ * a seek skips each project's voided Sessions and reaches a date range by its completion key, where walking the
  * Sessions scanned every index entry. Sessions are read through the (project, voided, completed) index, and by Agent
  * through the (agent, project, voided) index: several indexes start with the project, and the planner statistics
  * chose among them or a scan. Those shapes are one plan whatever the planner statistics say (docs/architecture.md,
@@ -182,7 +185,8 @@ function countSource(
 } {
   if (options.commitSha) return { from: commitSource(options.commitSha).from, tracked: "row" };
   const index = options.agentClient ? "idx_sessions_agent_client_project" : "idx_sessions_project_voided_completed";
-  if (options.projectId || !options.trackedOnly) return { from: throughIndex(index, "s"), tracked: "row" };
+  if (options.projectId) return { from: throughIndex(index, "s"), tracked: "row" };
+  if (!options.trackedOnly) return { from: perProject(index, "s"), tracked: "row" };
   return { from: perTrackedProject(index, "s"), tracked: "projects-driven" };
 }
 
@@ -444,9 +448,8 @@ export class SessionRepository {
   public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
       )
       .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
@@ -457,7 +460,7 @@ export class SessionRepository {
   public keyHeldByOtherProject(idempotencyKey: string, projectId: string): boolean {
     return (
       this.db
-        .prepare("SELECT 1 AS held FROM sessions WHERE idempotency_key = ? AND project_id <> ? LIMIT 1")
+        .prepare(`SELECT 1 AS held FROM ${SESSION_BY_KEY} WHERE s.idempotency_key = ? AND s.project_id <> ? LIMIT 1`)
         .get(idempotencyKey, projectId) !== undefined
     );
   }

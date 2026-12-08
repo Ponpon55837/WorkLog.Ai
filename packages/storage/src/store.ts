@@ -385,7 +385,7 @@ import {
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -1707,10 +1707,11 @@ export class WorkIntelligenceStore {
     if (knowledgeIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE p.status = 'tracked' AND k.id IN (SELECT value FROM json_each(?))`,
+        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
+         WHERE p.status = 'tracked'`,
       )
-      .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as KnowledgeRow[];
+      .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
     const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
     return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
   }
@@ -1940,7 +1941,8 @@ export class WorkIntelligenceStore {
     if (!decision.allowed || !decision.project) return undefined;
     const existing = this.db
       .prepare(
-        "SELECT id, COALESCE(json_extract(verification_json, '$.status'), '') AS status FROM sessions WHERE idempotency_key = ? AND project_id = ?",
+        `SELECT s.id, COALESCE(json_extract(s.verification_json, '$.status'), '') AS status FROM ${SESSION_BY_KEY}
+         WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
       .get(input.idempotencyKey, decision.project.id) as { id: string; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
@@ -1958,7 +1960,8 @@ export class WorkIntelligenceStore {
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
       .prepare(
-        "SELECT id, json_extract(verification_json, '$.status') AS status FROM sessions WHERE idempotency_key = ? AND project_id = ?",
+        `SELECT s.id, json_extract(s.verification_json, '$.status') AS status FROM ${SESSION_BY_KEY}
+         WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
       .get(input.idempotencyKey, decision.project.id) as { id: string; status: string | null } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;

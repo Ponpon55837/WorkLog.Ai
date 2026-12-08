@@ -398,7 +398,8 @@ describe("the decision verdict definition", () => {
       const full = { reviewed_at: null, knowledge_id: null, review_request_id: null, ...row };
       const stored = m.db
         .prepare(
-          `WITH d (id, origin, review_status, reviewed_at, knowledge_id, review_request_id) AS (VALUES ('x', ?, ?, ?, ?, ?))
+          `WITH d (id, project_id, origin, review_status, reviewed_at, knowledge_id, review_request_id)
+             AS (VALUES ('x', 'p', ?, ?, ?, ?, ?))
            SELECT ${DECISION_VERDICT_SQL("d")} AS verdict FROM d`,
         )
         .get(full.origin, full.review_status, full.reviewed_at, full.knowledge_id, full.review_request_id) as {

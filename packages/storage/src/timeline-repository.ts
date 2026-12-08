@@ -60,6 +60,9 @@ export interface TimelineRows {
 }
 
 /** A project's live Sessions by completion, through the one index every timeline read of Sessions names. */
+/** A Knowledge item with the given id exists, found by its primary key. */
+const KNOWLEDGE_EXISTS_SQL = (id: string) =>
+  `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
 const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
 
 /** Which list a stream row comes from. */
@@ -449,16 +452,17 @@ export class TimelineRepository {
     const { start, end } = range;
     const projects = JSON.stringify(options.projectIds);
     // Both counts read a project's live Sessions by completion through the index the stream reads (named: without it,
-    // statistics of two ages turned the count after the range into a scan of every Session).
+    // statistics of two ages turned the count after the range into a scan of every Session), each scope project
+    // driving its own seek: as `project_id IN (...)` on the index, the statistics decided whether SQLite sought each
+    // project or stepped through the index past them (`OP_SeekScan`).
     // Which Sessions count: live ones of the scope. A day bucket bounds `completed_at` before the range's end, which
     // holds the start too (a Session starts no later than it completes); one completed from the end on counts when it
     // started before it.
-    const eligible = `s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL`;
+    const sessionsOfScope = `CROSS JOIN ${SESSIONS_BY_COMPLETION} ON s.project_id = scope_project.value AND s.voided_at IS NULL`;
     const days = this.db
       .prepare(
         `SELECT day.value ->> 0 AS date, ${COUNTS_SQL}
-           FROM json_each(?) day
-           CROSS JOIN ${SESSIONS_BY_COMPLETION} ON ${eligible} AND ${dayBucketSql("s.completed_at", "day")}
+           FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
            GROUP BY day.key ORDER BY day.key`,
       )
       .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
@@ -467,16 +471,17 @@ export class TimelineRepository {
     const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
     const completedAfterRange = this.db
       .prepare(
-        `SELECT ${COUNTS_SQL} FROM ${SESSIONS_BY_COMPLETION} WHERE ${eligible} AND ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
+        `SELECT ${COUNTS_SQL} FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
       )
       .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(
         `SELECT SUM(f.kind = 'contradicted') AS contradicted, SUM(f.kind <> 'contradicted') AS confirmed
-         FROM knowledge_feedback f
-         WHERE f.project_id IN (SELECT value FROM json_each(?)) AND f.occurred_at >= ? AND f.occurred_at < ?
-           AND ${LIVE_FEEDBACK_SQL("f")} AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = f.knowledge_id)`,
+         FROM json_each(?) j
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
+           ON f.project_id = j.value AND f.occurred_at >= ? AND f.occurred_at < ?
+         WHERE ${LIVE_FEEDBACK_SQL("f")} AND EXISTS (${KNOWLEDGE_EXISTS_SQL("f.knowledge_id")})`,
       )
       .get(projects, start, end) as { contradicted: number | null; confirmed: number | null };
     return {
@@ -484,15 +489,18 @@ export class TimelineRepository {
       completedAfterRange: { ...completedAfterRange },
       knowledgeEvents: {
         created: count(
-          `SELECT COUNT(*) AS total FROM knowledge k
-           WHERE k.project_id IN (SELECT value FROM json_each(?)) AND k.created_at >= ? AND k.created_at < ?`,
+          `SELECT COUNT(*) AS total FROM json_each(?) j
+           CROSS JOIN ${throughIndex("idx_knowledge_project_created_walk", "k")}
+             ON k.project_id = j.value AND k.created_at >= ? AND k.created_at < ?`,
         ),
         confirmed: feedback.confirmed ?? 0,
         contradicted: feedback.contradicted ?? 0,
         superseded: count(
-          `SELECT COUNT(*) AS total FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id
-           WHERE replacement.project_id IN (SELECT value FROM json_each(?)) AND replacement.supersedes_id IS NOT NULL
-             AND replacement.created_at >= ? AND replacement.created_at < ?`,
+          `SELECT COUNT(*) AS total FROM json_each(?) j
+           CROSS JOIN ${throughIndex("idx_knowledge_project_superseding", "replacement")}
+             ON replacement.project_id = j.value AND replacement.supersedes_id IS NOT NULL
+               AND replacement.created_at >= ? AND replacement.created_at < ?
+           WHERE EXISTS (${KNOWLEDGE_EXISTS_SQL("replacement.supersedes_id")})`,
         ),
       },
     };

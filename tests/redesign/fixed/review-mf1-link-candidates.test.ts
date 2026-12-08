@@ -1,6 +1,7 @@
 // Reproductions of the external re-review of f4131f51 (MF1), item 2: candidate work of one Session's links page.
 // The Session links Page exists only on the branch, so these entries are branch-only (no base run).
 import { describe, expect, it } from "vitest";
+import { vmStepsAvailable, withReadProbe } from "../../../packages/storage/src/query/read-probe.js";
 import { at, copyRows, fixture } from "../../helpers/repro-fixture.js";
 
 function sessionsWithLinks(count: number) {
@@ -25,7 +26,9 @@ function sessionsWithLinks(count: number) {
 }
 
 describe("review MF1: the Session-link walk", () => {
-  it("review MF1: a one-link page checks a bounded number of candidates", () => {
+  // The work is the read's VM steps: the project rows a read checks through their named index cannot be counted by
+  // a view in their place (`INDEXED BY` names an index a view has not got).
+  it.runIf(vmStepsAvailable())("review MF1: a one-link page checks a bounded number of candidates", () => {
     const candidatesChecked = (filtered: number): number => {
       const { f, project, hub, others, link } = sessionsWithLinks(filtered + 1);
       const paused = f.project("paused");
@@ -37,16 +40,7 @@ describe("review MF1: the Session-link walk", () => {
         link.run(`link-${index}`, hub, others[index], new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString());
       link.run("link-valid", hub, others[filtered], "2027-01-01T00:00:00.000Z");
       expect(project.id).toBeTruthy();
-      // node:sqlite has no statement counters: the project rows the read looks at are counted through a view.
-      let checked = 0;
-      f.db.function("checked", () => {
-        checked += 1;
-        return 1;
-      });
-      f.db.exec("ALTER TABLE projects RENAME TO projects_counted");
-      f.db.exec("CREATE TEMP VIEW projects AS SELECT * FROM main.projects_counted WHERE checked()");
-      f.store.listSessionLinks({ sessionId: hub, limit: 1 });
-      return checked;
+      return withReadProbe(f.db, () => f.store.listSessionLinks({ sessionId: hub, limit: 1 })).totals.vmSteps!;
     };
     const small = candidatesChecked(10);
     const large = candidatesChecked(3_000);

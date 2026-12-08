@@ -9,7 +9,9 @@ import type {
   AgentReadToolStats,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { throughIndex } from "./database-schema.js";
 import { createPageInfo } from "./pagination.js";
+import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
@@ -318,13 +320,14 @@ export class AgentReadAuditService {
   }
 
   public listRecent(options: ListAgentReadsOptions = {}): AgentReadAuditPage {
-    const { where, parameters } = this.filterClause(options);
-    const from = `FROM agent_read_audit a LEFT JOIN projects p ON p.id = a.project_id WHERE ${where}`;
-    const total = (this.db.prepare(`SELECT COUNT(*) AS count ${from}`).get(...parameters) as { count: number }).count;
+    const { where, parameters, walk, count } = this.filterClause(options);
+    const total = (
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${count} WHERE ${where}`).get(...parameters) as { count: number }
+    ).count;
     const pageInfo = createPageInfo(options.page, options.pageSize, total, 100);
     const rows = this.db
       .prepare(
-        `SELECT a.*, p.name AS project_name ${from}
+        `SELECT a.*, ${PROJECT_NAME_SQL("a")} AS project_name FROM ${walk} WHERE ${where}
          ORDER BY a.created_at DESC, a.rowid DESC LIMIT ? OFFSET ?`,
       )
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as unknown as AuditRow[];
@@ -332,11 +335,11 @@ export class AgentReadAuditService {
   }
 
   public summarize(options: SummarizeAgentReadsOptions = {}): AgentReadStats {
-    const { where, parameters } = this.filterClause(options);
+    const { where, parameters, walk } = this.filterClause(options);
     const rows = this.db
       .prepare(
         `SELECT a.tool, a.outcome, a.duration_ms, a.response_chars, a.error_code
-         FROM agent_read_audit a LEFT JOIN projects p ON p.id = a.project_id WHERE ${where}
+         FROM ${walk} WHERE ${where}
          ORDER BY a.created_at DESC LIMIT ?`,
       )
       .all(...parameters, AGENT_READ_AUDIT_MAX_ROWS) as unknown as StatsRow[];
@@ -413,8 +416,21 @@ export class AgentReadAuditService {
   }
 
   /** Reads of untracked projects stay hidden in every listing. */
-  private filterClause(options: SummarizeAgentReadsOptions): { where: string; parameters: string[] } {
-    const clauses = ["(a.project_id IS NULL OR p.status = 'tracked')"];
+  /**
+   * The filter, the index a newest-first list walks and the index its count reads: one project's rows through the
+   * project index; otherwise the list walks the time index and the count reads the (Agent, project) index, which holds
+   * every column the filter checks.
+   */
+  private filterClause(options: SummarizeAgentReadsOptions): {
+    where: string;
+    parameters: string[];
+    walk: string;
+    count: string;
+  } {
+    const project = throughIndex("idx_agent_read_audit_project", "a");
+    const walk = options.projectId ? project : throughIndex("idx_agent_read_audit_created", "a");
+    const count = options.projectId ? project : throughIndex("idx_agent_read_audit_client_project", "a");
+    const clauses = [`(a.project_id IS NULL OR ${TRACKED_PROJECT_SQL("a")})`];
     const parameters: string[] = [];
     if (options.projectId) {
       clauses.push("a.project_id = ?");
@@ -424,6 +440,6 @@ export class AgentReadAuditService {
       clauses.push("a.agent_client = ?");
       parameters.push(options.agentClient);
     }
-    return { where: clauses.join(" AND "), parameters };
+    return { where: clauses.join(" AND "), parameters, walk, count };
   }
 }

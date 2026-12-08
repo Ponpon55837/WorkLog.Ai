@@ -16,6 +16,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { SESSION_PART_SQL } from "./query/session-parts.js";
 
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -119,11 +120,7 @@ export class DiagramService {
   }
 
   public listForSession(sessionId: string): SessionDiagramRecord[] {
-    return (
-      this.db
-        .prepare("SELECT * FROM session_diagrams WHERE session_id = ? ORDER BY created_at ASC, rowid ASC")
-        .all(sessionId) as unknown as DiagramRow[]
-    ).map(toDiagram);
+    return (this.db.prepare(SESSION_PART_SQL.diagrams).all(sessionId) as unknown as DiagramRow[]).map(toDiagram);
   }
 
   public setVoid(input: SetDiagramVoidInput): SetDiagramVoidResult {
