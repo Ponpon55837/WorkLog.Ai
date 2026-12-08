@@ -881,6 +881,21 @@ function setAsideUnreadable(databasePath: string): string {
   throw keptError(databasePath, kept, where, undefined);
 }
 
+/**
+ * Takes away this restore's staging copy with every side file it may have (the same names the restore clears before it
+ * starts), so a restore that stops before its swap leaves nothing at the staging name. The error that stopped it is the
+ * answer: a name that cannot go now is removed first by the next restore.
+ */
+function discardStaging(staging: string): void {
+  for (const suffix of SET_FORWARD) {
+    try {
+      rmSync(`${staging}${suffix}`, { force: true });
+    } catch {
+      // The next restore removes it before it writes a new staging copy.
+    }
+  }
+}
+
 /** A second look for another user right before anything is moved; an error that is not a lock means nobody holds it. */
 function stillInUse(databasePath: string): boolean {
   try {
@@ -955,84 +970,74 @@ export function restoreDatabase(options: {
   }
 
   const staging = `${databasePath}${RESTORE_STAGING_MARK}`;
-  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
-  // Copying through SQLite, not the file system, includes writes still in the source's WAL.
-  const reader = openDatabaseConnection(source, { readOnly: true });
-  try {
-    writeSnapshot(reader, staging);
-  } finally {
-    reader.close();
-  }
+  for (const suffix of SET_FORWARD) rmSync(`${staging}${suffix}`, { force: true });
   const remapped = { projects: 0, handoffSnapshots: 0 };
-  const db = openDatabaseConnection(staging);
-  let restoreFailed = false;
-  let restoreError: unknown;
-  try {
-    options.initializeStaging(db);
-    db.exec("BEGIN IMMEDIATE");
-    for (const entry of options.remap ?? []) {
-      const move = (table: string, column: string): number => {
-        const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
-          path: string;
-        }>;
-        let updated = 0;
-        for (const row of rows) {
-          const replacement = remapPathPrefix(row.path, entry);
-          if (replacement !== row.path) {
-            db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
-            updated += 1;
-          }
-        }
-        return updated;
-      };
-      remapped.projects += move("projects", "root_path");
-      remapped.handoffSnapshots += move("raw_snapshots", "source_path");
-    }
-    const restoredRevisions = readChangeRevisions(db);
-    db.prepare(
-      `UPDATE change_revisions
-       SET database_id = ?, data_revision = ?, audit_revision = ?
-       WHERE singleton = 1`,
-    ).run(
-      randomUUID(),
-      Math.max(previousRevisions.dataRevision, restoredRevisions.dataRevision) + 1,
-      Math.max(previousRevisions.auditRevision, restoredRevisions.auditRevision) + 1,
-    );
-    db.exec("COMMIT");
-    assertRestoredCopyHealthy(db);
-  } catch (error) {
-    if (db.isTransaction) {
-      db.exec("ROLLBACK");
-    }
-    restoreFailed = true;
-    restoreError = error;
-  } finally {
-    db.close();
-  }
-  if (restoreFailed) {
-    for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) rmSync(`${staging}${suffix}`, { force: true });
-    throw restoreError;
-  }
-
-  for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) rmSync(`${staging}${suffix}`, { force: true });
   // A leftover WAL or rollback journal would be applied to the new file, so the old side files must be neutralized, and
   // that is settled before the replacement: if a lock keeps them from being emptied, nothing has changed yet and the
   // restore is refused. An unreadable database leaves with its side files, so none of them is emptied.
   const sideFiles = SQLITE_SIDE_FILE_SUFFIXES.map((suffix) => `${databasePath}${suffix}`);
   let setAside: string | undefined;
-  // The staging copy took a while: an Agent or the API may have opened the database since the first check, and emptying
-  // its WAL or moving the file from under it could drop what it writes. Look once more right before anything is touched.
-  if (current && (unreadable ? stillInUse(databasePath) : existsSync(databasePath) && isInUse(databasePath))) {
-    rmSync(staging, { force: true });
-    throw inUseError();
-  }
-  if (unreadable) {
+  // Until the swap below, the staging copy is this restore's own and nothing else holds or names it, so any failure
+  // up to there takes it away whole. The swap stays outside: a rename or publish that fails moved nothing and discards
+  // the copy itself; one that succeeds made the staging file the database, which no cleanup here may reach.
+  try {
+    // Copying through SQLite, not the file system, includes writes still in the source's WAL.
+    const reader = openDatabaseConnection(source, { readOnly: true });
     try {
-      setAside = setAsideUnreadable(databasePath);
-    } catch (error) {
-      rmSync(staging, { force: true });
-      throw error;
+      writeSnapshot(reader, staging);
+    } finally {
+      reader.close();
     }
+    const db = openDatabaseConnection(staging);
+    try {
+      options.initializeStaging(db);
+      db.exec("BEGIN IMMEDIATE");
+      for (const entry of options.remap ?? []) {
+        const move = (table: string, column: string): number => {
+          const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
+            path: string;
+          }>;
+          let updated = 0;
+          for (const row of rows) {
+            const replacement = remapPathPrefix(row.path, entry);
+            if (replacement !== row.path) {
+              db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
+              updated += 1;
+            }
+          }
+          return updated;
+        };
+        remapped.projects += move("projects", "root_path");
+        remapped.handoffSnapshots += move("raw_snapshots", "source_path");
+      }
+      const restoredRevisions = readChangeRevisions(db);
+      db.prepare(
+        `UPDATE change_revisions
+         SET database_id = ?, data_revision = ?, audit_revision = ?
+         WHERE singleton = 1`,
+      ).run(
+        randomUUID(),
+        Math.max(previousRevisions.dataRevision, restoredRevisions.dataRevision) + 1,
+        Math.max(previousRevisions.auditRevision, restoredRevisions.auditRevision) + 1,
+      );
+      db.exec("COMMIT");
+      assertRestoredCopyHealthy(db);
+    } finally {
+      // Closing rolls back a transaction left open; the copy is discarded with it.
+      db.close();
+    }
+    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) rmSync(`${staging}${suffix}`, { force: true });
+    // The staging copy took a while: an Agent or the API may have opened the database since the first check, and
+    // emptying its WAL or moving the file from under it could drop what it writes. Look once more right before anything
+    // is touched. A look that fails for any other reason (the file is no longer a database, a folder took its name, an
+    // unfinished change) is the answer as it is.
+    if (current && (unreadable ? stillInUse(databasePath) : existsSync(databasePath) && isInUse(databasePath))) {
+      throw inUseError();
+    }
+    if (unreadable) setAside = setAsideUnreadable(databasePath);
+  } catch (error) {
+    discardStaging(staging);
+    throw error;
   }
   const result: RestoreDatabaseResult = {
     ...inspected,
@@ -1049,7 +1054,7 @@ export function restoreDatabase(options: {
     try {
       published = publishDatabaseFile(staging, databasePath);
     } catch (error) {
-      rmSync(staging, { force: true });
+      discardStaging(staging);
       const where = setAside ? putBack(databasePath, setAside) : "back";
       throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
     }
@@ -1069,7 +1074,7 @@ export function restoreDatabase(options: {
     return result;
   }
   if (!sideFiles.every(emptySideFile)) {
-    rmSync(staging, { force: true });
+    discardStaging(staging);
     throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
   }
   try {
@@ -1078,7 +1083,7 @@ export function restoreDatabase(options: {
     // A file lock (Windows EBUSY / EPERM) that outlasted the retries refuses the replacement. The staging copy is taken
     // away so a later restore starts clean, and a set moved aside goes back under its names. The error keeps its errno
     // unless the set could not go back; then it names where the set is.
-    rmSync(staging, { force: true });
+    discardStaging(staging);
     const where = setAside ? putBack(databasePath, setAside) : "back";
     throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
   }
