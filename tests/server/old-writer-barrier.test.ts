@@ -1,4 +1,7 @@
-import { rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
@@ -6,6 +9,8 @@ import {
   LATEST_SCHEMA_VERSION,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
+import { createApiHandler } from "../../apps/server/src/server.js";
 import {
   BarrierSandbox,
   freePort,
@@ -42,10 +47,14 @@ interface ResultRow {
 const MCP_ENTRY = "tests/helpers/old-writer-barrier-mcp-entry.ts";
 const FUTURE_VERSION = LATEST_SCHEMA_VERSION + 1;
 const RESTART_MESSAGE = "資料庫 schema 已更新，請重新啟動 Work Intelligence server。";
+const TOO_NEW_MESSAGE = `資料庫 schema 版本 ${FUTURE_VERSION} 比此程式支援的版本 ${LATEST_SCHEMA_VERSION} 新。`;
+const SYNTHETIC_TOKEN = `ghp_${"S".repeat(36)}`;
 const sandboxes: BarrierSandbox[] = [];
+const cleanups: Array<() => Promise<void> | void> = [];
 const resultRows: ResultRow[] = [];
 
 afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   for (const sandbox of sandboxes.splice(0)) {
     await sandbox.stopAll();
     rmSync(sandbox.root, { recursive: true, force: true });
@@ -98,6 +107,118 @@ function recordRow(variant: string, migration: MigrationResult, response: string
       database.projectNames.filter((name) => name.includes("Refused")).length,
     integrity: database.integrity,
   });
+}
+
+function backupDirectory(sandbox: BarrierSandbox): string {
+  return join(sandbox.root, "backups");
+}
+
+function backupFiles(sandbox: BarrierSandbox): string[] {
+  const directory = backupDirectory(sandbox);
+  return existsSync(directory) ? readdirSync(directory).sort() : [];
+}
+
+/** Every row of every table, hashed: equal before and after means no fact, index or queue row changed. */
+function factsDigest(databasePath: string): string {
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const digest = createHash("sha256");
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all() as Array<{ name: string }>;
+    for (const { name } of tables) {
+      digest.update(name);
+      for (const row of db.prepare(`SELECT * FROM "${name}"`).iterate()) {
+        digest.update(
+          JSON.stringify(row, (_key, value: unknown) => (typeof value === "bigint" ? String(value) : value)),
+        );
+      }
+    }
+    return digest.digest("hex");
+  } finally {
+    db.close();
+  }
+}
+
+function createSandboxWithSecret(): BarrierSandbox {
+  const sandbox = createSandbox();
+  const store = new WorkIntelligenceStore(sandbox.databasePath);
+  try {
+    const result = store.finalizeSession({
+      projectRoot: sandbox.projectRoot,
+      idempotencyKey: "secret-holder",
+      title: "Barrier probe secret-holder",
+      summary: "Synthetic.",
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+  } finally {
+    store.close();
+  }
+  const db = new DatabaseSync(sandbox.databasePath);
+  try {
+    db.prepare("UPDATE sessions SET summary = ?").run(`deploy with ${SYNTHETIC_TOKEN}`);
+  } finally {
+    db.close();
+  }
+  return sandbox;
+}
+
+function sessionSummaries(databasePath: string): string[] {
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    return (db.prepare("SELECT summary FROM sessions").all() as Array<{ summary: string }>).map((row) => row.summary);
+  } finally {
+    db.close();
+  }
+}
+
+async function runRedactApply(sandbox: BarrierSandbox): Promise<{ exit: number | null; stderr: string }> {
+  const cli = sandbox.spawnEntry("apps/server/src/cli.ts", ["redact", "--apply"], {
+    WORK_INTELLIGENCE_BACKUP_DIR: backupDirectory(sandbox),
+  });
+  const exit = await cli.exited;
+  return { exit, stderr: cli.stderr() };
+}
+
+function importableBundle(sandbox: BarrierSandbox, name: string): unknown {
+  const projectRoot = join(sandbox.root, name.toLowerCase());
+  mkdirSync(projectRoot, { recursive: true });
+  const source = new WorkIntelligenceStore(":memory:");
+  try {
+    const project = source.addProject(name, projectRoot);
+    source.updateProject(project.id, { status: "tracked" });
+    const result = source.finalizeSession({
+      projectRoot,
+      idempotencyKey: `import-${name}`,
+      title: `Imported ${name}`,
+      summary: "Synthetic.",
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    return source.exportProjectData({ type: "all" });
+  } finally {
+    source.close();
+  }
+}
+
+async function listen(handler: ReturnType<typeof createApiHandler>): Promise<string> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP address.");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function postImport(
+  baseUrl: string,
+  bundle: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await fetch(`${baseUrl}/api/import`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bundle }),
+  });
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
 function mcpFinalizeCall(key: string) {
@@ -293,6 +414,95 @@ describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
       "Old process started after migration (Store, CLI backup, MCP)",
       migration,
       `DATABASE_SCHEMA_VERSION_TOO_NEW; CLI exit ${cliExit}`,
+      database,
+    );
+  });
+  it("5. db:redact --apply refuses a database another process migrated, before its backup and first write", async () => {
+    const control = createSandboxWithSecret();
+    const controlRun = await runRedactApply(control);
+    expect(controlRun, controlRun.stderr).toMatchObject({ exit: 0 });
+    expect(backupFiles(control)).toHaveLength(1);
+    expect(sessionSummaries(control.databasePath).join()).not.toContain(SYNTHETIC_TOKEN);
+
+    const sandbox = createSandboxWithSecret();
+    const migration = await migrateInAnotherProcess(sandbox);
+    const facts = factsDigest(sandbox.databasePath);
+    const backupsBefore = backupFiles(sandbox);
+    const refused = await runRedactApply(sandbox);
+
+    expect(migration).toMatchObject({ ok: true, after: { highestMigration: FUTURE_VERSION } });
+    expect(refused.exit).not.toBe(0);
+    expect(refused.stderr).toContain(TOO_NEW_MESSAGE);
+    expect(factsDigest(sandbox.databasePath)).toBe(facts);
+    expect(sessionSummaries(sandbox.databasePath)).toEqual([`deploy with ${SYNTHETIC_TOKEN}`]);
+    expect(backupFiles(sandbox)).toEqual(backupsBefore);
+    const database = inspectDatabase(sandbox.databasePath);
+    expect(database.integrity).toBe("ok");
+    recordRow(
+      "CLI db:redact --apply (maintenance lock)",
+      migration,
+      `exit ${refused.exit}; ${TOO_NEW_MESSAGE}`,
+      database,
+    );
+  });
+
+  it("6a. a streamed import of a valid file is refused by the schema gate when the import worker opens after the migration", async () => {
+    const sandbox = createSandbox();
+    const port = await freePort();
+    const api = sandbox.spawnEntry("apps/server/src/index.ts", [], {
+      WORK_INTELLIGENCE_PORT: String(port),
+      WORK_INTELLIGENCE_BACKUP_DIR: backupDirectory(sandbox),
+    });
+    await api.waitForLine(/listening on/);
+    const bundle = importableBundle(sandbox, "Cellar");
+
+    const migration = await migrateInAnotherProcess(sandbox);
+    const facts = factsDigest(sandbox.databasePath);
+    const backupsBefore = backupFiles(sandbox);
+    const refused = await postImport(`http://127.0.0.1:${port}`, bundle);
+
+    expect(refused).toMatchObject({ status: 503, body: { code: "server_restart_required" } });
+    expect(factsDigest(sandbox.databasePath)).toBe(facts);
+    expect(backupFiles(sandbox)).toEqual(backupsBefore);
+    const database = inspectDatabase(sandbox.databasePath);
+    expect(database.projectNames).toEqual(["Apiary"]);
+    expect(database.integrity).toBe("ok");
+    recordRow(
+      "HTTP streamed import, worker opened after migration",
+      migration,
+      `HTTP ${refused.status} ${String(refused.body.code)}`,
+      database,
+    );
+  });
+
+  it("6b. a streamed import of a valid file is refused by the schema gate when the import worker was already open", async () => {
+    const sandbox = createSandbox();
+    const store = new WorkIntelligenceStore(sandbox.databasePath, { backup: { directory: backupDirectory(sandbox) } });
+    cleanups.push(() => store.close());
+    const worker = new BackupWorkerClient(
+      sandbox.databasePath,
+      { directory: backupDirectory(sandbox) },
+      LATEST_SCHEMA_VERSION,
+      { idleTimeoutMs: 600_000 },
+    );
+    cleanups.push(() => worker.close());
+    const baseUrl = await listen(createApiHandler(store, { backgroundStore: worker }));
+    expect(await postImport(baseUrl, importableBundle(sandbox, "Burrow"))).toMatchObject({ status: 200 });
+    const bundle = importableBundle(sandbox, "Cellar");
+
+    const migration = await migrateInAnotherProcess(sandbox);
+    const facts = factsDigest(sandbox.databasePath);
+    const refused = await postImport(baseUrl, bundle);
+
+    expect(refused).toMatchObject({ status: 503, body: { code: "server_restart_required" } });
+    expect(factsDigest(sandbox.databasePath)).toBe(facts);
+    const database = inspectDatabase(sandbox.databasePath);
+    expect(database.projectNames).toEqual(["Apiary", "Burrow"]);
+    expect(database.integrity).toBe("ok");
+    recordRow(
+      "HTTP streamed import, worker open before migration",
+      migration,
+      `HTTP ${refused.status} ${String(refused.body.code)}`,
       database,
     );
   });

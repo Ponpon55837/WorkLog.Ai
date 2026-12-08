@@ -6,7 +6,7 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
 import { DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
-import { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+import { acquireMaintenanceLock, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
@@ -122,14 +122,6 @@ function openForMaintenance(databasePath: string, backupDirectory: string | unde
   }
 }
 
-function acquireExclusiveLock(database: DatabaseSync): void {
-  try {
-    database.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
-  } catch (error) {
-    throw lockOrFileError(error);
-  }
-}
-
 function recordFailedRun(database: DatabaseSync, id: string, completedAt: string, code: string): void {
   try {
     database
@@ -157,7 +149,7 @@ export function maintainDatabase(options: {
   const database = openForMaintenance(databasePath, options.backup?.directory);
 
   try {
-    acquireExclusiveLock(database);
+    acquireMaintenanceLock(database, lockOrFileError);
     if (!tableExists(database, "projects") || !tableExists(database, "sessions")) {
       throw new DatabaseMaintenanceError(
         "DATABASE_INVALID",
@@ -344,7 +336,7 @@ export function repairStoredTimes(options: {
   }
   const database = openForMaintenance(databasePath, options.backup?.directory);
   try {
-    acquireExclusiveLock(database);
+    acquireMaintenanceLock(database, lockOrFileError);
     try {
       assertUtf8(database);
     } catch (error) {

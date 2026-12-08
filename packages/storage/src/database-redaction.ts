@@ -4,6 +4,7 @@ import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/cor
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
+import { acquireMaintenanceLock } from "./database-initialization.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
@@ -99,14 +100,6 @@ function inUseError(error: unknown): DatabaseRedactionError {
     "資料庫目前無法取得獨佔鎖。請先停止 Work Intelligence server，並關閉會啟動 MCP 的 Agent 對話後重試。",
     { cause: error },
   );
-}
-
-function acquireExclusiveLock(database: DatabaseSync): void {
-  try {
-    database.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
-  } catch (error) {
-    throw inUseError(error);
-  }
 }
 
 function emptySummary(): RedactionSummary {
@@ -278,7 +271,7 @@ export function redactDatabase(options: {
 
   let database: DatabaseSync;
   try {
-    // No wait: another process's exclusive lock is answered at once, as acquireExclusiveLock answers it.
+    // No wait: another process's exclusive lock is answered at once, as acquireMaintenanceLock answers it.
     database = openDatabaseConnection(options.databasePath, {
       readOnly: !apply,
       busyTimeoutMs: 0,
@@ -306,7 +299,7 @@ export function redactDatabase(options: {
       return applyToDatabase(database, false);
     }
 
-    acquireExclusiveLock(database);
+    acquireMaintenanceLock(database, inUseError);
     let backupFileName: string;
     try {
       backupFileName = backupDatabaseBeforeMaintenance(database, options.databasePath, options.backup).created.fileName;

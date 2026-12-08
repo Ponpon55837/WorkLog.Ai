@@ -88,8 +88,8 @@ describe("backup worker", () => {
     const before = createHash("sha256").update(readFileSync(databasePath)).digest("hex");
     const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION);
 
-    await expect(worker.createBackup()).rejects.toThrow(/資料庫 schema 版本 .* 與背景工作要求的版本 .* 不符/i);
-    await expect(worker.createBackup()).rejects.toThrow(/資料庫 schema 版本 .* 與背景工作要求的版本 .* 不符/i);
+    await expect(worker.createBackup()).rejects.toMatchObject({ code: "DATABASE_SCHEMA_CHANGED" });
+    await expect(worker.createBackup()).rejects.toMatchObject({ code: "DATABASE_SCHEMA_CHANGED" });
     await worker.close();
 
     const current = new DatabaseSync(databasePath, { readOnly: true });

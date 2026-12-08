@@ -7,6 +7,7 @@ import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-pat
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
+import { DatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 /*
@@ -22,7 +23,6 @@ import { isDatabaseBusyError } from "./sqlite-errors.js";
 export type DatabaseInitializationErrorCode =
   | "DATABASE_SCHEMA_VERSION_TOO_NEW"
   | "DATABASE_SCHEMA_VERSION_INVALID"
-  | "DATABASE_SCHEMA_VERSION_MISMATCH"
   | "DATABASE_MIGRATION_BACKUP_FAILED"
   | "DATABASE_MIGRATION_FAILED"
   | "DATABASE_UNREADABLE_TIMES"
@@ -294,10 +294,5 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
 export function assertDatabaseSchemaVersion(db: DatabaseSync, expectedSchemaVersion: number): void {
   const appliedVersions = getAppliedSchemaVersions(db);
   const actualSchemaVersion = Math.max(0, ...appliedVersions);
-  if (actualSchemaVersion !== expectedSchemaVersion) {
-    throw new DatabaseInitializationError(
-      "DATABASE_SCHEMA_VERSION_MISMATCH",
-      `資料庫 schema 版本 ${actualSchemaVersion} 與背景工作要求的版本 ${expectedSchemaVersion} 不符；背景工作未修改資料庫。`,
-    );
-  }
+  if (actualSchemaVersion !== expectedSchemaVersion) throw new DatabaseSchemaChangedError();
 }
