@@ -182,7 +182,7 @@ describe("segment opening operations", () => {
     try {
       const index = (await client.readResource({ uri: "work-intelligence://agent/tool-contracts" })).contents[0];
       const text = index && "text" in index ? index.text : "";
-      return [...text.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1] ?? "");
+      return [...text.matchAll(/^- (work_\w+)(?::|$)/gm)].map((match) => match[1] ?? "");
     } finally {
       await client.close();
       store.close();

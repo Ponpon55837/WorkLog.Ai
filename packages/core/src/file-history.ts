@@ -53,8 +53,7 @@ export interface FileHistoryResult {
   files: FileHistoryEntry[];
   knowledge: Array<{ type: "knowledge"; id: string; title: string }>;
   knowledgeOmitted?: number;
-  appliesToScanTruncated?: true;
-  /** Partial when the appliesTo scan left records unread; agrees with `appliesToScanTruncated`. */
+  /** Partial when the appliesTo scan left records unread. */
   completeness: Completeness;
   budgetTrimmed?: true;
   readWith: "work_get_session";

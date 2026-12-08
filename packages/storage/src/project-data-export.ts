@@ -164,7 +164,7 @@ export class SessionRedactionTally {
   }
 }
 
-export function redactProjectDataRows(
+function redactProjectDataRows(
   rows: Record<ProjectDataTable, ProjectDataRow[]>,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): {

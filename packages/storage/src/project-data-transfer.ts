@@ -4,11 +4,7 @@ import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
   PROJECT_DATA_TABLES,
-  readStoredJsonTimes,
-  readStoredTime,
   serializeReportCalendar,
-  TIME_COLUMNS,
-  TIME_JSON_FIELDS,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -48,7 +44,7 @@ import {
   ProjectDataTransferError,
   readProjectDataRows,
   REDACTABLE_FIELDS,
-  redactProjectDataRows as redactRowsWith,
+  SessionRedactionTally,
   redactRow as redactRowWith,
   rowsByIds,
   runReadTransaction,
@@ -65,6 +61,7 @@ import {
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
+import { importedForm, importedRow, respelledKey, type RespelledTimes } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -307,10 +304,6 @@ function redactRow(table: ProjectDataTable, row: ProjectDataRow): ReturnType<typ
   return redactRowWith(table, row, redactArchitectureDiagramSource);
 }
 
-function redactProjectDataRows(rows: Record<ProjectDataTable, ProjectDataRow[]>): ReturnType<typeof redactRowsWith> {
-  return redactRowsWith(rows, redactArchitectureDiagramSource);
-}
-
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
 }
@@ -357,6 +350,10 @@ export class ValidatedProjectDataImport {
   private constructor(
     public readonly input: ProjectDataImportInput,
     public readonly redactions: RedactionSummary,
+    /** Stored times the file wrote another way, counted over the whole file as `redactions` are (`importedRow`). */
+    public readonly instantsRewritten: number,
+    /** The times the file spelled another way, row by row, to carry the stored hashes over them. */
+    public readonly respelledTimes: RespelledTimes,
     private readonly spill?: ProjectDataSpill,
     private readonly content: { digest?: string } = {},
   ) {}
@@ -365,9 +362,11 @@ export class ValidatedProjectDataImport {
   public static fromStream(
     input: ProjectDataImportInput,
     redactions: RedactionSummary,
+    instantsRewritten: number,
+    respelledTimes: RespelledTimes,
     spill: ProjectDataSpill,
   ): ValidatedProjectDataImport {
-    return new ValidatedProjectDataImport(input, redactions, spill);
+    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, respelledTimes, spill);
   }
 
   public static validate(value: unknown): ValidatedProjectDataImport {
@@ -386,10 +385,31 @@ export class ValidatedProjectDataImport {
       throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${firstIssueMessage(parsed.error.issues)}`);
     }
     assertImportableSchemaVersion(parsed.data.bundle.schemaVersion);
-    const sanitized = redactProjectDataRows(parsed.data.bundle.tables);
+    const input = parsed.data.bundle.tables;
+    // Each row through the one row pipeline the streamed import runs, so both store and digest the same text.
+    const tally = new SessionRedactionTally();
+    let instantsRewritten = 0;
+    const respelledTimes: RespelledTimes = new Map();
+    const tables = Object.fromEntries(
+      PROJECT_DATA_TABLES.map((table) => [
+        table,
+        input[table].map((row, index) => {
+          const imported = importedRow(table, row, index);
+          if (imported.issue)
+            throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${imported.issue.message}`);
+          tally.add(table, row, imported.row, imported.redactions);
+          instantsRewritten += imported.instantsRewritten;
+          if (imported.respelled.length > 0) respelledTimes.set(respelledKey(table, row), imported.respelled);
+          return imported.row;
+        }),
+      ]),
+    ) as unknown as Record<ProjectDataTable, ProjectDataRow[]>;
+    tables.sessions = tables.sessions.map((session) => tally.session(session));
     return new ValidatedProjectDataImport(
-      { ...parsed.data, bundle: { ...parsed.data.bundle, tables: sanitized.rows } },
-      sanitized.redactions,
+      { ...parsed.data, bundle: { ...parsed.data.bundle, tables } },
+      tally.total,
+      instantsRewritten,
+      respelledTimes,
     );
   }
 
@@ -408,6 +428,8 @@ export class ValidatedProjectDataImport {
     return new ValidatedProjectDataImport(
       { bundle: this.input.bundle, ...parsed.data },
       this.redactions,
+      this.instantsRewritten,
+      this.respelledTimes,
       this.spill,
       this.content,
     );
@@ -953,7 +975,10 @@ function sameComparableColumns(
   return true;
 }
 
-/** The local row is redacted with the same rules first, so text masked only by newer rules is not a difference. */
+/**
+ * The local row is redacted with the same rules and its lists compacted first, as an import stores them, so text masked
+ * only by newer rules, or a list spelled with other whitespace, is not a difference.
+ */
 function equalRows(
   table: ProjectDataTable,
   local: ProjectDataRow,
@@ -967,7 +992,7 @@ function equalRows(
   }
   return (
     REDACTABLE_FIELDS[table] !== undefined &&
-    sameComparableColumns(table, redactRow(table, local).row, imported, ignored)
+    sameComparableColumns(table, importedForm(table, local, redactRow(table, local).row) ?? local, imported, ignored)
   );
 }
 
@@ -2021,67 +2046,20 @@ function fillStateChangedAt(
   }
 }
 
-/** Per table and row id, each respelled column's text as the bundle had it and as it is stored. */
-type RespelledTimes = Map<string, Map<string, { readonly from: string; readonly to: string }>>;
-
 /**
- * Rewrites the stored times of the bundle's rows (`TIME_COLUMNS`, and `TIME_JSON_FIELDS` inside their JSON) to their
- * stored value: the instant's one spelling, or by the column's entry NULL or the kept empty text. The same function of the value alone as migration 57, so an old
- * file and the upgraded database of its source hold equal values, stored keys compare as text, newer-wins and
- * "content differs" compare instants, and importing the same old file again changes nothing. Runs before the plan.
- * Returns how many values it rewrote. The row checker has already refused a value with no stored value.
- */
-function canonicalizeStoredTimes(tables: ProjectDataExport["tables"]): {
-  rewritten: number;
-  respelled: RespelledTimes;
-} {
-  let rewritten = 0;
-  const respelled: RespelledTimes = new Map();
-  const note = (table: ProjectDataTable, row: ProjectDataRow, column: string, from: string, to: string) => {
-    const key = JSON.stringify([table, String(row.id)]);
-    const columns = respelled.get(key) ?? new Map<string, { from: string; to: string }>();
-    columns.set(column, { from, to });
-    respelled.set(key, columns);
-  };
-  for (const table of PROJECT_DATA_TABLES) {
-    const columns = Object.entries(TIME_COLUMNS[table] ?? {});
-    const jsonFields = TIME_JSON_FIELDS.filter((field) => field.table === table);
-    if (columns.length === 0 && jsonFields.length === 0) continue;
-    for (const row of tables[table]) {
-      for (const [column, entry] of columns) {
-        const value = row[column];
-        if (typeof value !== "string") continue;
-        const read = readStoredTime(entry, value);
-        if (read.kind !== "stored" || read.value === value) continue;
-        row[column] = read.value;
-        if (typeof read.value === "string") note(table, row, column, value, read.value);
-        rewritten += 1;
-      }
-      for (const field of jsonFields) {
-        const value = row[field.column];
-        if (typeof value !== "string") continue;
-        const read = readStoredJsonTimes(field, value);
-        row[field.column] = read.value;
-        if (read.rewritten > 0 && typeof read.value === "string") note(table, row, field.column, value, read.value);
-        rewritten += read.rewritten;
-      }
-    }
-  }
-  return { rewritten, respelled };
-}
-
-/**
- * The written rows' respelled times as the bundle spelled them, where the written value is still the respelled one,
- * for `carryTimeHashesOverRespelling`.
+ * The written rows' respelled times as the file spelled them, where the written value is still the respelled one, for
+ * `carryTimeHashesOverRespelling`. A streamed row reads its set-aside values back only when it has a respelled time.
  */
 function spelledAsBundled(plan: TransferPlan): SpelledValue[] {
   if (plan.respelledTimes.size === 0) return [];
   return PROJECT_DATA_TABLES.flatMap((table) =>
     plan.rows[table].flatMap(({ row, disposition }) => {
       if (disposition !== "add" && disposition !== "update") return [];
-      const columns = plan.respelledTimes.get(JSON.stringify([table, String(row.id)]));
-      return [...(columns ?? [])].flatMap(([column, { from, to }]) =>
-        row[column] === to ? [{ table, id: String(row.id), column, value: from }] : [],
+      const times = plan.respelledTimes.get(respelledKey(table, row));
+      if (times === undefined) return [];
+      const written = hydrateRow(row);
+      return times.flatMap(({ column, from, to }) =>
+        written[column] === to ? [{ table, id: String(row.id), column, value: from }] : [],
       );
     }),
   );
@@ -2412,7 +2390,6 @@ function makePlan(
       ({ item, emptied }) => [String(item.id), emptied],
     ),
   );
-  const { rewritten: instantsRewritten, respelled: respelledTimes } = canonicalizeStoredTimes(selectedBundle.tables);
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>
@@ -3004,11 +2981,11 @@ function makePlan(
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
         : {},
     conventionsWithdrawn,
-    instantsRewritten,
+    instantsRewritten: validated.instantsRewritten,
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
-    respelledTimes,
+    respelledTimes: validated.respelledTimes,
   };
 }
 

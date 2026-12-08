@@ -3,8 +3,6 @@ import {
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
-  MAX_STORED_APPLIES_TO_ENTRIES,
-  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   isSafeRepositoryUrl,
   SESSION_DIAGRAM_KINDS,
   SESSION_READ_FIELDS,
@@ -767,11 +765,7 @@ export const sessionDetailQuerySchemaBase = z.object({
     .describe(
       "The revision of this Session's body that you still hold in full in this context. If it still matches, the result is session_unchanged without the body. Never pass it for content you no longer hold.",
     ),
-  linksCursor: cursorSchema
-    .optional()
-    .describe(
-      "links.completeness.nextCursor of an earlier read: returns the next page of this Session's links alone. A page can hold fewer links than asked, or none, and still have a cursor: read on until there is none.",
-    ),
+  linksCursor: cursorSchema.optional().describe("links.completeness.nextCursor of an earlier read."),
 });
 export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine((input, context) => {
   if (input.view && input.select)
@@ -1132,8 +1126,7 @@ export const knowledgeStatusSchema = z.enum(KNOWLEDGE_STATUSES);
 
 const appliesToEntrySchema = z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH);
 
-// An update may keep an entry already stored above the star bound, so editing other fields never fails on it;
-// storage answers with a warning.
+// An update may keep an entry already stored above the star bound, so editing other fields never fails on it.
 const knowledgeAppliesToSchema = z
   .array(
     appliesToEntrySchema.refine((pattern) => !isOverComplexAppliesToGlob(pattern), {
@@ -2020,7 +2013,21 @@ export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JS
   return false;
 }
 
-const projectDataValueSchema = z.union([z.string().max(2_000_000), z.number().finite(), z.null()]);
+export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
+
+/** Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. */
+export function projectDataValueTooLongMessage(path: readonly PropertyKey[]): string {
+  const at = path.indexOf("tables");
+  const [table, index, column] = at >= 0 ? path.slice(at + 1) : [undefined, undefined, path.at(-1)];
+  const name = table === undefined ? String(column) : `tables.${String(table)}[${String(index)}].${String(column)}`;
+  return `${name} 超過每個值 ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} 字元的大小上限。`;
+}
+
+const projectDataValueSchema = z.union([
+  z.string().max(MAX_PROJECT_DATA_VALUE_LENGTH, { error: (issue) => projectDataValueTooLongMessage(issue.path ?? []) }),
+  z.number().finite(),
+  z.null(),
+]);
 export const MAX_PROJECT_DATA_ROWS = 200_000;
 export const projectDataImportRowSchema = z.record(z.string().regex(/^[a-z_]+$/), projectDataValueSchema);
 const projectDataRows = z.array(projectDataImportRowSchema).max(MAX_PROJECT_DATA_ROWS);
@@ -2422,27 +2429,6 @@ export function projectDataColumnValue(
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
 }
 
-/**
- * Whether a stored appliesTo list (knowledge and knowledge_candidates.applies_to_json) is within the structural import
- * bound: an array of at most MAX_STORED_APPLIES_TO_ENTRIES strings of at most MAX_STORED_APPLIES_TO_ENTRY_LENGTH
- * characters. The bound is wider than the write limits so every export Work Intelligence produced imports (see the
- * constants); entries beyond the write limits are kept unchanged and matching skips them. A list beyond this bound
- * could only be crafted. The star bound is not checked either.
- */
-function validStoredAppliesTo(value: string | number | null | undefined): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return (
-      Array.isArray(parsed) &&
-      parsed.length <= MAX_STORED_APPLIES_TO_ENTRIES &&
-      parsed.every((entry) => typeof entry === "string" && entry.length <= MAX_STORED_APPLIES_TO_ENTRY_LENGTH)
-    );
-  } catch {
-    return false;
-  }
-}
-
 function validStoredOverlaps(value: string | number | null | undefined): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value !== "string") return false;
@@ -2568,15 +2554,6 @@ export function createProjectDataRowChecker(
           message: "Invalid report presentation state or revision.",
         });
     }
-    if (
-      (table === "knowledge" || table === "knowledge_candidates") &&
-      typeof row.applies_to_json === "string" &&
-      !validStoredAppliesTo(row.applies_to_json)
-    )
-      addIssue({
-        path: ["tables", table, index, "applies_to_json"],
-        message: `${table}.applies_to_json 必須是最多 ${MAX_STORED_APPLIES_TO_ENTRIES} 筆、每筆最多 ${MAX_STORED_APPLIES_TO_ENTRY_LENGTH.toLocaleString("en-US")} 字元的文字清單。`,
-      });
     if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))
       addIssue({
         path: ["tables", table, index, "overlaps_json"],

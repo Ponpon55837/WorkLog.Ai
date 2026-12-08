@@ -92,9 +92,8 @@ export function scanAppliesToBreadth(
   const limits = stalenessUnitLimits();
   const history = createAppliesToBudget(limits.history);
   const budget = createAppliesToBudget(limits.match);
-  const skippedBefore = budget.skippedEntries;
   const patterns = [...new Set(normalizedAppliesTo([...appliesTo], contexts, budget).map((entry) => entry.pattern))];
-  if (budget.exhausted || budget.skippedEntries > skippedBefore) return { broad: false, unchecked: true };
+  if (budget.exhausted) return { broad: false, unchecked: true };
   if (patterns.length === 0) return { broad: false, unchecked: false };
 
   const rows = db

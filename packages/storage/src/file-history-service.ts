@@ -16,7 +16,13 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import { appliesToColumnSql, appliesToEntries, appliesToStrength, createAppliesToBudget } from "./applies-to-match.js";
+import {
+  appliesToColumnSql,
+  appliesToEntries,
+  appliesToStrength,
+  createAppliesToBudget,
+  hasAppliesToSql,
+} from "./applies-to-match.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -237,7 +243,6 @@ export class FileHistoryService {
       files: histories.map((history) => this.entry(history, level, texts, pending, scope)),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
-      ...(knowledge.scan.state === "partial" ? { appliesToScanTruncated: true as const } : {}),
       completeness: combineCompleteness(COMPLETE, [knowledge.scan]),
       readWith: "work_get_session",
       readArguments: { view: "handoff" },
@@ -442,12 +447,12 @@ export class FileHistoryService {
     const rows = this.db
       .prepare(
         `SELECT id, title, ${appliesToColumnSql("applies_to_json")} AS applies_to_json, updated_at FROM knowledge
-         WHERE project_id = ? AND status = 'active' AND applies_to_json <> '[]'
+         WHERE project_id = ? AND status = 'active' AND ${hasAppliesToSql("applies_to_json")}
          ORDER BY updated_at DESC, id ASC LIMIT ?`,
       )
       .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
     const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow();
+    const window = new AppliesToScanWindow(budget);
     const matched: Array<{ row: KnowledgeAppliesToRow; strength: number }> = [];
     for (const row of window.rows(rows)) {
       let strength = 0;
@@ -470,7 +475,7 @@ export class FileHistoryService {
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
-      scan: window.completeness(budget),
+      scan: window.completeness(),
     };
   }
 }

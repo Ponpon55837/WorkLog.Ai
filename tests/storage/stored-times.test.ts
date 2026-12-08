@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   NOT_TIME_COLUMNS,
+  PROJECT_DATA_TABLES,
   readStoredTime,
   storedTimeFindingLine,
   TIME_COLUMN_COPIES,
@@ -33,7 +34,9 @@ import {
   timeColumnCopyMismatchSql,
 } from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { seedProjectDataWorld } from "./project-data-world.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -642,33 +645,35 @@ describe("import and export of stored times (B20)", () => {
     const edited = structuredClone(bundle);
     edited.tables.sessions[0]!.completed_at = YEAR_MINUS_ONE[2];
     edited.tables.sessions[1]!.completed_at = "2026-02-30T12:00:00.000Z";
-    const target = open(join(here.directory, "target.sqlite"));
-    let message = "";
-    try {
-      target.importProjectData({ bundle: edited });
-    } catch (error) {
-      message = (error as Error).message;
+    for (const path of IMPORT_PATHS) {
+      const target = open(join(here.directory, `target-${path}.sqlite`));
+      let message = "";
+      try {
+        importThrough(path, target, edited);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      for (const finding of [
+        {
+          kind: "outside" as const,
+          side: "before" as const,
+          exact: YEAR_MINUS_ONE[2],
+          table: "sessions",
+          column: "completed_at",
+          value: YEAR_MINUS_ONE[2],
+          count: 1,
+        },
+        {
+          kind: "unreadable" as const,
+          table: "sessions",
+          column: "completed_at",
+          value: "2026-02-30T12:00:00.000Z",
+          count: 1,
+        },
+      ])
+        expect(message, path).toContain(storedTimeFindingLine(finding));
+      expect(handle(target).prepare("SELECT count(*) AS n FROM sessions").get(), path).toEqual({ n: 0 });
     }
-    for (const finding of [
-      {
-        kind: "outside" as const,
-        side: "before" as const,
-        exact: YEAR_MINUS_ONE[2],
-        table: "sessions",
-        column: "completed_at",
-        value: YEAR_MINUS_ONE[2],
-        count: 1,
-      },
-      {
-        kind: "unreadable" as const,
-        table: "sessions",
-        column: "completed_at",
-        value: "2026-02-30T12:00:00.000Z",
-        count: 1,
-      },
-    ])
-      expect(message).toContain(storedTimeFindingLine(finding));
-    expect(handle(target).prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 0 });
   });
 
   it("stores the truncated instant of a longer fraction and an offset, and a re-export holds the same values", () => {
@@ -679,17 +684,110 @@ describe("import and export of stored times (B20)", () => {
     const bundle = here.store.exportProjectData({ type: "all" });
     bundle.tables.sessions[0]!.completed_at = "2026-12-31T23:59:59.9999Z";
     bundle.tables.sessions[0]!.started_at = "2027-01-01T07:59:59+08:00";
-    const target = open(join(here.directory, "target.sqlite"));
-    target.importProjectData({ bundle });
-    expect(sessionTimes(handle(target))[0]).toMatchObject({
-      started_at: "2026-12-31T23:59:59.000Z",
-      completed_at: "2026-12-31T23:59:59.999Z",
-    });
-    const again = target.exportProjectData({ type: "all" });
-    expect(again.tables.sessions[0]).toMatchObject({
-      started_at: "2026-12-31T23:59:59.000Z",
-      completed_at: "2026-12-31T23:59:59.999Z",
-    });
+    bundle.tables.work_events[0]!.occurred_at = "2027-01-01T07:59:59.5+08:00";
+    for (const path of IMPORT_PATHS) {
+      const target = open(join(here.directory, `target-${path}.sqlite`));
+      importThrough(path, target, bundle);
+      expect(sessionTimes(handle(target))[0], path).toMatchObject({
+        started_at: "2026-12-31T23:59:59.000Z",
+        completed_at: "2026-12-31T23:59:59.999Z",
+      });
+      const event = String(bundle.tables.work_events[0]!.id);
+      expect(handle(target).prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(event), path).toEqual({
+        occurred_at: "2026-12-31T23:59:59.500Z",
+      });
+      const again = target.exportProjectData({ type: "all" });
+      expect(again.tables.sessions[0], path).toMatchObject({
+        started_at: "2026-12-31T23:59:59.000Z",
+        completed_at: "2026-12-31T23:59:59.999Z",
+      });
+    }
+  });
+
+  // #659 mcp-a round 8 (X-1): the streamed import spills every long text before the plan, so a respelling done at plan
+  // time never saw these values and the trigger refused the file. Every listed time of every exported table, from the
+  // one list, is respelled with an offset in one file of a world with a row in every table, and stored in its one
+  // spelling on both paths.
+  it("stores every listed time of every exported table in its stored spelling, on both import paths (X-1)", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stored-times-world-"));
+    directories.push(directory);
+    const world = seedProjectDataWorld(directory);
+    stores.push(world.store);
+    const bundle = structuredClone(world.store.exportProjectData({ type: "all" }));
+    const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
+    const withOffset = (instant: string) =>
+      `${new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
+    const expected: Array<{ table: string; column: string; id: string; stored: string | null }> = [];
+    const exported = TIME_COLUMN_LIST.filter((entry) =>
+      (PROJECT_DATA_TABLES as readonly string[]).includes(entry.table),
+    );
+    for (const { table, column } of exported) {
+      const rows = tables[table]!;
+      // A row holding the time, or else one that keeps it: an import withdraws an archived Knowledge's convention.
+      const row =
+        rows.find((candidate) => typeof candidate[column] === "string" && candidate[column] !== "") ??
+        rows.find(
+          (candidate) => table !== "knowledge" || (candidate.status === "active" && candidate.review_json === null),
+        );
+      expect(row, `${table} has a row`).toBeDefined();
+      const stored =
+        typeof row![column] === "string" && row![column] !== "" ? String(row![column]) : "2026-09-20T10:00:00.250Z";
+      expect(readStoredTime({}, stored)).toEqual({ kind: "stored", value: stored });
+      row![column] = withOffset(stored);
+      // A snooze time is held only by a snoozed preference, and an import makes every preference visible again.
+      const snooze = table === "attention_preferences" && column === "snoozed_until";
+      if (snooze) row!.state = "snoozed";
+      expected.push({ table, column, id: String(row!.id), stored: snooze ? null : stored });
+    }
+    for (const field of TIME_JSON_FIELDS) {
+      const row = tables[field.table]!.find((candidate) => Array.isArray(JSON.parse(String(candidate[field.column]))));
+      expect(row, `${field.table}.${field.column} has a list`).toBeDefined();
+      const elements = JSON.parse(String(row![field.column])) as Array<Record<string, unknown>>;
+      if (elements.length === 0) elements.push({ heading: "Lamp", content: "The lamp turns.", sourceSessionIds: [] });
+      elements[0]![field.key] = withOffset("2026-09-20T10:00:00.250Z");
+      row![field.column] = JSON.stringify(elements);
+      expected.push({
+        table: field.table,
+        column: field.column,
+        id: String(row!.id),
+        stored: "2026-09-20T10:00:00.250Z",
+      });
+    }
+    expect(expected.length).toBe(exported.length + TIME_JSON_FIELDS.length);
+    for (const path of IMPORT_PATHS) {
+      const target = open(join(directory, `target-${path}.sqlite`));
+      importThrough(path, target, bundle);
+      for (const { table, column, id, stored } of expected) {
+        const value = (
+          handle(target).prepare(`SELECT "${column}" AS value FROM "${table}" WHERE id = ?`).get(id) as
+            { value: unknown } | undefined
+        )?.value;
+        if (TIME_JSON_FIELDS.some((field) => field.table === table && field.column === column))
+          expect(String(value), `${path} ${table}.${column}`).toContain(`"${stored}"`);
+        else expect(value, `${path} ${table}.${column}`).toBe(stored);
+      }
+    }
+  });
+
+  it("imports a file of stored times and exports it again byte for byte, on both import paths", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stored-times-trip-"));
+    directories.push(directory);
+    const world = seedProjectDataWorld(directory);
+    stores.push(world.store);
+    const bundle = world.store.exportProjectData({ type: "all" });
+    // An import adds projects paused and makes attention preferences visible; the export's time and scope are its own.
+    const bytes = (file: typeof bundle) => {
+      const { exportedAt: _exportedAt, scope: _scope, ...rest } = structuredClone(file);
+      for (const project of rest.tables.projects) delete project.status;
+      for (const preference of rest.tables.attention_preferences) Object.assign(preference, { state: "visible" });
+      return JSON.stringify(rest);
+    };
+    for (const path of IMPORT_PATHS) {
+      const target = open(join(directory, `trip-${path}.sqlite`));
+      expect(target.previewProjectDataImport({ bundle }).instantsRewritten, path).toBeUndefined();
+      importThrough(path, target, bundle);
+      expect(bytes(target.exportProjectData({ type: "all" })), path).toBe(bytes(bundle));
+    }
   });
 });
 
@@ -1197,13 +1295,54 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
       );
       return edited;
     };
-    const refusedTarget = open(join(here.directory, "refused.sqlite"));
-    expect(() =>
-      refusedTarget.importProjectData({ bundle: withBaselines(["2026-02-30T00:00:00Z", "2026-01-01T00:00:00Z"]) }),
-    ).toThrow('knowledge_pages.sections_json[].sourcedThrough "2026-02-30T00:00:00Z" ×1 — unreadable: not a time');
-    const target = open(join(here.directory, "target.sqlite"));
-    target.importProjectData({ bundle: withBaselines(["2026-01-01T08:00:00+08:00", "2026-01-02T00:00:00Z"]) });
-    expect(baselines(handle(target))).toEqual(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+    for (const path of IMPORT_PATHS) {
+      const refusedTarget = open(join(here.directory, `refused-${path}.sqlite`));
+      expect(
+        () => importThrough(path, refusedTarget, withBaselines(["2026-02-30T00:00:00Z", "2026-01-01T00:00:00Z"])),
+        path,
+      ).toThrow('knowledge_pages.sections_json[].sourcedThrough "2026-02-30T00:00:00Z" ×1 — unreadable: not a time');
+      const target = open(join(here.directory, `target-${path}.sqlite`));
+      importThrough(path, target, withBaselines(["2026-01-01T08:00:00+08:00", "2026-01-02T00:00:00Z"]));
+      expect(baselines(handle(target)), path).toEqual(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
+    }
+  });
+
+  // #659 mcp-a round 8 (R-1): the respelling runs before the stored-value check on both paths, so a page under
+  // 2,000,000 characters in the file that its respelled baselines lengthen past it is refused on the first import, as
+  // its export would be, instead of being stored and then refused when exported and imported again.
+  it("refuses a page its respelled baselines lengthen past 2,000,000 characters, changing nothing (R-1)", () => {
+    const here = seededWithPage();
+    here.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(here.db, { timeHashes: null });
+    here.db.exec("COMMIT");
+    const bundle = here.store.exportProjectData({ type: "all" });
+    const edited = structuredClone(bundle);
+    const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
+    const sections = JSON.parse(String(page.sections_json)) as Array<Record<string, unknown>>;
+    const filler = { sourcedThrough: "2026-01-01T00:00Z" };
+    const count = Math.floor((1_999_000 - JSON.stringify(sections).length) / (JSON.stringify(filler).length + 1));
+    page.sections_json = JSON.stringify([...sections, ...Array.from({ length: count }, () => filler)]);
+    expect(String(page.sections_json).length).toBeLessThan(2_000_000);
+    // Each baseline gains seven characters (`:00.000`), so the stored text would be about 2,360,000 characters.
+    expect(String(page.sections_json).length + count * 7).toBeGreaterThan(2_000_000);
+    for (const path of IMPORT_PATHS) {
+      const target = open(join(here.directory, `r1-${path}.sqlite`));
+      importThrough(path, target, bundle);
+      const db = handle(target);
+      const revision = target.getChangeToken().dataRevision;
+      const audits = () =>
+        (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
+      const auditsBefore = audits();
+      const pagesBefore = db.prepare("SELECT * FROM knowledge_pages ORDER BY id").all();
+      const sessionsBefore = db.prepare("SELECT * FROM sessions ORDER BY id").all();
+      expect(() => importThrough(path, target, edited), path).toThrow(
+        "tables.knowledge_pages[0].sections_json 超過每個值 2,000,000 字元的大小上限。",
+      );
+      expect(target.getChangeToken().dataRevision, path).toBe(revision);
+      expect(audits(), path).toBe(auditsBefore);
+      expect(db.prepare("SELECT * FROM knowledge_pages ORDER BY id").all(), path).toEqual(pagesBefore);
+      expect(db.prepare("SELECT * FROM sessions ORDER BY id").all(), path).toEqual(sessionsBefore);
+    }
   });
 });
 

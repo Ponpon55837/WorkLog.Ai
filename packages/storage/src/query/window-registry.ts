@@ -56,7 +56,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
     markerIn: 1,
     reason:
-      "Each read binds LIMIT + 1; the extra row sets `appliesToScanTruncated` and a partial `unresumable` completeness on recall, work_get_context, the relaxed work_search_knowledge and file history (#612).",
+      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. Every entry a write or an import stores is compared; there is no per-entry skip.",
   },
   {
     id: "outstanding.relatedPending",
@@ -122,13 +122,23 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/search-repository.ts",
     constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
     limit: 2000,
-    also: [{ constant: "WEIGHTED_PATH_LIMIT", limit: 100 }],
-    signal: "none",
+    signal: "completeness",
     resumable: false,
     removedIn: 2,
     markerIn: 1,
     reason:
-      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped without a flag.",
+      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped; one extra row is read and the cut is merged into the context's `completeness`.",
+  },
+  {
+    id: "search.weightedPaths",
+    file: "packages/storage/src/search-repository.ts",
+    constant: "WEIGHTED_PATH_LIMIT",
+    limit: 100,
+    signal: "completeness",
+    resumable: false,
+    removedIn: 2,
+    reason:
+      "Yes, it can miss a hit: only the 100 heaviest inferred paths are compared, so Knowledge that matches only a lighter path is dropped; the cut is merged into the context's `completeness`. work_get_context cannot reach it today (inference reads at most 5 Sessions with at most 20 changed files each), so it reports for direct callers and for any change to those limits.",
   },
   {
     id: "search.continuation",
@@ -282,6 +292,18 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a warning and `appliesToScanTruncated` on a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
+      "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a partial completeness on recall and a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
+  },
+  {
+    id: "knowledge.appliesToRowBytes",
+    file: "packages/storage/src/applies-to-match.ts",
+    constant: "MAX_STORED_APPLIES_TO_JSON_BYTES",
+    expression: "MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2",
+    limit: 2457902,
+    signal: "completeness",
+    resumable: false,
+    removedIn: 3,
+    reason:
+      "The load bound of a stored appliesTo list; every list a write or an import stores is within it (an import checks the import bound on the stored, compact value), so only a hand-edited row, or one an older version imported, is above it and not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
 ];

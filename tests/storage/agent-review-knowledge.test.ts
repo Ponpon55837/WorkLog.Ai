@@ -12,6 +12,8 @@ import type {
   OverturnAgentReviewResult,
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
+import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
+import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
@@ -19,6 +21,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  setStalenessUnitLimits(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
@@ -201,6 +204,82 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     ]);
     expect(fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" })).toMatchObject({
       outcome: "agent_review_not_needed",
+    });
+  });
+
+  it("answers agent_review_unchecked, never agent_review_not_needed, when staleness was not computed", () => {
+    const fixture = setup();
+    for (const key of ["first", "second", "third"]) staleKnowledge(fixture, key);
+    setStalenessUnitLimits({ history: 1 });
+    const empty = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
+    expect(empty).toMatchObject({ outcome: "agent_review_unchecked", unchecked: { comparisonBudget: 3 } });
+    const unchecked = empty.outcome === "agent_review_unchecked" ? empty.unchecked : undefined;
+    expect(Object.keys(unchecked ?? {}).sort()).toEqual(["comparisonBudget", "reason"]);
+    expect(unchecked?.reason).toContain("有 3 筆 Knowledge");
+    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget);
+    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry);
+    // Nothing the Agent can act on: the project is not listed as pending (the Web shows each record as not checked).
+    expect(fixture.store.listAgentReviewPending().projects).toEqual([]);
+
+    fixture.finalize("decided", [], {
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: "Fictional autonomous choice.", origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    fixture.tick();
+    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-2" });
+    // omittedCount and remaining are the snapshot cap's leftovers only; another request would not take unchecked Knowledge.
+    expect(opened).toMatchObject({
+      outcome: "agent_review_request",
+      request: { itemCount: 1, decisionCount: 1, knowledgeCount: 0, omittedCount: 0 },
+      unchecked: { comparisonBudget: 3 },
+    });
+    expect(opened).not.toHaveProperty("remaining");
+  });
+
+  it("checks an imported appliesTo list above the write limits like any other Knowledge (#659 mcp-a round 4)", () => {
+    const fixture = setup();
+    const id = staleKnowledge(fixture, "wide");
+    // An imported list: 31 entries, one more than the write limit, stored unchanged.
+    fixture.db
+      .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+      .run(JSON.stringify(["src/wide/**", ...Array.from({ length: 30 }, (_, index) => `docs/x${index}.md`)]), id);
+
+    const result = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
+
+    expect(result).toMatchObject({ outcome: "agent_review_request", request: { knowledgeCount: 1 } });
+    expect(result).not.toHaveProperty("unchecked");
+  });
+
+  it("leaves unchecked Knowledge out of omittedCount when the snapshot cap is reached", () => {
+    const fixture = setup();
+    staleKnowledge(fixture, "unchecked");
+    fixture.finalize("decided", [], {
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: Array.from({ length: 501 }, (_, index) => ({
+          text: `Fictional autonomous choice ${index}.`,
+          origin: "agent_autonomous" as const,
+        })),
+        verification: [],
+        nextSteps: [],
+      },
+    });
+
+    setStalenessUnitLimits({ history: 1 });
+
+    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
+
+    expect(opened).toMatchObject({
+      outcome: "agent_review_request",
+      request: { itemCount: 500, omittedCount: 1 },
+      remaining: 1,
+      unchecked: { comparisonBudget: 1 },
     });
   });
 

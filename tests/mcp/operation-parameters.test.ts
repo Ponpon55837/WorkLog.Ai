@@ -39,7 +39,7 @@ interface JsonSchemaNode {
 const cleanups: Array<() => Promise<void> | void> = [];
 let contracts: Map<string, OperationContract>;
 let indexLines: Map<string, string>;
-let dispatcherByTag: Map<string, string>;
+let dispatcherOf: Map<string, string>;
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
@@ -93,16 +93,18 @@ function finalizePayload(root: string, key: string, title: string, nextSteps: st
 beforeAll(async () => {
   const { client } = await connect();
   const index = await readText(client, CONTRACT_URI);
-  indexLines = new Map(
-    [...index.matchAll(/^- (work_\w+) \[.*$/gm)].map((match) => [match[1]!, match[0].slice(2)] as const),
-  );
-  dispatcherByTag = new Map(
-    [...(/Dispatchers: (.*?)\. Optional/.exec(index)?.[1] ?? "").matchAll(/(\w+)=(work_\w+)/g)].map(
-      (match) => [match[1]!, match[2]!] as const,
-    ),
-  );
+  indexLines = new Map();
+  dispatcherOf = new Map();
+  let heading = "";
+  for (const line of index.split("\n")) {
+    heading = /^## (work_\w+)$/.exec(line)?.[1] ?? heading;
+    const name = /^- (work_\w+)(?::|$)/.exec(line)?.[1];
+    if (name === undefined) continue;
+    indexLines.set(name, line.slice(2));
+    dispatcherOf.set(name, heading);
+  }
   contracts = new Map();
-  for (const [name, line] of indexLines) {
+  for (const name of indexLines.keys()) {
     const text = await readText(client, `${CONTRACT_URI}/${name}`);
     const schema = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(text)![1]!) as JsonSchemaNode;
     const branches = collectKeys(schema);
@@ -110,7 +112,8 @@ beforeAll(async () => {
     const required = new Set(
       [...properties].filter((key) => branches.every((branch) => branch.required.includes(key))),
     );
-    contracts.set(name, { dispatcher: dispatcherByTag.get(/^\S+ \[(\w+)\]/.exec(line)![1]!)!, properties, required });
+    expect(text, name).toContain(`Dispatcher: ${dispatcherOf.get(name)}\n`);
+    contracts.set(name, { dispatcher: dispatcherOf.get(name)!, properties, required });
   }
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
@@ -118,23 +121,21 @@ beforeAll(async () => {
 describe("operation index", () => {
   it("lists every operation with the dispatcher and required keys of its own schema", () => {
     expect(indexLines.size).toBeGreaterThan(40);
-    expect(dispatcherByTag.size).toBe(4);
+    expect(new Set(dispatcherOf.values()).size).toBe(4);
     for (const [name, line] of indexLines) {
       const contract = contracts.get(name)!;
       expect(contract.dispatcher, name).toMatch(/^work_(read|write_\w+)$/);
-      expect(line, name).toMatch(/^work_\w+ \[\w+\] req: /);
-      expect(line.endsWith(`req: ${[...contract.required].join(", ") || "-"}`), name).toBe(true);
+      expect(line, name).toBe(contract.required.size > 0 ? `${name}: ${[...contract.required].join(", ")}` : name);
     }
   });
 
   it("states the keys that caused trial and error", () => {
-    expect(indexLines.get("work_request_outstanding_cleanup")).toBe(
-      "work_request_outstanding_cleanup [idempotent] req: projectRoot",
-    );
-    expect(indexLines.get("work_update_knowledge")).toBe(
-      "work_update_knowledge [overwrite] req: projectRoot, knowledgeId",
-    );
-    expect(indexLines.get("work_get_project_status")).toBe("work_get_project_status [read] req: projectRoot");
+    expect(indexLines.get("work_request_outstanding_cleanup")).toBe("work_request_outstanding_cleanup: projectRoot");
+    expect(dispatcherOf.get("work_request_outstanding_cleanup")).toBe("work_write_idempotent");
+    expect(indexLines.get("work_update_knowledge")).toBe("work_update_knowledge: projectRoot, knowledgeId");
+    expect(dispatcherOf.get("work_update_knowledge")).toBe("work_write_overwrite");
+    expect(indexLines.get("work_get_project_status")).toBe("work_get_project_status: projectRoot");
+    expect(dispatcherOf.get("work_get_project_status")).toBe("work_read");
     expect(contracts.get("work_list_outstanding_cleanup_requests")!.properties.has("projectRoot")).toBe(true);
   });
 });

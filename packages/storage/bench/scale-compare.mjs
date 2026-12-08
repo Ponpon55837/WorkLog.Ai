@@ -65,6 +65,7 @@ const SAME_DATA_MEASURES = [
   ["statements", "executions"],
   ["vmSteps", "vmSteps"],
   ["rows", "rows"],
+  ["aggregatedRows", "aggregatedRows"],
 ];
 
 /**
@@ -150,7 +151,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
 }
 
 /**
- * Writes each known growth, rows or budget violation's ceiling (`at[tier][state]`: the measures its gate compares,
+ * Writes each known growth, rows, aggregated or budget violation's ceiling (`at[tier][state]`: the measures its gate compares,
  * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work baseline allows: a lower value is written, a raise
  * inside the band keeps the recorded value, and a raise beyond it needs `reason` and `issue` and adds a `raised` entry.
  * A case the report does not have keeps its ceilings. Returns the updated entries and the refusals.

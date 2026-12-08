@@ -168,9 +168,9 @@ export interface SpelledValue {
 }
 
 /**
- * The import's respelling (`canonicalizeStoredTimes`) happens on the bundle before its rows are written, so the same
- * carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the values are spelled back
- * as the bundle had them and the current hashes are read; the savepoint is rolled back, and the hashes that were current
+ * The import respells each row of the file in its row pipeline (`importedRow`, both import paths) before any row is
+ * written, so the same carrier runs over the written rows: in a savepoint, with every trigger on their tables off, the
+ * values are spelled back as the file had them and the current hashes are read; the savepoint is rolled back, and the hashes that were current
  * are set to what the stored spelling gives (B32 round 4, MF-B). Nothing else changes.
  *
  * When no holder holds a row, nothing is spelled back or read (B32 round 5, S-e); otherwise each column's write is

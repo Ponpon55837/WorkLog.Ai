@@ -6,11 +6,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   READ_BUDGETS,
   UNBOUNDED_PLAN_ALLOWANCES,
+  budgetRows,
   budgetViolation,
   type ReadPathName,
 } from "../../packages/storage/src/query/read-budget.js";
 import { readReviewedKnowledgePage } from "../../packages/storage/src/agent-reviewed-knowledge-pages.js";
-import { vmStepsAvailable, withReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
+import {
+  vmStepsAvailable,
+  withReadProbe,
+  type ReadProbeSqlTotals,
+  type ReadProbeTotals,
+} from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { knownCeilingProblems, phaseEnded, readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
@@ -92,6 +98,11 @@ function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET
   );
 }
 
+/** The rows a budget holds a probed path to (`budgetRows`: its exact total out, every other count in). */
+function budgetRowsOf(name: string, totals: ReadProbeTotals | undefined): number {
+  return totals ? budgetRows(name as ReadPathName, totals) : 0;
+}
+
 describe("read budgets", () => {
   it("covers exactly the declared paths", () => {
     expect(READ_BUDGET_PATHS.map((path) => path.name).sort()).toEqual(Object.keys(READ_BUDGETS).sort());
@@ -130,10 +141,15 @@ describe("read budgets", () => {
         ["small", small],
         ["large", large],
       ] as const) {
-        const totals = runs.get(path.name);
-        expect(totals?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
+        const read = runs.get(path.name);
+        expect(read?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
         expect(
-          budgetViolation(path.name as ReadPathName, path.items, totals ?? { rows: 0, bytes: 0 }, path.partitions),
+          budgetViolation(
+            path.name as ReadPathName,
+            path.items,
+            { rows: budgetRowsOf(path.name, read), bytes: read?.bytes ?? 0 },
+            path.partitions,
+          ),
           `${path.name} (${label})`,
         ).toBeUndefined();
       }
@@ -169,7 +185,9 @@ describe("read budgets", () => {
     const small = measure(SMALL_HISTORY);
     const large = measure(LARGE_HISTORY);
     for (const path of READ_BUDGET_PATHS) {
-      expect(large.get(path.name)?.rows, path.name).toBeLessThanOrEqual((small.get(path.name)?.rows ?? 0) + 2);
+      expect(budgetRowsOf(path.name, large.get(path.name)), path.name).toBeLessThanOrEqual(
+        budgetRowsOf(path.name, small.get(path.name)) + 2,
+      );
     }
   });
 
@@ -187,8 +205,10 @@ describe("read budgets", () => {
   it("lists the paths that still read more rows as history grows, so the list shrinks when one is fixed", () => {
     const small = measure(SMALL_HISTORY, KNOWN_UNBOUNDED_PATHS);
     const large = measure(LARGE_HISTORY, KNOWN_UNBOUNDED_PATHS);
+    // Every row read: the ones returned or sorted past, and the ones a COUNT(*) aggregated (a page-number list's total).
+    const read = (totals: ReadProbeTotals | undefined) => (totals ? totals.rows + totals.aggregatedRows : 0);
     for (const path of KNOWN_UNBOUNDED_PATHS) {
-      expect(large.get(path.name)?.rows, path.name).toBeGreaterThan((small.get(path.name)?.rows ?? 0) + 2);
+      expect(read(large.get(path.name)), path.name).toBeGreaterThan(read(small.get(path.name)) + 2);
     }
   });
 
@@ -520,4 +540,67 @@ describe("read budgets", () => {
     );
     // Four fixtures (two sizes in two statistics states): about 45 s on a laptop.
   }, 180_000);
+
+  it("takes only the list's own total out of a page-number page, so a second count stays in its rows", () => {
+    // A page-number list that also ran an O(history) count of the project's work events: only the total is taken out.
+    const withExtraCount: ReadBudgetPath = {
+      name: "sessions.list",
+      items: READ_BUDGET_PAGE_SIZE,
+      run: (fixture) => {
+        const page = READ_BUDGET_PATHS.find((path) => path.name === "sessions.list")!.run(fixture);
+        fixture.store.databaseHandle
+          .prepare(
+            "SELECT COUNT(*) AS n FROM work_events e JOIN sessions s ON s.id = e.session_id WHERE s.project_id = ?",
+          )
+          .get(fixture.projectId);
+        return page;
+      },
+    };
+    const small = measure(SMALL_HISTORY, [withExtraCount]).get("sessions.list");
+    const large = measure(LARGE_HISTORY, [withExtraCount]).get("sessions.list");
+    expect(large?.aggregatedRows).toBeGreaterThan(700);
+    expect(
+      budgetViolation("sessions.list", READ_BUDGET_PAGE_SIZE, {
+        rows: budgetRowsOf("sessions.list", large),
+        bytes: large?.bytes ?? 0,
+      }),
+    ).toBeDefined();
+    expect(budgetRowsOf("sessions.list", large)).toBeGreaterThan(budgetRowsOf("sessions.list", small) + 2);
+  });
+
+  it("finds a page-number list's total by its SQL, never by a count that has the same value", () => {
+    const total =
+      "SELECT COUNT(*) AS count FROM sessions s INDEXED BY idx_sessions_project_voided_completed WHERE s.project_id = ?";
+    const other = "SELECT COUNT(*) AS n FROM work_events e WHERE e.session_id = ?";
+    const entry = (executions: number, aggregatedRows: number): ReadProbeSqlTotals => ({
+      executions,
+      rows: executions,
+      sortedRows: 0,
+      aggregatedRows,
+      bytes: 0,
+      ms: 0,
+      unboundedSteps: [],
+    });
+    const totals = (bySql: Array<[string, ReturnType<typeof entry>]>) => ({
+      rows: 15,
+      aggregatedRows: bySql.reduce((sum, [, value]) => sum + value.aggregatedRows, 0),
+      bySql: new Map(bySql),
+    });
+    // The total's statement, run once, is the one taken out; another count of the same value stays.
+    expect(
+      budgetRows(
+        "sessions.list",
+        totals([
+          [total, entry(1, 40)],
+          [other, entry(1, 40)],
+        ]),
+      ),
+    ).toBe(15 + 40);
+    // No total statement (a total the probe cannot read as COUNT(*)): a count that equals it is not taken for it.
+    expect(budgetRows("sessions.list", totals([[other, entry(1, 40)]]))).toBe(15 + 40);
+    // A total read twice takes nothing out: the budget fails closed.
+    expect(budgetRows("sessions.list", totals([[total, entry(2, 80)]]))).toBe(15 + 80);
+    // A path with no exact total keeps every count.
+    expect(budgetRows("sessions.cursor", totals([[total, entry(1, 40)]]))).toBe(15 + 40);
+  });
 });

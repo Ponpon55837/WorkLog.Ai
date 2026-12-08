@@ -34,9 +34,10 @@ export interface ReportAgentProjection {
   readWith: { source: "work_get_session"; details: "work_get_report" | "work_get_report_context"; view: "full" };
 }
 
-export type AgentReport = Omit<WorkReport, "sessions" | "completedWork"> & {
+/** `completeness` says once whether the period had more Sessions than were listed; the legacy flags stay on REST. */
+export type AgentReport = Omit<WorkReport, "sessions" | "completedWork" | "sessionTruncation"> & {
   sessions: ReportSourcePreview[];
-  sourcePageInfo: PageInfo;
+  sourcePageInfo: Omit<PageInfo, "truncated">;
   projection: ReportAgentProjection;
 };
 
@@ -46,7 +47,7 @@ export type AgentReportEvidence = Omit<ReportEvidence, "sessionTitle" | "project
 
 export type AgentReportBlock = Omit<
   WorkReport,
-  "sessions" | "completedWork" | "sourceSessionIds" | "projects" | "risks" | "evidence"
+  "sessions" | "completedWork" | "sourceSessionIds" | "projects" | "risks" | "evidence" | "sessionTruncation"
 > & {
   projects: Array<BoundedSourceIds<ReportProjectSummary>>;
   risks: Array<BoundedSourceIds<ReportInsight>>;
@@ -185,13 +186,35 @@ function reportCopy(report: WorkReport): WorkReport {
   };
 }
 
+/**
+ * MCP view=full keeps the legacy report shape except `sessionTruncation`: in MCP, `completeness`
+ * is the one place that says the current period's Session list was cut (REST keeps the flag).
+ */
+export function toFullReport(
+  input: ReportQueryResult,
+): Omit<WorkReport, "sessionTruncation"> | Exclude<ReportQueryResult, WorkReport> {
+  if (input.outcome !== "report") return input;
+  const { sessionTruncation: _legacy, ...report } = input;
+  return report;
+}
+
+export function toFullReportContext(
+  input: ReportSynthesisContextQueryResult,
+):
+  | (Omit<ReportSynthesisContextResult, "report"> & { report: Omit<WorkReport, "sessionTruncation"> })
+  | Exclude<ReportSynthesisContextQueryResult, ReportSynthesisContextResult> {
+  if (input.outcome !== "report_context") return input;
+  const { sessionTruncation: _legacy, ...report } = input.report;
+  return { ...input, report };
+}
+
 export function toAgentReport(
   input: ReportQueryResult,
   options: { maxCharacters?: number; sessionPage?: number; maxSessions?: number } = {},
 ): AgentReport | Exclude<ReportQueryResult, WorkReport> {
   if (input.outcome !== "report") return input;
   const copy = reportCopy(input);
-  const { completedWork: _completed, sessions: original, ...base } = copy;
+  const { completedWork: _completed, sessions: original, sessionTruncation: _legacy, ...base } = copy;
   const pageSize = Math.min(Math.max(options.maxSessions ?? 24, 1), 100);
   const totalPages = Math.max(1, Math.ceil(original.length / pageSize));
   const page = Math.min(Math.max(options.sessionPage ?? 1, 1), totalPages);
@@ -209,7 +232,6 @@ export function toAgentReport(
       to: Math.min(page * pageSize, original.length),
       hasPrevious: page > 1,
       hasNext: page < totalPages,
-      truncated: input.sessionTruncation.currentPeriod,
     },
     projection: projection(options.maxCharacters ?? 24_000, "work_get_report", ["completedWork", "sessionDetails"]),
   };
@@ -241,6 +263,7 @@ export function toAgentReportContext(
     sessions: _reportSources,
     completedWork: _completed,
     sourceSessionIds: _reportIds,
+    sessionTruncation: _legacy,
     ...report
   } = reportCopy(input.report);
   const { handoffSummaries: _handoffs, ...base } = input;

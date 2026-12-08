@@ -99,6 +99,7 @@ describe("finalize receipt", () => {
           ],
           total: 1,
           omitted: 0,
+          completeness: { state: "complete" },
         },
       }),
     );
@@ -148,6 +149,7 @@ describe("finalize receipt", () => {
           ],
           total: 2,
           omitted: 0,
+          completeness: { state: "complete" },
           hint: "stored hint",
         },
       }),

@@ -11,6 +11,11 @@ export interface ReadProbeSqlTotals {
    * sort is a plan failure first, whatever it counts.
    */
   sortedRows: number;
+  /**
+   * The rows an exact `COUNT(*)` of the outer query aggregated into its result (see `aggregatedCountColumn`), apart from
+   * `rows`: the result is one row, or one per group, whatever the number of rows counted, so the work hides behind it.
+   */
+  aggregatedRows: number;
   bytes: number;
   ms: number;
   /** Plan steps of this read that no index bounds (see `classifyPlan`); empty when every step is bounded. */
@@ -25,6 +30,11 @@ export interface ReadProbeTotals {
   /** Rows returned, plus the rows a sorted page read had to read and sort to find its page (`sortedRows`). */
   rows: number;
   sortedRows: number;
+  /**
+   * The rows an exact `COUNT(*)` aggregated: a second kind of work, kept apart from `rows` so each has its own gate
+   * (docs/testing.md, "門檻"). A budget adds it back, without its path's exact total (`budgetRows`, read-budget.ts).
+   */
+  aggregatedRows: number;
   bytes: number;
   /**
    * SQLite virtual-machine steps of every execution, the steps of the triggers a write fired included. It sees work the
@@ -110,6 +120,16 @@ const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
 /** The alias a statement reads a page's anchor list under (`withPageAnchors`). */
 const ANCHOR_LIST = new RegExp(`\\b${PAGE_ANCHORS.replace(".", "\\.")}\\s+(?:AS\\s+)?(\\w+)`, "i");
+/**
+ * A result column that is exactly `COUNT(*)` or `COUNT(1)` (the same count), with or without an alias, bare or quoted in
+ * any of SQLite's four ways. Not `COUNT(x)`, `COUNT(DISTINCT x)`, a window, or a count inside an expression.
+ */
+const COUNT_ALL_COLUMN =
+  /^COUNT\s*\(\s*(?:\*|1)\s*\)(?:\s+(?:AS\s+)?(?:\w+|"(?:[^"]|"")*"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\[[^\]]*\]))?$/i;
+/** A compound select: its arms are separate queries, so no single result column counts all of them. */
+const COMPOUND = /\b(?:UNION|INTERSECT|EXCEPT)\b/i;
+/** The outer statement's verb: the first of these outside parentheses (a CTE's body is inside them). */
+const VERB = /\b(SELECT|VALUES|INSERT|REPLACE|UPDATE|DELETE)\b/i;
 
 let activeProbe: Probe | undefined;
 
@@ -145,6 +165,71 @@ function rowBytes(row: unknown): number {
   let total = 0;
   for (const value of Object.values(row)) total += valueBytes(value);
   return total;
+}
+
+/**
+ * Two copies of the SQL text at the same offsets: `text` with its comments blanked to spaces, and `outer` with every
+ * quoted literal or name and everything inside parentheses blanked too, keeping the parentheses: the outer query alone.
+ */
+function outerQuery(sql: string): { text: string; outer: string } {
+  const text = sql.split("");
+  const masked = sql.split("");
+  let depth = 0;
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql[index]!;
+    const closer =
+      char === "'" || char === '"' || char === "`"
+        ? char
+        : char === "["
+          ? "]"
+          : sql.startsWith("--", index)
+            ? "\n"
+            : sql.startsWith("/*", index)
+              ? "*/"
+              : undefined;
+    if (closer !== undefined) {
+      const found = sql.indexOf(closer, index + 1 + (closer === "*/" ? 1 : 0));
+      const last = found === -1 ? sql.length - 1 : found + closer.length - 1;
+      for (let blank = index; blank <= last; blank += 1) {
+        masked[blank] = " ";
+        if (closer === "\n" || closer === "*/") text[blank] = " ";
+      }
+      index = last;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (depth > 0 && !(char === "(" && depth === 1)) masked[index] = " ";
+  }
+  return { text: text.join(""), outer: masked.join("") };
+}
+
+/**
+ * The outer query's first result column that is exactly `COUNT(*)`: its position and the number of columns the select
+ * list names, or undefined. That column holds the number of rows the query's FROM and WHERE produced and the aggregate
+ * read (per group with GROUP BY; the groups a HAVING drops are not seen). A count in a subquery, a CTE or a compound arm
+ * is not the outer query's and is not used, and a statement whose verb is not SELECT has none: the SELECT of an
+ * `INSERT … SELECT` feeds a write, and a write must never run twice (`aggregated` may run a read again).
+ */
+function aggregatedCountColumn(sql: string): { position: number; listed: number } | undefined {
+  const { text, outer } = outerQuery(sql);
+  if (COMPOUND.test(outer)) return undefined;
+  const select = VERB.exec(outer);
+  if (select?.[1]!.toUpperCase() !== "SELECT") return undefined;
+  const listStart = select.index + select[0].length;
+  const from = /\bFROM\b/i.exec(outer.slice(listStart));
+  if (!from) return undefined;
+  let start = listStart;
+  const columns: string[] = [];
+  const listEnd = listStart + from.index;
+  for (let index = listStart; index <= listEnd; index += 1) {
+    if (index === listEnd || outer[index] === ",") {
+      columns.push(text.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  const position = columns.findIndex((column) => COUNT_ALL_COLUMN.test(column));
+  return position === -1 ? undefined : { position, listed: columns.length };
 }
 
 /**
@@ -239,12 +324,13 @@ function wrapStatement(
   const key = sql.replace(/\s+/g, " ").trim();
   const counted = vmStepsAvailable() ? (statement as CountedStatement) : undefined;
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
+  let countColumn: { position: number; name: string | undefined } | null | undefined = null;
   let planRead = false;
   const entry = (): ReadProbeSqlTotals | undefined => {
     if (!probe.live) return undefined;
     let found = totals.bySql.get(key);
     if (!found) {
-      found = { executions: 0, rows: 0, sortedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
+      found = { executions: 0, rows: 0, sortedRows: 0, aggregatedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
       if (counted) found.vmSteps = 0;
       totals.bySql.set(key, found);
     }
@@ -256,6 +342,48 @@ function wrapStatement(
     const counted = args.slice(0, args.length - sorted.limitArguments) as never[];
     const { matches } = sorted.counter.get(...counted) as { matches: number };
     return Math.max(0, matches - returned);
+  };
+  const aggregated = (rows: readonly unknown[], args: readonly unknown[]): number => {
+    if (countColumn === null) {
+      const found = aggregatedCountColumn(sql);
+      if (found === undefined) countColumn = undefined;
+      else {
+        const names = statement.columns().map((column) => column.name);
+        // A `*` or `t.*` in the list expands to several result columns, so the count's place in the text is not its
+        // place in the row: reading another integer column there would count the wrong number, silently.
+        if (names.length !== found.listed)
+          throw new Error(
+            `The read probe cannot place the COUNT(*) among ${names.length} result columns (the select list names ${found.listed}; name the columns instead of *): ${key}`,
+          );
+        const name = names[found.position]!;
+        countColumn = {
+          position: found.position,
+          name: names.indexOf(name) === names.lastIndexOf(name) ? name : undefined,
+        };
+      }
+    }
+    if (!countColumn || rows.length === 0) return 0;
+    const { position, name } = countColumn;
+    let values: unknown[];
+    if (Array.isArray(rows[0])) values = (rows as unknown[][]).map((row) => row[position]);
+    else if (name !== undefined) values = rows.map((row) => (row as Record<string, unknown>)[name]);
+    else {
+      // An object row keeps one value per column name, so a count whose name another result column shares is read by
+      // position, from the same read run once more in array mode (a read: `aggregatedCountColumn` finds no count in a
+      // write). The probe owns the copy, so it does not count as work it could not see.
+      const byPosition = own(probe, prepare(sql));
+      byPosition.setReturnArrays(true);
+      const arrays = byPosition.all(...(args as never[])) as unknown as unknown[][];
+      values = arrays.slice(0, rows.length).map((row) => row[position]);
+    }
+    let total = 0;
+    for (const value of values) {
+      const count = Number(value);
+      if (!Number.isSafeInteger(count) || count < 0)
+        throw new Error(`The read probe read ${String(value)} as the COUNT(*) of: ${key}`);
+      total += count;
+    }
+    return total;
   };
   const record = (rows: readonly unknown[], started: number, args: readonly unknown[], read = true): void => {
     const sqlTotals = entry();
@@ -272,13 +400,16 @@ function wrapStatement(
     for (const row of rows) bytes += rowBytes(row);
     const ms = performance.now() - started;
     const beyond = sortedBeyond(args, rows.length);
+    const countedRows = read ? aggregated(rows, args) : 0;
     totals.executions += 1;
     totals.rows += rows.length + beyond;
     totals.sortedRows += beyond;
+    totals.aggregatedRows += countedRows;
     totals.bytes += bytes;
     sqlTotals.executions += 1;
     sqlTotals.rows += rows.length + beyond;
     sqlTotals.sortedRows += beyond;
+    sqlTotals.aggregatedRows += countedRows;
     sqlTotals.bytes += bytes;
     sqlTotals.ms += ms;
     if (counted) {
@@ -363,6 +494,7 @@ function emptyTotals(): ReadProbeTotals {
     executions: 0,
     rows: 0,
     sortedRows: 0,
+    aggregatedRows: 0,
     bytes: 0,
     changes: 0,
     unbounded: [],
@@ -391,7 +523,7 @@ interface SqlitePrototypes {
   statement: StatementSync;
   /** Shared by every tag store (`createTagStore`); null where stores do not share one (Node 24 gives each its own). */
   tagStore: object | null;
-  session: object | undefined;
+  session: object;
 }
 
 let prototypes: SqlitePrototypes | undefined;
@@ -407,16 +539,15 @@ function sqlitePrototypes(): SqlitePrototypes {
   if (prototypes) return prototypes;
   const db = openDatabaseConnection(":memory:");
   try {
-    const create = (db as unknown as { createTagStore?: () => object }).createTagStore;
-    const [first, second] = create
-      ? [create.call(db), create.call(db)].map((store) => Object.getPrototypeOf(store) as object)
-      : [];
+    const tagStores = db as unknown as { createTagStore(): object };
+    const [first, second] = [tagStores.createTagStore(), tagStores.createTagStore()].map(
+      (store) => Object.getPrototypeOf(store) as object,
+    );
     prototypes = {
       database: Object.getPrototypeOf(db) as DatabaseSync,
       statement: Object.getPrototypeOf(db.prepare("SELECT 1")) as StatementSync,
-      tagStore: first !== undefined && first === second ? first : null,
-      session:
-        typeof db.createSession === "function" ? (Object.getPrototypeOf(db.createSession()) as object) : undefined,
+      tagStore: first === second ? first! : null,
+      session: Object.getPrototypeOf(db.createSession()) as object,
     };
   } finally {
     db.close();

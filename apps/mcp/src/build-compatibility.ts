@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mcpContractFingerprint } from "@work-intelligence/shared/mcp-contract-fingerprint";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import { COMPLETENESS_RESOURCE_URI } from "./completeness-windows.js";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 
 export async function computeMcpCompatibility(
@@ -19,7 +20,7 @@ export async function computeMcpCompatibility(
     const tools = await client.listTools();
     const index = await client.readResource({ uri: "work-intelligence://agent/tool-contracts" });
     const text = index.contents.map((content) => ("text" in content ? content.text : "")).join("\n");
-    const operations = [...text.matchAll(/^- (work_\w+) \[/gm)].map((match) => match[1]).sort();
+    const operations = [...text.matchAll(/^- (work_\w+)(?::|$)/gm)].map((match) => match[1]).sort();
     if (tools.nextCursor || operations.length === 0) throw new Error("Incomplete MCP compatibility contract snapshot.");
     const contracts = await Promise.all(
       operations.map((operation) =>
@@ -27,6 +28,7 @@ export async function computeMcpCompatibility(
       ),
     );
     const architecture = await client.readResource({ uri: "work-intelligence://agent/architecture-diagram-v1" });
+    const completeness = await client.readResource({ uri: COMPLETENESS_RESOURCE_URI });
     const compatibilityId = createHash("sha256")
       .update(
         JSON.stringify({
@@ -36,6 +38,7 @@ export async function computeMcpCompatibility(
           index,
           contracts,
           architecture,
+          completeness,
         }),
       )
       .digest("hex");

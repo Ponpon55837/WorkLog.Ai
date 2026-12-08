@@ -323,7 +323,7 @@ describe("appliesTo exact rejections", () => {
 });
 
 describe("appliesTo complexity bound", () => {
-  it("matches up to 16 stars as before and never matches above it", () => {
+  it("matches globs above the star bound like the RegExp it replaced: the bound is a write limit only", () => {
     const allowed = "*a".repeat(16);
     expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(legacyGlobMatches(allowed, "a".repeat(16)));
     expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(true);
@@ -331,17 +331,21 @@ describe("appliesTo complexity bound", () => {
     expect(matchesAppliesTo("src/a.ts", `src/${"*".repeat(40)}.ts`)).toBe(true);
     const overComplex = "*a".repeat(17);
     expect(legacyGlobMatches(overComplex, "a".repeat(17))).toBe(true);
-    expect(matchesAppliesTo("a".repeat(17), overComplex)).toBe(false);
-    expect(appliesToStrength(overComplex, "a".repeat(17))).toBe(0);
+    expect(matchesAppliesTo("a".repeat(17), overComplex)).toBe(true);
+    expect(appliesToStrength(overComplex, "a".repeat(17))).toBe(0.8);
+    expect(matchesAppliesTo("a".repeat(16), overComplex)).toBe(false);
   });
 
-  it("answers the second review's 600 pattern-path pairs without simulating them", () => {
-    compileAppliesTo(STAR_FLOOD_PATTERN);
+  it("stops the second review's 600 pattern-path pairs at the match budget, every step charged first", () => {
+    const counter = { examined: 0 };
+    setAppliesToWorkCounter(counter);
     const budget = createAppliesToBudget();
     for (const pattern of Array.from({ length: 30 }, () => STAR_FLOOD_PATTERN))
-      for (const path of LONG_PATHS) expect(appliesToStrength(pattern, path, budget)).toBe(0);
-    // A cached glob costs 1 unit per lookup and the over-bound pair its 12 constant-time units.
-    expect(budget).toMatchObject({ units: 600 * (1 + 12), exhausted: false });
+      for (const path of LONG_PATHS) appliesToStrength(pattern, path, budget);
+    setAppliesToWorkCounter(undefined);
+    expect(budget.exhausted).toBe(true);
+    expect(budget.units).toBeLessThanOrEqual(budget.limit);
+    expect(counter.examined).toBeLessThanOrEqual(budget.units);
   });
 });
 
@@ -375,10 +379,10 @@ describe("appliesTo match budget", () => {
     for (const [index, patterns] of HEAVY_RECORDS.entries()) recordScoped(store, root, `heavy-${index}`, patterns);
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
     const history = store.getFileHistory({ projectRoot: root, paths: [HEAVY_PATH] });
-    expect(history).toMatchObject({ outcome: "file_history", appliesToScanTruncated: true });
+    expect(history).toMatchObject({ outcome: "file_history", completeness: { state: "partial" } });
     expect(history.outcome === "file_history" ? history.knowledge.length : -1).toBeLessThan(HEAVY_RECORDS.length);
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: `a/${HEAVY_PATH} zzyzx` })).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: { state: "partial" },
     });
     const finalized = store.finalizeSession({
       projectRoot: root,
@@ -405,20 +409,23 @@ describe("appliesTo match budget", () => {
     const ordinary = recordScoped(store, otherRoot, "ordinary", ["src/**/*.ts"]);
     const history = store.getFileHistory({ projectRoot: otherRoot, paths: ["src/a.ts"] });
     expect(history).toMatchObject({ knowledge: [{ id: ordinary }] });
-    expect(history).not.toHaveProperty("appliesToScanTruncated");
+    expect(history).toMatchObject({ completeness: { state: "complete" } });
     const search = store.searchKnowledgeForAgent({ projectRoot: otherRoot, q: "src/a.ts zzyzx" });
-    expect(search).not.toHaveProperty("appliesToScanTruncated");
+    expect(search).toMatchObject({ completeness: { state: "complete" } });
   });
 });
 
 describe("stored appliesTo above the star bound", () => {
-  it("loads, survives export and import, and never matches", () => {
+  it("loads, survives export and import, and matches", () => {
     const { store, root } = syntheticStore();
     const overComplex = "*a".repeat(17);
     const id = recordScoped(store, root, "over-complex", [overComplex]);
     const listed = store.searchKnowledge({ projectRoot: root, limit: 10 });
     expect(listed).toMatchObject({ items: [{ id, appliesTo: [overComplex] }] });
-    expect(store.getFileHistory({ projectRoot: root, paths: ["a".repeat(17)] })).toMatchObject({ knowledge: [] });
+    expect(store.getFileHistory({ projectRoot: root, paths: ["a".repeat(17)] })).toMatchObject({
+      knowledge: [{ id }],
+      completeness: { state: "complete" },
+    });
 
     // Look the project up by name: storage canonicalizes the root (lowercase on Windows), so the temp path differs.
     const project = store.listProjects().find((candidate) => candidate.name === "Synthetic Glob 0");
@@ -435,7 +442,7 @@ describe("stored appliesTo above the star bound", () => {
     });
   });
 
-  it("can be archived or edited without touching appliesTo, and warns when the entry is kept", () => {
+  it("can be archived or edited, keeping the entry without a warning since it matches", () => {
     const { store, root } = syntheticStore();
     const overComplex = "*a".repeat(17);
     const id = recordScoped(store, root, "over-complex-update", ["src/a.ts", overComplex]);
@@ -452,9 +459,7 @@ describe("stored appliesTo above the star bound", () => {
       appliesTo: ["src/a.ts", overComplex],
     });
     expect(resent).toMatchObject({ outcome: "knowledge_updated" });
-    expect(resent.outcome === "knowledge_updated" ? resent.warnings : undefined).toEqual([
-      expect.stringContaining("positions 1 (from 0) never match. Use at most 16"),
-    ]);
+    expect(resent).not.toHaveProperty("warnings");
     expect(store.updateKnowledge({ projectRoot: root, knowledgeId: id, status: "archived" })).toMatchObject({
       outcome: "knowledge_updated",
       knowledge: { status: "archived" },

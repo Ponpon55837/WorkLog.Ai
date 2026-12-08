@@ -1,7 +1,7 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page } from "./query-contract.js";
+import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
 
 export * from "./applies-to.js";
 export * from "./calendar-range.js";
@@ -1090,11 +1090,10 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
   otherStatusFullMatches?: Partial<Record<KnowledgeStatus, number>>;
   effectiveQuery?: string;
   queryTruncated?: true;
-  appliesToScanTruncated?: true;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   hint?: string;
-  /** Set on a relaxed search: partial when its appliesTo scan left records unread (agrees with `appliesToScanTruncated`). */
+  /** Set on a relaxed search: partial when its appliesTo scan or path comparison left records unread. */
   completeness?: Completeness;
 }
 
@@ -1402,10 +1401,13 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
+  /** Legacy for the Web: `currentPeriod` is derived from `completeness`; `previousPeriod` compares the count only. */
   sessionTruncation: {
     currentPeriod: boolean;
     previousPeriod: boolean;
   };
+  /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
+  completeness: ScanCompleteness;
   completedWork: WorkSessionRecord[];
   projects: ReportProjectSummary[];
   totals: {
@@ -3180,9 +3182,6 @@ export interface RecallResult {
   knowledgeConfidence: RecallConfidence;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
-  warnings?: string[];
-  /** The newest 2,000 Knowledge with appliesTo were all read, or their match budget ran out; `completeness` says which. */
-  appliesToScanTruncated?: true;
   /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
   completeness: Completeness;
 }
@@ -3423,6 +3422,7 @@ export interface AgentReviewRequest {
   completedAt?: string;
   failureReason?: string;
   itemCount: number;
+  /** Items the 500-item snapshot cap left out; another request after this one takes them. Unchecked Knowledge is never counted here. */
   omittedCount: number;
   decisionCount: number;
   candidateCount: number;
@@ -3581,14 +3581,29 @@ export type AgentReviewFailure =
   | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string }
   | { outcome: "not_found"; requestId?: string; itemId?: string };
 
+/**
+ * Active Knowledge whose staleness was not computed, so nothing tells whether it needs a review. It is never in a
+ * snapshot, and another request does not take it while the cause stays: `comparisonBudget` ran out of the budget for
+ * comparing its appliesTo with later Sessions.
+ */
+export interface AgentReviewUnchecked {
+  comparisonBudget: number;
+  /** What was not done and why; never retry or page with the same arguments. */
+  reason: string;
+}
+
 export type CreateAgentReviewRequestResult =
   | {
       outcome: "agent_review_request";
       request: AgentReviewRequest;
       duplicate: boolean;
+      /** The snapshot cap's leftovers (`request.omittedCount`): open another request after this one to take them. */
       remaining?: number;
+      unchecked?: AgentReviewUnchecked;
     }
   | { outcome: "agent_review_not_needed"; projectId: string; reason: string }
+  /** Nothing could be placed in a snapshot, but some Knowledge was not checked: not the same as nothing to review. */
+  | { outcome: "agent_review_unchecked"; projectId: string; unchecked: AgentReviewUnchecked }
   | AgentReviewFailure;
 
 export type RequestAgentReviewResult = CreateAgentReviewRequestResult;
@@ -3736,12 +3751,15 @@ export interface RelatedOutstandingItems {
   }>;
   total: number;
   omitted: number;
-  truncated?: true;
+  /** Partial when the related-pending scan stopped at its window or work budget: `total` counts what was read. */
+  completeness: Completeness;
   hint?: string;
 }
 
-export interface ContextRelatedOutstandingItems extends Omit<RelatedOutstandingItems, "items"> {
+export interface ContextRelatedOutstandingItems extends Omit<RelatedOutstandingItems, "items" | "completeness"> {
   items: Array<{ id: string; sourceSessionId: string; text: string; textTruncated?: boolean }>;
+  /** Only when partial, like `ContextResult.completeness`, so a complete context keeps its budget. */
+  completeness?: Completeness;
 }
 
 export interface RelevantContext {
@@ -3762,8 +3780,6 @@ export interface RelevantContext {
   termHitsTruncated?: true;
   hotspots?: HotspotHint[];
   fileHistoryReadWith?: "work_get_file_history";
-  /** The path Knowledge scan stopped at its window or budget; `completeness` on the context says how. */
-  appliesToScanTruncated?: true;
 }
 
 export interface TimelineQuery extends DateRange {
@@ -3853,8 +3869,6 @@ export type TimelineResult =
       completeness: Completeness;
       /** Only on the first page (no cursor); later pages carry only their rows. */
       totals?: TimelineTotals;
-      /** Legacy: `completeness.state === "partial"`. */
-      truncated: boolean;
     }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedContextResult
@@ -4413,7 +4427,10 @@ export interface ProjectDataImportPreview {
   conflictGroups: ProjectDataImportConflictGroup[];
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
-  /** Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form. */
+  /**
+   * Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form.
+   * Counted over the whole file, as the redaction counts are, also when only one project is imported.
+   */
   instantsRewritten?: number;
   /**
    * Knowledge whose Session citation is removed because the Session is another project's or does not exist in the file

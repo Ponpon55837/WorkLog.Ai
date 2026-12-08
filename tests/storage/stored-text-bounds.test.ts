@@ -318,18 +318,20 @@ describe("staleness index charges", () => {
 });
 
 describe("recall path comparison", () => {
-  it("checks each stored path against the per-path cap before the substring test and reports skipped paths", () => {
+  it("checks each stored path against the per-path cap before the substring test and reports skipped paths once", () => {
     const { store, root } = trackedStore();
     finalize(store, root, "paths", ["src/alpha/one.ts", "src/beta/two.ts"], "2026-03-01T10:00:00.000Z");
     const scans = probe();
     const ordinary = store.recall({ projectRoot: root, paths: ["src/alpha"] });
     expect(ordinary).toMatchObject({ outcome: "recall", hits: [{}] });
-    expect(ordinary.outcome === "recall" && ordinary.warnings).toBeFalsy();
+    expect(ordinary).toMatchObject({ completeness: { state: "complete" } });
     expect(scans.scans[0]!.rowsCharged).toBeGreaterThan(0);
     probe(1);
-    expect(store.recall({ projectRoot: root, paths: ["src/alpha"] })).toMatchObject({
-      warnings: [expect.stringContaining("were not compared")],
+    const skipped = store.recall({ projectRoot: root, paths: ["src/alpha"] });
+    expect(skipped).toMatchObject({
+      completeness: { state: "partial", reason: "work_budget", unresumable: { window: "search.pathRowBytes" } },
     });
+    expect(skipped).not.toHaveProperty("warnings");
   });
 });
 
@@ -456,15 +458,21 @@ describe("staleness check", () => {
 });
 
 describe("stored appliesTo above the load bound", () => {
-  it("is never loaded, never matches, and marks the scans incomplete", () => {
+  it("is never loaded, never matches, and names its own window on every appliesTo scan", () => {
     const { store, root, db, projectId } = trackedStore();
     const id = recordKnowledge(store, root, "huge", ["src/lease.ts"]);
     const huge = JSON.stringify(["src/lease.ts", "b".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)]);
     db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(huge, id);
+    const rowBytes = {
+      state: "partial",
+      reason: "work_budget",
+      unresumable: { window: "knowledge.appliesToRowBytes", examined: 1, limit: MAX_STORED_APPLIES_TO_JSON_BYTES },
+    };
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({
       knowledge: [],
-      appliesToScanTruncated: true,
+      completeness: rowBytes,
     });
+    expect(store.recall({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({ completeness: rowBytes });
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
     expect(
       findKnowledgeToReview(db, {
@@ -474,9 +482,9 @@ describe("stored appliesTo above the load bound", () => {
         changedFiles: ["src/lease.ts"],
         project: { name: "Synthetic Bounds", rootPath: root },
       }),
-    ).toEqual({ hints: [], truncated: true });
+    ).toEqual({ hints: [], truncated: false });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "unrelated src/lease.ts" })).toMatchObject({
-      appliesToScanTruncated: true,
+      completeness: rowBytes,
     });
   });
 });

@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import {
-  APPLIES_TO_GLOB_STARS_FIX,
-  isOverComplexAppliesToGlob,
-  KNOWLEDGE_CONVENTION_LIMIT,
-} from "@work-intelligence/core";
+import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import type {
   AgentReviewLaterSession,
@@ -38,6 +34,7 @@ import {
   chargeAppliesTo,
   classifyAppliesTo,
   createAppliesToBudget,
+  hasAppliesToSql,
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
   normalizedAppliesTo,
   type AppliesToBudget,
@@ -98,6 +95,7 @@ export type InDoubtKnowledge = StalenessSubject &
 export interface InDoubtResult {
   items: InDoubtKnowledge[];
   available: number;
+  /** Knowledge whose staleness was not computed: the comparison budget ran out. */
   unchecked: number;
 }
 
@@ -118,7 +116,6 @@ type InDoubtRow = Pick<
 
 interface ItemPatterns {
   patterns: string[];
-  skipped: boolean;
 }
 
 interface StalenessSignals {
@@ -185,11 +182,10 @@ function stalenessSince(knowledge: StalenessSubject): string {
 }
 
 function itemPatterns(knowledge: StalenessSubject, contexts: PathContext[], budget: AppliesToBudget): ItemPatterns {
-  const skippedBefore = budget.skippedEntries;
   const patterns = [
     ...new Set(normalizedAppliesTo(knowledge.appliesTo, contexts, budget).map((entry) => entry.pattern)),
   ];
-  return { patterns, skipped: budget.skippedEntries > skippedBefore };
+  return { patterns };
 }
 
 function lowerBound(values: Int32Array, target: number): number {
@@ -296,12 +292,12 @@ function splitLaterSessions(
 /** "unchecked" when the budget ran out: a partial comparison can neither prove nor rule out staleness. */
 function knowledgeStaleness(
   knowledge: StalenessSubject,
-  { patterns, skipped }: ItemPatterns,
+  { patterns }: ItemPatterns,
   later: LaterChangeIndex,
   window: BreadthWindow,
   budget: AppliesToBudget,
 ): StalenessSignals | "unchecked" | undefined {
-  if (skipped || budget.exhausted) {
+  if (budget.exhausted) {
     return "unchecked";
   }
   if (patterns.length === 0) {
@@ -722,8 +718,8 @@ export class KnowledgeService {
       const prepared = group.map((item) => itemPatterns(item, contexts, budget));
       later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
       group.forEach((item, index) => {
-        const { patterns, skipped } = prepared[index]!;
-        if (skipped || budget.exhausted || patterns.length === 0) return;
+        const { patterns } = prepared[index]!;
+        if (budget.exhausted || patterns.length === 0) return;
         const changes = laterChanges(item, patterns, later, budget);
         if (!changes) return;
         const newest = [...changes.touched]
@@ -781,7 +777,10 @@ export class KnowledgeService {
   private computeStaleness(
     byProject: Map<string, StalenessSubject[]>,
     limits: ReturnType<typeof stalenessUnitLimits>,
-  ): { results: Map<string, StalenessSignals | "unchecked">; complete: boolean } {
+  ): {
+    results: Map<string, StalenessSignals | "unchecked">;
+    complete: boolean;
+  } {
     const staleness = new Map<string, StalenessSignals | "unchecked">();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
@@ -790,13 +789,13 @@ export class KnowledgeService {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
       const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
+      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
+      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
       const later = this.loadLaterSessions(projectId, earliest, contexts, history);
       if (!later) {
         for (const item of group) staleness.set(item.id, "unchecked");
         continue;
       }
-      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
       const window = breadthWindowOf(later);
       later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
       group.forEach((item, index) => {
@@ -811,7 +810,6 @@ export class KnowledgeService {
       !history.exhausted &&
       !budget.exhausted &&
       !labelBudget.exhausted &&
-      budget.skippedEntries === 0 &&
       ![...staleness.values()].includes("unchecked");
     return { results: staleness, complete };
   }
@@ -869,7 +867,7 @@ export class KnowledgeService {
     const rows = this.db
       .prepare(
         `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         WHERE k.project_id = ? AND k.status = 'active' AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(project.name, projectId) as InDoubtRow[];
@@ -885,7 +883,7 @@ export class KnowledgeService {
     const rows = this.db
       .prepare(
         `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE ${ACTIVE_TRACKED_SQL} AND (k.applies_to_json <> '[]' OR k.review_json IS NOT NULL)
+         WHERE ${ACTIVE_TRACKED_SQL} AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all() as InDoubtRow[];
@@ -903,7 +901,9 @@ export class KnowledgeService {
     let unchecked = 0;
     for (const candidate of candidates) {
       const staleness = results.get(candidate.id);
-      if (staleness === "unchecked") unchecked += 1;
+      if (staleness === "unchecked") {
+        unchecked += 1;
+      }
       const item = inDoubtWith(candidate, staleness);
       if (item) items.push(item);
     }
@@ -1305,26 +1305,11 @@ export class KnowledgeService {
         this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
       }
 
-      // The schema lets an update keep entries above the star bound; say they never match and how to fix them.
-      const overComplex = input.appliesTo
-        ? next.appliesTo.flatMap((pattern, index) => (isOverComplexAppliesToGlob(pattern) ? [index] : []))
-        : [];
       const updated: UpdatedKnowledgeResult = {
         outcome: "knowledge_updated",
         knowledge: this.withKnowledgeTrust(next),
         redactions,
-        ...(overComplex.length > 0 || (conventionWithdrawn && actor === "agent")
-          ? {
-              warnings: [
-                ...(overComplex.length > 0
-                  ? [
-                      `appliesTo entries at positions ${overComplex.join(", ")} (from 0) never match. ${APPLIES_TO_GLOB_STARS_FIX}`,
-                    ]
-                  : []),
-                ...(conventionWithdrawn && actor === "agent" ? [CONVENTION_WITHDRAWN_WARNING] : []),
-              ],
-            }
-          : {}),
+        ...(conventionWithdrawn && actor === "agent" ? { warnings: [CONVENTION_WITHDRAWN_WARNING] } : {}),
       };
       if (changedFields.includes("appliesTo") && next.status === "active") {
         this.addBreadthAfterCommit(updated, project, next.appliesTo);

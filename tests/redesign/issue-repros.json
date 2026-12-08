@@ -281,5 +281,63 @@
     "kind": "test",
     "file": "tests/web/stores/timeline-pages.test.ts",
     "name": "a first page with no rows and a cursor shows the same state and sends nothing by itself"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "regression": true,
+    "file": "tests/redesign/open/issue-659-applies-to-budget.test.ts",
+    "name": "#659 M1: two Knowledge rows of 100 long globs do not hide the Knowledge that applies to the path"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "regression": true,
+    "file": "tests/redesign/open/issue-659-staleness-order.test.ts",
+    "name": "#659 L2: 40 large appliesTo rows leave none of 40 ordinary Knowledge unchecked, in the Web list or the Agent review"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-applies-to-write-redaction.test.ts",
+    "name": "#659 V2: a 999-character credential-like appliesTo a write stores exports and imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V3a: changed files merged until the list is 2,191,102 characters export and import again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V3b: a summary appended to until it is 2,020,204 characters exports and imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V4: an export with 200,000 work events imports again"
+  },
+  {
+    "issue": 659,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
+    "name": "#659 V5: an event whose details are 120 levels deep exports and imports again"
   }
 ]

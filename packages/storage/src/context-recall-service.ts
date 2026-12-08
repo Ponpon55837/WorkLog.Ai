@@ -66,7 +66,6 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
-import { AppliesToScanWindow } from "./query/applies-to-scan.js";
 import {
   LINK_READ_RANGES,
   linkCandidates,
@@ -185,7 +184,7 @@ interface ContextRecallStoreReader {
   relatedPendingOutstandingItems(input: OutstandingItemFocus): {
     items: RelatedPendingItem[];
     total: number;
-    truncated?: true;
+    completeness: ScanCompleteness;
   };
   hotspotHints(projectId: string, paths: readonly string[]): HotspotHint[];
   withSharedReads<T>(read: () => T): T;
@@ -319,7 +318,6 @@ interface InferredKnowledge {
 interface InferredMatches {
   items: InferredKnowledge[];
   matchedIds: Set<string>;
-  scan: ScanCompleteness;
 }
 
 const inferredKnowledgeByRelevant = new WeakMap<RelevantContext, InferredMatches>();
@@ -667,7 +665,7 @@ export class ContextRecallService {
     excludeItemIds?: readonly string[],
   ): RelatedOutstandingItems {
     if (!this.store.hasPendingOutstandingItems(projectId, excludeSourceSessionId))
-      return { items: [], total: 0, omitted: 0 };
+      return { items: [], total: 0, omitted: 0, completeness: COMPLETE };
     return this.outstandingItemDigest(
       this.store.relatedPendingOutstandingItems({
         projectId,
@@ -692,6 +690,7 @@ export class ContextRecallService {
       digest: this.outstandingItemDigest({
         items: pending.slice(0, CONTINUED_OUTSTANDING_ITEM_LIMIT),
         total: pending.length,
+        completeness: COMPLETE,
       }),
       allIds: pending.map((item) => item.id),
     };
@@ -1448,7 +1447,6 @@ export class ContextRecallService {
       ...(hotspots.some((hint) => hint.totalSessions > sessions.length)
         ? { fileHistoryReadWith: "work_get_file_history" as const }
         : {}),
-      ...(recalled.appliesToScanTruncated ? { appliesToScanTruncated: true as const } : {}),
     };
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
     let scanned = recalled.completeness;
@@ -1458,11 +1456,8 @@ export class ContextRecallService {
         projectId,
         new Set(knowledgeHits.map((hit) => hit.id)),
       );
-      if (inferred.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred);
-      if (inferred.scan.state === "partial") {
-        relevant.appliesToScanTruncated = true;
-        scanned = combineCompleteness(scanned, [inferred.scan]);
-      }
+      if (inferred.matches.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred.matches);
+      scanned = combineCompleteness(scanned, inferred.scans);
     }
     return { relevant, completeness: scanned };
   }
@@ -1561,21 +1556,19 @@ export class ContextRecallService {
     sources: InferredPathSource[],
     projectId: string,
     firstRoundIds: ReadonlySet<string>,
-  ): InferredMatches {
-    const none: InferredMatches = { items: [], matchedIds: new Set(), scan: COMPLETE };
+  ): { matches: InferredMatches; scans: ScanCompleteness[] } {
     const weights = weighTaskPaths(sources);
-    if (weights.size === 0) return none;
+    if (weights.size === 0) return { matches: { items: [], matchedIds: new Set() }, scans: [] };
     const wanted = INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT + firstRoundIds.size;
     const matchedIds = new Set<string>();
-    const window = new AppliesToScanWindow();
+    const scans: ScanCompleteness[] = [];
     const ranked = this.searchIndex.knowledgeForWeightedPaths(
       new Map([...weights].map(([path, { weight }]) => [path, weight])),
       projectId,
       wanted,
       matchedIds,
-      window,
+      scans,
     );
-    const scan = window.completeness();
     for (const id of firstRoundIds) matchedIds.delete(id);
     const matched = ranked
       .filter((item) => !firstRoundIds.has(item.id))
@@ -1584,7 +1577,7 @@ export class ContextRecallService {
           new Set(item.files.flatMap((file) => weights.get(file)?.sessionIds ?? [])).size >= INFERRED_MIN_SESSIONS,
       )
       .slice(0, INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT);
-    if (matched.length === 0) return { items: [], matchedIds, scan };
+    if (matched.length === 0) return { matches: { items: [], matchedIds }, scans };
     const trusted = this.store.getKnowledgeWithTrustMany(matched.map((item) => item.id));
     const items = matched.flatMap((item): InferredKnowledge[] => {
       const record = trusted.get(item.id);
@@ -1601,7 +1594,7 @@ export class ContextRecallService {
         },
       ];
     });
-    return { items, matchedIds, scan };
+    return { matches: { items, matchedIds }, scans };
   }
 
   private contextHit(hit: RecallHit): RecallHit {
@@ -2004,7 +1997,7 @@ export class ContextRecallService {
   private outstandingItemDigest(result: {
     items: Array<OutstandingItem & { possiblyDone?: true; possibleDuplicateOf?: number }>;
     total: number;
-    truncated?: true;
+    completeness: ScanCompleteness;
   }): RelatedOutstandingItems {
     return {
       items: result.items.map((item) => {
@@ -2024,7 +2017,7 @@ export class ContextRecallService {
       }),
       total: result.total,
       omitted: Math.max(0, result.total - result.items.length),
-      ...(result.truncated ? { truncated: true as const } : {}),
+      completeness: result.completeness,
       ...(result.total > 0
         ? {
             hint: result.items.some((item) => item.possibleDuplicateOf !== undefined)
@@ -2038,7 +2031,7 @@ export class ContextRecallService {
   private contextOutstandingItemDigest(result: {
     items: OutstandingItem[];
     total: number;
-    truncated?: true;
+    completeness: ScanCompleteness;
   }): ContextRelatedOutstandingItems {
     return {
       items: result.items.map((item) => {
@@ -2052,14 +2045,16 @@ export class ContextRecallService {
       }),
       total: result.total,
       omitted: Math.max(0, result.total - result.items.length),
-      ...(result.truncated ? { truncated: true as const } : {}),
+      ...(result.completeness.state === "partial" ? { completeness: result.completeness } : {}),
       ...(result.total > 0 ? { hint: RELATED_OUTSTANDING_HINT } : {}),
     };
   }
 
   private contextContinuedDigest(digest: RelatedOutstandingItems): ContextRelatedOutstandingItems {
+    const { completeness, ...rest } = digest;
     return {
-      ...digest,
+      ...rest,
+      ...(completeness.state === "partial" ? { completeness } : {}),
       items: digest.items.map((item) => {
         const text = truncateAtSentenceBoundary(item.text, CONTEXT_EXCERPT_CHARS);
         return {
