@@ -2188,7 +2188,7 @@
       "executions": 12,
       "rows": 401,
       "bytes": 36862,
-      "vmSteps": 56084,
+      "vmSteps": 55013,
       "changes": 0,
       "appliesToUnits": 35144,
       "raised": [
@@ -4794,7 +4794,7 @@
       "executions": 12,
       "rows": 405,
       "bytes": 36659,
-      "vmSteps": 56698,
+      "vmSteps": 55621,
       "changes": 0,
       "appliesToUnits": 36998,
       "raised": [
@@ -5392,7 +5392,7 @@
       "executions": 617,
       "rows": 706,
       "bytes": 108475,
-      "vmSteps": 25592,
+      "vmSteps": 27808,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -5410,6 +5410,13 @@
           "to": 2,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 25592,
+          "to": 27808,
+          "issue": "#659",
+          "reason": "Read plans no longer follow the planner statistics (#659, stream D2/D3a): the graph totals are driven from the scope's projects in every statistics state, one seek of the project-led index per project and per count. Before, an ANALYZE of this file (200 tracked projects, one Session) made the planner drive the two Session counts from the single Session instead: 34 -> 1,232 and 49 -> 1,245 VM steps, about 6 a project each; the Knowledge count fell 3,012 -> 2,815 and the Evidence count 13 -> 12, a net +2,196 (25,612 -> 27,808; the no-statistics value was 28,399 and is now 27,808 too). No fixed plan is cheapest on every file: driven from the Sessions, the 5,000-Session file paid about 40,000 steps more. The projects drive because their count does not grow with writes and the result lists every one of them; tests/storage/stat-independent-plans.test.ts holds the two equalities that bound it (no work for rows outside the scope; the same cost for each added project). Measured on Node 26.14.0."
         }
       ]
     },

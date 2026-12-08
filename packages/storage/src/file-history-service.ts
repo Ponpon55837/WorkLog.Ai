@@ -424,19 +424,21 @@ export class FileHistoryService {
   }
 
   /**
-   * Pending outstanding items per Session, for the Sessions that have any: one grouped count answered from
-   * `idx_outstanding_items_project_status` alone (one row returned per Session; its work is the Sessions' index
-   * entries). The digests' `pendingItemsOmitted` and a path's totals read it.
+   * Pending outstanding items per Session, for the Sessions that have any: one seek of
+   * `idx_outstanding_items_project_status` per listed Session plus the entries counted. Grouped by `ids.rowid`, which
+   * `json_each` reports as its output order, so the groups stream in list order with no sort (one row returned per
+   * Session). The digests' `pendingItemsOmitted` and a path's totals read it.
    */
   private pendingCounts(projectId: string, sessionIds: readonly string[]): Map<string, number> {
     if (sessionIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT source_session_id, COUNT(*) AS count FROM outstanding_items
-         WHERE project_id = ? AND status = 'pending' AND source_session_id IN (SELECT value FROM json_each(?))
-         GROUP BY source_session_id`,
+        `SELECT ids.value AS source_session_id, COUNT(*) AS count
+         FROM ${byIdList("idx_outstanding_items_project_status", "i")}
+           ON i.project_id = ? AND i.status = 'pending' AND i.source_session_id = ids.value
+         GROUP BY ids.rowid`,
       )
-      .all(projectId, JSON.stringify([...new Set(sessionIds)])) as Array<{ source_session_id: string; count: number }>;
+      .all(idListJson(sessionIds), projectId) as Array<{ source_session_id: string; count: number }>;
     return new Map(rows.map((row) => [row.source_session_id, row.count]));
   }
 

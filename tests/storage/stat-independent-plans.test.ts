@@ -378,17 +378,6 @@ const STATISTICS_DEPENDENT: Array<{ sql: string; states?: ReadonlySet<string>; r
       "(`whereLoopFindLesser`) and scans the chunks per hit; only `INDEXED BY` takes the scan away, and no index leads " +
       "with the rowid. ANALYZE writes such numbers only for a file that held one indexed chunk at the time.",
   },
-  {
-    sql: "SELECT source_session_id, COUNT(*) AS count FROM outstanding_items WHERE project_id = ?",
-    reason:
-      "File history's pending counts per listed Session: `source_session_id IN (...)` after the two equality columns of " +
-      "`idx_outstanding_items_project_status`, where the statistics choose between a seek per id and stepping past " +
-      "them (`OP_SeekScan`); the same plan text, the groups in index order. Each statistics-free form measured costs " +
-      "more in every state or breaks another gate: driven by a `json_each` list, the grouping sorts every counted entry " +
-      "in a temporary B-tree (review r7 B16); a count per Session is one statement per listed Session (12 to 337 " +
-      "executions in getFileHistory (3 paths)); the ids as `IN` on the Sessions' key differ by state too; an ordered " +
-      "id list sorts the ids (30% more VM steps on 70 ids). Worst x1.1 at the S tier.",
-  },
 ];
 const dependentSeen = new Set<string>();
 

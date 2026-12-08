@@ -56,7 +56,7 @@ describe("review r7 B16: a listed Session's outstanding items are read as shown 
     const shown = page.items[0]!.pendingItems ?? [];
     expect(shown.map((item) => item.text)).toEqual(["Backlog item 0", "Backlog item 1"]);
     expect(page.items[0]!.pendingItemsOmitted).toBe(998);
-    const itemReads = [...probed.totals.bySql].filter(([sql]) => /FROM outstanding_items/.test(sql));
+    const itemReads = [...probed.totals.bySql].filter(([sql]) => /\boutstanding_items\b/.test(sql));
     const itemRows = itemReads.filter(([sql]) => /\btext\b/.test(sql)).reduce((sum, [, read]) => sum + read.rows, 0);
     const counts = itemReads.filter(([sql]) => /COUNT\(\*\)/.test(sql)).map(([, read]) => read);
     const countRows = counts.reduce((sum, read) => sum + read.rows, 0);
