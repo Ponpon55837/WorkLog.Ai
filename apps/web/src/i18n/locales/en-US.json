@@ -1645,7 +1645,7 @@
     "theTitleCannotBeEmpty": "The title cannot be empty.",
     "deletePermanently": "Delete permanently",
     "deleteSessionPermanently": "Permanently delete this Session?",
-    "deleteSessionPermanentlyMessage": "“{title}” and its events, Evidence, diagrams, edit history, and outstanding items will be deleted and cannot be restored. Knowledge it confirmed stays but loses its last confirmation time. A database backup is created first.",
+    "deleteSessionPermanentlyMessage": "“{title}” will be deleted together with its events, handoff, Evidence, diagrams, decisions and their reviews, edit and void history, the open items it created, and its links to other Sessions. Its confirmations and contradictions of Knowledge are deleted too, so those counts go down; Knowledge whose latest confirmation came from it loses its last confirmation time. Knowledge and candidates it created stay but no longer show a source Session; Knowledge pages and reports that cite it also stay. A database backup is created first; the only way to get the Session back is to restore the whole database from that backup.",
     "sessionDeleted": "Session permanently deleted; pre-deletion backup: {backupFileName}",
     "couldNotDeleteSession": "Could not delete the Session.",
     "expandDiagram": "Expand diagram",
