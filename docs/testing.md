@@ -23,6 +23,8 @@ pnpm build        # 工作區套件、server／MCP 與 Vite 正式版
 pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 ```
 
+**時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊，以及同一個 bench 的完成寫入交易（50 ms）與事件迴圈阻塞（100 ms）上限，仍是絕對毫秒預算，尚待改寫（#659）。
+
 `pnpm db:redact` 的 dry-run 與 `--apply` 測試只使用暫存目錄內的合成 SQLite 資料庫；不會讀寫使用者的實際資料庫。測試中的憑證字串由執行期片段組合，不在原始碼保存完整假 token。
 
 ## 介面契約與錯誤路徑
@@ -249,7 +251,7 @@ Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛
 | Knowledge 讀取的過時判斷，Knowledge 建立在 5,000 個 Session 之後、只有一個之後的 Session 碰到（可能過時的寬度以專案最新 200 個 1–20 檔 Session 計算，同一次讀取多載入這 200 個較舊的 Session；結果須帶 `appliesToBreadth.sessions` 200 且不標 `stalenessUnchecked`；另一案例每次執行前先寫入，量未命中快取的讀取） | 500 ms |
 | Knowledge 讀取的過時判斷，1.6.27 審查的不同路徑資料（另一份資料庫：之後 2,000 個 Session 各 50 個不同的約 100 字元路徑，200 筆 Knowledge 各 5 項、其中 2 項為單星號 glob，第一頁 20 筆；1.6.27 逐一比對約 2.9 秒、1.6.14 約 1.0 秒，本機 p90 225 ms） | 1,000 ms |
 | Knowledge 讀取的過時判斷遇到 15 星號 glob（同一份資料庫的另一個專案：10 個 Session × 200 個 1,000 字元路徑，20 筆 Knowledge 的 glob 沒有可縮小範圍的路徑段，每個路徑都要模擬；解析上限為 3 億單位時這份資料會全部判斷完，上限較低時則停止並標 `stalenessUnchecked`，案例只限制耗時；停止本身由 `tests/storage/later-change-index.test.ts` 以注入的上限驗證） | 1,000 ms |
-| 手動備份（`createBackup`，整個資料庫快照） | 300 ms |
+| 手動備份（`createBackup`，整個資料庫快照）：每一輪先後量備份與原始 SQLite 工作（以一般連線對同一個檔案 `VACUUM INTO`，再 `quick_check` 副本；兩者輪流先跑），門檻是逐輪比值（備份 ÷ 原始工作）的 p90；health 仍為 300 ms。Ubuntu CI 上備份 p90 在不同 runner 間為 85–276 ms，固定毫秒上限無法同時穩定通過又抓到加倍。本機逐輪比值 p90 為 1.11–1.17，四核全忙時 1.12；備份在 10 輪中 8 輪多花一倍時間為 2.11／2.17。比值看不到檔案變大（兩邊一起變慢），所以 `--work` 另檢查重案例資料庫不超過 32 MiB（種子資料 29,528,064 bytes；加倍為 61,796,352 bytes） | 逐輪比值 p90 1.5 |
 | 整庫匯出（`exportTo`，`VACUUM INTO`） | 300 ms |
 | 專案資料匯出（`exportProjectData`，全部專案；1.6.45 起量到回應最後一個位元組，上限由 400 ms 收緊為 360 ms：本機安靜時 10 次 p90 為 312–327 ms，機器忙碌時 394 ms；舊的含 client 解析指標在同一批執行為 403–507 ms，仍列在 `verifiedOperationP90Ms`） | 360 ms |
 | 匯入預覽（`previewProjectDataImport`，全部專案） | 1,500 ms |
@@ -566,7 +568,7 @@ pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因�
 
 「舊路徑」不是留在程式碼裡的舊 SQL，而是 `main` 上固定 commit 的建置（`base-ref.json`，目前是 `3028c80a`）。它在自己的子行程、自己的資料庫副本上執行；分支的建置在另一個子行程、另一份相同的副本上執行（並自行升級結構）；第三個子行程用暴力 SQL 算出獨立的「基準事實」。三方各自只回傳記錄 ID 與數字，由 `classify.mjs` 分類每一個差異，只有 `expected-differences.json` 列出的類別、且筆數完全相符才允許。
 
-三個子行程在同一個「現在」讀取：`run.mjs` 以 `WI_EQ_NOW` 傳入，`child.mjs` 在載入任何建置之前把全域 `Date` 固定到這個時間點（`lib/work-baseline.mjs` 的 `pinClock`，之後隨實際經過的時間前進），舊版建置自己呼叫 `Date.now()` 或 `new Date()` 時也一樣。合成資料庫在固定的時間軸上，所以 `run.mjs` 產生資料前先把自己的時鐘固定在 `FIXTURE_NOW`（2026-12-01 12:00 UTC，與規模 bench 相同），子行程用產生完成當下的時間；結果不隨執行的日期改變（例如 7 天沒有要求 Knowledge 候選時 `getContext` 會加上提示，在 2026-12-06 之後曾讓 S 層級的比對失敗）。真實資料副本的「現在」是複製當下的實際時間，三個子行程共用。
+三個子行程在同一個「現在」讀取：`run.mjs` 以 `WI_EQ_NOW` 傳入，`child.mjs` 在載入任何建置之前把全域 `Date` 固定到這個時間點（`lib/work-baseline.mjs` 的 `pinClock`，之後隨實際經過的時間前進），舊版建置自己呼叫 `Date.now()` 或 `new Date()` 時也一樣。合成資料庫在固定的時間軸上，所以 `run.mjs` 產生資料前先把自己的時鐘固定在 `FIXTURE_NOW`（2026-12-01 12:00 UTC，與規模 bench 相同），子行程用產生完成當下的時間；結果不隨執行的日期改變。案例可用 `daysAfterNow` 在同一條時間軸上晚幾天讀取：`getContext (task, a week after the last candidate request)` 在 `FIXTURE_NOW` 後 8 天讀，這時 7 天沒有要求 Knowledge 候選的提示會出現。真實資料副本的「現在」是複製當下的實際時間，三個子行程共用。
 
 ### 建置舊版
 
@@ -583,7 +585,7 @@ node packages/storage/bench/equivalence/run.mjs --check --tier=S,M     # 尚未�
 node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>   # 只在合成資料庫可用，印出雜湊後的 ID 數量
 ```
 
-`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。
+`--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另標出每個 ID 所在的區段，並帶上回應能證明是預算刪掉的部分。預算從每個區段的尾端一筆筆刪，每刪一筆就把它的 ID 列進該區段的省略（前 3 個列在 `ids`，其餘只計入 `moreIds`）。省略的 `count` 不能當成預算刪的筆數：近況 Session 的 `count` 也算進因為已列在 `relevant.sessions` 而去重的筆數（記在 `duplicates`），待結項的省略筆數是「總數減顯示數」推算出來的，任何少顯示一筆都會讓它自己加一，相關 Knowledge 的 `count` 還混了排名之外的路徑指標、被刪的近期路徑 Knowledge、被忘掉的指標與慣例。因此：`relevant.sessions`、`recentSessions`、待結項三個區段的 `ids` 與 `moreIds` 只有預算刪除會寫入，投影直接取「列出的 ID 數加 `moreIds`」當預算刪除筆數；相關 Knowledge 沒有這樣的數字，投影帶上省略列出的 ID（`ids` 與 `entries`）和 `moreIds`。只有這種差異算 `budget_moved`：同一區段裡一方顯示的是另一方的開頭、多出的尾端它一筆都沒有顯示，而且它的回應證明這些是預算刪的——前三個區段的預算刪除筆數正好多出尾端的筆數；相關 Knowledge 的尾端每一筆都列在省略裡，沒列出的筆數不超過 `moreIds`。它要列在 ledger 才允許，不算 `new_dropped`。區段開頭或中間少了記錄、兩方各顯示對方沒有的記錄、待結項一頁少列一筆、近況 Session 被去重，或相關 Knowledge 少了一筆而省略沒有列出它，仍算 `new_dropped`／`new_extra`。數字只比不受預算影響的量：總數，以及待結項的「顯示加預算刪除」（等於預算刪除前列出的一頁），所以一頁的大小改變也會是 `fact_wrong`。刪錯區段或多刪一筆時每個區段仍是合法的尾端，分類器看不出來，由 `tests/storage/context-budget-trim-order.test.ts` 固定刪除順序與停止點。分支在回應多一個欄位（例如 36 字元的 `completeness`）時，預算邊緣的最後一筆會被擠到省略清單，這是預算的正常行為，不是遺失。
 
 合成資料庫跑完後（沒有給 `--cases` 時），harness 另外做一次格式檢查（E5 檢查 3(c)）：用分支建置匯出一份小檔（`formatVersion: 2`），再用舊版建置匯入一個新資料庫，舊版必須拒絕（`invalid_input`），資料庫檔案的位元組不變。輸出一行 `format check: export version 2, base refused 1, base unchanged 1`，任一項不符時 `--check` 以非零結束。程式在 `format-check.mjs`。
 

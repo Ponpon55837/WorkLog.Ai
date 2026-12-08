@@ -6,6 +6,7 @@ export const CLASSES = [
   "tie_reorder",
   "fact_corrected",
   "marker_added",
+  "budget_moved",
   "both_missed",
   "both_duplicated",
   "both_fact_wrong",
@@ -51,13 +52,62 @@ function groupOf(projection, id) {
   return projection.groups?.[index];
 }
 
+function sectionsOf(projection) {
+  const sections = new Map();
+  projection.ids.forEach((id, index) => {
+    const section = projection.sections?.[index] ?? "";
+    const ids = sections.get(section) ?? [];
+    if (!ids.includes(id)) ids.push(id);
+    sections.set(section, ids);
+  });
+  return sections;
+}
+
+/**
+ * Whether the trimmed side's response proves that the budget popped every record of `rest` from `section`. A budget
+ * pops a section from its end, so `rest` must be a tail the trimmed side shows nowhere. `popped` counts exactly the
+ * records the budget popped (where the response holds such a count): it must be higher by exactly the tail length.
+ * Elsewhere `omitted` names some of what the section left out and counts the rest in `more`; that also holds records
+ * left out for other reasons, so it only bounds the pops: each tail record must be named, or covered by `more`.
+ */
+function provesBudgetPops(section, rest, trimmed, other) {
+  const shownByTrimmed = new Set(trimmed.ids);
+  if (rest.some((id) => shownByTrimmed.has(id))) return false;
+  const popped = trimmed.popped?.[section];
+  if (popped !== undefined) return popped - (other.popped?.[section] ?? 0) === rest.length;
+  const omission = trimmed.omitted?.[section];
+  if (!omission) return false;
+  const named = new Set(omission.named);
+  return rest.filter((id) => !named.has(id)).length <= omission.more;
+}
+
+/** The records a byte budget moved into omitted. A projection without `sections` is one section, keyed "". */
+function budgetMovedIds(base, branch) {
+  const baseSections = sectionsOf(base);
+  const branchSections = sectionsOf(branch);
+  const moved = new Set();
+  for (const section of new Set([...baseSections.keys(), ...branchSections.keys()])) {
+    const baseIds = baseSections.get(section) ?? [];
+    const branchIds = branchSections.get(section) ?? [];
+    const [longer, shorter, trimmed, other] =
+      baseIds.length >= branchIds.length ? [baseIds, branchIds, branch, base] : [branchIds, baseIds, base, branch];
+    if (shorter.some((id, index) => longer[index] !== id)) continue;
+    const rest = longer.slice(shorter.length);
+    if (rest.length > 0 && provesBudgetPops(section, rest, trimmed, other)) for (const id of rest) moved.add(id);
+  }
+  return moved;
+}
+
 function emptyCounts() {
   return Object.fromEntries(CLASSES.map((name) => [name, 0]));
 }
 
 /**
  * Compares the base projection, the branch projection and the optional truth projection of one case.
- * Projections hold hashed IDs (and optional parallel tie groups) and numbers only.
+ * Projections hold hashed IDs (and optional parallel tie groups and section names) and numbers only. A budgeted read
+ * also carries, per section, what its response says the budget popped (`popped`, `omitted`): a section's tail that one
+ * side shows and the other side's response proves popped is `budget_moved`, not a loss (see provesBudgetPops); any
+ * other difference is still `new_dropped` or `new_extra`.
  */
 export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
@@ -65,6 +115,7 @@ export function classify({ base, branch, truth, compare = "set" }) {
   const inBranch = counts(branch.ids);
   const truthCounts = truth ? counts(truth.ids) : undefined;
   const inTruth = truthCounts ? new Set(truthCounts.keys()) : undefined;
+  const moved = budgetMovedIds(base, branch);
   for (const id of new Set([...inBase.keys(), ...inBranch.keys(), ...(inTruth ?? [])])) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
@@ -72,9 +123,13 @@ export function classify({ base, branch, truth, compare = "set" }) {
     // The mirror of old_dropped: the old path returned an id the truth says must not be there, and the branch does not.
     const oldExtra = b > 0 && n === 0 && inTruth !== undefined && !t;
     if (oldExtra) result.old_extra += 1;
-    else if (b > 0 && n === 0) result.new_dropped += 1;
+    else if (b > 0 && n === 0) {
+      if (moved.has(id)) result.budget_moved += 1;
+      else result.new_dropped += 1;
+    }
     if (n > 0 && b === 0) {
-      if (t) result.old_dropped += 1;
+      if (moved.has(id)) result.budget_moved += 1;
+      else if (t) result.old_dropped += 1;
       else result.new_extra += 1;
     }
     if (b === 0 && n === 0 && t) result.both_missed += 1;

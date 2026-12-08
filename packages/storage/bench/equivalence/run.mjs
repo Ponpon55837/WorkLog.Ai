@@ -35,6 +35,7 @@ const SHOWN = [
   "old_duplicated",
   "tie_reorder",
   "marker_added",
+  "budget_moved",
   "both_missed",
   "both_duplicated",
   "empty",
@@ -68,8 +69,9 @@ async function generateSynthetic(tier, directory, baseRoot) {
 
 /**
  * Every child reads at the instant `now` (child.mjs pins its clock there), so base, branch and truth judge one database
- * at one "now": a read relative to the clock (a 7-day backlog hint, staleness) cannot differ between the builds because
- * they ran at different moments, and a synthetic run does not change with the day it runs on.
+ * at one "now" and a synthetic run does not change with the day it runs on. A case with `daysAfterNow` reads that many
+ * days later on the same timeline, so a clock-relative part of a response (the 7-day Knowledge backlog hint) is
+ * compared on purpose, not by the date the job happens to run.
  */
 function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet, time = false }) {
   const childArguments = [join(here, "child.mjs"), `--role=${role}`, `--db=${databasePath}`, `--out=${outputPath}`];

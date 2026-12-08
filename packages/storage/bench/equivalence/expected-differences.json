@@ -304,5 +304,18 @@
       }
     },
     "phase": 1
+  },
+  "getContext (task, a week after the last candidate request)": {
+    "allowed": ["budget_moved"],
+    "issue": "#659",
+    "why": "Seven days after the last Knowledge candidate request getContext adds the backlog hint; the branch's response also carries the completeness field, so the byte budget moves the oldest pending outstanding item into omitted. The total and shown + omitted are unchanged.",
+    "exact": {
+      "W": {},
+      "S": {
+        "budget_moved": 1
+      },
+      "M": {}
+    },
+    "phase": 3
   }
 }

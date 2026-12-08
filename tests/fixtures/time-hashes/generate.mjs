@@ -100,7 +100,10 @@ const cleanup = must(
 );
 const review = must(store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" }), "agent_review_request");
 const exported = store.exportProjectData({ type: "all" });
+// The tests read at this instant: a snooze or a lease 1.7 stored runs out on the real calendar.
+const readAt = new Date().toISOString();
 const facts = {
+  readAt,
   hiddenKinds: attention.items.map((item) => item.kind).sort(),
   cleanupRequestId: cleanup.request.id,
   cleanupStale: store.getOutstandingCleanupContext({ requestId: cleanup.request.id }).items.map((item) => item.stale),

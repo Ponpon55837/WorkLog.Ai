@@ -26,7 +26,8 @@ const now = process.env.WI_EQ_NOW;
 if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
 // Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
 // build has no clock of its own to inject) reads at the same instant as the others (run.mjs, runChild).
-pinClock(now);
+const shiftClock = pinClock(now);
+const DAY_MS = 86_400_000;
 
 function hashed(value) {
   return createHash("sha256").update(salt).update(value).digest("hex").slice(0, 16);
@@ -39,14 +40,32 @@ function validateProjection(projection) {
   for (const value of Object.values(facts))
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new Error("Projection facts must be finite numbers.");
-  if (projection.groups !== undefined) {
-    if (
-      projection.groups.length !== projection.ids.length ||
-      projection.groups.some((group) => typeof group !== "string")
-    )
-      throw new Error("Projection groups must be one string per id.");
+  for (const name of ["groups", "sections"]) {
+    const values = projection[name];
+    if (values !== undefined && (values.length !== projection.ids.length || values.some((v) => typeof v !== "string")))
+      throw new Error(`Projection ${name} must be one string per id.`);
   }
-  return { ids: projection.ids, facts, groups: projection.groups };
+  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  if (projection.popped !== undefined && !Object.values(projection.popped).every(isCount))
+    throw new Error("Projection popped counts must be non-negative integers.");
+  if (
+    projection.omitted !== undefined &&
+    !Object.values(projection.omitted).every(
+      (omission) =>
+        Array.isArray(omission?.named) &&
+        omission.named.every((id) => typeof id === "string") &&
+        isCount(omission.more),
+    )
+  )
+    throw new Error("Projection omissions need string `named` IDs and a non-negative integer `more`.");
+  return {
+    ids: projection.ids,
+    facts,
+    groups: projection.groups,
+    sections: projection.sections,
+    popped: projection.popped,
+    omitted: projection.omitted,
+  };
 }
 
 function sealed(projection) {
@@ -55,6 +74,20 @@ function sealed(projection) {
     ids: valid.ids.map(hashed),
     facts: valid.facts,
     ...(valid.groups ? { groups: valid.groups.map(hashed) } : {}),
+    // Section names are labels the case chose, not data, so they stay readable.
+    ...(valid.sections ? { sections: valid.sections } : {}),
+    // Keyed by the same section labels.
+    ...(valid.popped ? { popped: valid.popped } : {}),
+    ...(valid.omitted
+      ? {
+          omitted: Object.fromEntries(
+            Object.entries(valid.omitted).map(([section, { named, more }]) => [
+              section,
+              { named: named.map(hashed), more },
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -205,6 +238,7 @@ async function main() {
         continue;
       }
       const context = { db, buildRoot };
+      shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
       const projection = role === "truth" ? entry.truth(db, input, context) : await entry[role](store, input, context);
       output.cases[entry.name] = sealed(projection);
     } catch (error) {
@@ -215,6 +249,7 @@ async function main() {
       };
     }
   }
+  shiftClock(0);
   output.totals = totalsOf(db);
   store?.close();
   if (role === "truth") db.close();

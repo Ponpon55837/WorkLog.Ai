@@ -31,6 +31,8 @@ interface RecordedSession {
 
 const stores: WorkIntelligenceStore[] = [];
 const roots: string[] = [];
+// The Sessions are completed after the Knowledge the tests record now, whatever the date the suite runs on.
+const LATER_YEAR = new Date().getUTCFullYear() + 4;
 const LONG_DECISION =
   "The calibration procedure preserves the documented pressure limit and recovery sequence. ".repeat(6);
 const LONG_TITLE = "Synthetic maintenance record documenting the safe recovery sequence and repeatable checks. ".repeat(
@@ -160,12 +162,12 @@ function undecidedSessionIds(context: ContextResult): Set<string> {
  */
 function sourceWithCrowdedLink(store: WorkIntelligenceStore, root: string, linkedAs: "parent" | "related") {
   const linked = finalizeSession(store, root, "m1-linked", "Workshop shelf inventory", "Counted fictional shelves.", {
-    completedAt: "2030-02-01T00:00:00.000Z",
+    completedAt: `${LATER_YEAR}-02-01T00:00:00.000Z`,
   });
   const older = [0, 1].map(
     (index) =>
       finalizeSession(store, root, `m1-older-${index}`, `Archive drawer note ${index}`, "A fictional drawer.", {
-        completedAt: `2030-01-0${index + 1}T00:00:00.000Z`,
+        completedAt: `${LATER_YEAR}-01-0${index + 1}T00:00:00.000Z`,
       }).id,
   );
   const source = finalizeSession(
@@ -175,7 +177,7 @@ function sourceWithCrowdedLink(store: WorkIntelligenceStore, root: string, linke
     "Quartz relay alignment task",
     "The quartz relay alignment task passed.",
     {
-      completedAt: "2030-01-05T00:00:00.000Z",
+      completedAt: `${LATER_YEAR}-01-05T00:00:00.000Z`,
       ...(linkedAs === "parent"
         ? { parentSessionId: linked.id, relatedSessionIds: older }
         : { relatedSessionIds: [linked.id, ...older] }),
@@ -184,7 +186,7 @@ function sourceWithCrowdedLink(store: WorkIntelligenceStore, root: string, linke
   for (let index = 0; index < 11; index += 1) {
     finalizeSession(store, root, `m1-filler-${index}`, `Filler ${index} ${LONG_TITLE}`, "A fictional filler.", {
       decisions: [LONG_DECISION, LONG_DECISION],
-      completedAt: `2030-03-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+      completedAt: `${LATER_YEAR}-03-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
     });
   }
   return { linked: linked.id, older, source: source.id };
@@ -228,13 +230,13 @@ describe("task-aware context supplements", () => {
       {
         relatedSessionIds: [related.id],
         appliedKnowledgeIds: [knowledgeId],
-        completedAt: "2030-01-01T00:00:00.000Z",
+        completedAt: `${LATER_YEAR}-01-01T00:00:00.000Z`,
       },
     );
     finalizeSession(store, root, "d1-later-contradiction", "Routine line check", "A fictional follow-up check.", {
       contradictedKnowledgeIds: [knowledgeId],
       changedFiles: ["src/ceramic-line.ts"],
-      completedAt: "2030-01-02T00:00:00.000Z",
+      completedAt: `${LATER_YEAR}-01-02T00:00:00.000Z`,
     });
 
     const context = contextFor(store, root, "opal flow calibration");
@@ -322,7 +324,7 @@ describe("task-aware context supplements", () => {
         relatedSessionIds: [omittedDirect.id],
         appliedKnowledgeIds,
         decisions: [LONG_DECISION, LONG_DECISION],
-        completedAt: "2030-01-07T00:00:00.000Z",
+        completedAt: `${LATER_YEAR}-01-07T00:00:00.000Z`,
       },
     );
     for (let index = 0; index < 3; index += 1) {
@@ -332,7 +334,7 @@ describe("task-aware context supplements", () => {
         `d1-tight-filler-${index}`,
         `Quartz relay alignment calibration check ${index} ${LONG_TITLE}`,
         `The quartz relay alignment calibration check ${index} passed. ${LONG_DECISION}`,
-        { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `2030-01-0${index + 3}T00:00:00.000Z` },
+        { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `${LATER_YEAR}-01-0${index + 3}T00:00:00.000Z` },
       );
     }
     for (let index = 0; index < 5; index += 1) {
@@ -387,7 +389,7 @@ describe("task-aware context supplements", () => {
       "f5a-source",
       "Quartz relay alignment calibration task",
       `The quartz relay alignment calibration task passed. ${LONG_DECISION}`,
-      { decisions: [LONG_DECISION, LONG_DECISION], completedAt: "2030-01-07T00:00:00.000Z" },
+      { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `${LATER_YEAR}-01-07T00:00:00.000Z` },
     );
     // Voided parents ahead of every live link: the parents read is cut, and the context says so.
     for (let index = 0; index < 40; index += 1) {
@@ -403,7 +405,7 @@ describe("task-aware context supplements", () => {
         `f5a-filler-${index}`,
         `Quartz relay alignment calibration check ${index} ${LONG_TITLE}`,
         `The quartz relay alignment calibration check ${index} passed. ${LONG_DECISION}`,
-        { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `2030-01-0${index + 1}T00:00:00.000Z` },
+        { decisions: [LONG_DECISION, LONG_DECISION], completedAt: `${LATER_YEAR}-01-0${index + 1}T00:00:00.000Z` },
       );
       recordKnowledge(
         store,
@@ -661,7 +663,7 @@ describe("task-aware context supplements", () => {
     const [addNear, addFar] = [copyRows(db, "sessions", template(near.id)), copyRows(db, "sessions", template(far.id))];
     const insert = db.prepare(
       `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
-       VALUES (?, ?, ?, ?, 'web', '2030-01-01T00:00:00.000Z')`,
+       VALUES (?, ?, ?, ?, 'web', '${LATER_YEAR}-01-01T00:00:00.000Z')`,
     );
     db.exec("BEGIN");
     for (let index = 0; index < 5_000; index += 1) {
@@ -740,7 +742,7 @@ describe("supplements: one selector after the fit (review r6, R2 as restated in 
       for (const id of older) unlinkOlder.run(source, id);
       db.prepare(
         `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
-         VALUES ('r6-reverse', ?, ?, 'related', 'web', '2030-01-01T00:00:00.000Z')`,
+         VALUES ('r6-reverse', ?, ?, 'related', 'web', '${LATER_YEAR}-01-01T00:00:00.000Z')`,
       ).run(linked, source);
       for (const id of older)
         store.linkSessions({ sessionId: source, relatedSessionId: id, relation: "related", linked: true });

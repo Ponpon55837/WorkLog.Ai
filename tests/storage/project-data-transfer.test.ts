@@ -3167,6 +3167,9 @@ describe("session content_updated_at transfer", () => {
 
   it.each(imports)("flags a newer remote content edit but not a newer remote link-only touch from %s", (_, read) => {
     const { source, id, target } = pair();
+    // Remote stamps newer than the local ones, written today.
+    const nextYear = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 1)).toISOString();
+    const yearAfter = new Date(Date.UTC(new Date().getUTCFullYear() + 2, 0, 1)).toISOString();
     const localContent = contentTime(target, id);
     target.updateProject(source.projectId, { status: "tracked" });
     target.requestKnowledgePageUpdate({ projectRoot: source.projectRoot, slug: "pitfalls" });
@@ -3185,7 +3188,7 @@ describe("session content_updated_at transfer", () => {
       return listed.outcome === "knowledge_pages" && listed.items[0]?.needsReview === true;
     };
 
-    setTimes(source.store, id, "2031-01-01T00:00:00.000Z", localContent);
+    setTimes(source.store, id, nextYear, localContent);
     const linkOnly = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     const linkPreview = target.previewProjectDataImport(read(linkOnly, "newer-wins", source.root));
     expect(linkPreview.updates.sessions).toBe(1);
@@ -3193,10 +3196,10 @@ describe("session content_updated_at transfer", () => {
     expect(contentTime(target, id)).toBe(localContent);
     expect(needsReview()).toBe(false);
 
-    setTimes(source.store, id, "2032-01-01T00:00:00.000Z", "2032-01-01T00:00:00.000Z");
+    setTimes(source.store, id, yearAfter, yearAfter);
     const edited = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     target.importProjectData(read(edited, "newer-wins", source.root));
-    expect(contentTime(target, id)).toBe("2032-01-01T00:00:00.000Z");
+    expect(contentTime(target, id)).toBe(yearAfter);
     expect(needsReview()).toBe(true);
   });
 });

@@ -111,6 +111,53 @@ function walkCandidates(store, filter, groupOf) {
   };
 }
 
+/** The sections the projection lists, each with the prefix its IDs carry. */
+const CONTEXT_SECTION_PREFIXES = {
+  "relevant.knowledge": "k",
+  "relevant.sessions": "s",
+  recentSessions: "r",
+  pendingOutstandingItems: "o",
+};
+
+/** Sections whose omission gets ids and moreIds from budget pops only (duplicates and page limits are counted apart). */
+const POPPED_ONLY_SECTIONS = new Set(["s", "r", "o"]);
+
+/**
+ * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
+ * The projection tags each ID with its section and carries what the response says the budget popped: for `s`, `r` and
+ * `o` the exact number (named ids + moreIds), for `k` the named ids and moreIds, which also hold pointers and recent
+ * Knowledge filed there. The pending fact shown + popped is the page the read listed before any budget trim.
+ */
+function taskContextProjection(store, input) {
+  const result = rows(store.getContext(input.root, { task: input.task }));
+  const popped = { s: 0, r: 0, o: 0 };
+  const omitted = { k: { named: [], more: 0 } };
+  for (const omission of result.omitted ?? []) {
+    const prefix = CONTEXT_SECTION_PREFIXES[omission.section];
+    if (!prefix) continue;
+    const named = [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)];
+    if (POPPED_ONLY_SECTIONS.has(prefix)) popped[prefix] = named.length + (omission.moreIds ?? 0);
+    else omitted[prefix] = { named: named.map((id) => `${prefix}:${id}`), more: omission.moreIds ?? 0 };
+  }
+  const listed = [
+    ["k", result.relevant?.knowledge ?? []],
+    ["s", result.relevant?.sessions ?? []],
+    ["r", result.recentSessions],
+    ["o", result.pendingOutstandingItems],
+  ].flatMap(([prefix, entries]) => entries.map((entry) => [prefix, `${prefix}:${(entry.item ?? entry).id}`]));
+  return {
+    ids: listed.map(([, id]) => id),
+    sections: listed.map(([prefix]) => prefix),
+    popped,
+    omitted,
+    facts: {
+      pendingTotal: result.pendingOutstandingItemsTotal,
+      pendingShownOrPopped: result.pendingOutstandingItems.length + popped.o,
+      knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+    },
+  };
+}
+
 function standingVerdictCount(db) {
   return db
     .prepare(
@@ -675,22 +722,18 @@ const laterPhaseCases = [
       return { ids: result.items.map((item) => item.id) };
     },
   ),
-  both("getContext (task)", 3, "sequence", taskText, (store, input) => {
-    const result = rows(store.getContext(input.root, { task: input.task }));
-    return {
-      ids: [
-        ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
-        ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
-        ...result.recentSessions.map((entry) => `r:${(entry.item ?? entry).id}`),
-        ...result.pendingOutstandingItems.map((entry) => `o:${(entry.item ?? entry).id}`),
-      ],
-      facts: {
-        pendingTotal: result.pendingOutstandingItemsTotal,
-        pendingOmitted: result.pendingOutstandingItemsOmitted,
-        knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
-      },
-    };
-  }),
+  both("getContext (task)", 3, "sequence", taskText, taskContextProjection),
+  {
+    ...both(
+      "getContext (task, a week after the last candidate request)",
+      3,
+      "sequence",
+      taskText,
+      taskContextProjection,
+    ),
+    daysAfterNow: 8,
+    timed: false,
+  },
   both("timeline", 3, "set", (db) => newestSessionRange(db), timelineProjection),
   both(
     "report",

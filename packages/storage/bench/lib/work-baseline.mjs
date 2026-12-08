@@ -58,12 +58,14 @@ export const FIXTURE_NOW = "2026-12-01T12:00:00.000Z";
  * (windows, staleness, the fixture's own `new Date()`) see the same dates on every day the check runs. A run takes
  * minutes; starting at noon keeps every day boundary out of reach. SQL never reads the clock (no 'now' in storage).
  * It replaces the global `Date`, so it also holds for a build that reads the clock itself (the equivalence base).
+ * The returned function shifts the pinned clock, for a read that must happen days later on the same timeline.
  */
 export function pinClock(startIso = FIXTURE_NOW) {
   const RealDate = Date;
   const start = RealDate.parse(startIso);
   const origin = performance.now();
-  const now = () => start + Math.floor(performance.now() - origin);
+  let shiftMs = 0;
+  const now = () => start + shiftMs + Math.floor(performance.now() - origin);
   class PinnedDate extends RealDate {
     constructor(...args) {
       if (args.length === 0) super(now());
@@ -74,6 +76,10 @@ export function pinClock(startIso = FIXTURE_NOW) {
     }
   }
   globalThis.Date = PinnedDate;
+  /** Moves the pinned clock to `ms` after the instant it would read now; 0 moves it back. */
+  return (ms) => {
+    shiftMs = ms;
+  };
 }
 
 /** The length of the benches' fixture roots (read-paths, scale): /tmp's and macOS's temp directories fit under it. */
