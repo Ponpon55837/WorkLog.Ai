@@ -176,5 +176,8 @@ describe("spellJsonTimesBack", () => {
     const shorter = JSON.stringify((JSON.parse(read.value) as unknown[]).slice(1));
     expect(spellJsonTimesBack(field!, shorter, read.respelled)).toBeUndefined();
     expect(spellJsonTimesBack(field!, "{", read.respelled)).toBeUndefined();
+    expect(spellJsonTimesBack(field!, "{}", read.respelled)).toBeUndefined();
+    for (const element of [null, "a", ["sourcedThrough"]])
+      expect(spellJsonTimesBack(field!, JSON.stringify([element]), read.respelled)).toBeUndefined();
   });
 });
