@@ -658,7 +658,7 @@ describe("a restore that cannot finish never loses data", () => {
         for (const suffix of ["-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
         writeFileSync(databasePath, Buffer.alloc(8192, 0x5a));
       },
-      failure: { errcode: 26 },
+      failure: { primary: 26 },
     },
     {
       change: "is replaced by a folder",
@@ -666,7 +666,7 @@ describe("a restore that cannot finish never loses data", () => {
         for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
         mkdirSync(databasePath);
       },
-      failure: { errcode: 14 },
+      failure: { primary: 14 },
     },
     {
       change: "is left with an unfinished change",
@@ -697,7 +697,9 @@ describe("a restore that cannot finish never loses data", () => {
       }
 
       expect(thrown).not.toBeInstanceOf(RestoreDatabaseError);
-      expect(thrown).toMatchObject(failure);
+      // SQLite's primary result code: Windows answers a folder with the extended SQLITE_CANTOPEN_ISDIR (526).
+      const { errcode, code } = thrown as { errcode?: number; code?: string };
+      expect(errcode === undefined ? { code } : { primary: errcode % 256 }).toEqual(failure);
       expect(readdirSync(root).filter((name) => name.includes(".restoring"))).toEqual([]);
       expect(filesBeside(root)).toEqual(injected);
 
