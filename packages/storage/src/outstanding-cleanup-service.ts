@@ -31,7 +31,7 @@ import { OUTSTANDING_CLEANUP_VERDICT_STATUSES } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
-import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -112,8 +112,22 @@ const REQUEST_SELECT = `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name,
  * one index. Without the name, the planner statistics chose between it, a scan of the table and its other indexes.
  */
 const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
-const SNAPSHOT_SELECT = `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text
-  FROM outstanding_cleanup_request_items ci JOIN outstanding_items i ON i.id = ci.item_id AND i.project_id = ci.project_id`;
+/**
+ * One project's live Sessions completed in a range, newest first: a seek of the (project, voided, completed) index.
+ * Unnamed, the statistics chose between it and the project's other Session indexes.
+ */
+const PROJECT_LIVE_SESSIONS = throughIndex("idx_sessions_project_voided_completed", "s");
+/** One request's snapshot rows in position order, from the unique (request, position) key. */
+const REQUEST_PAGE = throughIndex("sqlite_autoindex_outstanding_cleanup_request_items_3", "ci");
+/**
+ * The snapshot rows `walk` reads (alias `ci`), each with its item's current state by the item's key. Joined without
+ * names, the statistics chose which side drove and which index read the snapshots of a list of ids.
+ */
+function snapshotSelect(walk: string): string {
+  return `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text
+  FROM ${walk}
+  CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = ci.item_id AND i.project_id = ci.project_id`;
+}
 
 function parseObject(value: string | null): Record<string, unknown> {
   if (!value) return {};
@@ -280,13 +294,13 @@ export class OutstandingCleanupService {
     const denied = this.denied(request.project_id);
     if (denied) return denied;
     const total = (
-      this.db
-        .prepare("SELECT COUNT(*) AS count FROM outstanding_cleanup_request_items WHERE request_id = ?")
-        .get(request.id) as { count: number }
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${REQUEST_PAGE} WHERE ci.request_id = ?`).get(request.id) as {
+        count: number;
+      }
     ).count;
     const itemPageInfo = createPageInfo(input.itemPage, input.itemPageSize ?? 5, total, 5, { clampPage: false });
     const rows = this.db
-      .prepare(`${SNAPSHOT_SELECT} WHERE ci.request_id = ? ORDER BY ci.position, ci.id LIMIT ? OFFSET ?`)
+      .prepare(`${snapshotSelect(REQUEST_PAGE)} WHERE ci.request_id = ? ORDER BY ci.position, ci.id LIMIT ? OFFSET ?`)
       .all(request.id, itemPageInfo.pageSize, (itemPageInfo.page - 1) * itemPageInfo.pageSize) as SnapshotRow[];
     const sources = this.sessions(
       rows.map((row) => row.source_session_id),
@@ -313,7 +327,9 @@ export class OutstandingCleanupService {
       "project_id = ? AND voided_at IS NULL AND status = 'finalized' AND execution_status = 'completed' AND completed_at > ? AND completed_at <= ? AND created_at <= ?";
     const sourceParameters = [request.project_id, earliestSource, request.requested_at, request.requested_at];
     const sessionTotal = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM sessions WHERE ${sourceWhere}`).get(...sourceParameters) as {
+      this.db
+        .prepare(`SELECT COUNT(*) AS count FROM ${PROJECT_LIVE_SESSIONS} WHERE ${sourceWhere}`)
+        .get(...sourceParameters) as {
         count: number;
       }
     ).count;
@@ -321,7 +337,9 @@ export class OutstandingCleanupService {
       clampPage: false,
     });
     const sessionRows = this.db
-      .prepare(`SELECT * FROM sessions WHERE ${sourceWhere} ORDER BY completed_at DESC, walk_seq DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `SELECT * FROM ${PROJECT_LIVE_SESSIONS} WHERE ${sourceWhere} ORDER BY completed_at DESC, walk_seq DESC LIMIT ? OFFSET ?`,
+      )
       .all(
         ...sourceParameters,
         sessionPageInfo.pageSize,
@@ -746,12 +764,14 @@ export class OutstandingCleanupService {
     const where =
       "project_id = ? AND voided_at IS NULL AND status = 'finalized' AND execution_status = 'completed' AND completed_at > ? AND completed_at <= ?";
     const parameters = [projectId, requestedAt, nowIso()];
-    const { count } = this.db.prepare(`SELECT COUNT(*) AS count FROM sessions WHERE ${where}`).get(...parameters) as {
+    const { count } = this.db
+      .prepare(`SELECT COUNT(*) AS count FROM ${PROJECT_LIVE_SESSIONS} WHERE ${where}`)
+      .get(...parameters) as {
       count: number;
     };
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at FROM sessions WHERE ${where} ORDER BY completed_at DESC, walk_seq DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
+        `SELECT id, title, completed_at FROM ${PROJECT_LIVE_SESSIONS} WHERE ${where} ORDER BY completed_at DESC, walk_seq DESC LIMIT ${COMPLETED_AFTER_REQUEST_LIMIT}`,
       )
       .all(...parameters) as Array<{ id: string; title: string; completed_at: string }>;
     return {
@@ -779,15 +799,22 @@ export class OutstandingCleanupService {
 
   private snapshotsByItem(requestId: string, ids: readonly string[]): SnapshotRow[] {
     return this.db
-      .prepare(`${SNAPSHOT_SELECT} WHERE ci.request_id = ? AND ci.item_id IN (SELECT value FROM json_each(?))`)
-      .all(requestId, JSON.stringify(ids)) as SnapshotRow[];
+      .prepare(
+        snapshotSelect(`${byIdList("sqlite_autoindex_outstanding_cleanup_request_items_2", "ci")}
+          ON ci.request_id = ? AND ci.item_id = ids.value`),
+      )
+      .all(idListJson(ids), requestId) as SnapshotRow[];
   }
 
   private proposals(rows: ProposalRow[]): OutstandingCleanupProposal[] {
     if (!rows.length) return [];
     const snapshots = this.db
-      .prepare(`${SNAPSHOT_SELECT} WHERE ci.id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify(rows.map((row) => row.request_item_id))) as SnapshotRow[];
+      .prepare(
+        snapshotSelect(
+          `${byIdList("sqlite_autoindex_outstanding_cleanup_request_items_1", "ci")} ON ci.id = ids.value`,
+        ),
+      )
+      .all(idListJson(rows.map((row) => row.request_item_id))) as SnapshotRow[];
     const snapshotsById = new Map(snapshots.map((row) => [row.id, row]));
     const evidence = this.db
       .prepare(

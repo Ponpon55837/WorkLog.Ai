@@ -421,7 +421,9 @@ describe("page records shared within one context read", () => {
     const db = searchIndexOf(store).db;
     const prepare = vi.spyOn(db, "prepare");
     const pageReads = () =>
-      prepare.mock.calls.filter(([sql]) => sql.includes("FROM knowledge_pages WHERE project_id IN")).length;
+      prepare.mock.calls.filter(([sql]) =>
+        sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value"),
+      ).length;
     const pending = () => {
       const context = store.getContext(roots[0]);
       return context.outcome === "context" ? context.pendingRequests.knowledgePages : [];

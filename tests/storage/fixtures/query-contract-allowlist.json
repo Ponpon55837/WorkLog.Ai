@@ -34,7 +34,7 @@
   },
   "packages/storage/src/diagram-service.ts": {
     "selectStar": {
-      "count": 4,
+      "count": 3,
       "reason": "diagrams of one Session or by id"
     }
   },
@@ -52,7 +52,7 @@
   },
   "packages/storage/src/knowledge-page-service.ts": {
     "selectStar": {
-      "count": 4,
+      "count": 3,
       "reason": "Knowledge page rows by id, slug or project"
     },
     "windows": {
@@ -77,7 +77,7 @@
       "reason": "constant offset probe for the newest 200 focused Sessions (class D); removed in Phase 3"
     },
     "selectStar": {
-      "count": 7,
+      "count": 4,
       "reason": "Knowledge rows by id or by a bounded candidate set; list narrowed in Phase 1"
     }
   },
@@ -118,6 +118,12 @@
       "reason": "projects table: a handful of rows, read whole"
     }
   },
+  "packages/storage/src/query/session-parts.ts": {
+    "selectStar": {
+      "count": 8,
+      "reason": "children of one Session read by session_id through their Session index, shared by the Session record and the Agent read"
+    }
+  },
   "packages/storage/src/related-work-service.ts": {
     "selectStar": {
       "count": 1,
@@ -155,7 +161,7 @@
   },
   "packages/storage/src/session-agent-read-service.ts": {
     "selectStar": {
-      "count": 7,
+      "count": 1,
       "reason": "children of one Session read by session_id"
     }
   },
@@ -167,7 +173,7 @@
   },
   "packages/storage/src/session-record-service.ts": {
     "selectStar": {
-      "count": 16,
+      "count": 9,
       "reason": "single Session by id and its child rows"
     }
   },

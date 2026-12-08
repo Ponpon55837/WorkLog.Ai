@@ -4,6 +4,7 @@ import type { MatchingProject, ProjectRecord, ProjectStatus } from "@work-intell
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, matchRegisteredRoots } from "@work-intelligence/project-policy";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
 
 export type ProjectRow = {
   id: string;
@@ -61,15 +62,23 @@ export class ProjectRepository {
     const rows = this.db
       .prepare(
         `SELECT id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url
-         FROM projects WHERE status = 'tracked' ORDER BY updated_at DESC, name ASC`,
+         FROM ${throughIndex("idx_projects_status_updated", "p")} WHERE p.status = 'tracked'
+         ORDER BY p.updated_at DESC, p.name ASC`,
       )
       .all() as ProjectRow[];
     return rows.map(toProject);
   }
 
+  /**
+   * The registered roots a path may fall under: one pass over the project rows, which the match reads whole anyway.
+   * Through a status index it cost two seeks and a row lookup per project, 41 VM steps for two projects against 22,
+   * and the statistics chose between the two (docs/architecture.md, "查詢計畫不依賴統計").
+   */
   public matching(projectRoot: string): MatchingProject[] {
     const rows = this.db
-      .prepare("SELECT name, root_path AS rootPath, status FROM projects WHERE status IN ('tracked', 'paused')")
+      .prepare(
+        "SELECT p.name, p.root_path AS rootPath, p.status FROM projects p NOT INDEXED WHERE p.status IN ('tracked', 'paused')",
+      )
       .all() as unknown as MatchingProject[];
     return matchRegisteredRoots(canonicalizeProjectRoot(projectRoot), rows, MATCHING_PROJECT_LIMIT);
   }

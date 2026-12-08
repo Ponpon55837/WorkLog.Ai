@@ -18,8 +18,17 @@ import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
-import { byIdList, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import {
+  byIdList,
+  idListJson,
+  perTrackedProject,
+  PROJECT_NAME_SQL,
+  SESSION_COLUMN_SQL,
+  TRACKED_PROJECT_OF,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
+import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
+import { throughIndex } from "./database-schema.js";
 import { answersReportRequestSql } from "./report-versions.js";
 
 export interface AttentionDependencies {
@@ -155,7 +164,7 @@ export class AttentionService {
             `SELECT a.* FROM ${byIdList("sqlite_autoindex_attention_preferences_2", "a")}
       ON a.project_id = json_extract(ids.value, '$[1]') AND a.kind = json_extract(ids.value, '$[0]')
         AND a.source_id = json_extract(ids.value, '$[2]')
-      WHERE ${TRACKED_PROJECT_SQL("a")}`,
+      CROSS JOIN ${TRACKED_PROJECT_OF("+a.project_id")}`,
           )
           .all(
             JSON.stringify(
@@ -286,17 +295,22 @@ export class AttentionService {
     }
     if (kind === "knowledge_page") {
       const result = this.dependencies.pages(projectId);
+      // Each listed page by its key, then its project's live, finished Sessions after the page's checkpoint as one
+      // aggregate per page: a range seek of the Session index. Joined and grouped instead, the Sessions of every page
+      // went through a temporary B-tree for the GROUP BY. Cost: the Sessions after each page's checkpoint.
       const revisions = this.db
         .prepare(
-          `SELECT kp.id,json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id)) AS fingerprint
-        FROM knowledge_pages kp JOIN projects p ON p.id=kp.project_id AND p.status='tracked'
-        LEFT JOIN sessions s ON s.project_id=kp.project_id AND s.voided_at IS NULL
-          AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND s.completed_at>
-          COALESCE((SELECT completed_at FROM sessions WHERE id=kp.checked_through_session_id),
-            kp.covered_through_completed_at,kp.sourced_through,'')
-        WHERE kp.id IN (SELECT value FROM json_each(?)) GROUP BY kp.id`,
+          `SELECT kp.id,
+             (SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
+              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+              WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
+                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND s.completed_at>
+                COALESCE(${SESSION_COLUMN_SQL("kp", "completed_at", "checked_through_session_id")},
+                  kp.covered_through_completed_at,kp.sourced_through,'')) AS fingerprint
+        FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
+        WHERE ${TRACKED_PROJECT_SQL("kp")}`,
         )
-        .all(JSON.stringify(result.items.map((page) => page.id))) as Array<{ id: string; fingerprint: string }>;
+        .all(idListJson(result.items.map((page) => page.id))) as Array<{ id: string; fingerprint: string }>;
       const pageFingerprints = new Map(revisions.map((row) => [row.id, row.fingerprint]));
       const items = result.items
         .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
@@ -346,7 +360,7 @@ export class AttentionService {
   }
 
   private readRows(kind: Exclude<AttentionKind, "knowledge" | "knowledge_page">, projectId?: string): PointerRow[] {
-    const scope = projectId ? "AND p.id = ?" : "";
+    const scope = projectId ? "AND r.project_id = ?" : "";
     const args: SQLInputValue[] = projectId ? [projectId] : [];
     let sql: string;
     if (kind === "synthesis" || kind === "backfill") {
@@ -358,35 +372,40 @@ export class AttentionService {
       }`;
       const ranked =
         kind === "synthesis"
-          ? `SELECT ${columns} FROM report_synthesis_requests r
-             WHERE NOT EXISTS (SELECT 1 FROM report_synthesis_requests b WHERE ${answersReportRequestSql("b", "r")})`
+          ? `SELECT ${columns} FROM report_synthesis_requests r NOT INDEXED
+             WHERE NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_report_synthesis_requests_scope", "b")}
+               WHERE ${answersReportRequestSql("b", "r")})`
           : `SELECT ${columns} FROM (SELECT r.*, ROW_NUMBER() OVER (PARTITION BY scope_type, project_id ORDER BY requested_at DESC, id DESC) AS rank
-             FROM metadata_backfill_requests r) r WHERE r.rank = 1`;
+             FROM metadata_backfill_requests r NOT INDEXED) r WHERE r.rank = 1`;
       sql = `WITH ranked AS (${ranked}), eligible AS (
-        SELECT r.id AS source_id, r.project_id, p.name AS project_name, '' AS title, r.status AS reason,
+        SELECT r.id AS source_id, r.project_id, ${PROJECT_NAME_SQL("r")} AS project_name, '' AS title, r.status AS reason,
           json_array_length(r.source_session_ids_json) AS count, r.requested_at AS updated_at
           ${kind === "synthesis" ? ", r.period, r.range_from, r.range_to" : ""}
-        FROM ranked r LEFT JOIN projects p ON p.id = r.project_id
-        WHERE r.status IN ('pending','processing','failed') AND (r.project_id IS NULL OR p.status = 'tracked') ${scope}
-          AND NOT EXISTS (SELECT 1 FROM json_each(r.source_session_ids_json) j LEFT JOIN sessions s ON s.id = j.value LEFT JOIN projects sp ON sp.id = s.project_id WHERE s.id IS NULL OR sp.id IS NULL OR sp.status != 'tracked' OR s.voided_at IS NOT NULL OR (r.project_id IS NOT NULL AND s.project_id != r.project_id))
+        FROM ranked r
+        WHERE r.status IN ('pending','processing','failed') AND (r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")}) ${scope}
+          AND NOT EXISTS (SELECT 1 FROM json_each(r.source_session_ids_json) j
+            WHERE (SELECT s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (r.project_id IS NULL OR s.project_id = r.project_id)
+              FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = j.value) IS NOT 1)
       ) SELECT *, COUNT(*) OVER () AS total FROM eligible ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else if (kind === "decision") {
-      sql = `SELECT d.id AS source_id, d.project_id, p.name AS project_name, substr(d.text,1,500) AS title, 'pending' AS reason, 1 AS count, s.completed_at AS updated_at, COUNT(*) OVER () AS total
-        FROM session_decisions d JOIN sessions s ON s.id = d.session_id JOIN projects p ON p.id = d.project_id
-        WHERE p.status = 'tracked' AND s.voided_at IS NULL AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
-          AND ${LIVE_DECISION_SQL("d")} ${scope}
+      sql = `SELECT d.id AS source_id, d.project_id, ${PROJECT_NAME_SQL("d")} AS project_name, substr(d.text,1,500) AS title, 'pending' AS reason, 1 AS count, ${SESSION_COLUMN_SQL("d", "completed_at")} AS updated_at, COUNT(*) OVER () AS total
+        ${trackedPendingDecisionsSql(projectId !== undefined)}
         ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else {
       const pending = kind === "outstanding";
       const condition = pending
         ? "o.status = 'pending'"
         : "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
-      // CROSS JOIN starts from the pending items; SQLite otherwise walked every Session of the project.
-      const source = pending ? "outstanding_items o CROSS JOIN sessions s ON s.id = o.source_session_id" : "sessions s";
-      sql = `WITH counts AS (SELECT p.id AS project_id, p.name AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
+      // Each tracked project's pending items drive, each one's Session by its key; for missing details, each tracked
+      // project's live Sessions (docs/architecture.md, "查詢計畫不依賴統計").
+      const source = pending
+        ? `${perTrackedProject("idx_outstanding_items_project_status", "o", projectId !== undefined)}
+          CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`
+        : perTrackedProject("idx_sessions_project_voided_completed", "s", projectId !== undefined);
+      sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
         ${pending ? "json_array(COUNT(*),MAX(o.updated_at),MAX(o.id))" : "json_array(COUNT(*),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))"} AS fingerprint
-        FROM ${source} JOIN projects p ON p.id = s.project_id WHERE p.status = 'tracked' AND s.voided_at IS NULL ${scope} AND ${condition}
-        GROUP BY p.id) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
+        FROM ${source} WHERE s.voided_at IS NULL AND ${condition}
+        GROUP BY tracked.value) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     }
     return this.db.prepare(sql).all(...args, SOURCE_LIMIT) as PointerRow[];
   }

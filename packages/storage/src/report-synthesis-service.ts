@@ -53,6 +53,15 @@ import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 import {
+  byIdList,
+  idListJson,
+  PROJECT_NAME_SQL,
+  SESSION_TITLE_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
+import { requestListFrom } from "./query/request-list.js";
+import { throughIndex } from "./database-schema.js";
+import {
   REPORT_GROUP_COLUMNS,
   reportCalendarKey,
   reportGroupParameters,
@@ -155,11 +164,39 @@ function parseJson<T>(value: string | null, fallback: T): T {
   }
 }
 
+/**
+ * The summaries `walk` reads (alias `s`), each with its request (`r`, for the zone label of its calendar) and its
+ * project (`p`, none for an all-projects report), both by their keys. Joined without names, the statistics chose
+ * which table drove: with one report, a scan of both tables.
+ */
+function summaryJoin(walk: string): string {
+  return `${walk}
+  CROSS JOIN ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")} ON r.id = s.request_id
+  LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = s.project_id`;
+}
+
 /** Every summary read: the summary, its project's name and the zone label of its request's calendar. */
-const SUMMARY_SELECT = `SELECT s.*, p.name AS project_name, r.time_zone AS time_zone
-  FROM report_summaries s
-  JOIN report_synthesis_requests r ON r.id = s.request_id
-  LEFT JOIN projects p ON p.id = s.project_id`;
+function summarySelect(walk: string): string {
+  return `SELECT s.*, p.name AS project_name, r.time_zone AS time_zone FROM ${summaryJoin(walk)}`;
+}
+
+/** One summary by its key. */
+const SUMMARY_BY_ID = `${summarySelect(throughIndex("sqlite_autoindex_report_summaries_1", "s"))} WHERE s.id = ?`;
+
+/**
+ * The summaries of a list newest first, through the index its narrowest filter leads: one request's, one project's,
+ * or every summary's. The walk stops at the page; the other filters are checked on the rows it reads.
+ */
+function summaryListWalk(options: { projectId?: string; requestId?: string }): string {
+  return throughIndex(
+    options.requestId
+      ? "idx_report_summaries_request_created"
+      : options.projectId
+        ? "idx_report_summaries_project_created"
+        : "idx_report_summaries_created",
+    "s",
+  );
+}
 
 /**
  * The period a synthesis request covers: a custom one needs both ends; otherwise the named period around `date`. The days
@@ -299,9 +336,8 @@ export class ReportSynthesisService {
   private readRequest(requestId: string): ReportSynthesisRequestRow | undefined {
     return this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
@@ -310,9 +346,8 @@ export class ReportSynthesisService {
   private readRequestByKey(idempotencyKey: string): ReportSynthesisRequestRow | undefined {
     return this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_2", "r")}
          WHERE r.idempotency_key = ?`,
       )
       .get(idempotencyKey) as ReportSynthesisRequestRow | undefined;
@@ -392,16 +427,15 @@ export class ReportSynthesisService {
   }
 
   private readSummary(summaryId: string): ReportSummaryRow | undefined {
-    return this.db.prepare(`${SUMMARY_SELECT} WHERE s.id = ?`).get(summaryId) as ReportSummaryRow | undefined;
+    return this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow | undefined;
   }
 
   /** A group's open request (pending or processing), else its latest, by (requested_at, id). */
   private latestRequestOf(group: ReportGroup): ReportSynthesisRequestRow | undefined {
     return this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
          WHERE ${reportGroupParametersSql("r")}
          ORDER BY r.status IN ('pending', 'processing') DESC, r.requested_at DESC, r.id DESC
          LIMIT 1`,
@@ -427,7 +461,10 @@ export class ReportSynthesisService {
   /** A request's versions: the first by the group's order (unreplaced first, then newest) and how many exist. */
   private requestVersions(request: ReportSynthesisRequestRow): { first?: ReportSummary; count: number } {
     const rows = this.db
-      .prepare(`${SUMMARY_SELECT} WHERE s.request_id = ? ORDER BY s.created_at DESC, s.id DESC`)
+      .prepare(
+        `${summarySelect(throughIndex("idx_report_summaries_request_created", "s"))}
+         WHERE s.request_id = ? ORDER BY s.created_at DESC, s.id DESC`,
+      )
       .all(request.id) as ReportSummaryRow[];
     if (rows.length === 0) return { count: 0 };
     const unreplacedIds = reportGroupUnreplaced(this.db, groupOf(rows[0]!));
@@ -548,7 +585,7 @@ export class ReportSynthesisService {
       }
     }
 
-    const clauses = ["(r.project_id IS NULL OR p.status = 'tracked')"];
+    const clauses = [`(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`];
     const parameters: Array<string | number> = [];
     if (options.projectId) {
       clauses.push("r.project_id = ?");
@@ -570,9 +607,8 @@ export class ReportSynthesisService {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
     const rows = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${requestListFrom("report_synthesis_requests", options)}
          WHERE ${clauses.join(" AND ")}
          ORDER BY r.requested_at DESC, r.id DESC
          LIMIT ?`,
@@ -647,9 +683,8 @@ export class ReportSynthesisService {
     this.recoverStaleReportSynthesisRequests();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
@@ -691,9 +726,8 @@ export class ReportSynthesisService {
     this.recoverStaleReportSynthesisRequests();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
@@ -786,9 +820,8 @@ export class ReportSynthesisService {
     this.recoverStaleReportSynthesisRequests();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
@@ -832,9 +865,8 @@ export class ReportSynthesisService {
     );
     const nextRow = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
@@ -858,9 +890,8 @@ export class ReportSynthesisService {
       this.recoverStaleReportSynthesisRequests();
       const row = this.db
         .prepare(
-          `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
         )
         .get(options.requestId) as ReportSynthesisRequestRow | undefined;
@@ -935,15 +966,12 @@ export class ReportSynthesisService {
       const handoffRows = selectedSessionIds.size
         ? (this.db
             .prepare(
-              `SELECT rs.*, s.title AS session_title, p.name AS project_name
-             FROM raw_snapshots rs
-             CROSS JOIN sessions s ON s.id = rs.session_id
-             CROSS JOIN projects p ON p.id = rs.project_id
-             WHERE p.status = 'tracked'
-               AND rs.session_id IN (${[...selectedSessionIds].map(() => "?").join(", ")})
+              `SELECT rs.*, ${SESSION_TITLE_SQL("rs")} AS session_title, ${PROJECT_NAME_SQL("rs")} AS project_name
+             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+             WHERE ${TRACKED_PROJECT_SQL("rs")}
              ORDER BY rs.captured_at ASC, rs.id ASC`,
             )
-            .all(...selectedSessionIds) as Array<
+            .all(idListJson(selectedSessionIds)) as Array<
             SynthesisSnapshotRow & { session_title: string; project_name: string }
           >)
         : [];
@@ -974,12 +1002,10 @@ export class ReportSynthesisService {
               this.db
                 .prepare(
                   `SELECT COALESCE(SUM(LENGTH(rs.content)), 0) AS total
-               FROM raw_snapshots rs
-               CROSS JOIN projects p ON p.id = rs.project_id
-               WHERE p.status = 'tracked'
-                 AND rs.session_id IN (${[...selectedSessionIds].map(() => "?").join(", ")})`,
+               FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+               WHERE ${TRACKED_PROJECT_SQL("rs")}`,
                 )
-                .get(...selectedSessionIds) as { total: number }
+                .get(idListJson(selectedSessionIds)) as { total: number }
             ).total,
           )
         : 0;
@@ -1032,9 +1058,8 @@ export class ReportSynthesisService {
     this.recoverStaleReportSynthesisRequests();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM report_synthesis_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(input.requestId) as ReportSynthesisRequestRow | undefined;
@@ -1087,13 +1112,11 @@ export class ReportSynthesisService {
       const trackedCount = this.db
         .prepare(
           `SELECT COUNT(*) AS count
-           FROM sessions s
-           CROSS JOIN projects p ON p.id = s.project_id
-           WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)
-             AND s.id IN (SELECT value FROM json_each(?))`,
+           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+           WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
+             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
         )
-        .get(request.requestedAt, request.requestedAt, JSON.stringify(sourceSessionIds)) as { count: number };
+        .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
       if (trackedCount.count !== sourceSessionIds.length) {
         throw new Error(
           "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",
@@ -1184,7 +1207,7 @@ export class ReportSynthesisService {
       if (!now) return { outcome: "not_found", requestId: input.requestId };
       return this.publishedAnswer(now, sanitizedInput.redactions);
     }
-    const summaryRow = this.db.prepare(`${SUMMARY_SELECT} WHERE s.id = ?`).get(summaryId) as ReportSummaryRow;
+    const summaryRow = this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow;
     return {
       outcome: "report_summary_saved",
       duplicate: false,
@@ -1195,7 +1218,7 @@ export class ReportSynthesisService {
 
   public getReportSummaryById(summaryId: string): ReportSummary | undefined {
     const row = this.db
-      .prepare(`${SUMMARY_SELECT} WHERE s.id = ? AND (s.project_id IS NULL OR p.status = 'tracked')`)
+      .prepare(`${SUMMARY_BY_ID} AND (s.project_id IS NULL OR p.status = 'tracked')`)
       .get(summaryId) as ReportSummaryRow | undefined;
     return row ? toReportSummary(row, this.currentOfGroups([row]).has(row.id)) : undefined;
   }
@@ -1249,9 +1272,7 @@ export class ReportSynthesisService {
       const walk = this.db
         .prepare(
           `SELECT s.id, ${REPORT_GROUP_COLUMNS.map((column) => `s.${column}`).join(", ")}
-           FROM report_summaries s
-           JOIN report_synthesis_requests r ON r.id = s.request_id
-           LEFT JOIN projects p ON p.id = s.project_id
+           FROM ${summaryJoin(summaryListWalk(options))}
            WHERE ${clauses.join(" AND ")}
            ORDER BY s.created_at DESC, s.id DESC`,
         )
@@ -1266,13 +1287,14 @@ export class ReportSynthesisService {
       }
       rows = this.db
         .prepare(
-          `${SUMMARY_SELECT} WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.created_at DESC, s.id DESC`,
+          `${summarySelect(`${byIdList("sqlite_autoindex_report_summaries_1", "s")} ON s.id = ids.value`)}
+           ORDER BY s.created_at DESC, s.id DESC`,
         )
-        .all(JSON.stringify([...current])) as ReportSummaryRow[];
+        .all(idListJson(current)) as ReportSummaryRow[];
     } else {
       rows = this.db
         .prepare(
-          `${SUMMARY_SELECT}
+          `${summarySelect(summaryListWalk(options))}
            WHERE ${clauses.join(" AND ")}
            ORDER BY s.created_at DESC, s.id DESC
            LIMIT ?`,
@@ -1288,7 +1310,7 @@ export class ReportSynthesisService {
   }
 
   public deleteReportSummary(summaryId: string): DeleteReportSummaryResult {
-    const row = this.db.prepare(`${SUMMARY_SELECT} WHERE s.id = ?`).get(summaryId) as ReportSummaryRow | undefined;
+    const row = this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow | undefined;
     if (!row) {
       return { outcome: "not_found", summaryId };
     }

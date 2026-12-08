@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PAGE_ANCHORS } from "../../packages/storage/src/query/page-anchors.js";
 import {
+  classifyPlan,
+  type PlanStep,
   ReadProbeUncountedError,
   vmStepsAvailable,
   withProcessReadProbe,
@@ -454,5 +457,33 @@ describe("budget violation", () => {
     const over = budgetViolation("sessions.list", 10, { rows: 1_000_000, bytes: 1_000_000_000 });
     expect(over?.rows?.used).toBe(1_000_000);
     expect(over?.bytes?.used).toBe(1_000_000_000);
+  });
+});
+
+describe("classifyPlan: scans of a table the read wrote", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TEMP TABLE page_anchors (pos INTEGER PRIMARY KEY, id TEXT NOT NULL, after INTEGER NOT NULL) STRICT;
+    CREATE TABLE agent_read_audit (id TEXT PRIMARY KEY, note TEXT);`);
+  const unbounded = (sql: string) =>
+    classifyPlan(sql, db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as unknown as PlanStep[]).unbounded;
+
+  it("counts a scan of the anchor list as bounded, under any alias or none", () => {
+    expect(unbounded(`SELECT a.pos FROM ${PAGE_ANCHORS} a ORDER BY a.pos`)).toEqual([]);
+    expect(unbounded(`SELECT x.pos FROM ${PAGE_ANCHORS} AS x ORDER BY x.pos`)).toEqual([]);
+    expect(unbounded(`SELECT pos FROM ${PAGE_ANCHORS} ORDER BY pos`)).toEqual([]);
+  });
+
+  it("counts a scan of another table as unbounded, whatever it is called", () => {
+    // No anchor list in the statement: a scan named `a` is a table scan (a rule keyed on the name `a` passes it).
+    expect(unbounded("SELECT a.id FROM agent_read_audit a WHERE a.note LIKE '%x%'")).toEqual(["SCAN a"]);
+    // The anchor list read as `a`, and a subquery scanning every audit row under the same alias: the plan shows
+    // `SCAN a` twice and cannot say which is which, so the name counts as unbounded.
+    const shadowed = `SELECT a.pos, (SELECT COUNT(*) FROM agent_read_audit a WHERE a.note LIKE '%x%') AS n
+      FROM ${PAGE_ANCHORS} a ORDER BY a.pos`;
+    expect(unbounded(shadowed).length).toBeGreaterThan(0);
+    // With a different alias the audit scan alone is listed.
+    expect(unbounded(shadowed.replace("agent_read_audit a WHERE a.note", "agent_read_audit r WHERE r.note"))).toEqual([
+      "SCAN r",
+    ]);
   });
 });

@@ -49,6 +49,17 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import {
+  byIdList,
+  idListJson,
+  perTrackedProject,
+  PROJECT_NAME_SQL,
+  SESSION_EVENTS_FROM,
+  SESSION_TITLE_SQL,
+  GIVEN_PROJECT_TRACKED_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
 interface ReportPeriods {
@@ -219,7 +230,7 @@ export class ReportReadService {
   private getReportInProgress(range: ClosedCalendarRange, projectId?: string): ReportInProgressSessions {
     const filter = this.getReportSessionFilter(range, projectId, "in_progress");
     const total = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id WHERE ${filter.sql}`)
+      .prepare(`SELECT COUNT(*) AS count FROM ${filter.from} WHERE ${filter.sql}`)
       .get(...filter.parameters) as { count: number };
     if (total.count === 0) {
       return { total: 0, sessions: [] };
@@ -317,27 +328,21 @@ export class ReportReadService {
       ? (this.db
           .prepare(
             `SELECT rs.session_id, rs.source_path
-             FROM raw_snapshots rs
-             CROSS JOIN projects p ON p.id = rs.project_id
-             WHERE p.status = 'tracked'
-               AND rs.session_id IN (${sessionIds.map(() => "?").join(", ")})
+             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+             WHERE ${TRACKED_PROJECT_SQL("rs")}
              ORDER BY rs.captured_at ASC, rs.id ASC`,
           )
-          .all(...sessionIds) as ReportSnapshotSummaryRow[])
+          .all(idListJson(sessionIds)) as ReportSnapshotSummaryRow[])
       : [];
     const attachedEvidenceRows = sessionIds.length
       ? (this.db
           .prepare(
-            `SELECT e.*, s.title AS session_title, p.name AS project_name
-             FROM evidence e
-             CROSS JOIN sessions s ON s.id = e.session_id
-             CROSS JOIN projects p ON p.id = e.project_id
-             WHERE p.status = 'tracked'
-               AND e.voided_at IS NULL
-               AND e.session_id IN (${sessionIds.map(() => "?").join(", ")})
+            `SELECT e.*, ${SESSION_TITLE_SQL("e")} AS session_title, ${PROJECT_NAME_SQL("e")} AS project_name
+             FROM ${byIdList("idx_evidence_session_live", "e")} ON e.session_id = ids.value
+             WHERE e.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("e")}
              ORDER BY e.captured_at ASC, e.id ASC`,
           )
-          .all(...sessionIds) as ReportAttachedEvidenceRow[])
+          .all(idListJson(sessionIds)) as ReportAttachedEvidenceRow[])
       : [];
 
     const sourceIdsByProject = new Map<string, string[]>();
@@ -546,16 +551,23 @@ export class ReportReadService {
     };
   }
 
+  /**
+   * The Sessions of a period: each tracked project's (or the one project's) live Sessions completed in the range, a
+   * range of its live-Session index (docs/architecture.md, "查詢計畫不依賴統計"). Joined to `projects` and left to
+   * the planner, the statistics chose between the Session indexes, or a scan of `projects` per Session.
+   */
   private getReportSessionFilter(
     range: ClosedCalendarRange,
     projectId?: string,
     state: "finished" | "in_progress" = "finished",
-  ): { sql: string; parameters: string[] } {
+  ): { from: string; sql: string; parameters: string[] } {
     const progress = state === "finished" ? SESSION_NOT_IN_PROGRESS_SQL : `NOT (${SESSION_NOT_IN_PROGRESS_SQL})`;
+    const index = "idx_sessions_project_voided_completed";
     return {
-      sql: `p.status = 'tracked' AND s.voided_at IS NULL AND ${progress}
-           AND s.completed_at >= ? AND s.completed_at < ? ${projectId ? "AND s.project_id = ?" : ""}`,
-      parameters: [range.start, range.end, ...(projectId ? [projectId] : [])],
+      from: projectId ? throughIndex(index, "s") : perTrackedProject(index, "s"),
+      sql: `${projectId ? `s.project_id = ? AND ${GIVEN_PROJECT_TRACKED_SQL} AND` : ""} s.voided_at IS NULL
+           AND s.completed_at >= ? AND s.completed_at < ? AND ${progress}`,
+      parameters: [...(projectId ? [projectId, projectId] : []), range.start, range.end],
     };
   }
 
@@ -564,9 +576,9 @@ export class ReportReadService {
     const filter = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
-        `SELECT s.completed_at, (SELECT COUNT(*) FROM work_events e WHERE e.session_id = s.id) AS events
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.completed_at,
+           (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id) AS events
+         FROM ${filter.from}
          WHERE ${filter.sql}`,
       )
       .all(...filter.parameters) as ReportTimelineQueryRow[];
@@ -574,7 +586,7 @@ export class ReportReadService {
   }
 
   private getReportPeriodMetrics(range: ClosedCalendarRange, projectId?: string): ReportPeriodMetrics {
-    const { sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
+    const { from: sessions, sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
         `SELECT project_id, project_name, COUNT(*) AS sessions,
@@ -583,13 +595,12 @@ export class ReportReadService {
                 SUM(status = 'passed') AS passed, SUM(status = 'passed' AND gaps > 0) AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
          FROM (
-           SELECT s.project_id, p.name AS project_name,
+           SELECT s.project_id, ${PROJECT_NAME_SQL("s")} AS project_name,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
                   COALESCE(json_extract(${REPORT_VERIFICATION_JSON}, '$.status'), 'not_supplied') AS status,
                   COALESCE(json_array_length(${REPORT_VERIFICATION_JSON}, '$.gaps'), 0) AS gaps
-           FROM sessions s
-           JOIN projects p ON p.id = s.project_id
+           FROM ${sessions}
            WHERE ${sessionFilter}
          )
          GROUP BY project_id`,
@@ -600,9 +611,8 @@ export class ReportReadService {
         this.db
           .prepare(
             `SELECT s.project_id, COUNT(*) AS events
-             FROM sessions s
-             JOIN projects p ON p.id = s.project_id
-             JOIN work_events e ON e.session_id = s.id
+             FROM ${sessions}
+             CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = s.id
              WHERE ${sessionFilter}
              GROUP BY s.project_id`,
           )
@@ -643,37 +653,37 @@ export class ReportReadService {
 
   private getAgentAutonomousDecisions(range: ClosedCalendarRange, projectId?: string): WorkReportAgentDecisions {
     const { start: from, end: to } = range;
-    const scopeClause = projectId ? "AND d.project_id = ?" : "";
     const scopeParams = projectId ? [projectId] : [];
-    // CROSS JOIN pins session_decisions as the outer loop: after ANALYZE the planner otherwise scans the
-    // whole completed_at range of sessions (a year covers all of them) and probes decisions per Session.
+    // The Agent's decisions drive, each tracked project's (or the one project's) through its partial index, then each
+    // one's Session by its key: a year covers every Session, so driving from the completion range would read them all
+    // and probe decisions per Session (docs/architecture.md, "查詢計畫不依賴統計"). The project ids lead even for one
+    // project, so the Session seek follows a loop without statistics and gets no Bloom filter. Cost: the tracked
+    // project ids, then the project's decisions and a Session seek each.
+    const decisions = `${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`;
     const totals = this.db
       .prepare(
         `SELECT COUNT(*) AS total,
                 SUM(CASE WHEN d.review_status = 'pending' THEN 1 ELSE 0 END) AS pending
-         FROM session_decisions d
-         CROSS JOIN sessions s ON s.id = d.session_id
-         CROSS JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
+         FROM ${decisions}
+         WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}`,
+           AND s.completed_at >= ? AND s.completed_at < ?`,
       )
-      .get(from, to, ...scopeParams) as { total: number; pending: number | null };
+      .get(...scopeParams, from, to) as { total: number; pending: number | null };
     const rows = this.db
       .prepare(
         `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
                 d.reviewed_at, d.knowledge_id, s.title AS session_title,
                 s.completed_at AS session_completed_at
-         FROM session_decisions d
-         CROSS JOIN sessions s ON s.id = d.session_id
-         CROSS JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'tracked' AND s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
+         FROM ${decisions}
+         WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ? ${scopeClause}
+           AND s.completed_at >= ? AND s.completed_at < ?
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ${REPORT_PENDING_DECISION_LIMIT}`,
       )
-      .all(from, to, ...scopeParams) as Array<{
+      .all(...scopeParams, from, to) as Array<{
       id: string;
       session_id: string;
       project_id: string;
@@ -745,17 +755,13 @@ export class ReportReadService {
       return [];
     }
 
-    // CROSS JOIN pins the join order: drive from the session-id list, not from every tracked project's sessions.
     return this.db
       .prepare(
         `SELECT e.*, s.project_id
-         FROM work_events e
-         CROSS JOIN sessions s ON s.id = e.session_id
-         CROSS JOIN projects p ON p.id = s.project_id
-         WHERE p.status = 'tracked'
-           AND e.session_id IN (${sessionIds.map(() => "?").join(", ")})
+         FROM ${SESSION_EVENTS_FROM}
+         WHERE ${TRACKED_PROJECT_SQL("s")}
          ORDER BY e.occurred_at ASC, e.id ASC`,
       )
-      .all(...sessionIds) as unknown as ReportEventRow[];
+      .all(idListJson(sessionIds)) as unknown as ReportEventRow[];
   }
 }

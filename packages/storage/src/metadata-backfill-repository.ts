@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
+import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 
 const METADATA_BACKFILL_PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -21,13 +23,11 @@ export class MetadataBackfillRepository {
       const cutoff = now - METADATA_BACKFILL_PROCESSING_TIMEOUT_MS;
       const rows = this.db
         .prepare(
-          `SELECT id, started_at
-           FROM metadata_backfill_requests r
+          `SELECT r.id, r.started_at
+           FROM ${throughIndex("idx_metadata_backfill_requests_status", "r")}
            WHERE r.status = 'processing'
              AND r.started_at IS NOT NULL
-             AND (r.project_id IS NULL OR EXISTS (
-               SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status = 'tracked'
-             ))`,
+             AND (r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
         )
         .all() as Array<{ id: string; started_at: string | null }>;
       const staleRows = rows.filter((row) => {

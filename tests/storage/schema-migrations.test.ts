@@ -179,6 +179,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (61, 'knowledge-own-session', 'fixture')",
   ).run();
+  // Migration 62 indexes tables some of these partial fixtures lack; session-list-plans.test.ts checks its indexes.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (62, 'session-feedback-successor-overturned-and-path-type-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

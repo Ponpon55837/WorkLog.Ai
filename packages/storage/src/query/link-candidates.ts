@@ -74,16 +74,17 @@ const SIDES = [
  * subqueries on its primary key: a single-table key equality, which SQLite plans without statistics. As a LEFT JOIN,
  * after ANALYZE of a file with few projects the planner scanned the projects table once per link. The other Session is
  * read through its primary key by name: with statistics claiming one row per table, a LEFT JOIN on it scanned the
- * Sessions table once per link.
+ * Sessions table once per link. The range names its live-link index: the links have several indexes led by either
+ * Session, and the statistics chose among them.
  */
 function range([index, relation]: LinkRange): string {
-  const { side, other } = SIDES[index];
+  const { side, other, index: name } = SIDES[index];
   return `SELECT l.walk_seq, l.relation, ${index} AS direction, s.id AS other_id, s.walk_seq AS other_walk_seq, s.title,
        s.started_at, s.completed_at, s.voided_at,
        s.project_id,
        (SELECT p.name FROM projects p WHERE p.id = s.project_id) AS project_name,
        (SELECT p.status FROM projects p WHERE p.id = s.project_id) AS project_status
-  FROM session_links l
+  FROM ${throughIndex(name, "l")}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.${other}
  WHERE l.${side} = ? AND l.relation = '${relation}' AND ${LIVE_LINK_SQL("l")} AND l.walk_seq > ?`;
 }

@@ -48,13 +48,18 @@ import {
 } from "./knowledge-candidate-overlap.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
+import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
-const KNOWLEDGE_TITLES = { table: "knowledge", order: "updated_at" } as const;
-const PENDING_CANDIDATE_TITLES = { table: "knowledge_candidates", order: "created_at" } as const;
-const DECIDED_CANDIDATE_TITLES = { table: "knowledge_candidates", order: "decided_at" } as const;
+const KNOWLEDGE_TITLES = { index: "idx_knowledge_project_status_updated_walk", order: "updated_at" } as const;
+const PENDING_CANDIDATE_TITLES = { index: "idx_knowledge_candidates_project_status", order: "created_at" } as const;
+const DECIDED_CANDIDATE_TITLES = {
+  index: "idx_knowledge_candidates_project_status_decided",
+  order: "decided_at",
+} as const;
 const EXISTING_KNOWLEDGE_CHAR_CAP = 12_000;
 const EXISTING_TITLE_LIMIT = 120;
 const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "archived", "rejected", "proposed"];
@@ -92,7 +97,10 @@ type RequestRow = {
 type TitleRow = { kind: KnowledgeKind; title: string };
 /** Where one status's titles live and the time its index orders them by (migrations 47 and 49). */
 interface TitleSource {
-  table: "knowledge" | "knowledge_candidates";
+  index:
+    | "idx_knowledge_project_status_updated_walk"
+    | "idx_knowledge_candidates_project_status"
+    | "idx_knowledge_candidates_project_status_decided";
   order: "updated_at" | "created_at" | "decided_at";
 }
 type ExistingKnowledgeStatus = keyof ExistingKnowledge;
@@ -332,13 +340,13 @@ function loadTitles(
 ): { rows: TitleRow[]; omitted: number } {
   const rows = db
     .prepare(
-      `SELECT kind, title FROM ${source.table} WHERE project_id = ? AND status = ?
-       ORDER BY ${source.order} DESC, id DESC LIMIT ?`,
+      `SELECT t.kind, t.title FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?
+       ORDER BY t.${source.order} DESC, t.id DESC LIMIT ?`,
     )
     .all(projectId, status, limit) as TitleRow[];
   if (rows.length < limit) return { rows, omitted: 0 };
   const { count } = db
-    .prepare(`SELECT COUNT(*) AS count FROM ${source.table} WHERE project_id = ? AND status = ?`)
+    .prepare(`SELECT COUNT(*) AS count FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?`)
     .get(projectId, status) as { count: number };
   return { rows, omitted: count - rows.length };
 }
@@ -357,8 +365,23 @@ function loadProposedKnowledge(
   return { entries: rows.map((row) => toEntry("proposed", row)), omitted };
 }
 
-const REQUEST_SELECT = `SELECT r.*, p.name AS project_name
-  FROM knowledge_candidate_requests r JOIN projects p ON p.id = r.project_id`;
+const REQUEST_COLUMNS = `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name`;
+/** A request by its key. */
+const REQUEST_BY_ID_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("sqlite_autoindex_knowledge_candidate_requests_1", "r")} WHERE r.id = ?`;
+/** One project's requests, through its (project, status, requested) index. */
+const PROJECT_REQUESTS_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")}
+  WHERE r.project_id = ?`;
+/**
+ * The open requests of the tracked projects, or with `given` of the one bound project (its id the first parameter):
+ * each open status, then each project id, drives one seek of the (project, status) index. As `status IN (...)` on the
+ * index, the statistics decided whether SQLite sought each status or stepped through the index past them
+ * (`OP_SeekScan`). Cost: a seek per status and project, and the open requests.
+ */
+function trackedOpenRequestsSql(given: boolean): string {
+  return `${REQUEST_COLUMNS} FROM json_each('["pending","processing","failed"]') open_status
+    CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
+      AND r.status = open_status.value`;
+}
 export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS session_title
   FROM knowledge_candidates c
   JOIN projects p ON p.id = c.project_id
@@ -601,7 +624,6 @@ export class KnowledgeCandidateService {
       projectId = decision.project.id;
     }
     this.recoverStale();
-    const scope = projectId ? "AND p.id = ?" : "";
     const parameters = projectId ? [projectId] : [];
     const page = readCandidatePage(
       this.db,
@@ -615,10 +637,7 @@ export class KnowledgeCandidateService {
     if (input.cursor) return listed;
     const openRequests = (
       this.db
-        .prepare(
-          `${REQUEST_SELECT} WHERE p.status = 'tracked' AND r.status IN ('pending', 'processing', 'failed') ${scope}
-           ORDER BY r.requested_at DESC`,
-        )
+        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC`)
         .all(...parameters) as RequestRow[]
     ).map(toRequest);
     const backlog = this.listedBacklogs.get(projectId ?? "", () =>
@@ -692,10 +711,7 @@ export class KnowledgeCandidateService {
     this.recoverStale();
     return (
       this.db
-        .prepare(
-          `${REQUEST_SELECT} WHERE p.status = 'tracked' AND r.status IN ('pending', 'processing', 'failed')
-           ${projectId ? "AND p.id = ?" : ""} ORDER BY r.requested_at DESC LIMIT ?`,
-        )
+        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC LIMIT ?`)
         .all(...(projectId ? [projectId] : []), limit) as RequestRow[]
     ).map(toRequest);
   }
@@ -798,7 +814,7 @@ export class KnowledgeCandidateService {
   private openRequestOf(projectId: string): RequestRow | undefined {
     return this.db
       .prepare(
-        `${REQUEST_SELECT} WHERE r.project_id = ? AND r.status IN ('pending', 'processing', 'failed')
+        `${PROJECT_REQUESTS_SQL} AND r.status IN ('pending', 'processing', 'failed')
          ORDER BY r.requested_at DESC LIMIT 1`,
       )
       .get(projectId) as RequestRow | undefined;
@@ -819,7 +835,7 @@ export class KnowledgeCandidateService {
         .prepare(
           `SELECT MAX(requested_at) AS last_requested_at,
                   COALESCE(MAX(status IN ('pending', 'processing', 'failed')), 0) AS has_open
-           FROM knowledge_candidate_requests WHERE project_id = ?`,
+           FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")} WHERE r.project_id = ?`,
         )
         .get(projectId) as { last_requested_at: string | null; has_open: number };
       return { hasOpenRequest: row.has_open === 1, lastRequestedAt: row.last_requested_at ?? undefined };
@@ -857,7 +873,7 @@ export class KnowledgeCandidateService {
   }
 
   private getRequest(id: string): KnowledgeCandidateRequest | undefined {
-    const row = this.db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id) as RequestRow | undefined;
+    const row = this.db.prepare(REQUEST_BY_ID_SQL).get(id) as RequestRow | undefined;
     return row ? toRequest(row) : undefined;
   }
 
@@ -870,7 +886,8 @@ export class KnowledgeCandidateService {
     const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
     const stale = this.db
       .prepare(
-        "SELECT 1 FROM knowledge_candidate_requests WHERE status = 'processing' AND started_at IS NOT NULL AND started_at <= ? LIMIT 1",
+        `SELECT 1 FROM ${throughIndex("idx_knowledge_candidate_requests_processing", "r")}
+         WHERE r.status = 'processing' AND r.started_at IS NOT NULL AND r.started_at <= ? LIMIT 1`,
       )
       .get(cutoff);
     if (!stale) return;

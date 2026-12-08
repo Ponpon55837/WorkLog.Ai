@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import { throughIndex } from "./database-schema.js";
 import { LIVE_DECISION_SQL, LIVE_LINK_SQL } from "./query/validity.js";
+import { LIVE_SESSION_SQL, perTrackedProject, SESSION_COLUMN_SQL } from "./query/single-candidate.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -76,23 +78,29 @@ export function scoreBacklogSession(signals: BacklogSignals): number {
   );
 }
 
+/**
+ * Each live Session of the tracked projects (or of one project) without a candidate request, with its signals. The
+ * Sessions are walked through the project's live-Session index, the tracked project ids driving (`perTrackedProject`),
+ * and every signal is a seek of the Session's own index in a subquery of its own, a related Session read by its key:
+ * cost one seek per signal per Session walked.
+ */
 export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: string): BacklogSession[] {
-  const sessionScope = projectId
-    ? "s.project_id = ?"
-    : "s.project_id IN (SELECT id FROM projects WHERE status = 'tracked')";
-  const requestScope = projectId ? "r.project_id = ? AND" : "";
+  const requests = projectId
+    ? `${throughIndex("idx_knowledge_candidate_requests_project", "r")} CROSS JOIN json_each(r.source_session_ids_json) j
+      WHERE r.project_id = ? AND`
+    : "knowledge_candidate_requests r NOT INDEXED CROSS JOIN json_each(r.source_session_ids_json) j WHERE";
   const parameters = projectId ? [projectId, projectId] : [];
   const rows = db
     .prepare(
       `SELECT s.id, s.project_id, s.completed_at,
          COALESCE(
-           (SELECT SUM(d.review_status = 'confirmed') FROM session_decisions d
+           (SELECT SUM(d.review_status = 'confirmed') FROM ${throughIndex("idx_session_decisions_session_position", "d")}
             WHERE d.session_id = s.id AND ${LIVE_DECISION_SQL("d")}),
            ${LEGACY_DECISION_COUNT}
          ) AS confirmed_decisions,
          (
            EXISTS (
-             SELECT 1 FROM session_verification_updates u
+             SELECT 1 FROM ${throughIndex("idx_session_verification_updates_session", "u")}
              WHERE u.session_id = s.id
                AND json_extract(u.previous_json, '$.status') = 'failed'
                AND json_extract(u.resulting_json, '$.status') = 'passed'
@@ -100,30 +108,31 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            OR (
              json_extract(s.verification_json, '$.status') = 'passed'
              AND EXISTS (
-               SELECT 1 FROM session_links l JOIN sessions earlier ON earlier.id = l.related_session_id
+               SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
                WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-                 AND json_extract(earlier.verification_json, '$.status') = 'failed'
+                 AND json_extract(${SESSION_COLUMN_SQL("l", "verification_json", "related_session_id")}, '$.status') = 'failed'
              )
            )
          ) AS verification_recovered,
          (
-           SELECT COUNT(*) FROM session_links l
-           JOIN sessions later ON later.id = l.session_id AND later.voided_at IS NULL
-           WHERE l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
+           SELECT COUNT(*) FROM ${throughIndex("idx_session_links_to_walk", "l")}
+           WHERE l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")} AND ${LIVE_SESSION_SQL("l")}
          ) AS inbound_links,
          (
            SELECT COUNT(*) FROM (
-             SELECT 1 FROM agent_read_audit_records a
-             JOIN agent_read_audit au ON au.id = a.audit_id AND au.tool = '${DELIBERATE_READ_TOOL}'
-             WHERE a.record_type = 'session' AND a.record_id = s.id LIMIT ${WEIGHTS.rereadCap}
+             SELECT 1 FROM ${throughIndex("idx_agent_read_audit_records_record", "a")}
+             WHERE a.record_type = 'session' AND a.record_id = s.id
+               AND (SELECT au.tool FROM ${throughIndex("sqlite_autoindex_agent_read_audit_1", "au")} WHERE au.id = a.audit_id)
+                 = '${DELIBERATE_READ_TOOL}'
+             LIMIT ${WEIGHTS.rereadCap}
            )
          ) AS rereads,
-         EXISTS (SELECT 1 FROM knowledge k WHERE k.session_id = s.id) AS cited_by_knowledge
-       FROM sessions s
-       WHERE ${sessionScope} AND s.voided_at IS NULL
+         EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_session_updated", "k")} WHERE k.session_id = s.id) AS cited_by_knowledge
+       FROM ${projectId ? throughIndex("idx_sessions_project_voided_completed", "s") : perTrackedProject("idx_sessions_project_voided_completed", "s")}
+       WHERE ${projectId ? "s.project_id = ? AND" : ""} s.voided_at IS NULL
          AND s.id NOT IN (
-           SELECT j.value FROM knowledge_candidate_requests r, json_each(r.source_session_ids_json) j
-           WHERE ${requestScope} r.status <> 'cancelled' AND j.value IS NOT NULL
+           SELECT j.value FROM ${requests} r.status <> 'cancelled'
+             AND j.value IS NOT NULL
          )`,
     )
     .all(...parameters) as BacklogRow[];

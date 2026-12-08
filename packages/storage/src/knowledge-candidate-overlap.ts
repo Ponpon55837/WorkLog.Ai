@@ -6,6 +6,7 @@ import {
 } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import { windowHit } from "./query/scan-window.js";
+import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
 
 export interface OverlapCandidate {
@@ -53,7 +54,11 @@ const KNOWLEDGE_SCOPE_SQL = `FROM knowledge k
     AND NOT EXISTS (SELECT 1 FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id = k.id)`;
 const CANDIDATE_SCOPE_SQL = `FROM knowledge_candidates
   WHERE project_id = ? AND status IN ('proposed', 'rejected') AND request_id <> ? AND created_at <= ?`;
-const TITLE_TABLES = { knowledge: "knowledge", candidate: "knowledge_candidates" } as const;
+/** The primary-key index each overlapped record's title is read through. */
+const TITLE_INDEXES = {
+  knowledge: "sqlite_autoindex_knowledge_1",
+  candidate: "sqlite_autoindex_knowledge_candidates_1",
+} as const satisfies Record<string, NamedReadIndex>;
 
 function tokensOf(title: string, body: string): Tokens {
   const titleTokens = new Set(tokenize(title));
@@ -185,7 +190,7 @@ export function resolveStoredOverlaps(
     const rows = db
       .prepare(
         `SELECT t.project_id AS projectId, t.id, t.title FROM json_each(?) pair
-         CROSS JOIN ${TITLE_TABLES[type]} t ON t.id = json_extract(pair.value, '$[1]')
+         CROSS JOIN ${throughIndex(TITLE_INDEXES[type], "t")} ON t.id = json_extract(pair.value, '$[1]')
          WHERE t.project_id = json_extract(pair.value, '$[0]')`,
       )
       .all(JSON.stringify(pairs)) as Array<{ projectId: string; id: string; title: string }>;

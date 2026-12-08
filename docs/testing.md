@@ -641,16 +641,19 @@ ledger 每個項目有 `phase`、`pending` 與 `before`（修正前每個層級�
 
 ### 查詢計畫在各種統計狀態下相同
 
-`tests/storage/stat-independent-plans.test.ts` 建一個檔案資料庫（三個專案，其中一個最後改為暫停）。種子資料寫完時取一次統計，寫到 60 筆時再取一次，再以複製列長到 3,000 筆 Session，連同未結項、Knowledge、Agent 審查結果與清理請求，最後取一次新統計。之後在 19 種狀態下重新開啟 store，跑 19 條讀取（Session 列表與計數、commit 前綴、文字查詢頁、未結項列表與 ID 走訪、清理請求、Agent 審查過的 Knowledge、相關工作、Attention、Knowledge page 內容與新鮮度等）：
+`tests/storage/stat-independent-plans.test.ts` 建一個檔案資料庫（四個專案：其中一個最後改為暫停，一個是每 20 個 Session 才有一筆未結項的稀疏專案）。種子資料寫完時取一次統計，寫到 60 筆時再取一次，再以複製列長到 3,000 筆 Session，連同未結項、決策、Knowledge 候選、Knowledge、Agent 審查結果與清理請求；最新的 300 筆是讀取會排除的列（150 筆作廢的 alpha Session、150 筆暫停專案的 Session），最後取一次新統計。之後在每一種狀態下重新開啟 store，跑所列讀取（Session 列表與計數、commit 前綴、文字查詢頁、未結項列表與 ID 走訪、清理請求、Agent 審查過的 Knowledge、相關工作、Attention、Knowledge page 內容與新鮮度，以及報告缺口 G3-2 的讀取，每條四個案例：首頁、深頁、無命中、前置排除）：
 
 - 共用狀態（`STAT_STATES`）：`none`（沒有 `sqlite_stat1`）、`analyzed`（最新的 `ANALYZE`）、`stale`（60 筆時取的統計留到資料長大後）、`mixed`／`mixed-inverse`（同一張表裡隔一個索引用舊統計，其餘用新統計）。
 - `seed-only`：種子資料寫完、每張表只有幾列時取的統計（裝好後馬上整理資料庫，之後資料才長大）。
 - `upgraded`：舊版分析過、升級後的檔案。升級不跑 `ANALYZE`，刪掉或重建的索引會失去統計，所以只保留 1.7 已有、而且定義相同的索引（或沒有索引的表）的統計列。哪些索引符合，由測試把資料庫降回 schema 46 後比對定義算出。
 - `seed-upgraded`：前兩者疊在一起：小庫時整理過資料庫，資料長大後升級，只剩 1.7 已有的索引帶著小庫時的統計。
 - `seed-mixed`：與 `mixed` 相同的交錯，但舊的那一半是種子時的統計。
+- `real-seed`：產品的資料庫維護（`maintainDatabase`，會執行 `ANALYZE`）在只有 3 個 Session 的新檔上寫出的統計，套到長大後的檔案。
 - `HOSTILE_STAT_STATES`：`ANALYZE` 不會寫出、但檔案可能有的統計，例如每張表 1 列、無法解讀的數字、每個前綴都唯一、沒有前綴有用、只有 `knowledge` 有統計、偏斜的宣稱、`noskipscan` 旗標。
 
-每條讀取在每種狀態下的每一條語句，計畫與回傳列數都必須和 `none` 相同；Node 有 `StatementSync.stat`（Node 26）時也比對 VM steps。VM steps 不計溢位頁的讀取，所以判斷以計畫為準。每個狀態的差異都會列出（`expect.soft`），設定 `STAT_STATES_DEBUG=1` 會另外印出語句。對照：同一份測試在 contracts 第一輪的程式（9cd44198）上，19 條讀取有 15 條失敗，其中 `seed-only` 下 Agent 審查過的 Knowledge 讀取變成每個 id 掃一次 `knowledge`（第一輪紅隊 H1）。第三輪加入 `seed-upgraded` 與 `seed-mixed` 時，第二輪的程式（合併整合線後的 101766ee）有 9 條失敗：Knowledge「之後的 Session」走訪換成 `MULTI-INDEX OR` 加排序或整表掃描（第二輪紅隊 M1），單一專案未完成項目列表建 Bloom filter（M2），Session 計數改走 `idx_sessions_project_completed` 或掃表。
+另有 S 級統計的狀態（`s-tier`，`tests/fixtures/s-tier-stat1.json`）：單獨、與 `seed-only` 或 `real-seed` 隔一個索引交錯（兩種方向）、加 `noskipscan` 旗標。規劃器只讀統計，所以 3,000 筆的夾具在這些狀態下做的是 S 級的計畫選擇；S 級探針曾抓到、而原本的狀態抓不到的五個錯誤寫法（文字搜尋與報告的 `work_events` 不指名、FTS 主 chunk 不指名、檔案歷史的 CTE 不 MATERIALIZED、Session 事件的 `+s.id` 拿掉）在這裡都會失敗。
+
+每條讀取在每種狀態下的每一條語句，回傳列數與 VM steps 都必須和 `none` 相同（結果比對時略去 `serverTime`）；計畫字串只在不同時印出，供診斷。仍隨統計變動的語句列在 `STATISTICS_DEPENDENT`（取代 `UNSTABLE_STATEMENTS`，由 26 條減為 1 條），每一項附理由與可以不同的狀態，只比對語句與列數；不再變動的項目會讓最後一個測試失敗。剩下的一項是 FTS 命中以 rowid 讀 `search_chunks`（只在 `one-row` 與 `garbage`，原因見 docs/architecture.md「查詢計畫不依賴統計」）；檔案歷史的待處理未結項計數改成 `json_each` 驅動、`GROUP BY ids.rowid` 後已移出帳本。待結項列表在每種狀態下另外斷言 co-routine、沒有 Bloom filter、沒有整段 ORDER BY 的暫存 B-tree，測試名稱印出 `sqlite_version()`。VM steps 不計溢位頁的讀取；讀取都經指名索引，覆蓋與否不隨統計改變。CI 的 storage 腿以 Node 26 執行並設 `WI_REQUIRE_VM_STEPS=1`。每個狀態的差異都會列出（`expect.soft`），設定 `STAT_STATES_DEBUG=1` 會另外印出語句。對照：同一份測試在 contracts 第一輪的程式（9cd44198）上，19 條讀取有 15 條失敗，其中 `seed-only` 下 Agent 審查過的 Knowledge 讀取變成每個 id 掃一次 `knowledge`（第一輪紅隊 H1）。第三輪加入 `seed-upgraded` 與 `seed-mixed` 時，第二輪的程式（合併整合線後的 101766ee）有 9 條失敗：Knowledge「之後的 Session」走訪換成 `MULTI-INDEX OR` 加排序或整表掃描（第二輪紅隊 M1），單一專案未完成項目列表建 Bloom filter（M2），Session 計數改走 `idx_sessions_project_completed` 或掃表。
 
 `read-paths.bench.mjs` 新增 `getKnowledgePageContext (review, cursor near newest)`：beta 專案的 `pitfalls` 頁，游標在第 30 新的 Session、已審查到目前的資料版本，量游標接近最新時的晚到 Session 讀取（上限 50 ms）。這頁也讓 `getContext`、`getAttention (mixed sources)` 與 `listKnowledgePages` 多讀一頁。
 

@@ -207,6 +207,43 @@ export const NAMED_READ_INDEXES = {
       ON agent_review_request_items(project_id, item_kind, item_id, decided_at DESC, decision_sequence DESC, id DESC)
       WHERE outcome = 'applied' AND overturned_at IS NULL`,
   },
+  idx_report_synthesis_requests_scope: {
+    table: "report_synthesis_requests",
+    sql: "CREATE INDEX idx_report_synthesis_requests_scope ON report_synthesis_requests(project_id, period, range_from, range_to, requested_at DESC)",
+  },
+  idx_agent_read_audit_records_record: {
+    table: "agent_read_audit_records",
+    sql: "CREATE INDEX idx_agent_read_audit_records_record ON agent_read_audit_records(record_type, record_id)",
+  },
+  idx_knowledge_candidate_requests_project: {
+    table: "knowledge_candidate_requests",
+    sql: "CREATE INDEX idx_knowledge_candidate_requests_project ON knowledge_candidate_requests(project_id, status, requested_at DESC)",
+  },
+  idx_knowledge_candidate_requests_processing: {
+    table: "knowledge_candidate_requests",
+    sql: "CREATE INDEX idx_knowledge_candidate_requests_processing ON knowledge_candidate_requests(started_at) WHERE status = 'processing'",
+  },
+  idx_knowledge_pages_project_slug: {
+    table: "knowledge_pages",
+    sql: "CREATE UNIQUE INDEX idx_knowledge_pages_project_slug ON knowledge_pages(project_id, slug)",
+  },
+  idx_report_synthesis_requests_status: {
+    table: "report_synthesis_requests",
+    sql: "CREATE INDEX idx_report_synthesis_requests_status ON report_synthesis_requests(status, requested_at DESC)",
+  },
+  idx_metadata_backfill_requests_scope: {
+    table: "metadata_backfill_requests",
+    sql: "CREATE INDEX idx_metadata_backfill_requests_scope ON metadata_backfill_requests(project_id, status, requested_at DESC)",
+  },
+  idx_metadata_backfill_requests_status: {
+    table: "metadata_backfill_requests",
+    sql: "CREATE INDEX idx_metadata_backfill_requests_status ON metadata_backfill_requests(status, requested_at DESC)",
+  },
+  idx_agent_review_items_overturned: {
+    table: "agent_review_request_items",
+    sql: `CREATE INDEX idx_agent_review_items_overturned ON agent_review_request_items(project_id, item_kind, item_id)
+        WHERE overturned_at IS NOT NULL`,
+  },
   idx_agent_review_items_project_kind_decided: {
     table: "agent_review_request_items",
     sql: `CREATE INDEX idx_agent_review_items_project_kind_decided
@@ -269,6 +306,14 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_items",
     sql: "CREATE INDEX idx_outstanding_items_project_status_walk ON outstanding_items(project_id, status, walk_seq)",
   },
+  ux_sessions_walk_seq: {
+    table: "sessions",
+    sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
+  },
+  idx_projects_status_updated: {
+    table: "projects",
+    sql: "CREATE INDEX idx_projects_status_updated ON projects(status, updated_at DESC, name)",
+  },
   idx_projects_status_id: {
     table: "projects",
     sql: "CREATE INDEX idx_projects_status_id ON projects(status, id)",
@@ -300,9 +345,173 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
   },
+  idx_events_session_occurred: {
+    table: "work_events",
+    sql: "CREATE INDEX idx_events_session_occurred ON work_events(session_id, occurred_at ASC)",
+  },
+  idx_snapshots_session_captured: {
+    table: "raw_snapshots",
+    sql: "CREATE INDEX idx_snapshots_session_captured ON raw_snapshots(session_id, captured_at)",
+  },
+  idx_agent_review_requests_date: {
+    table: "agent_review_requests",
+    sql: "CREATE INDEX idx_agent_review_requests_date ON agent_review_requests(project_id, requested_at, id)",
+  },
+  idx_agent_review_requests_open_project: {
+    table: "agent_review_requests",
+    sql: `CREATE UNIQUE INDEX idx_agent_review_requests_open_project ON agent_review_requests(project_id)
+        WHERE status IN ('pending', 'processing', 'failed')`,
+  },
+  idx_report_summaries_created: {
+    table: "report_summaries",
+    sql: "CREATE INDEX idx_report_summaries_created ON report_summaries(created_at DESC, id DESC)",
+  },
+  idx_report_summaries_project_created: {
+    table: "report_summaries",
+    sql: "CREATE INDEX idx_report_summaries_project_created ON report_summaries(project_id, created_at DESC, id DESC)",
+  },
+  idx_report_summaries_request_created: {
+    table: "report_summaries",
+    sql: "CREATE INDEX idx_report_summaries_request_created ON report_summaries(request_id, created_at DESC)",
+  },
+  idx_session_decisions_agent_reviewed: {
+    table: "session_decisions",
+    sql: `CREATE INDEX idx_session_decisions_agent_reviewed ON session_decisions(project_id, reviewed_by, reviewed_at)
+        WHERE origin = 'agent_autonomous'`,
+  },
+  idx_session_decisions_pending_project: {
+    table: "session_decisions",
+    sql: "CREATE INDEX idx_session_decisions_pending_project ON session_decisions(project_id, review_status, session_id) WHERE origin = 'agent_autonomous'",
+  },
+  idx_sessions_project_completed_walk: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_project_completed_walk ON sessions(project_id, completed_at DESC, walk_seq DESC)",
+  },
+  idx_sessions_agent_client_project: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at)",
+  },
+  idx_knowledge_candidates_project_status: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_project_status ON knowledge_candidates(project_id, status, created_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_candidates_project_status_decided: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_project_status_decided ON knowledge_candidates(project_id, status, decided_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_candidates_reviewed_by: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, walk_seq DESC)",
+  },
+  idx_agent_read_audit_project: {
+    table: "agent_read_audit",
+    sql: "CREATE INDEX idx_agent_read_audit_project ON agent_read_audit(project_id, created_at)",
+  },
+  idx_knowledge_feedback_session: {
+    table: "knowledge_feedback",
+    sql: "CREATE UNIQUE INDEX idx_knowledge_feedback_session ON knowledge_feedback(knowledge_id, session_id, kind) WHERE session_id IS NOT NULL",
+  },
+  idx_knowledge_project_created_walk: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_project_created_walk ON knowledge(project_id, created_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_feedback_project_occurred_walk: {
+    table: "knowledge_feedback",
+    sql: "CREATE INDEX idx_knowledge_feedback_project_occurred_walk ON knowledge_feedback(project_id, occurred_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_project_superseding: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC) WHERE supersedes_id IS NOT NULL",
+  },
+  idx_search_paths_doc: {
+    table: "search_paths",
+    sql: "CREATE INDEX idx_search_paths_doc ON search_paths(doc_type, doc_id)",
+  },
+  idx_search_paths_basename: {
+    table: "search_paths",
+    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type)",
+  },
+  idx_search_chunks_doc: {
+    table: "search_chunks",
+    sql: "CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id)",
+  },
+  idx_search_chunks_raw_content_hash: {
+    table: "search_chunks",
+    sql: "CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id) WHERE field = 'raw' AND content_hash IS NOT NULL",
+  },
+  idx_knowledge_feedback_session_occurred: {
+    table: "knowledge_feedback",
+    sql: `CREATE INDEX idx_knowledge_feedback_session_occurred ON knowledge_feedback(session_id, occurred_at DESC)
+        WHERE session_id IS NOT NULL`,
+  },
+  idx_knowledge_supersedes: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_supersedes ON knowledge(supersedes_id) WHERE supersedes_id IS NOT NULL",
+  },
+  idx_agent_read_audit_created: {
+    table: "agent_read_audit",
+    sql: "CREATE INDEX idx_agent_read_audit_created ON agent_read_audit(created_at)",
+  },
+  idx_agent_read_audit_client_project: {
+    table: "agent_read_audit",
+    sql: "CREATE INDEX idx_agent_read_audit_client_project ON agent_read_audit(agent_client, project_id)",
+  },
+  idx_evidence_session_captured: {
+    table: "evidence",
+    sql: "CREATE INDEX idx_evidence_session_captured ON evidence(session_id, captured_at ASC)",
+  },
+  idx_knowledge_session_updated: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_session_updated ON knowledge(session_id, updated_at DESC)",
+  },
+  idx_knowledge_audit_knowledge_occurred: {
+    table: "knowledge_audit",
+    sql: `CREATE INDEX idx_knowledge_audit_knowledge_occurred
+      ON knowledge_audit(knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC)`,
+  },
+  idx_session_decisions_session_position: {
+    table: "session_decisions",
+    sql: "CREATE UNIQUE INDEX idx_session_decisions_session_position ON session_decisions(session_id, position)",
+  },
+  idx_session_diagrams_session: {
+    table: "session_diagrams",
+    sql: "CREATE INDEX idx_session_diagrams_session ON session_diagrams(session_id, created_at)",
+  },
+  idx_session_verification_updates_session: {
+    table: "session_verification_updates",
+    sql: "CREATE INDEX idx_session_verification_updates_session ON session_verification_updates(session_id, created_at DESC)",
+  },
+  idx_void_audit_session: {
+    table: "void_audit",
+    sql: "CREATE INDEX idx_void_audit_session ON void_audit(session_id, occurred_at DESC)",
+  },
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
+  sqlite_autoindex_knowledge_2: { table: "knowledge", origin: "u" },
+  sqlite_autoindex_evidence_1: { table: "evidence", origin: "pk" },
+  sqlite_autoindex_outstanding_items_1: { table: "outstanding_items", origin: "pk" },
+  sqlite_autoindex_outstanding_cleanup_request_items_1: { table: "outstanding_cleanup_request_items", origin: "pk" },
+  sqlite_autoindex_outstanding_cleanup_request_items_2: { table: "outstanding_cleanup_request_items", origin: "u" },
+  sqlite_autoindex_outstanding_cleanup_request_items_3: { table: "outstanding_cleanup_request_items", origin: "u" },
+  sqlite_autoindex_knowledge_candidates_1: { table: "knowledge_candidates", origin: "pk" },
+  sqlite_autoindex_session_decisions_1: { table: "session_decisions", origin: "pk" },
+  sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
+  sqlite_autoindex_agent_read_audit_1: { table: "agent_read_audit", origin: "pk" },
+  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
+  sqlite_autoindex_report_summaries_1: { table: "report_summaries", origin: "pk" },
+  sqlite_autoindex_report_synthesis_requests_1: { table: "report_synthesis_requests", origin: "pk" },
+  // UNIQUE(idempotency_key), the table's second constraint.
+  sqlite_autoindex_report_synthesis_requests_2: { table: "report_synthesis_requests", origin: "u" },
+  sqlite_autoindex_metadata_backfill_requests_1: { table: "metadata_backfill_requests", origin: "pk" },
+  // UNIQUE(idempotency_key), the table's second constraint.
+  sqlite_autoindex_metadata_backfill_requests_2: { table: "metadata_backfill_requests", origin: "u" },
+  sqlite_autoindex_knowledge_candidate_requests_1: { table: "knowledge_candidate_requests", origin: "pk" },
+  // UNIQUE(session_id, related_session_id), the table's second constraint.
+  sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
+  sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
+  sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
+  sqlite_autoindex_sessions_2: { table: "sessions", origin: "u" },
   // UNIQUE(project_id, kind, source_id), the table's second constraint.
   sqlite_autoindex_attention_preferences_2: { table: "attention_preferences", origin: "u" },
 } as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" | "u" }>;
@@ -315,6 +524,15 @@ export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
  */
 export function throughIndex(index: NamedReadIndex, alias: string): string {
   return `${NAMED_READ_INDEXES[index].table} ${alias} INDEXED BY ${index}`;
+}
+
+/**
+ * A FROM-clause table read by its rowid: `<table> <alias> NOT INDEXED`. Without an index to use, a rowid equality is
+ * the planner's only seek, and it takes it over a scan in every statistics state; a table whose key is its rowid has no
+ * index `throughIndex` could name.
+ */
+export function byRowid(table: "search_chunks", alias: string): string {
+  return `${table} ${alias} NOT INDEXED`;
 }
 
 /** An index definition as `sqlite_schema` stores it, with its whitespace made one space, for comparison. */

@@ -88,6 +88,9 @@ import {
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
 import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { SESSION_PART_SQL } from "./query/session-parts.js";
 
 function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
   const listed = new Set(files.map(changedFileIdentity));
@@ -298,7 +301,7 @@ export class SessionRecordService {
   public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {
     const tracked = this.db
       .prepare(
-        "SELECT 1 AS found FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ? AND p.status = 'tracked'",
+        `SELECT 1 AS found FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND ${TRACKED_PROJECT_SQL("s")}`,
       )
       .get(input.sessionId);
     // Like the Session detail: a Session of a project that is not tracked is not found.
@@ -547,9 +550,8 @@ export class SessionRecordService {
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(input.sessionId) as SessionRow | undefined;
@@ -750,9 +752,8 @@ export class SessionRecordService {
   ): UpdateSessionWorkSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(input.sessionId) as SessionRow | undefined;
@@ -966,9 +967,8 @@ export class SessionRecordService {
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(sessionId) as SessionRow | undefined;
@@ -981,27 +981,11 @@ export class SessionRecordService {
       return undefined;
     }
 
-    const events = this.db
-      .prepare("SELECT * FROM work_events WHERE session_id = ? ORDER BY occurred_at ASC")
-      .all(sessionId) as EventRow[];
-    const snapshots = this.db
-      .prepare("SELECT * FROM raw_snapshots WHERE session_id = ? ORDER BY captured_at ASC")
-      .all(sessionId) as SnapshotRow[];
-    const evidence = this.db
-      .prepare("SELECT * FROM evidence WHERE session_id = ? ORDER BY captured_at ASC, rowid ASC")
-      .all(sessionId) as EvidenceRow[];
-    const knowledge = this.db
-      .prepare(
-        `SELECT k.*, p.name AS project_name
-         FROM knowledge k
-         JOIN projects p ON p.id = k.project_id
-         WHERE k.session_id = ?
-         ORDER BY k.updated_at DESC, k.id ASC`,
-      )
-      .all(sessionId) as KnowledgeRow[];
-    const decisions = this.db
-      .prepare("SELECT * FROM session_decisions WHERE session_id = ? ORDER BY position ASC, id ASC")
-      .all(sessionId) as SessionDecisionDbRow[];
+    const events = this.db.prepare(SESSION_PART_SQL.events).all(sessionId) as EventRow[];
+    const snapshots = this.db.prepare(SESSION_PART_SQL.rawSnapshots).all(sessionId) as SnapshotRow[];
+    const evidence = this.db.prepare(SESSION_PART_SQL.evidence).all(sessionId) as EvidenceRow[];
+    const knowledge = this.db.prepare(SESSION_PART_SQL.knowledge).all(sessionId) as KnowledgeRow[];
+    const decisions = this.db.prepare(SESSION_PART_SQL.decisions).all(sessionId) as SessionDecisionDbRow[];
 
     return {
       session: toSession(row),
@@ -1014,17 +998,9 @@ export class SessionRecordService {
       links: this.getSessionLinks(sessionId),
       diagrams: this.dependencies.listDiagrams(sessionId),
       verificationHistory: (
-        this.db
-          .prepare(
-            "SELECT * FROM session_verification_updates WHERE session_id = ? ORDER BY created_at DESC, rowid DESC",
-          )
-          .all(sessionId) as VerificationUpdateRow[]
+        this.db.prepare(SESSION_PART_SQL.verificationHistory).all(sessionId) as VerificationUpdateRow[]
       ).map(toVerificationUpdate),
-      voidHistory: (
-        this.db
-          .prepare("SELECT * FROM void_audit WHERE session_id = ? ORDER BY occurred_at DESC, rowid DESC")
-          .all(sessionId) as VoidAuditRow[]
-      ).map(toVoidAudit),
+      voidHistory: (this.db.prepare(SESSION_PART_SQL.voidHistory).all(sessionId) as VoidAuditRow[]).map(toVoidAudit),
     };
   }
 

@@ -60,6 +60,9 @@ export interface TimelineRows {
 }
 
 /** A project's live Sessions by completion, through the one index every timeline read of Sessions names. */
+/** A Knowledge item with the given id exists, found by its primary key. */
+const KNOWLEDGE_EXISTS_SQL = (id: string) =>
+  `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
 const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
 
 /** Which list a stream row comes from. */
@@ -156,9 +159,10 @@ function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
 
 /**
  * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed` (named with `throughIndex`: without statistics SQLite prefers
- * `idx_sessions_project_completed_walk` for a cursor page, with them this one), created and superseded Knowledge `idx_knowledge_project_created_walk`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`. `bounds` is the
+ * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
+ * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
+ * `throughIndex`, and the Knowledge a feedback or replacement row names by its primary key: several indexes fit each
+ * walk, and the planner statistics chose among them (docs/architecture.md, "查詢計畫不依賴統計"). `bounds` is the
  * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
  * row's `sub` is 0, so the row the cursor names is never read again.
  * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.
@@ -179,20 +183,22 @@ function sourceSql(source: Source, bounds: string): string {
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
-              FROM knowledge k
+              FROM ${throughIndex("idx_knowledge_project_created_walk", "k")}
               WHERE k.project_id = ? ${bounds} ${orderBySql} LIMIT ?`;
     case "f":
       return `SELECT 'f' AS source, ${rank} AS source_rank, f.occurred_at AS at, f.id AS key, f.walk_seq, f.project_id, k.title, k.id AS knowledge_id,
                 CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END AS kind, f.session_id,
                 NULL AS superseded_by
-              FROM knowledge_feedback f CROSS JOIN knowledge k ON k.id = f.knowledge_id
+              FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
+                CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
               WHERE f.project_id = ? AND ${LIVE_FEEDBACK_SQL("f")}
                 ${bounds} ${orderBySql} LIMIT ?`;
     case "r":
       return `SELECT 'r' AS source, ${rank} AS source_rank, replacement.created_at AS at, replacement.id AS key,
                 replacement.walk_seq, old.project_id, old.title,
                 old.id AS knowledge_id, 'superseded' AS kind, NULL AS session_id, replacement.id AS superseded_by
-              FROM knowledge replacement CROSS JOIN knowledge old ON old.id = replacement.supersedes_id
+              FROM ${throughIndex("idx_knowledge_project_superseding", "replacement")}
+                CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "old")} ON old.id = replacement.supersedes_id
               WHERE replacement.project_id = ? AND replacement.supersedes_id IS NOT NULL
                 ${bounds} ${orderBySql} LIMIT ?`;
   }
@@ -446,16 +452,17 @@ export class TimelineRepository {
     const { start, end } = range;
     const projects = JSON.stringify(options.projectIds);
     // Both counts read a project's live Sessions by completion through the index the stream reads (named: without it,
-    // statistics of two ages turned the count after the range into a scan of every Session).
+    // statistics of two ages turned the count after the range into a scan of every Session), each scope project
+    // driving its own seek: as `project_id IN (...)` on the index, the statistics decided whether SQLite sought each
+    // project or stepped through the index past them (`OP_SeekScan`).
     // Which Sessions count: live ones of the scope. A day bucket bounds `completed_at` before the range's end, which
     // holds the start too (a Session starts no later than it completes); one completed from the end on counts when it
     // started before it.
-    const eligible = `s.project_id IN (SELECT value FROM json_each(?)) AND s.voided_at IS NULL`;
+    const sessionsOfScope = `CROSS JOIN ${SESSIONS_BY_COMPLETION} ON s.project_id = scope_project.value AND s.voided_at IS NULL`;
     const days = this.db
       .prepare(
         `SELECT day.value ->> 0 AS date, ${COUNTS_SQL}
-           FROM json_each(?) day
-           CROSS JOIN ${SESSIONS_BY_COMPLETION} ON ${eligible} AND ${dayBucketSql("s.completed_at", "day")}
+           FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
            GROUP BY day.key ORDER BY day.key`,
       )
       .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
@@ -464,16 +471,17 @@ export class TimelineRepository {
     const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
     const completedAfterRange = this.db
       .prepare(
-        `SELECT ${COUNTS_SQL} FROM ${SESSIONS_BY_COMPLETION} WHERE ${eligible} AND ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
+        `SELECT ${COUNTS_SQL} FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
       )
       .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(
         `SELECT SUM(f.kind = 'contradicted') AS contradicted, SUM(f.kind <> 'contradicted') AS confirmed
-         FROM knowledge_feedback f
-         WHERE f.project_id IN (SELECT value FROM json_each(?)) AND f.occurred_at >= ? AND f.occurred_at < ?
-           AND ${LIVE_FEEDBACK_SQL("f")} AND EXISTS (SELECT 1 FROM knowledge k WHERE k.id = f.knowledge_id)`,
+         FROM json_each(?) j
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
+           ON f.project_id = j.value AND f.occurred_at >= ? AND f.occurred_at < ?
+         WHERE ${LIVE_FEEDBACK_SQL("f")} AND EXISTS (${KNOWLEDGE_EXISTS_SQL("f.knowledge_id")})`,
       )
       .get(projects, start, end) as { contradicted: number | null; confirmed: number | null };
     return {
@@ -481,15 +489,18 @@ export class TimelineRepository {
       completedAfterRange: { ...completedAfterRange },
       knowledgeEvents: {
         created: count(
-          `SELECT COUNT(*) AS total FROM knowledge k
-           WHERE k.project_id IN (SELECT value FROM json_each(?)) AND k.created_at >= ? AND k.created_at < ?`,
+          `SELECT COUNT(*) AS total FROM json_each(?) j
+           CROSS JOIN ${throughIndex("idx_knowledge_project_created_walk", "k")}
+             ON k.project_id = j.value AND k.created_at >= ? AND k.created_at < ?`,
         ),
         confirmed: feedback.confirmed ?? 0,
         contradicted: feedback.contradicted ?? 0,
         superseded: count(
-          `SELECT COUNT(*) AS total FROM knowledge replacement JOIN knowledge old ON old.id = replacement.supersedes_id
-           WHERE replacement.project_id IN (SELECT value FROM json_each(?)) AND replacement.supersedes_id IS NOT NULL
-             AND replacement.created_at >= ? AND replacement.created_at < ?`,
+          `SELECT COUNT(*) AS total FROM json_each(?) j
+           CROSS JOIN ${throughIndex("idx_knowledge_project_superseding", "replacement")}
+             ON replacement.project_id = j.value AND replacement.supersedes_id IS NOT NULL
+               AND replacement.created_at >= ? AND replacement.created_at < ?
+           WHERE EXISTS (${KNOWLEDGE_EXISTS_SQL("replacement.supersedes_id")})`,
         ),
       },
     };

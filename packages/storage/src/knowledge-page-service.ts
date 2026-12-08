@@ -57,7 +57,14 @@ import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, ID_PROJECT_MATCH, idListJson, idProjectListJson } from "./query/single-candidate.js";
+import {
+  byIdList,
+  ID_PROJECT_MATCH,
+  idListJson,
+  idProjectListJson,
+  perTrackedProject,
+  TRACKED_PROJECT_IDS_SQL,
+} from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
 
 function focusedContext(
@@ -838,19 +845,12 @@ export class KnowledgePageService {
   }
 
   public attentionPages(projectId?: string): { items: KnowledgePageRecord[]; total: number } {
-    const scope = projectId ? "AND p.id = ?" : "";
+    // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
+    const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
     const args = projectId ? [projectId] : [];
-    const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked' ${scope}`,
-        )
-        .get(...args) as { count: number }
-    ).count;
+    const total = (this.db.prepare(`SELECT COUNT(*) AS count ${from}`).get(...args) as { count: number }).count;
     const rows = this.db
-      .prepare(
-        `SELECT k.* FROM knowledge_pages k JOIN projects p ON p.id = k.project_id WHERE p.status = 'tracked' ${scope} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`,
-      )
+      .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
       .all(...args) as PageRow[];
     return { items: this.toRecords(rows), total };
   }
@@ -1302,7 +1302,7 @@ export class KnowledgePageService {
 
   private trackedProjectIds(): string[] {
     return (
-      this.db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY name ASC").all() as Array<{
+      this.db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.name ASC`).all() as Array<{
         id: string;
       }>
     ).map((row) => row.id);
@@ -1405,8 +1405,8 @@ export class KnowledgePageService {
     }
     const rows = this.db
       .prepare(
-        `SELECT * FROM knowledge_pages WHERE project_id IN (SELECT value FROM json_each(?))
-         ORDER BY project_id, created_at ASC, slug ASC`,
+        `SELECT k.* FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
+         ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
       )
       .all(JSON.stringify(projectIds)) as PageRow[];
     const defaultOrder = new Map(KNOWLEDGE_PAGE_DEFAULTS.map((page, index) => [page.slug as string, index]));
@@ -2483,11 +2483,11 @@ export class KnowledgePageService {
            AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
            AND (
              EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
                WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
              )
              OR EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
                WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
              )
              OR EXISTS (
@@ -2584,12 +2584,12 @@ export class KnowledgePageService {
     for (const link of this.db
       .prepare(
         `SELECT n.value AS new_id, c.value AS cited_id
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = n.value AND l.related_session_id = c.value
          WHERE ${LIVE_LINK_SQL("l")}
          UNION
          SELECT n.value, c.value
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = c.value AND l.related_session_id = n.value
          WHERE ${LIVE_LINK_SQL("l")}`,
       )

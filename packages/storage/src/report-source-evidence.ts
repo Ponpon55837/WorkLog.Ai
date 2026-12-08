@@ -1,6 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ReportEvidence, WorkSessionRecord } from "@work-intelligence/core";
 import { verificationStatusLabel, type ReportEventRow } from "./report-utils.js";
+import {
+  byIdList,
+  idListJson,
+  PROJECT_NAME_SQL,
+  SESSION_EVENTS_FROM,
+  SESSION_TITLE_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 
 type SnapshotRow = { session_id: string; source_path: string | null };
 type EvidenceRow = {
@@ -14,24 +22,22 @@ type EvidenceRow = {
 
 export function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]): ReportEvidence[] {
   if (!sessions.length) return [];
-  const ids = sessions.map((session) => session.id);
-  const placeholders = ids.map(() => "?").join(", ");
+  const ids = idListJson(sessions.map((session) => session.id));
   const snapshots = db
     .prepare(
-      `SELECT rs.session_id, rs.source_path FROM raw_snapshots rs
-    CROSS JOIN projects p ON p.id = rs.project_id WHERE p.status = 'tracked' AND rs.session_id IN (${placeholders})
+      `SELECT rs.session_id, rs.source_path FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+    WHERE ${TRACKED_PROJECT_SQL("rs")}
     ORDER BY rs.captured_at ASC, rs.id ASC`,
     )
-    .all(...ids) as SnapshotRow[];
+    .all(ids) as SnapshotRow[];
   const snapshotsBySession = new Map(snapshots.map((row) => [row.session_id, row]));
   const events = db
     .prepare(
-      `SELECT e.*, s.project_id FROM work_events e
-    CROSS JOIN sessions s ON s.id = e.session_id CROSS JOIN projects p ON p.id = s.project_id
-    WHERE p.status = 'tracked' AND e.session_id IN (${placeholders}) AND e.type IN ('verification', 'note', 'closing')
+      `SELECT e.*, s.project_id FROM ${SESSION_EVENTS_FROM}
+    WHERE ${TRACKED_PROJECT_SQL("s")} AND e.type IN ('verification', 'note', 'closing')
     ORDER BY e.occurred_at ASC, e.id ASC`,
     )
-    .all(...ids) as unknown as ReportEventRow[];
+    .all(ids) as unknown as ReportEventRow[];
   const eventsBySession = new Map<string, ReportEventRow[]>();
   for (const event of events) {
     const group = eventsBySession.get(event.session_id) ?? [];
@@ -40,12 +46,12 @@ export function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionR
   }
   const attachedEvidenceRows = db
     .prepare(
-      `SELECT e.*, s.title AS session_title, p.name AS project_name FROM evidence e
-    CROSS JOIN sessions s ON s.id = e.session_id CROSS JOIN projects p ON p.id = e.project_id
-    WHERE p.status = 'tracked' AND e.voided_at IS NULL AND e.session_id IN (${placeholders})
+      `SELECT e.*, ${SESSION_TITLE_SQL("e")} AS session_title, ${PROJECT_NAME_SQL("e")} AS project_name
+    FROM ${byIdList("idx_evidence_session_live", "e")} ON e.session_id = ids.value
+    WHERE e.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("e")}
     ORDER BY e.captured_at ASC, e.id ASC`,
     )
-    .all(...ids) as EvidenceRow[];
+    .all(ids) as EvidenceRow[];
   return buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 }
 

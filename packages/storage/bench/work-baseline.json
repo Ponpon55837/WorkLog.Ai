@@ -43,7 +43,7 @@
       "executions": 35,
       "rows": 4983,
       "bytes": 395273,
-      "vmSteps": 1097884,
+      "vmSteps": 983891,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -74,7 +74,7 @@
       "executions": 35,
       "rows": 4981,
       "bytes": 394502,
-      "vmSteps": 1097054,
+      "vmSteps": 982813,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -105,7 +105,7 @@
       "executions": 35,
       "rows": 4983,
       "bytes": 395273,
-      "vmSteps": 1097884,
+      "vmSteps": 983891,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -136,7 +136,7 @@
       "executions": 4,
       "rows": 4,
       "bytes": 910,
-      "vmSteps": 21520,
+      "vmSteps": 9045,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -200,7 +200,7 @@
       "executions": 25,
       "rows": 3053,
       "bytes": 275243,
-      "vmSteps": 508675,
+      "vmSteps": 470899,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -580,7 +580,7 @@
       "executions": 5,
       "rows": 11,
       "bytes": 3444,
-      "vmSteps": 127869,
+      "vmSteps": 90424,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -611,7 +611,7 @@
       "executions": 20,
       "rows": 519,
       "bytes": 117984,
-      "vmSteps": 179873,
+      "vmSteps": 175795,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -642,7 +642,7 @@
       "executions": 23,
       "rows": 277,
       "bytes": 62159,
-      "vmSteps": 98736,
+      "vmSteps": 94496,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -673,7 +673,7 @@
       "executions": 20,
       "rows": 1312,
       "bytes": 251500,
-      "vmSteps": 373471,
+      "vmSteps": 360242,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -704,7 +704,7 @@
       "executions": 20,
       "rows": 4954,
       "bytes": 356533,
-      "vmSteps": 1770642,
+      "vmSteps": 1698386,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -735,7 +735,7 @@
       "executions": 20,
       "rows": 4954,
       "bytes": 356533,
-      "vmSteps": 1770642,
+      "vmSteps": 1698386,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -766,7 +766,7 @@
       "executions": 35,
       "rows": 3503,
       "bytes": 337049,
-      "vmSteps": 228355,
+      "vmSteps": 219920,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -820,7 +820,7 @@
       "executions": 131482,
       "rows": 60493,
       "bytes": 2455124,
-      "vmSteps": 4320858,
+      "vmSteps": 4320812,
       "changes": 274224,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -852,7 +852,7 @@
       "executions": 8,
       "rows": 2507,
       "bytes": 341193,
-      "vmSteps": 292170,
+      "vmSteps": 279990,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -870,7 +870,7 @@
       "executions": 51,
       "rows": 7596,
       "bytes": 1011804,
-      "vmSteps": 891540,
+      "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
       "raised": [
@@ -991,7 +991,7 @@
       "executions": 130,
       "rows": 22851,
       "bytes": 1392799,
-      "vmSteps": 703941,
+      "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -1043,7 +1043,7 @@
       "executions": 110,
       "rows": 10951,
       "bytes": 1605838,
-      "vmSteps": 842028,
+      "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
       "raised": [
@@ -1081,7 +1081,7 @@
       "executions": 118,
       "rows": 15982,
       "bytes": 2282443,
-      "vmSteps": 1544571,
+      "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
       "raised": [
@@ -1119,7 +1119,7 @@
       "executions": 117,
       "rows": 19802,
       "bytes": 1373755,
-      "vmSteps": 519434,
+      "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1164,7 +1164,7 @@
       "executions": 124,
       "rows": 19854,
       "bytes": 1383640,
-      "vmSteps": 521085,
+      "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1216,7 +1216,7 @@
       "executions": 4,
       "rows": 2016,
       "bytes": 577295,
-      "vmSteps": 68257,
+      "vmSteps": 33306,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1233,7 +1233,7 @@
       "executions": 27,
       "rows": 2900,
       "bytes": 308813,
-      "vmSteps": 191345,
+      "vmSteps": 188685,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1251,7 +1251,7 @@
       "executions": 32,
       "rows": 5814,
       "bytes": 609211,
-      "vmSteps": 274077,
+      "vmSteps": 269905,
       "changes": 9,
       "appliesToUnits": 3921688,
       "ftsSegments": 1,
@@ -1276,7 +1276,7 @@
       "executions": 11,
       "rows": 2545,
       "bytes": 165353,
-      "vmSteps": 176673,
+      "vmSteps": 176634,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1307,7 +1307,7 @@
       "executions": 27,
       "rows": 2904,
       "bytes": 308364,
-      "vmSteps": 191605,
+      "vmSteps": 188945,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1325,7 +1325,7 @@
       "executions": 27,
       "rows": 2906,
       "bytes": 308484,
-      "vmSteps": 191735,
+      "vmSteps": 189075,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1498,7 +1498,7 @@
       "executions": 11,
       "rows": 35,
       "bytes": 13586,
-      "vmSteps": 30512,
+      "vmSteps": 30484,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1515,7 +1515,7 @@
       "executions": 7,
       "rows": 304,
       "bytes": 103243,
-      "vmSteps": 12664,
+      "vmSteps": 12265,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1532,7 +1532,7 @@
       "executions": 67,
       "rows": 801,
       "bytes": 115236,
-      "vmSteps": 34287,
+      "vmSteps": 34121,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1549,7 +1549,7 @@
       "executions": 25,
       "rows": 8963,
       "bytes": 120504,
-      "vmSteps": 83495,
+      "vmSteps": 83137,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1566,7 +1566,7 @@
       "executions": 10,
       "rows": 8,
       "bytes": 566,
-      "vmSteps": 180,
+      "vmSteps": 176,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1583,7 +1583,7 @@
       "executions": 81,
       "rows": 11314,
       "bytes": 835045,
-      "vmSteps": 205563,
+      "vmSteps": 205240,
       "changes": 0,
       "appliesToUnits": 6719203,
       "raised": [
@@ -1607,7 +1607,7 @@
       "executions": 28,
       "rows": 2575,
       "bytes": 346519,
-      "vmSteps": 330017,
+      "vmSteps": 238413,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -1631,7 +1631,7 @@
       "executions": 32,
       "rows": 5094,
       "bytes": 683303,
-      "vmSteps": 369235,
+      "vmSteps": 277634,
       "changes": 0,
       "appliesToUnits": 6418798,
       "raised": [
@@ -1653,9 +1653,9 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 275,
-      "rows": 32733,
-      "bytes": 2438983,
-      "vmSteps": 3453530,
+      "rows": 32739,
+      "bytes": 2444208,
+      "vmSteps": 3418789,
       "changes": 10039,
       "appliesToUnits": 12996569,
       "raised": [
@@ -1854,6 +1854,20 @@
           "to": 2438983,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Bytes +1,181: the named-index check on open returns every name in NAMED_READ_INDEXES with its form, and contracts adds 13 names (8,750 -> 9,979 bytes, +1,229), less 60 bytes of project names the round-2 one-project Sessions list no longer returns with each of its rows, plus the 12-byte SELECT name, status read that replaces them."
+        },
+        {
+          "measure": "rows",
+          "from": 32733,
+          "to": 32739,
+          "issue": "#659",
+          "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
+        },
+        {
+          "measure": "bytes",
+          "from": 2438983,
+          "to": 2444310,
+          "issue": "#659",
+          "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
         }
       ]
     },
@@ -1861,7 +1875,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 7354,
-      "vmSteps": 1015,
+      "vmSteps": 888,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1878,7 +1892,7 @@
       "executions": 31,
       "rows": 35700,
       "bytes": 300471,
-      "vmSteps": 278114,
+      "vmSteps": 261507,
       "changes": 0,
       "appliesToUnits": 32620,
       "raised": [
@@ -1902,7 +1916,7 @@
       "executions": 1,
       "rows": 2,
       "bytes": 290,
-      "vmSteps": 41,
+      "vmSteps": 22,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1919,7 +1933,7 @@
       "executions": 2,
       "rows": 1001,
       "bytes": 786437,
-      "vmSteps": 385928,
+      "vmSteps": 363939,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2042,7 +2056,7 @@
       "executions": 12,
       "rows": 64,
       "bytes": 3396,
-      "vmSteps": 61071,
+      "vmSteps": 60971,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2059,7 +2073,7 @@
       "executions": 22,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 84591,
+      "vmSteps": 84524,
       "changes": 852,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -2091,7 +2105,7 @@
       "executions": 22,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 272431,
+      "vmSteps": 272364,
       "changes": 1000,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -2140,7 +2154,7 @@
       "executions": 3,
       "rows": 116,
       "bytes": 23734,
-      "vmSteps": 836098,
+      "vmSteps": 800412,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2157,7 +2171,7 @@
       "executions": 3,
       "rows": 118,
       "bytes": 23492,
-      "vmSteps": 108010,
+      "vmSteps": 107572,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2174,7 +2188,7 @@
       "executions": 12,
       "rows": 401,
       "bytes": 36862,
-      "vmSteps": 56115,
+      "vmSteps": 55013,
       "changes": 0,
       "appliesToUnits": 35144,
       "raised": [
@@ -2247,7 +2261,7 @@
       "executions": 544,
       "rows": 562,
       "bytes": 103738,
-      "vmSteps": 313040,
+      "vmSteps": 303180,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -2286,7 +2300,7 @@
       "executions": 253,
       "rows": 1461,
       "bytes": 198639,
-      "vmSteps": 148027,
+      "vmSteps": 147141,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -2353,7 +2367,7 @@
       "executions": 2,
       "rows": 11,
       "bytes": 700,
-      "vmSteps": 37699,
+      "vmSteps": 16433,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -2361,7 +2375,7 @@
       "executions": 3,
       "rows": 202,
       "bytes": 58276,
-      "vmSteps": 16894,
+      "vmSteps": 13937,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -2386,7 +2400,7 @@
       "executions": 8,
       "rows": 256,
       "bytes": 1517742,
-      "vmSteps": 75904,
+      "vmSteps": 74713,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2410,7 +2424,7 @@
       "executions": 6,
       "rows": 106,
       "bytes": 15032,
-      "vmSteps": 3928,
+      "vmSteps": 3241,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2527,7 +2541,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 7706,
-      "vmSteps": 1550,
+      "vmSteps": 1423,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2544,7 +2558,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 6336,
-      "vmSteps": 989,
+      "vmSteps": 882,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2561,7 +2575,7 @@
       "executions": 1,
       "rows": 5000,
       "bytes": 105432,
-      "vmSteps": 100012,
+      "vmSteps": 81277,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -2569,7 +2583,7 @@
       "executions": 43,
       "rows": 2581,
       "bytes": 339432,
-      "vmSteps": 196509,
+      "vmSteps": 193475,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2600,7 +2614,7 @@
       "executions": 35,
       "rows": 4971,
       "bytes": 395247,
-      "vmSteps": 1135808,
+      "vmSteps": 988250,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2631,7 +2645,7 @@
       "executions": 35,
       "rows": 4969,
       "bytes": 394476,
-      "vmSteps": 1134970,
+      "vmSteps": 987172,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2662,7 +2676,7 @@
       "executions": 35,
       "rows": 4971,
       "bytes": 395247,
-      "vmSteps": 1135808,
+      "vmSteps": 988250,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2693,7 +2707,7 @@
       "executions": 4,
       "rows": 4,
       "bytes": 910,
-      "vmSteps": 27872,
+      "vmSteps": 9045,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2764,7 +2778,7 @@
       "executions": 25,
       "rows": 3061,
       "bytes": 275723,
-      "vmSteps": 544792,
+      "vmSteps": 471883,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2882,7 +2896,7 @@
       "executions": 13,
       "rows": 6,
       "bytes": 24284,
-      "vmSteps": 351,
+      "vmSteps": 294,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2899,7 +2913,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 413,
+      "vmSteps": 362,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2916,7 +2930,7 @@
       "executions": 15,
       "rows": 8,
       "bytes": 25058,
-      "vmSteps": 413,
+      "vmSteps": 362,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2933,7 +2947,7 @@
       "executions": 19,
       "rows": 10,
       "bytes": 25015,
-      "vmSteps": 516,
+      "vmSteps": 459,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2950,7 +2964,7 @@
       "executions": 20,
       "rows": 10,
       "bytes": 25029,
-      "vmSteps": 545,
+      "vmSteps": 488,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2967,7 +2981,7 @@
       "executions": 17,
       "rows": 10,
       "bytes": 48445,
-      "vmSteps": 430,
+      "vmSteps": 373,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3144,7 +3158,7 @@
       "executions": 5,
       "rows": 10,
       "bytes": 5659,
-      "vmSteps": 143111,
+      "vmSteps": 90512,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3175,7 +3189,7 @@
       "executions": 20,
       "rows": 519,
       "bytes": 117984,
-      "vmSteps": 185183,
+      "vmSteps": 175915,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3206,7 +3220,7 @@
       "executions": 23,
       "rows": 277,
       "bytes": 62159,
-      "vmSteps": 104656,
+      "vmSteps": 94600,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3237,7 +3251,7 @@
       "executions": 20,
       "rows": 1312,
       "bytes": 251500,
-      "vmSteps": 383635,
+      "vmSteps": 360362,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3268,7 +3282,7 @@
       "executions": 20,
       "rows": 4942,
       "bytes": 356579,
-      "vmSteps": 1845010,
+      "vmSteps": 1702714,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3299,7 +3313,7 @@
       "executions": 20,
       "rows": 4954,
       "bytes": 356533,
-      "vmSteps": 1840195,
+      "vmSteps": 1698386,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3330,7 +3344,7 @@
       "executions": 35,
       "rows": 3512,
       "bytes": 340096,
-      "vmSteps": 226824,
+      "vmSteps": 220511,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3384,7 +3398,7 @@
       "executions": 131482,
       "rows": 60493,
       "bytes": 2455124,
-      "vmSteps": 4320859,
+      "vmSteps": 4320812,
       "changes": 274224,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -3416,7 +3430,7 @@
       "executions": 8,
       "rows": 2507,
       "bytes": 341193,
-      "vmSteps": 292290,
+      "vmSteps": 279990,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -3434,7 +3448,7 @@
       "executions": 51,
       "rows": 7596,
       "bytes": 1011804,
-      "vmSteps": 879300,
+      "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
       "raised": [
@@ -3486,7 +3500,7 @@
       "executions": 43,
       "rows": 2573,
       "bytes": 336159,
-      "vmSteps": 189738,
+      "vmSteps": 187173,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3517,7 +3531,7 @@
       "executions": 43,
       "rows": 2581,
       "bytes": 339432,
-      "vmSteps": 196509,
+      "vmSteps": 193475,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3548,7 +3562,7 @@
       "executions": 130,
       "rows": 22895,
       "bytes": 1399230,
-      "vmSteps": 730985,
+      "vmSteps": 642095,
       "changes": 0,
       "appliesToUnits": 31606,
       "raised": [
@@ -3600,7 +3614,7 @@
       "executions": 122,
       "rows": 10993,
       "bytes": 1621644,
-      "vmSteps": 862858,
+      "vmSteps": 740708,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -3652,7 +3666,7 @@
       "executions": 130,
       "rows": 16040,
       "bytes": 2301657,
-      "vmSteps": 1552926,
+      "vmSteps": 1416725,
       "changes": 0,
       "appliesToUnits": 6750805,
       "raised": [
@@ -3704,7 +3718,7 @@
       "executions": 117,
       "rows": 19822,
       "bytes": 1377934,
-      "vmSteps": 550102,
+      "vmSteps": 514697,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3749,7 +3763,7 @@
       "executions": 124,
       "rows": 19876,
       "bytes": 1388219,
-      "vmSteps": 586315,
+      "vmSteps": 515856,
       "changes": 0,
       "appliesToUnits": 34660,
       "raised": [
@@ -3801,7 +3815,7 @@
       "executions": 4,
       "rows": 2016,
       "bytes": 577295,
-      "vmSteps": 54266,
+      "vmSteps": 33306,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3818,7 +3832,7 @@
       "executions": 27,
       "rows": 2908,
       "bytes": 309294,
-      "vmSteps": 189213,
+      "vmSteps": 189205,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -3836,7 +3850,7 @@
       "executions": 32,
       "rows": 5832,
       "bytes": 611321,
-      "vmSteps": 273049,
+      "vmSteps": 270767,
       "changes": 9,
       "appliesToUnits": 3953512,
       "ftsSegments": 2,
@@ -3861,7 +3875,7 @@
       "executions": 11,
       "rows": 2553,
       "bytes": 165833,
-      "vmSteps": 177176,
+      "vmSteps": 177154,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3892,7 +3906,7 @@
       "executions": 27,
       "rows": 2912,
       "bytes": 308846,
-      "vmSteps": 189473,
+      "vmSteps": 189465,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -3910,7 +3924,7 @@
       "executions": 27,
       "rows": 2914,
       "bytes": 308966,
-      "vmSteps": 189603,
+      "vmSteps": 189595,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -4003,7 +4017,7 @@
       "executions": 2,
       "rows": 501,
       "bytes": 11001,
-      "vmSteps": 27048,
+      "vmSteps": 17584,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -4107,7 +4121,7 @@
       "executions": 7,
       "rows": 304,
       "bytes": 103243,
-      "vmSteps": 12870,
+      "vmSteps": 12265,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4124,7 +4138,7 @@
       "executions": 67,
       "rows": 801,
       "bytes": 115236,
-      "vmSteps": 41795,
+      "vmSteps": 34121,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4141,7 +4155,7 @@
       "executions": 25,
       "rows": 8963,
       "bytes": 120504,
-      "vmSteps": 127632,
+      "vmSteps": 83137,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4158,7 +4172,7 @@
       "executions": 10,
       "rows": 8,
       "bytes": 566,
-      "vmSteps": 190,
+      "vmSteps": 176,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4175,7 +4189,7 @@
       "executions": 81,
       "rows": 11360,
       "bytes": 839830,
-      "vmSteps": 221732,
+      "vmSteps": 206218,
       "changes": 0,
       "appliesToUnits": 6750625,
       "raised": [
@@ -4199,7 +4213,7 @@
       "executions": 28,
       "rows": 2595,
       "bytes": 349157,
-      "vmSteps": 316362,
+      "vmSteps": 240053,
       "changes": 0,
       "appliesToUnits": 35584,
       "raised": [
@@ -4223,7 +4237,7 @@
       "executions": 32,
       "rows": 5120,
       "bytes": 688025,
-      "vmSteps": 355774,
+      "vmSteps": 279468,
       "changes": 0,
       "appliesToUnits": 6403255,
       "raised": [
@@ -4245,9 +4259,9 @@
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 275,
-      "rows": 32768,
-      "bytes": 2445325,
-      "vmSteps": 3502849,
+      "rows": 32774,
+      "bytes": 2450550,
+      "vmSteps": 3425325,
       "changes": 10039,
       "appliesToUnits": 13059001,
       "raised": [
@@ -4446,6 +4460,20 @@
           "to": 2445325,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Bytes +1,181: the named-index check on open returns every name in NAMED_READ_INDEXES with its form, and contracts adds 13 names (8,750 -> 9,979 bytes, +1,229), less 60 bytes of project names the round-2 one-project Sessions list no longer returns with each of its rows, plus the 12-byte SELECT name, status read that replaces them."
+        },
+        {
+          "measure": "rows",
+          "from": 32768,
+          "to": 32774,
+          "issue": "#659",
+          "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
+        },
+        {
+          "measure": "bytes",
+          "from": 2445325,
+          "to": 2450652,
+          "issue": "#659",
+          "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
         }
       ]
     },
@@ -4453,7 +4481,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 7354,
-      "vmSteps": 1175,
+      "vmSteps": 894,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4470,7 +4498,7 @@
       "executions": 31,
       "rows": 35734,
       "bytes": 301849,
-      "vmSteps": 482961,
+      "vmSteps": 262127,
       "changes": 0,
       "appliesToUnits": 34170,
       "raised": [
@@ -4511,7 +4539,7 @@
       "executions": 2,
       "rows": 1001,
       "bytes": 786437,
-      "vmSteps": 369590,
+      "vmSteps": 364607,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4634,7 +4662,7 @@
       "executions": 12,
       "rows": 64,
       "bytes": 3396,
-      "vmSteps": 61505,
+      "vmSteps": 61475,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4651,7 +4679,7 @@
       "executions": 22,
       "rows": 464,
       "bytes": 67950,
-      "vmSteps": 84703,
+      "vmSteps": 84636,
       "changes": 852,
       "appliesToUnits": 0,
       "ftsSegments": 3,
@@ -4683,7 +4711,7 @@
       "executions": 22,
       "rows": 874,
       "bytes": 93754,
-      "vmSteps": 272543,
+      "vmSteps": 272476,
       "changes": 1000,
       "appliesToUnits": 0,
       "ftsSegments": 3,
@@ -4732,7 +4760,7 @@
       "executions": 3,
       "rows": 116,
       "bytes": 23734,
-      "vmSteps": 915153,
+      "vmSteps": 803520,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4749,7 +4777,7 @@
       "executions": 3,
       "rows": 118,
       "bytes": 23492,
-      "vmSteps": 121682,
+      "vmSteps": 107572,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4766,7 +4794,7 @@
       "executions": 12,
       "rows": 405,
       "bytes": 36659,
-      "vmSteps": 56737,
+      "vmSteps": 55621,
       "changes": 0,
       "appliesToUnits": 36998,
       "raised": [
@@ -4839,7 +4867,7 @@
       "executions": 544,
       "rows": 562,
       "bytes": 103738,
-      "vmSteps": 325192,
+      "vmSteps": 303192,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -4899,7 +4927,7 @@
       "executions": 253,
       "rows": 1461,
       "bytes": 198639,
-      "vmSteps": 150043,
+      "vmSteps": 147157,
       "changes": 606,
       "appliesToUnits": 3349950,
       "ftsSegments": 0,
@@ -4966,7 +4994,7 @@
       "executions": 2,
       "rows": 11,
       "bytes": 700,
-      "vmSteps": 45552,
+      "vmSteps": 16433,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -4974,7 +5002,7 @@
       "executions": 3,
       "rows": 202,
       "bytes": 58276,
-      "vmSteps": 18894,
+      "vmSteps": 13937,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -5006,7 +5034,7 @@
       "executions": 8,
       "rows": 256,
       "bytes": 1517742,
-      "vmSteps": 76112,
+      "vmSteps": 74713,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5030,7 +5058,7 @@
       "executions": 6,
       "rows": 106,
       "bytes": 15032,
-      "vmSteps": 4729,
+      "vmSteps": 3241,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5089,7 +5117,7 @@
       "executions": 8,
       "rows": 8,
       "bytes": 1590,
-      "vmSteps": 2239,
+      "vmSteps": 2236,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5106,7 +5134,7 @@
       "executions": 8,
       "rows": 8,
       "bytes": 1632,
-      "vmSteps": 15250,
+      "vmSteps": 15245,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5123,7 +5151,7 @@
       "executions": 12,
       "rows": 211,
       "bytes": 426348,
-      "vmSteps": 25715,
+      "vmSteps": 25710,
       "changes": 0,
       "appliesToUnits": 11953258,
       "raised": [
@@ -5147,7 +5175,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 7706,
-      "vmSteps": 1704,
+      "vmSteps": 1423,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5164,7 +5192,7 @@
       "executions": 8,
       "rows": 27,
       "bytes": 6336,
-      "vmSteps": 1169,
+      "vmSteps": 882,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -5181,7 +5209,7 @@
       "executions": 1,
       "rows": 5000,
       "bytes": 105432,
-      "vmSteps": 127510,
+      "vmSteps": 81277,
       "changes": 0,
       "appliesToUnits": 0
     },
@@ -5281,7 +5309,7 @@
       "executions": 22,
       "rows": 21,
       "bytes": 2641,
-      "vmSteps": 737,
+      "vmSteps": 672,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -5306,7 +5334,7 @@
       "executions": 22,
       "rows": 21,
       "bytes": 2641,
-      "vmSteps": 693,
+      "vmSteps": 672,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -5331,7 +5359,7 @@
       "executions": 617,
       "rows": 706,
       "bytes": 108475,
-      "vmSteps": 28379,
+      "vmSteps": 27808,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -5364,7 +5392,7 @@
       "executions": 617,
       "rows": 706,
       "bytes": 108475,
-      "vmSteps": 25592,
+      "vmSteps": 27808,
       "changes": 2,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -5382,6 +5410,13 @@
           "to": 2,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 25592,
+          "to": 27808,
+          "issue": "#659",
+          "reason": "Read plans no longer follow the planner statistics (#659, stream D2/D3a): the graph totals are driven from the scope's projects in every statistics state, one seek of the project-led index per project and per count. Before, an ANALYZE of this file (200 tracked projects, one Session) made the planner drive the two Session counts from the single Session instead: 34 -> 1,232 and 49 -> 1,245 VM steps, about 6 a project each; the Knowledge count fell 3,012 -> 2,815 and the Evidence count 13 -> 12, a net +2,196 (25,612 -> 27,808; the no-statistics value was 28,399 and is now 27,808 too). No fixed plan is cheapest on every file: driven from the Sessions, the 5,000-Session file paid about 40,000 steps more. The projects drive because their count does not grow with writes and the result lists every one of them; tests/storage/stat-independent-plans.test.ts holds the two equalities that bound it (no work for rows outside the scope; the same cost for each added project). Measured on Node 26.14.0."
         }
       ]
     },

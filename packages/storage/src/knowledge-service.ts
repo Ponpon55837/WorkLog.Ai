@@ -66,7 +66,14 @@ import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList } from "./query/single-candidate.js";
+import {
+  byIdList,
+  idListJson,
+  PROJECT_NAME_SQL,
+  perTrackedProject,
+  perTrackedProjectRow,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -156,8 +163,15 @@ function inDoubtColumns(projectName: string): string {
   k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
 }
 
-const IN_DOUBT_COLUMNS = inDoubtColumns("p.name");
-const ACTIVE_TRACKED_SQL = "p.status = 'tracked' AND k.status = 'active'";
+const IN_DOUBT_COLUMNS = inDoubtColumns(PROJECT_NAME_SQL("k"));
+/** The active Knowledge of every tracked project, one seek of the project-and-status index per project. */
+const ACTIVE_TRACKED_FROM = `${perTrackedProject("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'`;
+/** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
+const KNOWLEDGE_IN_PROJECT_SQL = `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name
+  FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
+/** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
+const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
+  WHERE successor.supersedes_id = ${alias}.id AND successor.status = 'active'`;
 
 export const CONVENTION_WITHDRAWN_WARNING =
   "This Knowledge was a user-confirmed project convention and this change withdrew it. Tell the user; they can confirm it again in the Web UI.";
@@ -565,13 +579,15 @@ export class KnowledgeService {
            EXISTS (SELECT 1 FROM knowledge_feedback f
                    WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted'
                      AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_contradicted
-         FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE k.project_id = @projectId AND k.id IN (SELECT value FROM json_each(@ids))`,
+         FROM json_each(@ids) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = +k.project_id
+         WHERE k.project_id = @projectId`,
       )
       .all({
         sessionId,
         projectId,
-        ids: JSON.stringify(feedback.map(({ id }) => id)),
+        ids: idListJson(feedback.map(({ id }) => id)),
       }) as unknown as FeedbackTargetRow[];
     const rowsById = new Map(rows.map((row) => [row.id, row]));
     const counts: KnowledgeFeedbackCounts = { applied: 0, contradicted: 0 };
@@ -638,16 +654,12 @@ export class KnowledgeService {
     const rows = this.db
       .prepare(
         `SELECT DISTINCT f.session_id, f.knowledge_id
-         FROM knowledge_feedback f
-         JOIN sessions s ON s.id = f.session_id AND s.project_id = f.project_id
-         JOIN projects p ON p.id = f.project_id AND p.status = 'tracked'
-         JOIN knowledge k ON k.id = f.knowledge_id AND k.project_id = f.project_id
-         WHERE f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL("f")} AND s.voided_at IS NULL AND k.status = 'active'
-           AND f.session_id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS (
-             SELECT 1 FROM knowledge successor
-             WHERE successor.supersedes_id = k.id AND successor.status = 'active'
-           )
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = +s.id
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
+         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND f.project_id = s.project_id
+           AND f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
+           AND NOT EXISTS (${ACTIVE_SUCCESSOR_SQL("k")})
          ORDER BY f.session_id, f.occurred_at DESC, f.knowledge_id ASC`,
       )
       .all(JSON.stringify(uniqueSessionIds)) as unknown as AppliedKnowledgeRow[];
@@ -691,10 +703,10 @@ export class KnowledgeService {
   public inDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined {
     const row = this.db
       .prepare(
-        `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE ${ACTIVE_TRACKED_SQL} AND k.project_id = ? AND k.id = ?`,
+        `SELECT ${IN_DOUBT_COLUMNS} FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
+         WHERE k.id = ? AND k.project_id = ? AND k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")}`,
       )
-      .get(projectId, id) as InDoubtRow | undefined;
+      .get(id, projectId) as InDoubtRow | undefined;
     if (!row) return undefined;
     const candidate = toInDoubtCandidate(row);
     const staleness =
@@ -862,7 +874,10 @@ export class KnowledgeService {
       { name: string } | undefined;
     if (!project) return { available: 0, rows: [] };
     const { available } = this.db
-      .prepare("SELECT COUNT(*) AS available FROM knowledge k WHERE k.project_id = ? AND k.status = 'active'")
+      .prepare(
+        `SELECT COUNT(*) AS available FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+         WHERE k.project_id = ? AND k.status = 'active'`,
+      )
       .get(projectId) as { available: number };
     const rows = this.db
       .prepare(
@@ -875,15 +890,14 @@ export class KnowledgeService {
   }
 
   private inDoubtRowsAcross(): { available: number; rows: InDoubtRow[] } {
-    const { available } = this.db
-      .prepare(
-        `SELECT COUNT(*) AS available FROM knowledge k JOIN projects p ON p.id = k.project_id WHERE ${ACTIVE_TRACKED_SQL}`,
-      )
-      .get() as { available: number };
+    const { available } = this.db.prepare(`SELECT COUNT(*) AS available FROM ${ACTIVE_TRACKED_FROM}`).get() as {
+      available: number;
+    };
     const rows = this.db
       .prepare(
-        `SELECT ${IN_DOUBT_COLUMNS} FROM knowledge k JOIN projects p ON p.id = k.project_id
-         WHERE ${ACTIVE_TRACKED_SQL} AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
+        `SELECT ${inDoubtColumns("tracked_project.name")}
+         FROM ${perTrackedProjectRow("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'
+         WHERE ${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all() as InDoubtRow[];
@@ -1023,9 +1037,8 @@ export class KnowledgeService {
 
       const existing = this.db
         .prepare(
-          `SELECT k.*, p.name AS project_name
-           FROM knowledge k
-           JOIN projects p ON p.id = k.project_id
+          `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
            WHERE k.project_id = ? AND k.idempotency_key = ?`,
         )
         .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
@@ -1057,12 +1070,7 @@ export class KnowledgeService {
       };
       const warnings: string[] = [];
       const superseded = input.supersedesId
-        ? (this.db
-            .prepare(
-              `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
-               WHERE k.id = ? AND k.project_id = ?`,
-            )
-            .get(input.supersedesId, project.id) as KnowledgeRow | undefined)
+        ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
         : undefined;
       if (input.supersedesId && !superseded) {
         warnings.push(`supersedesId ${input.supersedesId} was not found in this project.`);
@@ -1167,14 +1175,8 @@ export class KnowledgeService {
 
     const project = decision.project;
     return runImmediateSqlTransaction(this.db, (): UpdateKnowledgeResult => {
-      const row = this.db
-        .prepare(
-          `SELECT k.*, p.name AS project_name
-           FROM knowledge k
-           JOIN projects p ON p.id = k.project_id
-           WHERE k.id = ? AND k.project_id = ?`,
-        )
-        .get(input.knowledgeId, project.id) as KnowledgeRow | undefined;
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+        KnowledgeRow | undefined;
       if (!row) {
         return { outcome: "not_found", knowledgeId: input.knowledgeId };
       }
@@ -1184,7 +1186,8 @@ export class KnowledgeService {
       if (input.status === "active" && row.status !== "active") {
         const successor = this.db
           .prepare(
-            "SELECT id FROM knowledge WHERE supersedes_id = ? AND project_id = ? AND status = 'active' ORDER BY created_at DESC, id ASC LIMIT 1",
+            `SELECT id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
+             WHERE k.supersedes_id = ? AND k.project_id = ? AND k.status = 'active' ORDER BY k.created_at DESC, k.id ASC LIMIT 1`,
           )
           .get(input.knowledgeId, project.id) as { id: string } | undefined;
         if (successor) {
@@ -1335,13 +1338,8 @@ export class KnowledgeService {
 
     const project = decision.project;
     return runImmediateSqlTransaction(this.db, (): Exclude<SetKnowledgeConventionResult, KnowledgeSkippedResult> => {
-      const row = this.db
-        .prepare(
-          `SELECT k.*, p.name AS project_name
-           FROM knowledge k JOIN projects p ON p.id = k.project_id
-           WHERE k.id = ? AND k.project_id = ?`,
-        )
-        .get(input.knowledgeId, project.id) as KnowledgeRow | undefined;
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+        KnowledgeRow | undefined;
       if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
       const before = toKnowledge(row);
@@ -1349,9 +1347,9 @@ export class KnowledgeService {
         (
           this.db
             .prepare(
-              `SELECT COUNT(*) AS total FROM knowledge
-               WHERE project_id = ? AND convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> ''
-                 AND status = 'active' AND review_json IS NULL`,
+              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+               WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
+                 AND k.convention_confirmed_at <> '' AND k.review_json IS NULL`,
             )
             .get(project.id) as { total: number }
         ).total;
@@ -1410,10 +1408,10 @@ export class KnowledgeService {
   public listConventionPointers(projectId: string): Array<{ id: string; title: string }> {
     return this.db
       .prepare(
-        `SELECT id, title FROM knowledge
-         WHERE project_id = ? AND convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> ''
-           AND status = 'active' AND review_json IS NULL
-         ORDER BY convention_confirmed_at ASC, id ASC LIMIT ?`,
+        `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+         WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
+           AND k.convention_confirmed_at <> '' AND k.review_json IS NULL
+         ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
       )
       .all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
   }
@@ -1470,14 +1468,8 @@ export class KnowledgeService {
       };
     }
 
-    const row = this.db
-      .prepare(
-        `SELECT k.*, p.name AS project_name
-         FROM knowledge k
-         JOIN projects p ON p.id = k.project_id
-         WHERE k.id = ? AND k.project_id = ?`,
-      )
-      .get(input.knowledgeId, decision.project.id) as KnowledgeRow | undefined;
+    const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as
+      KnowledgeRow | undefined;
     if (!row) {
       return { outcome: "not_found", knowledgeId: input.knowledgeId };
     }

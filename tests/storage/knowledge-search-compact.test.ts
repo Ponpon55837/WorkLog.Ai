@@ -115,7 +115,7 @@ describe("compact Knowledge search", () => {
 
     expect(result.items.find((item) => item.id === reviewed)).toMatchObject({ needsReview: true, appliesToCount: 2 });
     expect(result.items.find((item) => item.id === malformed)).not.toHaveProperty("appliesToCount");
-    const knowledgeReads = statements.filter((sql) => /FROM knowledge k/.test(sql) && /SELECT[\s\S]*k\.id,/.test(sql));
+    const knowledgeReads = statements.filter((sql) => /\bknowledge k\b/.test(sql) && /SELECT[\s\S]*k\.id,/.test(sql));
     expect(knowledgeReads.length).toBeGreaterThan(0);
     for (const sql of knowledgeReads) {
       expect(sql).not.toContain("k.*");

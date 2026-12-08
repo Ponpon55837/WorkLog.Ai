@@ -519,7 +519,7 @@
       "gate": "aggregated",
       "phase": 3,
       "issue": "#659",
-      "note": "Pending outstanding items per source Session of the file's Sessions, COUNT(*) GROUP BY source_session_id; grows with the Sessions that touched the hot file. 132 rows at S, 504 at M, 2,549 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
+      "note": "Pending outstanding items per source Session of the file's Sessions, COUNT(*) per listed Session (the json_each list, GROUP BY ids.rowid); grows with the Sessions that touched the hot file. 132 rows at S, 504 at M, 2,549 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
         "M": {
           "no-stats": {

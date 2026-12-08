@@ -1982,6 +1982,22 @@ const MIGRATIONS: SchemaMigration[] = [
       return { knowledgeSessionCleared: Number(changes) };
     },
   },
+  {
+    version: 62,
+    name: "session-feedback-successor-overturned-and-path-type-indexes",
+    // Four lookups no index answered, so a read of them was a scan the planner statistics placed, or a table read per
+    // row: the Knowledge a list of Sessions applied (its feedback by Session, newest first), whether an item has an
+    // active successor (the items that replace it), the review items a person overturned (a project's few reversals,
+    // which the item index could only find by reading every item's row), and the paths of some document types with a
+    // basename (the basename index read every type's paths and each one's row for its type). Each is now one seek.
+    sql: `DROP INDEX IF EXISTS idx_search_paths_basename;
+      CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type);
+      CREATE INDEX idx_knowledge_feedback_session_occurred ON knowledge_feedback(session_id, occurred_at DESC)
+        WHERE session_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_supersedes ON knowledge(supersedes_id) WHERE supersedes_id IS NOT NULL;
+      CREATE INDEX idx_agent_review_items_overturned ON agent_review_request_items(project_id, item_kind, item_id)
+        WHERE overturned_at IS NOT NULL;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

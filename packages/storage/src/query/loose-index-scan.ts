@@ -1,11 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
+import { throughIndex, type NamedReadIndex } from "../database-schema.js";
 
 /**
  * Where the distinct Agent clients of a filter's option list are read: a table with an index led by
  * `(agent_client, project_id)`, and the condition one of its rows must meet besides a tracked project.
  */
 interface AgentClientSource {
-  table: "sessions" | "agent_read_audit";
+  /** The table's index led by `(agent_client, project_id)`. */
+  index: NamedReadIndex;
   /** Extra condition on a qualifying row, answered by the index's next column (one seek). */
   live: string;
   /** A row without a project counts (an Agent read outside any project). */
@@ -13,8 +15,16 @@ interface AgentClientSource {
 }
 
 const SOURCES = {
-  sessions: { table: "sessions", live: "AND voided_at IS NULL", projectlessCounts: false },
-  agentReads: { table: "agent_read_audit", live: "", projectlessCounts: true },
+  sessions: {
+    index: "idx_sessions_agent_client_project",
+    live: "AND voided_at IS NULL",
+    projectlessCounts: false,
+  },
+  agentReads: {
+    index: "idx_agent_read_audit_client_project",
+    live: "",
+    projectlessCounts: true,
+  },
 } as const satisfies Record<string, AgentClientSource>;
 
 /**
@@ -25,7 +35,8 @@ const SOURCES = {
  * rows of the table and never the list of projects.
  */
 export function distinctAgentClients(db: DatabaseSync, source: keyof typeof SOURCES): string[] {
-  const { table, live, projectlessCounts } = SOURCES[source] as AgentClientSource;
+  const { index, live, projectlessCounts } = SOURCES[source] as AgentClientSource;
+  const table = throughIndex(index, "t");
   // One primary-key seek per project a client has rows in, remembered: the project count never enters the cost.
   const trackedSeek = db.prepare("SELECT 1 AS found FROM projects WHERE id = ? AND status = 'tracked'");
   const trackedById = new Map<string, boolean>();

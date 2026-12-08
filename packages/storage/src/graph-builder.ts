@@ -39,6 +39,7 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -176,10 +177,12 @@ const GRAPH_WALK: KeysetSpec<GraphPosition> = {
 };
 
 /** One project's live Sessions after `(completed_at, walk_seq)`, newest first. Parameters: project, at, seq, limit. */
-const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+const SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+  FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
   WHERE s.project_id = ? AND s.voided_at IS NULL AND (s.completed_at, s.walk_seq) < (?, ?)
   ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`;
-const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+  FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.completed_at = ? AND s.voided_at IS NULL`;
 /*
  * The anchored reads read a batch's anchor list (`withPageAnchors`, the same list as the batch's link read) in (list
@@ -218,7 +221,8 @@ const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.wa
   FROM ${throughIndex("idx_sessions_project_voided_walk", "s")}
   WHERE s.project_id = ? AND s.voided_at IS NOT NULL AND s.walk_seq < ?
   ORDER BY s.walk_seq DESC LIMIT ?`;
-const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq FROM sessions s
+const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+  FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
 /** `[]` for legacy rows whose JSON is malformed or not an array. */
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
@@ -930,7 +934,7 @@ export class GraphBuilder {
       : undefined;
     const completeness: Completeness =
       cut !== undefined && nextCursor !== undefined ? { state: "partial", reason: cut, nextCursor } : COMPLETE;
-    const totals = from === undefined ? this.totals(projects, scopedProject !== undefined) : undefined;
+    const totals = from === undefined ? this.totals(projects) : undefined;
     return {
       outcome: "graph",
       project: scopedProject,
@@ -962,34 +966,43 @@ export class GraphBuilder {
   /** Counts over the whole scope, each one aggregate row; nothing is counted from listed rows. */
   private totals(
     projects: readonly ProjectRecord[],
-    scoped: boolean,
   ): Pick<GraphResult, "totalNodes" | "totalEdges" | "totalNodesByKind"> {
     if (projects.length === 0) return { totalNodes: 0, totalEdges: 0, totalNodesByKind: { ...ZERO_TOTALS } };
-    const scopeSql = scoped ? "AND p.id = ?1" : "";
-    const parameters = scoped ? [projects[0]!.id] : [];
-    const sessionScope = `FROM sessions s JOIN projects p ON p.id = s.project_id
-      WHERE p.status = 'tracked' AND s.voided_at IS NULL ${scopeSql}`;
+    // Every count is driven from the scope's projects, read by the caller in this read transaction and bound as one
+    // list (alias `ids`), each project's rows through a named index, so no statistics change its walk
+    // (docs/architecture.md, "查詢計畫不依賴統計"). Bound, the list is parsed once per statement; rebuilt from
+    // `projects` by each statement it cost a pass over the tracked projects as well. Cost per statement: a seek per
+    // project and the rows it counts.
+    const list = idListJson(projects.map((project) => project.id));
+    const liveSessions = `${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value`;
+    const liveScope = "s.voided_at IS NULL";
     const sessions = this.db
       .prepare(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS files ${sessionScope}`,
+        `SELECT COUNT(*) AS count, COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS files
+         FROM ${liveSessions} WHERE ${liveScope}`,
       )
-      .get(...parameters) as { count: number; files: number };
-    const count = (sql: string) => (this.db.prepare(sql).get(...parameters) as { count: number }).count;
+      .get(list) as { count: number; files: number };
+    const count = (sql: string, lists = 1) =>
+      (this.db.prepare(sql).get(...Array.from({ length: lists }, () => list)) as { count: number }).count;
     const files = count(`SELECT COUNT(*) AS count FROM (
-        SELECT DISTINCT s.project_id, f.value ${sessionScope.replace("WHERE", `, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE`)}
+        SELECT DISTINCT s.project_id, f.value FROM ${liveSessions}, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE ${liveScope}
       )`);
-    const knowledge = count(`SELECT COUNT(*) AS count FROM knowledge k JOIN projects p ON p.id = k.project_id
-      WHERE p.status = 'tracked' AND k.status = 'active' ${scopeSql}`);
-    const evidence = count(`SELECT COUNT(*) AS count FROM evidence e JOIN sessions s ON s.id = e.session_id
-      JOIN projects p ON p.id = s.project_id
-      WHERE p.status = 'tracked' AND s.voided_at IS NULL AND e.voided_at IS NULL ${scopeSql}`);
-    // Driven from the scope's live Sessions through the live-link index; CROSS JOIN keeps that order.
-    const links = count(`SELECT COUNT(*) AS count FROM projects p
-      CROSS JOIN sessions s ON s.project_id = p.id AND s.voided_at IS NULL
-      CROSS JOIN session_links l ON l.session_id = s.id AND l.removed_at IS NULL
-      CROSS JOIN sessions o ON o.id = l.related_session_id AND o.voided_at IS NULL
-      CROSS JOIN projects q ON q.id = o.project_id AND q.status = 'tracked' ${scoped ? "AND q.id = ?1" : ""}
-      WHERE p.status = 'tracked' ${scopeSql}`);
+    const knowledge = count(`SELECT COUNT(*) AS count
+      FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value
+      WHERE k.status = 'active'`);
+    const evidence = count(`SELECT COUNT(*) AS count
+      FROM ${liveSessions} CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")} ON e.session_id = s.id
+      WHERE ${liveScope} AND e.voided_at IS NULL`);
+    // Each live link of the scope's live Sessions, then its other Session by its key, in the scope too.
+    const links = count(
+      `SELECT COUNT(*) AS count
+      FROM ${liveSessions}
+      CROSS JOIN ${throughIndex("idx_session_links_from_walk", "l")} ON l.session_id = s.id
+      CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "o")} ON o.id = l.related_session_id
+      WHERE ${liveScope} AND l.removed_at IS NULL AND o.voided_at IS NULL
+        AND o.project_id IN (SELECT value FROM json_each(?))`,
+      2,
+    );
     return {
       totalNodes: projects.length + sessions.count + files + knowledge + evidence,
       totalEdges: links + sessions.count + sessions.files + knowledge + evidence,

@@ -28,6 +28,14 @@ import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import type { SessionRow } from "./session-repository.js";
+import { throughIndex } from "./database-schema.js";
+import { requestListFrom } from "./query/request-list.js";
+import {
+  givenTrackedProject,
+  perTrackedProject,
+  PROJECT_NAME_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -64,6 +72,15 @@ type MetadataBackfillCountRow = {
   verification_missing: number;
   verification_not_run: number;
 };
+
+/**
+ * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
+ * index; `given` binds one project's id first (`perTrackedProject`). Cost: the live Sessions of those projects.
+ */
+function liveTrackedSessionsSql(given: boolean): string {
+  return `FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
+  WHERE s.voided_at IS NULL`;
+}
 
 function changedFilesMetadataMissingSql(alias: string): string {
   const json = `${alias}.changed_files_json`;
@@ -216,31 +233,31 @@ export class MetadataBackfillService {
       projectId = project.id;
     }
 
-    const parameters: string[] = [];
-    const projectClause = projectId ? " AND s.project_id = ?" : "";
-    if (projectId) {
-      parameters.push(projectId);
-    }
+    const parameters = projectId ? [projectId] : [];
     const scanned = this.db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id " +
-          "WHERE p.status = 'tracked' AND s.voided_at IS NULL" +
-          projectClause,
-      )
+      .prepare(`SELECT COUNT(*) AS count ${liveTrackedSessionsSql(projectId !== undefined)}`)
       .get(...parameters) as { count: number };
     // Must stay equivalent to toMetadataBackfillItem, so malformed rows are not dropped before the mapper decides.
     const candidate = metadataBackfillCandidateSql("s");
+    // Both walks read the Sessions in the order asked, so nothing is sorted. One project: its live Sessions through its
+    // index, after its row by key. Every project: every Session through the completion index, each one's project row
+    // by key. That join is a LEFT JOIN kept one by `IS` (an `=` would let SQLite make it inner): SQLite builds no Bloom
+    // filter for a LEFT JOIN, and for an inner one it built one over the projects only when the statistics made the
+    // Sessions look many. Cost: the Sessions walked, a project seek and the candidate test each.
+    const source = projectId
+      ? `${givenTrackedProject("idx_sessions_project_voided_completed", "s")} WHERE s.voided_at IS NULL`
+      : `${throughIndex("idx_sessions_completed", "s")}
+        LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")} ON tracked_project.id = s.project_id
+        WHERE s.voided_at IS NULL AND tracked_project.status IS 'tracked'`;
     const rows = this.db
       .prepare(
-        "SELECT s.*, p.name AS project_name, p.root_path AS project_root, " +
-          "(SELECT COUNT(*) FROM raw_snapshots rs WHERE rs.session_id = s.id) AS raw_snapshot_count " +
-          "FROM sessions s JOIN projects p ON p.id = s.project_id " +
-          "WHERE p.status = 'tracked' AND s.voided_at IS NULL" +
-          projectClause +
-          ` AND ${candidate} ` +
-          "ORDER BY s.completed_at DESC, s.walk_seq DESC",
+        `SELECT s.*, tracked_project.name AS project_name, tracked_project.root_path AS project_root,
+           (SELECT COUNT(*) FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)
+             AS raw_snapshot_count
+         FROM ${source} AND ${candidate}
+         ORDER BY s.completed_at DESC, s.walk_seq DESC`,
       )
-      .all(...parameters) as MetadataBackfillRow[];
+      .all(...(projectId ? [projectId, projectId] : [])) as MetadataBackfillRow[];
     const allItems = rows.map((row) => this.toMetadataBackfillItem(row)).filter((item) => item.gaps.length > 0);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
     const items = allItems.slice(0, limit);
@@ -320,9 +337,8 @@ export class MetadataBackfillService {
     return runImmediateSqlTransaction(this.db, () => {
       const existingRow = this.db
         .prepare(
-          `SELECT r.*, p.name AS project_name
-           FROM metadata_backfill_requests r
-           LEFT JOIN projects p ON p.id = r.project_id
+          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_2", "r")}
            WHERE r.idempotency_key = ?`,
         )
         .get(idempotencyKey) as MetadataBackfillRequestRow | undefined;
@@ -356,9 +372,8 @@ export class MetadataBackfillService {
             });
           const retryRow = this.db
             .prepare(
-              `SELECT r.*, p.name AS project_name
-               FROM metadata_backfill_requests r
-               LEFT JOIN projects p ON p.id = r.project_id
+              `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+               FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
                WHERE r.id = ?`,
             )
             .get(id) as MetadataBackfillRequestRow | undefined;
@@ -396,9 +411,8 @@ export class MetadataBackfillService {
         });
       const row = this.db
         .prepare(
-          `SELECT r.*, p.name AS project_name
-           FROM metadata_backfill_requests r
-           LEFT JOIN projects p ON p.id = r.project_id
+          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
            WHERE r.id = ?`,
         )
         .get(id) as MetadataBackfillRequestRow | undefined;
@@ -438,7 +452,7 @@ export class MetadataBackfillService {
       }
     }
 
-    const clauses = ["(r.project_id IS NULL OR p.status = 'tracked')"];
+    const clauses = [`(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`];
     const parameters: Array<string | number> = [];
     if (options.scopeType) {
       clauses.push("r.scope_type = ?");
@@ -459,9 +473,8 @@ export class MetadataBackfillService {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
     const rows = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM metadata_backfill_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${requestListFrom("metadata_backfill_requests", options)}
          WHERE ${clauses.join(" AND ")}
          ORDER BY r.requested_at DESC, r.id DESC
          LIMIT ?`,
@@ -477,9 +490,8 @@ export class MetadataBackfillService {
     this.repository.recoverStale();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM metadata_backfill_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as MetadataBackfillRequestRow | undefined;
@@ -523,9 +535,8 @@ export class MetadataBackfillService {
     );
     const nextRow = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM metadata_backfill_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(requestId) as MetadataBackfillRequestRow | undefined;
@@ -550,9 +561,8 @@ export class MetadataBackfillService {
     this.repository.recoverStale();
     const row = this.db
       .prepare(
-        `SELECT r.*, p.name AS project_name
-         FROM metadata_backfill_requests r
-         LEFT JOIN projects p ON p.id = r.project_id
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
          WHERE r.id = ?`,
       )
       .get(options.requestId) as MetadataBackfillRequestRow | undefined;
@@ -632,9 +642,8 @@ export class MetadataBackfillService {
     if (input.requestId) {
       const requestRow = this.db
         .prepare(
-          `SELECT r.*, p.name AS project_name
-           FROM metadata_backfill_requests r
-           LEFT JOIN projects p ON p.id = r.project_id
+          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
            WHERE r.id = ?`,
         )
         .get(input.requestId) as MetadataBackfillRequestRow | undefined;
@@ -720,11 +729,7 @@ export class MetadataBackfillService {
   }
 
   private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillTotals {
-    const parameters: string[] = [];
-    const projectClause = projectId ? " AND s.project_id = ?" : "";
-    if (projectId) {
-      parameters.push(projectId);
-    }
+    const parameters = projectId ? [projectId] : [];
     const changedFilesMissing = changedFilesMetadataMissingSql("s");
     const verificationFalsy = verificationValueFalsySql("s");
     const verificationMissing = verificationStatusNotSuppliedSql("s");
@@ -737,9 +742,7 @@ export class MetadataBackfillService {
           `COALESCE(SUM(CASE WHEN ${changedFilesMissing} = 1 THEN 1 ELSE 0 END), 0) AS changed_files_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationMissing} = 1 THEN 1 ELSE 0 END), 0) AS verification_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run ` +
-          "FROM sessions s JOIN projects p ON p.id = s.project_id " +
-          "WHERE p.status = 'tracked' AND s.voided_at IS NULL" +
-          projectClause,
+          liveTrackedSessionsSql(projectId !== undefined),
       )
       .get(...parameters) as MetadataBackfillCountRow;
     return {

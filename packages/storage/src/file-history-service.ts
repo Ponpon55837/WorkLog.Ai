@@ -36,6 +36,8 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { skippedByRoot } from "./policy-helper.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { normalizePath, pathBasename, type PathContext } from "./search-text.js";
 
@@ -125,19 +127,27 @@ const FILE_HISTORY_SESSIONS: KeysetSpec<TouchRow> = {
   maxLimit: FILE_HISTORY_SESSION_LIMIT,
 };
 
-/** The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. */
+/**
+ * The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. The path's
+ * entries are read through their basename index into a list first, then each Session by its key: driven by the
+ * `search_paths` table itself, the Session seek gained a Bloom filter (a pass over all Sessions) whenever the
+ * statistics made the path's entries look many (docs/architecture.md, "查詢計畫不依賴統計").
+ */
 function touchSql(after: string, tail: string): string {
-  return `SELECT s.id, s.completed_at, s.walk_seq,
-    COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
-    CASE WHEN json_valid(s.work_summary_json)
-      THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END AS has_decisions,
-    MIN(sp.weight) < 1 AS broad
-  FROM search_paths sp
-  CROSS JOIN sessions s ON s.id = sp.doc_id
-  WHERE sp.basename = ? AND sp.path = ? AND sp.doc_type = 'session' AND sp.project_id = ?
-    AND s.project_id = sp.project_id AND s.voided_at IS NULL ${after}
-  GROUP BY s.id
-  ${tail}`;
+  return `WITH touched AS MATERIALIZED (
+      SELECT sp.doc_id AS id, sp.project_id, MIN(sp.weight) < 1 AS broad
+      FROM ${throughIndex("idx_search_paths_basename", "sp")}
+      WHERE sp.basename = ? AND sp.path = ? AND sp.doc_type = 'session' AND sp.project_id = ?
+      GROUP BY sp.doc_id
+    )
+    SELECT s.id, s.completed_at, s.walk_seq,
+      COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
+      CASE WHEN json_valid(s.work_summary_json)
+        THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END AS has_decisions,
+      t.broad
+    FROM touched t CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = t.id
+    WHERE s.project_id = t.project_id AND s.voided_at IS NULL ${after}
+    ${tail}`;
 }
 
 /** The page's completeness: a cursor after its last Session when older ones exist (`from`: the position it resumed). */
@@ -414,27 +424,32 @@ export class FileHistoryService {
   }
 
   /**
-   * Pending outstanding items per Session, for the Sessions that have any: one grouped count answered from
-   * `idx_outstanding_items_project_status` alone (one row returned per Session; its work is the Sessions' index
-   * entries). The digests' `pendingItemsOmitted` and a path's totals read it.
+   * Pending outstanding items per Session, for the Sessions that have any: one seek of
+   * `idx_outstanding_items_project_status` per listed Session plus the entries counted. Grouped by `ids.rowid`, which
+   * `json_each` reports as its output order, so the groups stream in list order with no sort (one row returned per
+   * Session). The digests' `pendingItemsOmitted` and a path's totals read it.
    */
   private pendingCounts(projectId: string, sessionIds: readonly string[]): Map<string, number> {
     if (sessionIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT source_session_id, COUNT(*) AS count FROM outstanding_items
-         WHERE project_id = ? AND status = 'pending' AND source_session_id IN (SELECT value FROM json_each(?))
-         GROUP BY source_session_id`,
+        `SELECT ids.value AS source_session_id, COUNT(*) AS count
+         FROM ${byIdList("idx_outstanding_items_project_status", "i")}
+           ON i.project_id = ? AND i.status = 'pending' AND i.source_session_id = ids.value
+         GROUP BY ids.rowid`,
       )
-      .all(projectId, JSON.stringify([...new Set(sessionIds)])) as Array<{ source_session_id: string; count: number }>;
+      .all(idListJson(sessionIds), projectId) as Array<{ source_session_id: string; count: number }>;
     return new Map(rows.map((row) => [row.source_session_id, row.count]));
   }
 
   private sessionTexts(rows: readonly TouchRow[]): Map<string, SessionTextRow> {
     if (rows.length === 0) return new Map();
     const texts = this.db
-      .prepare(`SELECT id, title, work_summary_json FROM sessions WHERE id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify([...new Set(rows.map((row) => row.id))])) as unknown as SessionTextRow[];
+      .prepare(
+        `SELECT s.id, s.title, s.work_summary_json
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+      )
+      .all(idListJson(rows.map((row) => row.id))) as unknown as SessionTextRow[];
     return new Map(texts.map((row) => [row.id, row]));
   }
 
@@ -446,9 +461,10 @@ export class FileHistoryService {
     if (keys.length === 0) return { items: [], omitted: 0, scan: COMPLETE };
     const rows = this.db
       .prepare(
-        `SELECT id, title, ${appliesToColumnSql("applies_to_json")} AS applies_to_json, updated_at FROM knowledge
-         WHERE project_id = ? AND status = 'active' AND ${hasAppliesToSql("applies_to_json")}
-         ORDER BY updated_at DESC, id ASC LIMIT ?`,
+        `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at
+         FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+         WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
+         ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
       )
       .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
     const budget = createAppliesToBudget();
