@@ -1,7 +1,8 @@
+import { Buffer } from "node:buffer";
 import { fork } from "node:child_process";
 import console from "node:console";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { endianness, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -343,26 +344,65 @@ function measureWork(context, entry) {
   return workOf(entry, totals);
 }
 
+/**
+ * The WAL index header of the open database (https://sqlite.org/walformat.html, "The WAL-Index Header"): `mxFrame`, the
+ * last valid frame, at byte 16, and `nBackfill`, the frames a checkpoint has copied back, at byte 96; both native-endian.
+ */
+function walIndex(path) {
+  const header = Buffer.alloc(100);
+  const descriptor = openSync(`${path}-shm`, "r");
+  try {
+    readSync(descriptor, header, 0, header.length, 0);
+  } finally {
+    closeSync(descriptor);
+  }
+  const read = endianness() === "LE" ? "readUInt32LE" : "readUInt32BE";
+  return { mxFrame: header[read](16), nBackfill: header[read](96) };
+}
+
+/**
+ * The write gate times the transaction alone: from BEGIN IMMEDIATE's return to COMMIT's return. Each finalize call runs
+ * exactly one such transaction (checked), so every sample is a finalize transaction. Beside it each sample keeps the
+ * wait for the lock, the body, the COMMIT, the work after the commit, the whole call, the rows written and the WAL
+ * frames the commit appended, and whether an automatic checkpoint ran inside that COMMIT: a slow sample says where it
+ * spent its time (docs/testing.md, "寫入成本").
+ */
 function measureFinalize(context) {
   const database = context.store.databaseHandle;
+  const location = database.location();
+  const totalChanges = database.prepare("SELECT total_changes() AS n");
   const originalExec = database.exec;
-  const samples = [];
-  let startedAt;
+  const records = [];
+  let current;
   database.exec = function (statement) {
     const normalized = statement.trim().toUpperCase();
-    const result = originalExec.call(database, statement);
-    if (normalized === "BEGIN IMMEDIATE") startedAt = performance.now();
-    if (normalized === "COMMIT" && startedAt !== undefined) {
-      samples.push(performance.now() - startedAt);
-      startedAt = undefined;
+    if (current && normalized === "BEGIN IMMEDIATE") {
+      const changes = Number(totalChanges.get().n);
+      const wal = walIndex(location);
+      const asked = performance.now();
+      const result = originalExec.call(database, statement);
+      current.transactions.push({ asked, began: performance.now(), changes, wal });
+      return result;
     }
-    if (normalized === "ROLLBACK") startedAt = undefined;
-    return result;
+    if (current && normalized === "COMMIT") {
+      const committing = performance.now();
+      const result = originalExec.call(database, statement);
+      const transaction = current.transactions.at(-1);
+      Object.assign(transaction, { committing, committed: performance.now() });
+      transaction.rows = Number(totalChanges.get().n) - transaction.changes;
+      const wal = walIndex(location);
+      transaction.rewound = wal.mxFrame < transaction.wal.mxFrame;
+      transaction.frames = transaction.rewound ? wal.mxFrame : wal.mxFrame - transaction.wal.mxFrame;
+      transaction.checkpointed = wal.nBackfill > (transaction.rewound ? 0 : transaction.wal.nBackfill);
+      return result;
+    }
+    return originalExec.call(database, statement);
   };
   try {
     const big = context.refs.projects[0];
     for (let index = 0; index < runsArgument + 1; index += 1) {
       const files = Array.from({ length: 20 }, (_, file) => `src/area-${file % 20}/mod-${index % 20}/file-${file}.ts`);
+      current = { transactions: [], called: performance.now() };
       const result = context.store.finalizeSession({
         projectRoot: big.root,
         idempotencyKey: `scale-finalize-${index}`,
@@ -377,13 +417,49 @@ function measureFinalize(context) {
           occurredAt: new Date().toISOString(),
         })),
       });
+      const returned = performance.now();
       if (result.outcome !== "finalized") throw new Error("The write benchmark could not finalize a Session.");
+      const [transaction, ...others] = current.transactions;
+      if (!transaction?.committed || others.length > 0)
+        throw new Error(
+          `finalizeSession ran ${current.transactions.length} write transactions; the write gate times exactly one.`,
+        );
+      records.push({
+        transactionMs: transaction.committed - transaction.began,
+        lockWaitMs: transaction.began - transaction.asked,
+        bodyMs: transaction.committing - transaction.began,
+        commitMs: transaction.committed - transaction.committing,
+        afterCommitMs: returned - transaction.committed,
+        callMs: returned - current.called,
+        rows: transaction.rows,
+        walFrames: transaction.frames,
+        checkpointed: transaction.checkpointed,
+      });
+      current = undefined;
     }
   } finally {
+    current = undefined;
     database.exec = originalExec;
   }
-  const timing = summarize(samples.slice(1));
-  return { medianMs: round(timing.median), p90Ms: round(timing.p90), runs: timing.runs };
+  const measured = records.slice(1);
+  const timing = summarize(measured.map((record) => record.transactionMs));
+  const segments = Object.fromEntries(
+    ["lockWaitMs", "bodyMs", "commitMs", "afterCommitMs", "callMs"].map((name) => {
+      const segment = summarize(measured.map((record) => record[name]));
+      return [name, { medianMs: round(segment.median), p90Ms: round(segment.p90) }];
+    }),
+  );
+  return {
+    medianMs: round(timing.median),
+    p90Ms: round(timing.p90),
+    runs: timing.runs,
+    segments,
+    samples: measured.map((record) =>
+      Object.fromEntries(
+        Object.entries(record).map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
+      ),
+    ),
+  };
 }
 
 function loadKnownViolations() {
@@ -585,6 +661,17 @@ function printTable(tier, summary) {
     String(summary.finalize.medianMs).padStart(9),
     String(summary.finalize.p90Ms).padStart(9),
   );
+  const { segments, samples } = summary.finalize;
+  console.log(
+    `  finalize segments (median/p90 ms): ${Object.entries(segments)
+      .map(([name, segment]) => `${name} ${segment.medianMs}/${segment.p90Ms}`)
+      .join(
+        ", ",
+      )}; rows ${[...new Set(samples.map((sample) => sample.rows))].join("/")}; WAL frames ${Math.min(...samples.map((sample) => sample.walFrames))}-${Math.max(...samples.map((sample) => sample.walFrames))}; checkpoints in COMMIT at samples ${samples.flatMap((sample, index) => (sample.checkpointed ? [index] : [])).join(",") || "none"}`,
+  );
+  for (const [index, sample] of samples.entries())
+    if (sample.transactionMs > FINALIZE_LIMIT_MS)
+      console.log(`  slow finalize sample ${index}: ${JSON.stringify(sample)}`);
 }
 
 async function measureTier(tier) {
