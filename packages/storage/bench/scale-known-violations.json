@@ -550,24 +550,62 @@
         "M": {
           "no-stats": {
             "statements": 8,
-            "vmSteps": 33310
+            "vmSteps": 34311
           },
           "analyzed": {
             "statements": 8,
-            "vmSteps": 33312
+            "vmSteps": 34313
           }
         },
         "L": {
           "no-stats": {
             "statements": 8,
-            "vmSteps": 66323
+            "vmSteps": 68325
           },
           "analyzed": {
             "statements": 8,
-            "vmSteps": 66323
+            "vmSteps": 68325
           }
         }
-      }
+      },
+      "raised": [
+        {
+          "tier": "M",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 33310,
+          "to": 34311,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+        },
+        {
+          "tier": "M",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 33312,
+          "to": 34313,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+        },
+        {
+          "tier": "L",
+          "state": "no-stats",
+          "measure": "vmSteps",
+          "from": 66323,
+          "to": 68325,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 66323,
+          "to": 68325,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+        }
+      ]
     },
     {
       "gate": "rows",
@@ -1171,7 +1209,7 @@
           },
           "analyzed": {
             "statements": 523,
-            "vmSteps": 114300000
+            "vmSteps": 114305173
           }
         }
       },
@@ -1220,6 +1258,15 @@
           "to": 523,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "state": "analyzed",
+          "measure": "vmSteps",
+          "from": 114300000,
+          "to": 114305173,
+          "issue": "#659",
+          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
         }
       ]
     },

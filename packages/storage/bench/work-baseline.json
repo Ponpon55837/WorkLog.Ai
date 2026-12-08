@@ -5432,7 +5432,16 @@
       "bytes": 0,
       "vmSteps": 0,
       "changes": 0,
-      "appliesToUnits": 19999168
+      "appliesToUnits": 19999168,
+      "raised": [
+        {
+          "measure": "appliesToUnits",
+          "from": 7800,
+          "to": 19999168,
+          "issue": "#659",
+          "reason": "mcp-a round 4 (merged into the integration line): matching compares every stored appliesTo entry, so a stored glob above the 16-star write bound is simulated and charged instead of never matching while reads said complete (red team M1). The case now measures 30 x 20 such pairs until the match budget runs out; its units are bounded by APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), as the other budget cases are."
+        }
+      ]
     }
   },
   "retired": [
