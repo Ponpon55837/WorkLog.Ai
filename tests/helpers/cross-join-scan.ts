@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 // "查詢計畫不依賴統計"). So the table a `CROSS JOIN` joins is one of:
 // - a table through a named index, `${throughIndex(index, alias)}` or `${perTrackedProject(index, alias)}`, or a module
 //   constant that is exactly one;
-// - a table read by its rowid, `${byRowid(table, alias)}`, or a row's tracked project, `${TRACKED_PROJECT_OF(alias)}`
+// - a table read by its rowid, `${byRowid(table, alias)}`, or a row's tracked project, `${TRACKED_PROJECT_OF(projectId)}`
 //   (a named index);
 // - `json_each(...)`, a bound list, which has no index to choose;
 // - a common table expression the file defines (`name AS (`), which has no index either.

@@ -41,7 +41,7 @@ describe("CROSS JOIN naming", () => {
       [],
     );
     expect(unnamedCrossJoins("`FROM json_each(?) n CROSS JOIN json_each(?) c`")).toEqual([]);
-    expect(unnamedCrossJoins('`FROM r CROSS JOIN ${TRACKED_PROJECT_OF("r")}`')).toEqual([]);
+    expect(unnamedCrossJoins('`FROM r CROSS JOIN ${TRACKED_PROJECT_OF("r.project_id")}`')).toEqual([]);
     expect(unnamedCrossJoins('`FROM o CROSS JOIN ${perTrackedProject("idx", "r")} AND r.status = o.value`')).toEqual(
       [],
     );

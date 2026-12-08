@@ -239,10 +239,6 @@ export const NAMED_READ_INDEXES = {
     table: "metadata_backfill_requests",
     sql: "CREATE INDEX idx_metadata_backfill_requests_status ON metadata_backfill_requests(status, requested_at DESC)",
   },
-  idx_agent_review_items_item: {
-    table: "agent_review_request_items",
-    sql: "CREATE INDEX idx_agent_review_items_item ON agent_review_request_items(project_id, item_kind, item_id)",
-  },
   idx_agent_review_items_overturned: {
     table: "agent_review_request_items",
     sql: `CREATE INDEX idx_agent_review_items_overturned ON agent_review_request_items(project_id, item_kind, item_id)

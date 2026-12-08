@@ -259,6 +259,11 @@ describe("Sessions list query plans", () => {
         title: "Named index gotcha",
         body: "A listed Knowledge item.",
       });
+      const knowledgeId = (
+        store.databaseHandle.prepare("SELECT id FROM knowledge WHERE title = 'Named index gotcha'").get() as {
+          id: string;
+        }
+      ).id;
       // A live Session, so the graph page reads its Knowledge, Evidence and links.
       const finalized = store.finalizeSession({
         projectRoot,
@@ -361,6 +366,44 @@ describe("Sessions list query plans", () => {
           return opened.recall({ q: "listed" });
         },
         idx_search_chunks_raw_content_hash: (opened) => opened.recall({ q: "listed" }),
+        // A request list walks the index its narrowest filter leads.
+        idx_report_synthesis_requests_scope: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),
+        idx_report_synthesis_requests_status: (opened) => opened.listReportSynthesisRequests({ status: "pending" }),
+        idx_metadata_backfill_requests_scope: (opened) =>
+          opened.listMetadataBackfillRequests({ projectId: project.id }),
+        idx_metadata_backfill_requests_status: (opened) => opened.listMetadataBackfillRequests({ status: "pending" }),
+        idx_report_summaries_created: (opened) => opened.listReportSummaries({}),
+        idx_report_summaries_project_created: (opened) => opened.listReportSummaries({ projectId: project.id }),
+        idx_report_summaries_request_created: (opened) => opened.listReportSummaries({ requestId: "no-request" }),
+        // Every project's Agent reads: the page walks the time index, the total counts through the client index.
+        idx_agent_read_audit_created: (opened) => opened.listAgentReads({}),
+        idx_agent_read_audit_client_project: (opened) => opened.listAgentReads({}),
+        // The candidate backlog counts each Session's Agent reads and checks for stale processing requests first.
+        idx_agent_read_audit_records_record: (opened) => opened.listKnowledgeCandidates({}),
+        idx_knowledge_candidate_requests_processing: (opened) => opened.listKnowledgeCandidates({}),
+        idx_knowledge_candidate_requests_project: (opened) => opened.requestKnowledgeCandidates(projectRoot),
+        idx_knowledge_pages_project_slug: (opened) => opened.getAttention({ kind: "knowledge_page" }),
+        // Each project's pending count leaves out the decisions a person overturned.
+        idx_agent_review_items_overturned: (opened) => opened.listAgentReviewPending(),
+        idx_agent_review_requests_date: (opened) => opened.listAgentReviewRequests({}),
+        // Saving a Session's decisions reads which of its earlier decisions carry a verdict.
+        idx_agent_review_requests_open_project: (opened) => unreportedKnowledgeSave(opened, "decisions"),
+        idx_session_decisions_agent_reviewed: (opened) => opened.listSessionDecisions({ status: "agent_reviewed" }),
+        // The context of a task reads the Knowledge its source Sessions applied, without a replaced item.
+        idx_knowledge_feedback_session_occurred: (opened) => opened.getContext(projectRoot, { task: "listed Session" }),
+        // Restoring an archived item first looks for an active successor.
+        idx_knowledge_supersedes: (opened) => {
+          opened.updateKnowledge({ projectRoot, knowledgeId, status: "archived" });
+          return opened.updateKnowledge({ projectRoot, knowledgeId, status: "active" });
+        },
+        idx_knowledge_audit_knowledge_occurred: (opened) => opened.getKnowledgeHistory({ projectRoot, knowledgeId }),
+        // A Session's detail reads each of its parts through the index its Session leads.
+        idx_evidence_session_captured: (opened) => opened.getSessionDetail(cited),
+        idx_knowledge_session_updated: (opened) => opened.getSessionDetail(cited),
+        idx_session_decisions_session_position: (opened) => opened.getSessionDetail(cited),
+        idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
+        idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
+        idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
       const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));

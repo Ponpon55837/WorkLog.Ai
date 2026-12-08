@@ -26,10 +26,10 @@ function sessionsWithLinks(count: number) {
 }
 
 describe("review MF1: the Session-link walk", () => {
-  // The work is the read's VM steps: the project rows a read checks through their named index cannot be counted by
-  // a view in their place (`INDEXED BY` names an index a view has not got).
-  it.runIf(vmStepsAvailable())("review MF1: a one-link page checks a bounded number of candidates", () => {
-    const candidatesChecked = (filtered: number): number => {
+  // The reader checks each candidate's project in the page, so the candidates it checked are the rows its statements
+  // gave; where node:sqlite counts VM steps, the steps also bound the rows a statement passed over inside SQLite.
+  it("review MF1: a one-link page checks a bounded number of candidates", () => {
+    const candidatesChecked = (filtered: number): { rows: number; vmSteps?: number } => {
       const { f, project, hub, others, link } = sessionsWithLinks(filtered + 1);
       const paused = f.project("paused");
       f.db
@@ -40,10 +40,12 @@ describe("review MF1: the Session-link walk", () => {
         link.run(`link-${index}`, hub, others[index], new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString());
       link.run("link-valid", hub, others[filtered], "2027-01-01T00:00:00.000Z");
       expect(project.id).toBeTruthy();
-      return withReadProbe(f.db, () => f.store.listSessionLinks({ sessionId: hub, limit: 1 })).totals.vmSteps!;
+      const { totals } = withReadProbe(f.db, () => f.store.listSessionLinks({ sessionId: hub, limit: 1 }));
+      return { rows: totals.rows, vmSteps: totals.vmSteps };
     };
     const small = candidatesChecked(10);
     const large = candidatesChecked(3_000);
-    expect(large).toBeLessThanOrEqual(2 * small);
+    expect(large.rows).toBeLessThanOrEqual(small.rows);
+    if (vmStepsAvailable()) expect(large.vmSteps!).toBeLessThanOrEqual(2 * small.vmSteps!);
   });
 });

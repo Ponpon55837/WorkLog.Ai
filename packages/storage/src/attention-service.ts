@@ -164,7 +164,7 @@ export class AttentionService {
             `SELECT a.* FROM ${byIdList("sqlite_autoindex_attention_preferences_2", "a")}
       ON a.project_id = json_extract(ids.value, '$[1]') AND a.kind = json_extract(ids.value, '$[0]')
         AND a.source_id = json_extract(ids.value, '$[2]')
-      CROSS JOIN ${TRACKED_PROJECT_OF("a")}`,
+      CROSS JOIN ${TRACKED_PROJECT_OF("+a.project_id")}`,
           )
           .all(
             JSON.stringify(

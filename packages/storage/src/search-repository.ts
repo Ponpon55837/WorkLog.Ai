@@ -234,7 +234,7 @@ function scoredChunksSql(scope: { clause: string }): string {
            -bm25(search_fts) AS score
     FROM search_fts
     CROSS JOIN ${byRowid("search_chunks", "c")} ON c.id = search_fts.rowid
-    CROSS JOIN ${TRACKED_PROJECT_OF("c")}
+    CROSS JOIN ${TRACKED_PROJECT_OF("c.project_id")}
     LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON c.doc_type = 'knowledge' AND k.id = c.doc_id
     WHERE search_fts MATCH ? AND ${scope.clause}`;
 }

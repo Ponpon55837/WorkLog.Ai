@@ -991,7 +991,7 @@
       "executions": 130,
       "rows": 22851,
       "bytes": 1392799,
-      "vmSteps": 644782,
+      "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -1043,7 +1043,7 @@
       "executions": 110,
       "rows": 10951,
       "bytes": 1605838,
-      "vmSteps": 741994,
+      "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
       "raised": [
@@ -1081,7 +1081,7 @@
       "executions": 118,
       "rows": 15982,
       "bytes": 2282443,
-      "vmSteps": 1415525,
+      "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
       "raised": [
@@ -1119,7 +1119,7 @@
       "executions": 117,
       "rows": 19802,
       "bytes": 1373755,
-      "vmSteps": 518982,
+      "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1164,7 +1164,7 @@
       "executions": 124,
       "rows": 19854,
       "bytes": 1383640,
-      "vmSteps": 520109,
+      "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1532,7 +1532,7 @@
       "executions": 67,
       "rows": 801,
       "bytes": 115236,
-      "vmSteps": 34287,
+      "vmSteps": 34121,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1549,7 +1549,7 @@
       "executions": 25,
       "rows": 8963,
       "bytes": 120504,
-      "vmSteps": 83495,
+      "vmSteps": 83137,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1566,7 +1566,7 @@
       "executions": 10,
       "rows": 8,
       "bytes": 566,
-      "vmSteps": 177,
+      "vmSteps": 176,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1583,7 +1583,7 @@
       "executions": 81,
       "rows": 11314,
       "bytes": 835045,
-      "vmSteps": 205563,
+      "vmSteps": 205240,
       "changes": 0,
       "appliesToUnits": 6719203,
       "raised": [
@@ -1654,8 +1654,8 @@
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 275,
       "rows": 32739,
-      "bytes": 2444310,
-      "vmSteps": 3423071,
+      "bytes": 2444208,
+      "vmSteps": 3418789,
       "changes": 10039,
       "appliesToUnits": 12996569,
       "raised": [
@@ -1892,7 +1892,7 @@
       "executions": 31,
       "rows": 35700,
       "bytes": 300471,
-      "vmSteps": 261551,
+      "vmSteps": 261507,
       "changes": 0,
       "appliesToUnits": 32620,
       "raised": [
@@ -3562,7 +3562,7 @@
       "executions": 130,
       "rows": 22895,
       "bytes": 1399230,
-      "vmSteps": 647299,
+      "vmSteps": 642095,
       "changes": 0,
       "appliesToUnits": 31606,
       "raised": [
@@ -3614,7 +3614,7 @@
       "executions": 122,
       "rows": 10993,
       "bytes": 1621644,
-      "vmSteps": 745714,
+      "vmSteps": 740708,
       "changes": 0,
       "appliesToUnits": 33882,
       "raised": [
@@ -3666,7 +3666,7 @@
       "executions": 130,
       "rows": 16040,
       "bytes": 2301657,
-      "vmSteps": 1421731,
+      "vmSteps": 1416725,
       "changes": 0,
       "appliesToUnits": 6750805,
       "raised": [
@@ -3718,7 +3718,7 @@
       "executions": 117,
       "rows": 19822,
       "bytes": 1377934,
-      "vmSteps": 520061,
+      "vmSteps": 514697,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3763,7 +3763,7 @@
       "executions": 124,
       "rows": 19876,
       "bytes": 1388219,
-      "vmSteps": 521220,
+      "vmSteps": 515856,
       "changes": 0,
       "appliesToUnits": 34660,
       "raised": [
@@ -4138,7 +4138,7 @@
       "executions": 67,
       "rows": 801,
       "bytes": 115236,
-      "vmSteps": 34836,
+      "vmSteps": 34121,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4155,7 +4155,7 @@
       "executions": 25,
       "rows": 8963,
       "bytes": 120504,
-      "vmSteps": 83501,
+      "vmSteps": 83137,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4172,7 +4172,7 @@
       "executions": 10,
       "rows": 8,
       "bytes": 566,
-      "vmSteps": 177,
+      "vmSteps": 176,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -4189,7 +4189,7 @@
       "executions": 81,
       "rows": 11360,
       "bytes": 839830,
-      "vmSteps": 209296,
+      "vmSteps": 206218,
       "changes": 0,
       "appliesToUnits": 6750625,
       "raised": [
@@ -4260,8 +4260,8 @@
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 275,
       "rows": 32774,
-      "bytes": 2450652,
-      "vmSteps": 3429607,
+      "bytes": 2450550,
+      "vmSteps": 3425325,
       "changes": 10039,
       "appliesToUnits": 13059001,
       "raised": [
@@ -4498,7 +4498,7 @@
       "executions": 31,
       "rows": 35734,
       "bytes": 301849,
-      "vmSteps": 262175,
+      "vmSteps": 262127,
       "changes": 0,
       "appliesToUnits": 34170,
       "raised": [
