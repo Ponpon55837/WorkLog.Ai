@@ -156,10 +156,12 @@ describe("getContext (task) projection under a byte budget", () => {
       );
     });
     expect(base.popped!.r).toBeGreaterThan(0);
-    // The records shown are the same: only the pops tell the shorter list apart.
-    expect(branch.ids).toEqual(base.ids);
+    // The shorter list names fewer pops in its omission, so whether the response fits one more Session depends on the
+    // temp path's length (on Windows it does, and the branch then also shows a record the base popped); either way
+    // every record the base shows is still shown, and the fact fails.
+    expect(base.ids.filter((id) => !branch.ids.includes(id))).toEqual([]);
     const counts = classify({ base, branch, compare: TASK_CASE.compare });
-    expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 0, fact_wrong: 1 });
+    expect(counts).toMatchObject({ new_dropped: 0, fact_wrong: 1 });
   });
 
   it("forbids one more recent Session deduplicated when the budget already pops recent Sessions below it", () => {
