@@ -25,7 +25,7 @@ interface StoredListIssue {
 }
 
 /** A stored time the file spelled another way: the column's text in the file and as it is stored. */
-export interface RespelledTime {
+interface RespelledTime {
   readonly column: string;
   readonly from: string;
   readonly to: string;
