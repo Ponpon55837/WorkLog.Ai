@@ -70,6 +70,7 @@ import {
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
+import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
@@ -3297,7 +3298,7 @@ export class ProjectDataTransferService {
     try {
       return backupDatabaseBeforeImport(this.db, this.databasePath, this.backupOptions).created.fileName;
     } catch (error) {
-      if (databaseUnavailableReason(error)) throw error;
+      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) throw error;
       throw new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。");
     }
   }

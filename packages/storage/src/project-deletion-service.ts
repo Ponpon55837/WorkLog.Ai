@@ -433,7 +433,7 @@ export class ProjectDeletionService {
       backupFileName = backupDatabaseBeforeProjectDeletion(this.db, this.databasePath, this.backupOptions).created
         .fileName;
     } catch (error) {
-      if (databaseUnavailableReason(error)) {
+      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) {
         throw error;
       }
       throw new ProjectDeletionError("project_backup_failed");

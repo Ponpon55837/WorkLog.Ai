@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
@@ -147,7 +147,9 @@ describe("an unfinished change the connection factory refuses", () => {
     const kept = join(dirname(path), result.previousKeptAs!);
     expect(bytesOf(kept)).toEqual(before);
     expect(existsSync(`${path}-journal`)).toBe(false);
-    expect(readdirSync(dirname(path)).filter((entry) => entry.startsWith(`${basename(path)}.restoring`))).toEqual([]);
+    expect(
+      readdirSync(dirname(path)).filter((entry) => entry.startsWith(".wi-") || entry.includes(".restoring")),
+    ).toEqual([]);
   });
 
   it("keeps the answers the catches do know: a file SQLite cannot open is a permission question", () => {

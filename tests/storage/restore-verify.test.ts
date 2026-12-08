@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { restoreDatabase, RestoreDatabaseError } from "../../packages/storage/src/backup.js";
@@ -54,6 +54,11 @@ function scenario() {
   return { root, snapshot, databasePath, backupDirectory: join(root, "backups") };
 }
 
+/** A restore's own staging directory (`.wi-<pid>-….tmp`), or the shared staging name older versions used. */
+function stagingLeft(databasePath: string): string[] {
+  return readdirSync(dirname(databasePath)).filter((name) => name.startsWith(".wi-") || name.includes(".restoring"));
+}
+
 afterEach(() => {
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -68,7 +73,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
       backupDirectory,
     });
     expect(result).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION, projects: 1, sessions: 1 });
-    expect(existsSync(`${databasePath}.restoring`)).toBe(false);
+    expect(stagingLeft(databasePath)).toEqual([]);
     const db = new WorkIntelligenceStore(databasePath);
     try {
       expect(db.listProjects().map((project) => project.name)).toEqual(["Pond"]);
@@ -108,7 +113,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
     expect(caught).toBeInstanceOf(RestoreDatabaseError);
     expect(caught).toMatchObject({ code: "RESTORE_VERIFY_FAILED" });
     expect(fingerprintDatabase(databasePath)).toEqual(before);
-    for (const suffix of ["", "-wal", "-shm"]) expect(existsSync(`${databasePath}.restoring${suffix}`)).toBe(false);
+    expect(stagingLeft(databasePath)).toEqual([]);
     expect(readdirSync(backupDirectory)).toHaveLength(1);
   });
 });

@@ -574,7 +574,7 @@ export class WorkIntelligenceStore {
     // First, before the path is checked or anything is created: a refused Node.js leaves the disk as it was.
     assertNodeSqliteSupported();
     this.insightProvider = options.insightProvider ?? new NoopInsightProvider();
-    this.backupOptions = options.backup ?? {};
+    const backup = options.backup ?? {};
     const readOnly = options.mode === "read-only";
     const existingOnly = readOnly || options.mode === "existing";
     if (
@@ -599,7 +599,7 @@ export class WorkIntelligenceStore {
     };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
-      createDatabaseFile(databasePath, initialization, this.backupOptions.directory);
+      createDatabaseFile(databasePath, initialization, backup.directory);
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
@@ -607,13 +607,13 @@ export class WorkIntelligenceStore {
       databasePath,
       readOnly
         ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
-        : { backupDirectory: this.backupOptions.directory },
+        : { backupDirectory: backup.directory },
     );
     try {
       if (existingOnly) {
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
-        initializeWorkIntelligenceDatabase(this.db, databasePath, this.backupOptions, initialization);
+        initializeWorkIntelligenceDatabase(this.db, databasePath, backup, initialization);
       }
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
@@ -621,7 +621,9 @@ export class WorkIntelligenceStore {
       throw error;
     }
     // Every write transaction checks, under the write lock, that no newer process migrated the file.
-    this.schemaWriteGate = new SchemaWriteGate(this.db, options.expectedSchemaVersion ?? LATEST_SCHEMA_VERSION);
+    const expectedSchemaVersion = options.expectedSchemaVersion ?? LATEST_SCHEMA_VERSION;
+    this.schemaWriteGate = new SchemaWriteGate(this.db, expectedSchemaVersion);
+    this.backupOptions = { ...backup, expectedSchemaVersion };
     if (!readOnly) setImmediateTransactionGate(this.db, () => this.schemaWriteGate.assertCompatible());
     // Before any statement runs: SQLite refuses to define a function while a statement is active.
     registerListSearchFunctions(this.db);
