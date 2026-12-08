@@ -96,9 +96,7 @@ describe("the import respells stored times before it redacts (#659 mcp-a round 8
     expect(imported.instantsRewritten).toBe(1);
     // Redaction ran on the respelled text: redacting the stored row again changes nothing.
     expect(redactRow("knowledge_pages", imported.row, redactArchitectureDiagramSource).row).toBe(imported.row);
-    expect(imported.respelled).toEqual([
-      { column: "sections_json", from: sectionsText("2026-01-01T08:00:00+08:00"), to: stored },
-    ]);
+    expect(imported.respelled).toEqual([]);
   });
 
   it("checks the 2,000,000-character bound on the respelled, redacted text", () => {

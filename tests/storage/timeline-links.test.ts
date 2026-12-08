@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { ANCHORED_LINK_READS, LINK_READ_RANGES } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { capture, explain, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, declaredOrder, explain, inBothStatStates } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
@@ -330,7 +330,10 @@ describe("timeline link rows (review F3)", () => {
       });
       expect(new Set(indexes)).toEqual(new Set(["idx_session_links_from_walk", "idx_session_links_to_walk"]));
     });
-    for (const sql of ANCHORED_LINK_READS) expect(sql).toMatch(/ORDER BY a\.pos, l\.walk_seq LIMIT \?$/);
+    for (const sql of ANCHORED_LINK_READS) {
+      expect(declaredOrder(sql)).toBe("a.pos, l.walk_seq");
+      expect(sql).toMatch(/ LIMIT \?$/);
+    }
   });
 
   it("lists the same pages when SQLite reverses every order it was not asked for", () => {

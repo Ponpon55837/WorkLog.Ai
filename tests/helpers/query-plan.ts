@@ -59,6 +59,16 @@ function planSteps(db: DatabaseSync, call: Captured): PlanStep[] {
   return db.prepare(`EXPLAIN QUERY PLAN ${call.sql}`).all(...(call.parameters as never[])) as PlanStep[];
 }
 
+/**
+ * The keys of a statement's final ORDER BY, whitespace made one space; a `LIMIT ?` after them is left out. Throws on a
+ * statement it cannot read, a key with a function call included (#659 red team mfix L-d).
+ */
+export function declaredOrder(sql: string): string {
+  const keys = /ORDER BY ([^()]+?)(?:\s+LIMIT \?)?\s*$/.exec(sql)?.[1];
+  if (keys === undefined) throw new Error(`No final ORDER BY of plain keys in: ${sql}`);
+  return keys.replace(/\s+/g, " ");
+}
+
 export function explain(db: DatabaseSync, call: Captured): string {
   return planSteps(db, call)
     .map((step) => step.detail)
