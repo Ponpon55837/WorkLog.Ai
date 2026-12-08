@@ -40,6 +40,8 @@ const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stat-states-"));
 const databasePath = join(directory, "stat-states.sqlite");
 let alpha: Project;
 let beta: Project;
+/** A project whose Sessions, added last, the reads exclude; paused after setup. */
+let paused: Project;
 /** A tracked project with one outstanding item per 20 Sessions (contracts3 L1). */
 let sparse: Project;
 let old: StatRow[] = [];
@@ -243,7 +245,7 @@ beforeAll(() => {
   try {
     alpha = addProject(store, "alpha", "tracked");
     beta = addProject(store, "beta", "tracked");
-    const paused = addProject(store, "paused", "tracked");
+    paused = addProject(store, "paused", "tracked");
     sparse = addProject(store, "sparse", "tracked");
     const first = finalize(
       store,
@@ -470,6 +472,8 @@ const READS: Record<string, (store: WorkIntelligenceStore) => unknown> = {
       page: 1,
       pageSize: 20,
     }),
+  "getGraph (all projects)": (store) => store.getGraph({}),
+  getDashboardSummary: (store) => store.getDashboardSummary(),
   ...gapReads(),
   ...Object.fromEntries(
     OUTSTANDING_PAGES.map((page) => [`listOutstandingItems (sparse project, page ${page})`, outstandingPage(page)]),
@@ -646,8 +650,8 @@ function gapReads(): Record<string, (store: Store) => unknown> {
   );
 }
 
-function observe(state: string, read: (store: WorkIntelligenceStore) => unknown) {
-  const store = new WorkIntelligenceStore(databasePath);
+function observe(state: string, read: (store: WorkIntelligenceStore) => unknown, path = databasePath) {
+  const store = new WorkIntelligenceStore(path);
   try {
     const db = dbOf(store);
     STATES[state]!(db);
@@ -664,6 +668,63 @@ function observe(state: string, read: (store: WorkIntelligenceStore) => unknown)
  */
 function shape(reads: ObservedRead[]) {
   return reads.map(({ sql, rows, vmSteps }) => ({ sql: sql.replace(/\s+/g, " ").trim(), rows, vmSteps }));
+}
+
+/**
+ * A copy of the fixture file changed by `change`, then brought to where setup left the fixture: the search index caught
+ * up and the page reviewed through the current data revision. Every file a comparison measures is made this way.
+ */
+function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void): string {
+  const path = join(directory, `${name}.sqlite`);
+  copyFileSync(databasePath, path);
+  const store = new WorkIntelligenceStore(path);
+  try {
+    const db = dbOf(store);
+    change(store, db);
+    store.getRelatedWork(relatedSessionId);
+    store.recall({ q: "summary" });
+    db.prepare(
+      `UPDATE knowledge_pages SET reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+       WHERE project_id = ? AND slug = 'pitfalls'`,
+    ).run(alpha.id);
+  } finally {
+    store.close();
+  }
+  return path;
+}
+
+/**
+ * Adds `count` tracked projects with no rows. Their ids sort before every generated one, so each project's seek stops
+ * at another project's row, as in a file where every project holds some, and never at the end of an index (2 steps
+ * apart), which a random id would make vary between files.
+ */
+function addEmptyTracked(db: DatabaseSync, count: number) {
+  const insert = db.prepare(
+    `INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', ?, ?)`,
+  );
+  for (let index = 0; index < count; index += 1) {
+    const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    insert.run(id, `Stat added ${index}`, join(directory, `added-${index}`), stamp(-20), stamp(-20));
+  }
+}
+
+/** The work a read does on top of `before`: statements, rows returned and VM steps. */
+function added(before: ObservedRead[], after: ObservedRead[]) {
+  const sum = (reads: ObservedRead[], of: (read: ObservedRead) => number) =>
+    reads.reduce((total, read) => total + of(read), 0);
+  return {
+    statements: after.length - before.length,
+    rows: sum(after, (read) => read.rows) - sum(before, (read) => read.rows),
+    vmSteps: sum(after, (read) => read.vmSteps ?? 0) - sum(before, (read) => read.vmSteps ?? 0),
+  };
+}
+
+/**
+ * Whether a statement of the read reads a `search_*` table: full-text and path search are driven by those tables,
+ * which no index leads with a project, so a hit outside the scope is read before it is dropped.
+ */
+function readsSearchIndex(reads: ObservedRead[]): boolean {
+  return reads.some((read) => /\bsearch_\w+/.test(read.sql));
 }
 
 /** The result without the server clock, which differs between any two calls. */
@@ -735,6 +796,36 @@ describe("the statements still listed as depending on the statistics", () => {
   it.skipIf(!vmStepsAvailable())("each still differs in some state (an entry that no longer does is removed)", () => {
     expect(STATISTICS_DEPENDENT.filter((entry) => !dependentSeen.has(entry.sql)).map((entry) => entry.sql)).toEqual([]);
     expect(STATISTICS_DEPENDENT.every((entry) => entry.reason.trim().length > 0)).toBe(true);
+  });
+});
+
+// The closed form of a read's work is W = c0 + wP * P + wN * N (docs/architecture.md, "查詢計畫不依賴統計"): P the
+// tracked projects in scope, N the rows the answer must read. Two equalities pin it with no constant: rows outside the
+// scope add no work (E1), and each added tracked project adds the same work (E2). Reads of the search index are out of
+// both (`readsSearchIndex`).
+describe("a read's work grows only with its scope (E1, E2)", () => {
+  const P = 10;
+
+  it.skipIf(!vmStepsAvailable())("E1: rows of a paused project and empty paused projects add no work", () => {
+    const before = copyOf("e1-before", () => undefined);
+    const after = copyOf("e1-after", (store, db) => {
+      grow(db, 3360, 300, () => ({ project: paused, voided: false }));
+      for (let index = 0; index < 20; index += 1) addProject(store, `outside-${index}`, "paused");
+    });
+    for (const [name, read] of Object.entries(READS)) {
+      const base = observe("none", read, before).reads;
+      if (readsSearchIndex(base)) continue;
+      expect.soft(shape(observe("none", read, after).reads), `E1 ${name}`).toEqual(shape(base));
+    }
+  });
+
+  it.skipIf(!vmStepsAvailable())(`E2: two batches of ${P} empty tracked projects each add the same work`, () => {
+    const files = [0, P, 2 * P].map((count) => copyOf(`e2-${count}`, (_store, db) => addEmptyTracked(db, count)));
+    for (const [name, read] of Object.entries(READS)) {
+      const [zero, one, two] = files.map((path) => observe("none", read, path).reads);
+      if (readsSearchIndex(zero!)) continue;
+      expect.soft(added(one!, two!), `E2 ${name}: second batch against first`).toEqual(added(zero!, one!));
+    }
   });
 });
 
