@@ -94,7 +94,9 @@ describe("report decision queries with planner statistics", () => {
         const plan = (
           check.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as Array<{ detail: string }>
         ).map((row) => row.detail);
-        const first = plan.find((detail) => /^(SCAN|SEARCH)/.test(detail));
+        // Of the two tables, the decisions come first: across projects the tracked projects' id list drives
+        // (`perTrackedProject`), and each project's pending decisions are a seek before their Sessions.
+        const first = plan.find((detail) => /^(SCAN|SEARCH) (d|s)\b/.test(detail));
         expect(first, plan.join("\n")).toMatch(/^(SCAN|SEARCH) d\b/);
         expect(plan.join("\n")).not.toMatch(/(SCAN|SEARCH) s\b[^\n]*completed_at/);
       }

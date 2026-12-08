@@ -23,7 +23,13 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
-import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import {
+  byIdList,
+  idListJson,
+  perTrackedProject,
+  PROJECT_NAME_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
@@ -156,36 +162,36 @@ function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSh
   if (!options.projectId) return throughIndex("idx_sessions_completed", "s");
   return (options.voided ?? "exclude") === "exclude"
     ? throughIndex("idx_sessions_project_voided_completed", "s")
-    : "sessions s";
+    : throughIndex("idx_sessions_project_completed_walk", "s");
 }
 
 /**
  * What a count or a distinct read walks, and how it checks the project is tracked. A commit prefix names a few rows,
- * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across projects, the
- * projects come first and each one's Sessions are a seek, where walking the Sessions scanned every index entry. Live
- * Sessions are read through the live-Session index, as the list reads them: several indexes start with the project,
- * and the planner statistics chose among them or a scan. Those shapes are one plan whatever the planner statistics say
- * (docs/architecture.md, "查詢計畫不依賴統計"). A count by Agent is left to the planner, which seeks the Agent index
- * (agent, project, voided); it is not one of the reads that section lists.
+ * which drive; one project is a seek of its index (the project was checked once, `buildFilter`); across tracked
+ * projects, the projects come first and each one's Sessions are a seek (`perTrackedProject`), where walking the
+ * Sessions scanned every index entry. Sessions are read through the (project, voided, completed) index, and by Agent
+ * through the (agent, project, voided) index: several indexes start with the project, and the planner statistics
+ * chose among them or a scan. Those shapes are one plan whatever the planner statistics say (docs/architecture.md,
+ * "查詢計畫不依賴統計").
  */
-function countSource(options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided" | "agentClient">): {
+function countSource(
+  options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided" | "agentClient" | "trackedOnly">,
+): {
   from: string;
   tracked: TrackedCheck;
 } {
   if (options.commitSha) return { from: commitSource(options.commitSha).from, tracked: "row" };
-  const sessions =
-    (options.voided ?? "exclude") === "exclude" && !options.agentClient
-      ? throughIndex("idx_sessions_project_voided_completed", "s")
-      : "sessions s";
-  if (options.projectId) return { from: sessions, tracked: "row" };
-  return { from: `projects p CROSS JOIN ${sessions} ON s.project_id = p.id`, tracked: "projects-join" };
+  const index = options.agentClient ? "idx_sessions_agent_client_project" : "idx_sessions_project_voided_completed";
+  if (options.projectId || !options.trackedOnly) return { from: throughIndex(index, "s"), tracked: "row" };
+  return { from: perTrackedProject(index, "s"), tracked: "projects-driven" };
 }
 
 /**
  * How a statement checks that a Session's project is tracked: `row` against the tracked projects read once
- * (`TRACKED_PROJECT_SQL`), in a statement with no project join; `projects-join` on the `projects p` its walk starts from.
+ * (`TRACKED_PROJECT_SQL`), in a statement with no project join; `projects-driven` by a walk that starts from the
+ * tracked projects (`perTrackedProject`), which needs no check of its own.
  */
-type TrackedCheck = "row" | "projects-join";
+type TrackedCheck = "row" | "projects-driven";
 
 function whereOf(clauses: readonly string[]): string {
   return clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
@@ -202,7 +208,7 @@ type PageInfoBuilder = (
 /** The event bytes are summed only when a word was not found in the columns, at most once per row. */
 const SEARCHED_COLUMN_BYTES = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
   + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
-const SEARCHED_EVENT_BYTES = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM work_events charged_events
+const SEARCHED_EVENT_BYTES = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM ${throughIndex("idx_events_session_occurred", "charged_events")}
      WHERE charged_events.session_id = s.id)`;
 
 const RANGE_FILTERS = ["completedIn", "startedIn", "completedAfter", "completedBefore", "updatedIn"] as const;
@@ -365,11 +371,12 @@ export class SessionRepository {
   public listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[] {
     const { clauses, parameters } = this.buildFilter(
       { ...options, trackedOnly: true, inProgress: "exclude" },
-      { tracked: "projects-join" },
+      { tracked: "projects-driven" },
     );
+    const index = "idx_sessions_project_voided_completed";
     const rows = this.db
       .prepare(
-        `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
+        `SELECT s.id FROM ${options.projectId ? throughIndex(index, "s") : perTrackedProject(index, "s")}
        WHERE ${clauses.join(" AND ")} ORDER BY s.completed_at DESC, s.walk_seq DESC`,
       )
       .all(...parameters) as Array<{ id: string }>;
@@ -383,10 +390,8 @@ export class SessionRepository {
     const sourceJson = JSON.stringify([...new Set(ids)]);
     const scope = options.projectId ?? null;
     const requestedAt = options.requestedAt ?? null;
-    const from = `FROM json_each(?) source
-      CROSS JOIN sessions s ON s.id = source.value
-      CROSS JOIN projects p ON p.id = s.project_id
-      WHERE p.status = 'tracked' AND s.voided_at IS NULL AND (? IS NULL OR s.project_id = ?)
+    const from = `FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+      WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id = ?)
         AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)`;
     const total = this.db
       .prepare(`SELECT COUNT(*) AS count ${from}`)
@@ -395,7 +400,7 @@ export class SessionRepository {
     };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, total.count, 100);
     const rows = this.db
-      .prepare(`SELECT s.*, p.name AS project_name ${from} ORDER BY CAST(source.key AS INTEGER) LIMIT ? OFFSET ?`)
+      .prepare(`SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name ${from} ORDER BY ids.key LIMIT ? OFFSET ?`)
       .all(
         sourceJson,
         scope,
@@ -460,9 +465,8 @@ export class SessionRepository {
   public getById(sessionId: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(sessionId) as SessionRow | undefined;
@@ -558,8 +562,6 @@ export class SessionRepository {
         { name: string; status: string } | undefined;
       if (project) names.set(options.projectId, project.name);
       if (project?.status !== "tracked") clauses.push("0");
-    } else if (options.trackedOnly && tracked === "projects-join") {
-      clauses.push("p.status = 'tracked'");
     }
 
     // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
@@ -598,7 +600,7 @@ export class SessionRepository {
             WHERE instr(LOWER(file.value), ?) > 0
           )
           OR ${listSearchMoreGuard("s.rowid", SEARCHED_EVENT_BYTES)} AND EXISTS (
-            SELECT 1 FROM work_events search_events
+            SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "search_events")}
             WHERE search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0
           )) THEN 1 ELSE 0 END`,
       );

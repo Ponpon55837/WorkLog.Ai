@@ -36,6 +36,8 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { skippedByRoot } from "./policy-helper.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { normalizePath, pathBasename, type PathContext } from "./search-text.js";
 
@@ -125,19 +127,27 @@ const FILE_HISTORY_SESSIONS: KeysetSpec<TouchRow> = {
   maxLimit: FILE_HISTORY_SESSION_LIMIT,
 };
 
-/** The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. */
+/**
+ * The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. The path's
+ * entries are read through their basename index into a list first, then each Session by its key: driven by the
+ * `search_paths` table itself, the Session seek gained a Bloom filter (a pass over all Sessions) whenever the
+ * statistics made the path's entries look many (docs/architecture.md, "查詢計畫不依賴統計").
+ */
 function touchSql(after: string, tail: string): string {
-  return `SELECT s.id, s.completed_at, s.walk_seq,
-    COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
-    CASE WHEN json_valid(s.work_summary_json)
-      THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END AS has_decisions,
-    MIN(sp.weight) < 1 AS broad
-  FROM search_paths sp
-  CROSS JOIN sessions s ON s.id = sp.doc_id
-  WHERE sp.basename = ? AND sp.path = ? AND sp.doc_type = 'session' AND sp.project_id = ?
-    AND s.project_id = sp.project_id AND s.voided_at IS NULL ${after}
-  GROUP BY s.id
-  ${tail}`;
+  return `WITH touched AS MATERIALIZED (
+      SELECT sp.doc_id AS id, sp.project_id, MIN(sp.weight) < 1 AS broad
+      FROM ${throughIndex("idx_search_paths_basename", "sp")}
+      WHERE sp.basename = ? AND sp.path = ? AND sp.doc_type = 'session' AND sp.project_id = ?
+      GROUP BY sp.doc_id
+    )
+    SELECT s.id, s.completed_at, s.walk_seq,
+      COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status,
+      CASE WHEN json_valid(s.work_summary_json)
+        THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END AS has_decisions,
+      t.broad
+    FROM touched t CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = t.id
+    WHERE s.project_id = t.project_id AND s.voided_at IS NULL ${after}
+    ${tail}`;
 }
 
 /** The page's completeness: a cursor after its last Session when older ones exist (`from`: the position it resumed). */
@@ -433,8 +443,11 @@ export class FileHistoryService {
   private sessionTexts(rows: readonly TouchRow[]): Map<string, SessionTextRow> {
     if (rows.length === 0) return new Map();
     const texts = this.db
-      .prepare(`SELECT id, title, work_summary_json FROM sessions WHERE id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify([...new Set(rows.map((row) => row.id))])) as unknown as SessionTextRow[];
+      .prepare(
+        `SELECT s.id, s.title, s.work_summary_json
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+      )
+      .all(idListJson(rows.map((row) => row.id))) as unknown as SessionTextRow[];
     return new Map(texts.map((row) => [row.id, row]));
   }
 

@@ -156,9 +156,10 @@ function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
 
 /**
  * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed` (named with `throughIndex`: without statistics SQLite prefers
- * `idx_sessions_project_completed_walk` for a cursor page, with them this one), created and superseded Knowledge `idx_knowledge_project_created_walk`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`. `bounds` is the
+ * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
+ * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
+ * `throughIndex`, and the Knowledge a feedback or replacement row names by its primary key: several indexes fit each
+ * walk, and the planner statistics chose among them (docs/architecture.md, "查詢計畫不依賴統計"). `bounds` is the
  * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
  * row's `sub` is 0, so the row the cursor names is never read again.
  * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.
@@ -179,20 +180,22 @@ function sourceSql(source: Source, bounds: string): string {
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
-              FROM knowledge k
+              FROM ${throughIndex("idx_knowledge_project_created_walk", "k")}
               WHERE k.project_id = ? ${bounds} ${orderBySql} LIMIT ?`;
     case "f":
       return `SELECT 'f' AS source, ${rank} AS source_rank, f.occurred_at AS at, f.id AS key, f.walk_seq, f.project_id, k.title, k.id AS knowledge_id,
                 CASE WHEN f.kind = 'contradicted' THEN 'contradicted' ELSE 'confirmed' END AS kind, f.session_id,
                 NULL AS superseded_by
-              FROM knowledge_feedback f CROSS JOIN knowledge k ON k.id = f.knowledge_id
+              FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
+                CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
               WHERE f.project_id = ? AND ${LIVE_FEEDBACK_SQL("f")}
                 ${bounds} ${orderBySql} LIMIT ?`;
     case "r":
       return `SELECT 'r' AS source, ${rank} AS source_rank, replacement.created_at AS at, replacement.id AS key,
                 replacement.walk_seq, old.project_id, old.title,
                 old.id AS knowledge_id, 'superseded' AS kind, NULL AS session_id, replacement.id AS superseded_by
-              FROM knowledge replacement CROSS JOIN knowledge old ON old.id = replacement.supersedes_id
+              FROM ${throughIndex("idx_knowledge_project_superseding", "replacement")}
+                CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "old")} ON old.id = replacement.supersedes_id
               WHERE replacement.project_id = ? AND replacement.supersedes_id IS NOT NULL
                 ${bounds} ${orderBySql} LIMIT ?`;
   }

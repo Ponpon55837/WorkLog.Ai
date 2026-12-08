@@ -384,6 +384,8 @@ import {
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -783,8 +785,10 @@ export class WorkIntelligenceStore {
       getKnowledgeWithTrustMany: (knowledgeIds) => {
         if (knowledgeIds.length === 0) return new Map();
         const rows = this.db
-          .prepare("SELECT k.*, NULL AS project_name FROM knowledge k WHERE k.id IN (SELECT value FROM json_each(?))")
-          .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as KnowledgeRow[];
+          .prepare(
+            `SELECT k.*, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+          )
+          .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
         const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
         return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
       },
@@ -1231,19 +1235,15 @@ export class WorkIntelligenceStore {
       .prepare("SELECT COUNT(*) AS count FROM projects WHERE status = 'tracked'")
       .get() as { count: number };
     const activeProjects = trackedProjects;
+    const liveSessions = perTrackedProject("idx_sessions_project_voided_completed", "s");
     const finalizedSessions = this.db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id WHERE p.status = 'tracked' AND s.voided_at IS NULL",
-      )
+      .prepare(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE s.voided_at IS NULL`)
       .get() as { count: number };
     const recordedEvents = this.db
       .prepare(
         `SELECT COUNT(*) AS count
-         FROM work_events e
-         WHERE e.session_id IN (
-           SELECT s.id FROM sessions s CROSS JOIN projects p ON p.id = s.project_id
-           WHERE p.status = 'tracked' AND s.voided_at IS NULL
-         )`,
+         FROM ${liveSessions} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = s.id
+         WHERE s.voided_at IS NULL`,
       )
       .get() as { count: number };
 
@@ -1859,9 +1859,8 @@ export class WorkIntelligenceStore {
   public attachEvidence(input: AttachEvidenceInput): AttachEvidenceResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(input.sessionId) as SessionRow | undefined;

@@ -18,7 +18,8 @@ import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
-import { byIdList, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { byIdList, perTrackedProject, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { throughIndex } from "./database-schema.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { answersReportRequestSql } from "./report-versions.js";
 
@@ -381,12 +382,16 @@ export class AttentionService {
       const condition = pending
         ? "o.status = 'pending'"
         : "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
-      // CROSS JOIN starts from the pending items; SQLite otherwise walked every Session of the project.
-      const source = pending ? "outstanding_items o CROSS JOIN sessions s ON s.id = o.source_session_id" : "sessions s";
-      sql = `WITH counts AS (SELECT p.id AS project_id, p.name AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
+      // Each tracked project's pending items drive, each one's Session by its key; for missing details, each tracked
+      // project's live Sessions (docs/architecture.md, "查詢計畫不依賴統計").
+      const source = pending
+        ? `${perTrackedProject("idx_outstanding_items_project_status", "o")}
+          CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`
+        : perTrackedProject("idx_sessions_project_voided_completed", "s");
+      sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
         ${pending ? "json_array(COUNT(*),MAX(o.updated_at),MAX(o.id))" : "json_array(COUNT(*),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))"} AS fingerprint
-        FROM ${source} JOIN projects p ON p.id = s.project_id WHERE p.status = 'tracked' AND s.voided_at IS NULL ${scope} AND ${condition}
-        GROUP BY p.id) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
+        FROM ${source} WHERE s.voided_at IS NULL ${projectId ? "AND tracked.value = ?" : ""} AND ${condition}
+        GROUP BY tracked.value) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     }
     return this.db.prepare(sql).all(...args, SOURCE_LIMIT) as PointerRow[];
   }

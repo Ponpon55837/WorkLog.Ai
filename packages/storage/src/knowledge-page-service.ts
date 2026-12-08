@@ -57,7 +57,13 @@ import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, ID_PROJECT_MATCH, idListJson, idProjectListJson } from "./query/single-candidate.js";
+import {
+  byIdList,
+  ID_PROJECT_MATCH,
+  idListJson,
+  idProjectListJson,
+  TRACKED_PROJECT_IDS_SQL,
+} from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
 
 function focusedContext(
@@ -1302,7 +1308,7 @@ export class KnowledgePageService {
 
   private trackedProjectIds(): string[] {
     return (
-      this.db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY name ASC").all() as Array<{
+      this.db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.name ASC`).all() as Array<{
         id: string;
       }>
     ).map((row) => row.id);
@@ -2483,11 +2489,11 @@ export class KnowledgePageService {
            AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
            AND (
              EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
                WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
              )
              OR EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN session_links l
+               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
                WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
              )
              OR EXISTS (
@@ -2584,12 +2590,12 @@ export class KnowledgePageService {
     for (const link of this.db
       .prepare(
         `SELECT n.value AS new_id, c.value AS cited_id
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = n.value AND l.related_session_id = c.value
          WHERE ${LIVE_LINK_SQL("l")}
          UNION
          SELECT n.value, c.value
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN session_links l
+         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
            ON l.session_id = c.value AND l.related_session_id = n.value
          WHERE ${LIVE_LINK_SQL("l")}`,
       )

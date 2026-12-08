@@ -223,10 +223,9 @@ type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_i
  * every item of the project and status into a Bloom filter before the first Session. Handing each Session over costs
  * a few VM steps more per Session walked, so the walk carries only the key and order columns, and a returned row
  * reads its Session's title by key (`WALKED_SESSION_TITLE_SQL`). Without the pin, after ANALYZE of a small database
- * the planner scans the projects first and sorts every match. A read of one project its caller already found tracked
- * (`projectChecked`) joins
- * no project: the project is not a third table whose place in the join the planner statistics decide
- * (docs/architecture.md, "查詢計畫不依賴統計").
+ * the planner scans the projects first and sorts every match. Both walks read one project its caller already found
+ * tracked, so they join no project: the project is not a third table whose place in the join the planner statistics
+ * decide; `projectChecked` says the same of a planner read (docs/architecture.md, "查詢計畫不依賴統計").
  */
 function baseSelect(
   where: string,
@@ -247,21 +246,19 @@ function baseSelect(
               WHERE s.project_id = ? AND s.voided_at IS NULL ${sessionWhere}
               ORDER BY s.completed_at DESC, s.walk_seq DESC
               LIMIT -1) s
-          CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = s.id
-          ${project && `CROSS ${project}`}`
-        : `FROM ${throughIndex(walk, "i")}
-          ${project && `CROSS ${project}`}`;
+          CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = s.id`
+        : `FROM ${throughIndex(walk, "i")}`;
   if (walk !== "planner" && walk !== "sessions") {
     return `SELECT ${columns}
           ${from}
-          WHERE ${projectChecked ? "1" : "p.status = 'tracked'"} ${where}
+          WHERE 1 ${where}
             AND (SELECT 1 FROM ${throughIndex("idx_sessions_id_project", "s")}
               WHERE s.id = i.source_session_id AND s.project_id = i.project_id AND s.voided_at IS NULL ${sessionWhere}) = 1`;
   }
   if (walk === "sessions") {
     return `SELECT ${columns}
           ${from}
-          WHERE ${projectChecked ? "1" : "p.status = 'tracked'"} ${where}`;
+          WHERE 1 ${where}`;
   }
   return `SELECT ${columns}
           ${from}

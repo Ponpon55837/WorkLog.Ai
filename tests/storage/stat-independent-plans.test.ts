@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
+import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -25,7 +27,8 @@ import {
 // every table held a handful of rows, kept while the data grew (`seed-only`); an analyzed 1.7 file, upgraded, whose old
 // indexes keep their statistics while the indexes 1.8 created or changed have none (`upgraded`); the two combined, a
 // file analyzed while small and then upgraded (`seed-upgraded`); statistics of different ages on one table where the
-// old ones are those of the small file (`seed-mixed`); and statistics no
+// old ones are those of the small file (`seed-mixed`); the statistics the product's own Database maintenance wrote for
+// a file of three Sessions, kept while the data grew (`real-seed`); and statistics no
 // ANALYZE of the data writes (`HOSTILE_STAT_STATES`). Each read runs on a store opened afresh in each state, so no
 // result cache answers it; its statements, their plans, the rows they returned and the VM steps (where Node counts
 // them) must match.
@@ -36,9 +39,12 @@ const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stat-states-"));
 const databasePath = join(directory, "stat-states.sqlite");
 let alpha: Project;
 let beta: Project;
+/** A tracked project with one outstanding item per 20 Sessions (contracts3 L1). */
+let sparse: Project;
 let old: StatRow[] = [];
 let seedOnly: StatRow[] = [];
 let fresh: StatRow[] = [];
+let realSeed: StatRow[] = [];
 /** The indexes an analyzed 1.7 file has statistics for after its upgrade: those 1.8 kept in the same form. */
 let releasedIndexes = new Set<string>();
 let relatedSessionId = "";
@@ -55,14 +61,23 @@ function addProject(store: WorkIntelligenceStore, name: string, status: "tracked
   return { id: record.id, root };
 }
 
-function finalize(store: WorkIntelligenceStore, project: Project, key: string, completedAt: string, files: string[]) {
+const stamp = (index: number) => new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString();
+
+function finalize(
+  store: WorkIntelligenceStore,
+  project: Project,
+  key: string,
+  completedAt: string,
+  files: string[],
+  decisions: Array<{ text: string; origin: "agent_autonomous" }> = [],
+) {
   const result = store.finalizeSession({
     projectRoot: project.root,
     idempotencyKey: key,
     title: `Session ${key}`,
     summary: `${key} summary.`,
     completedAt,
-    workSummary: { outcomes: ["Outcome"], scope: ["src"], decisions: [], verification: [], nextSteps: ["Follow up"] },
+    workSummary: { outcomes: ["Outcome"], scope: ["src"], decisions, verification: [], nextSteps: ["Follow up"] },
     changedFiles: files,
     verification: { status: "passed" },
   });
@@ -70,10 +85,56 @@ function finalize(store: WorkIntelligenceStore, project: Project, key: string, c
   return result.session.id;
 }
 
-const stamp = (index: number) => new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString();
+/**
+ * The statistics Database maintenance (`maintainDatabase`, which runs `ANALYZE`) writes for a new file holding three
+ * Sessions of one project: what a user who ran it early carries into a file that then grows.
+ */
+function realSeedStats(): StatRow[] {
+  const seedDirectory = join(directory, "real-seed");
+  const root = join(seedDirectory, "project");
+  mkdirSync(root, { recursive: true });
+  const path = join(seedDirectory, "seed.sqlite");
+  const store = new WorkIntelligenceStore(path);
+  try {
+    const project = { id: store.addProject("Seed", root).id, root };
+    store.updateProject(project.id, { status: "tracked" });
+    for (let index = 0; index < 3; index += 1)
+      finalize(
+        store,
+        project,
+        `real-seed-${index}`,
+        stamp(-30 + index),
+        [`src/seed-${index}.ts`],
+        [{ text: "Seed decision.", origin: "agent_autonomous" }],
+      );
+  } finally {
+    store.close();
+  }
+  maintainDatabase({ databasePath: path, backup: { directory: join(seedDirectory, "backups") } });
+  const db = new DatabaseSync(path);
+  try {
+    return db.prepare("SELECT tbl, idx, stat FROM sqlite_stat1 ORDER BY tbl, idx").all() as StatRow[];
+  } finally {
+    db.close();
+  }
+}
+
+type Placement = { project: Project; voided: boolean };
+
+/**
+ * Where row `index` goes: alpha holds half the Sessions, beta a third, the paused and the sparse project a twelfth
+ * each; a Session is voided on index 6 of every 10, so some voided Sessions carry an item and the live-Session checks
+ * drop rows.
+ */
+function spread(projects: Project[]): (index: number) => Placement {
+  return (index) => ({
+    project: projects[index % 6 < 3 ? 0 : index % 6 < 5 ? 1 : index % 12 === 5 ? 2 : 3]!,
+    voided: index % 10 === 6,
+  });
+}
 
 /** Adds `count` rows of each kind from index `from`, by copying the rows a real write made. */
-function grow(db: DatabaseSync, projects: Project[], from: number, count: number) {
+function grow(db: DatabaseSync, from: number, count: number, place: (index: number) => Placement) {
   const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'seed-alpha-0'").get() as Record<
     string,
     unknown
@@ -85,7 +146,12 @@ function grow(db: DatabaseSync, projects: Project[], from: number, count: number
     string,
     unknown
   >;
+  const decision = db.prepare("SELECT * FROM session_decisions WHERE session_id = ?").get(String(session.id)) as Record<
+    string,
+    unknown
+  >;
   const addSession = copyRows(db, "sessions", session);
+  const addDecision = copyRows(db, "session_decisions", decision);
   const addItem = copyRows(db, "outstanding_items", item);
   const addKnowledge = copyRows(db, "knowledge", knowledge);
   const addRequest = db.prepare(
@@ -98,15 +164,20 @@ function grow(db: DatabaseSync, projects: Project[], from: number, count: number
         overturned_at)
      VALUES (?, ?, ?, 'knowledge', ?, 0, 'f', 'confirm', ?, 'Synthetic reason.', ?, NULL)`,
   );
+  const addCandidate = db.prepare(
+    `INSERT INTO knowledge_candidates
+       (id, request_id, project_id, session_id, kind, title, body, rationale, status, created_at, decided_at, reviewed_by)
+     VALUES (?, 'st-candidates', ?, ?, 'gotcha', ?, 'Synthetic candidate body.', 'Synthetic.', ?, ?, ?, ?)`,
+  );
   const addCleanup = db.prepare(
     `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
      VALUES (?, ?, ?, 'completed', ?, ?, 0)`,
   );
   db.exec("BEGIN");
   for (let index = from; index < from + count; index += 1) {
-    // Alpha holds half the Sessions, beta a third, the paused project the rest.
-    const project = projects[index % 6 < 3 ? 0 : index % 6 < 5 ? 1 : 2]!;
+    const { project, voided } = place(index);
     const id = `st-session-${index}`;
+    const decided = index % 3 === 0 ? null : stamp(index);
     addSession({
       id,
       project_id: project.id,
@@ -117,10 +188,28 @@ function grow(db: DatabaseSync, projects: Project[], from: number, count: number
       updated_at: stamp(index),
       commit_sha: index % 97 === 0 ? `abc${String(index).padStart(4, "0")}` : null,
       // Voided on an even index, so some voided Sessions carry an item and the live-Session checks drop rows.
-      voided_at: index % 10 === 6 ? stamp(index) : null,
+      voided_at: voided ? stamp(index) : null,
       changed_files_json: JSON.stringify([`src/area-${index % 40}.ts`, "src/shared.ts"]),
+      // One Session in 7 records a decision, so a walk for decisions passes Sessions without one.
+      work_summary_json: index % 7 === 0 ? session.work_summary_json : JSON.stringify({ decisions: [] }),
     });
-    if (index % 2 === 0) {
+    if (index % 7 === 0) addDecision({ id: `st-decision-${index}`, session_id: id, project_id: project.id });
+    if (index % 4 === 0) {
+      const status = decided === null ? "proposed" : index % 3 === 1 ? "accepted" : "rejected";
+      const reviewer = decided === null ? null : index % 8 === 0 ? "agent" : "user";
+      addCandidate.run(
+        `st-candidate-${index}`,
+        project.id,
+        id,
+        `Candidate ${index}`,
+        status,
+        stamp(index),
+        decided,
+        reviewer,
+      );
+    }
+    // The sparse project has one item per 20 of its Sessions (it holds every 12th index), the others one per two.
+    if (project === sparse ? index % 240 === 11 : index % 2 === 0) {
       addItem({ id: `st-item-${index}`, source_session_id: id, project_id: project.id, position: 0 });
     }
     if (index % 5 === 0) {
@@ -147,7 +236,15 @@ beforeAll(() => {
     alpha = addProject(store, "alpha", "tracked");
     beta = addProject(store, "beta", "tracked");
     const paused = addProject(store, "paused", "tracked");
-    const first = finalize(store, alpha, "seed-alpha-0", stamp(-10), ["src/shared.ts", "src/area-1.ts"]);
+    sparse = addProject(store, "sparse", "tracked");
+    const first = finalize(
+      store,
+      alpha,
+      "seed-alpha-0",
+      stamp(-10),
+      ["src/shared.ts", "src/area-1.ts"],
+      [{ text: "Seed decision.", origin: "agent_autonomous" }],
+    );
     relatedSessionId = finalize(store, alpha, "seed-alpha-1", stamp(-9), ["src/shared.ts", "src/area-2.ts"]);
     finalize(store, beta, "seed-beta-0", stamp(-8), ["src/shared.ts"]);
     finalize(store, paused, "seed-paused-0", stamp(-7), ["src/shared.ts"]);
@@ -169,11 +266,19 @@ beforeAll(() => {
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not save the seed page: ${saved.outcome}`);
     const db = dbOf(store);
-    const projects = [alpha, beta, paused];
+    db.prepare(
+      `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at)
+       VALUES ('st-candidates', ?, 'completed', ?, ?)`,
+    ).run(alpha.id, stamp(-6), stamp(-6));
+    const place = spread([alpha, beta, paused, sparse]);
     seedOnly = takeStats(db);
-    grow(db, projects, 0, 60);
+    grow(db, 0, 60, place);
     old = takeStats(db);
-    grow(db, projects, 60, 3000);
+    grow(db, 60, 3000, place);
+    // The newest rows are ones the reads exclude, so each walk passes them before its first row: first 150 voided
+    // alpha Sessions, then 150 Sessions of the project paused below.
+    grow(db, 3060, 150, () => ({ project: alpha, voided: true }));
+    grow(db, 3210, 150, () => ({ project: paused, voided: false }));
     store.updateProject(paused.id, { status: "paused" });
     // The page's review cursor sits on the 30th newest alpha Session, reviewed through the current data revision.
     const cursor = db
@@ -187,13 +292,16 @@ beforeAll(() => {
          reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
        WHERE project_id = ? AND slug = 'pitfalls'`,
     ).run(cursor.completed_at, cursor.id, alpha.id);
-    // The first related-work read indexes the copied Sessions; every read after it only reads.
+    // The first related-work read indexes the copied Sessions, the first search the copied Knowledge; every read after
+    // them only reads.
     store.getRelatedWork(relatedSessionId);
+    store.recall({ q: "summary" });
     fresh = takeStats(db);
   } finally {
     store.close();
   }
   releasedIndexes = keptThroughUpgrade();
+  realSeed = realSeedStats();
 });
 
 /**
@@ -244,6 +352,7 @@ const STATES: Record<string, (db: DatabaseSync) => void> = {
   upgraded: (db) => enterStats(db, keptStats(fresh)),
   "seed-upgraded": (db) => enterStats(db, keptStats(seedOnly)),
   "seed-mixed": (db) => enterStats(db, mixedStats(seedOnly, fresh, false)),
+  "real-seed": (db) => enterStats(db, realSeed),
   ...Object.fromEntries(
     Object.entries(HOSTILE_STAT_STATES).map(
       ([state, make]) => [state, (db: DatabaseSync) => enterStats(db, make(fresh))] as const,
@@ -254,6 +363,15 @@ const STATES: Record<string, (db: DatabaseSync) => void> = {
 afterAll(() => {
   rmSync(directory, { recursive: true, force: true });
 });
+
+type Store = WorkIntelligenceStore;
+
+/** The first page and a continuation page of the sparse project's pending items, at one page size. */
+const OUTSTANDING_PAGES = [1, 2] as const;
+function outstandingPage(page: number) {
+  return (store: Store) => store.listOutstandingItems({ projectId: sparse.id, status: "pending", page, pageSize: 5 });
+}
+const CASES = ["first page", "deep page", "no hit", "prefix excluded"] as const;
 
 /** Each read whose plan must not depend on the planner statistics. */
 const READS: Record<string, (store: WorkIntelligenceStore) => unknown> = {
@@ -303,7 +421,125 @@ const READS: Record<string, (store: WorkIntelligenceStore) => unknown> = {
       page: 1,
       pageSize: 20,
     }),
+  ...gapReads(),
+  ...Object.fromEntries(
+    OUTSTANDING_PAGES.map((page) => [`listOutstandingItems (sparse project, page ${page})`, outstandingPage(page)]),
+  ),
 };
+
+/** The next-page cursor of a result whose completeness carries one. */
+function nextCursor(result: unknown): string {
+  const completeness = (result as { completeness?: { nextCursor?: string }; recent?: unknown }).completeness;
+  if (!completeness?.nextCursor) throw new Error("The first page has no next page.");
+  return completeness.nextCursor;
+}
+
+/**
+ * The reads the contracts stream did not cover (redesign G3-2), each in four cases: its first page; a deep page (a
+ * later page or cursor, or for a read with no pages the widest scope); a filter nothing matches; and a scope whose
+ * newest rows the read excludes (the voided alpha Sessions and the paused project's Sessions added last), so the
+ * walk passes them before its first row.
+ */
+function gapReads(): Record<string, (store: Store) => unknown> {
+  const reads: Record<string, Record<(typeof CASES)[number], (store: Store) => unknown>> = {
+    "recall (FTS)": {
+      "first page": (store) => store.recall({ q: "summary", limit: 8 }),
+      "deep page": (store) => store.recall({ q: "summary", from: "2026-01-03", to: "2026-01-06", limit: 8 }),
+      "no hit": (store) => store.recall({ q: "zzzqqq", limit: 8 }),
+      "prefix excluded": (store) => store.recall({ q: "summary", projectRoot: alpha.root, limit: 8 }),
+    },
+    "getContext (FTS and recent decisions)": {
+      "first page": (store) => store.getContext(alpha.root, { task: "summary" }),
+      "deep page": (store) => store.getContext(beta.root, { task: "summary", paths: ["src/area-3.ts"] }),
+      "no hit": (store) => store.getContext(sparse.root, { task: "zzzqqq" }),
+      "prefix excluded": (store) => store.getContext(undefined, { task: "summary" }),
+    },
+    "searchKnowledge (list)": {
+      "first page": (store) => store.searchKnowledge({ projectId: alpha.id, page: 1, pageSize: 20 }),
+      "deep page": (store) => store.searchKnowledge({ projectId: alpha.id, page: 12, pageSize: 20 }),
+      "no hit": (store) => store.searchKnowledge({ projectId: sparse.id, status: "archived", page: 1, pageSize: 20 }),
+      "prefix excluded": (store) => store.searchKnowledge({ page: 1, pageSize: 20 }),
+    },
+    "searchKnowledge (query)": {
+      "first page": (store) => store.searchKnowledge({ projectId: alpha.id, q: "seed rule", page: 1, pageSize: 20 }),
+      "deep page": (store) => store.searchKnowledge({ projectId: alpha.id, q: "seed rule", page: 6, pageSize: 20 }),
+      "no hit": (store) => store.searchKnowledge({ projectId: alpha.id, q: "zzzqqq", page: 1, pageSize: 20 }),
+      "prefix excluded": (store) => store.searchKnowledge({ q: "seed rule", page: 1, pageSize: 20 }),
+    },
+    searchKnowledgeCompactForAgent: {
+      "first page": (store) => store.searchKnowledgeCompactForAgent({ projectId: alpha.id, q: "seed rule", limit: 20 }),
+      "deep page": (store) => store.searchKnowledgeCompactForAgent({ projectId: alpha.id, limit: 100 }),
+      "no hit": (store) => store.searchKnowledgeCompactForAgent({ projectId: alpha.id, q: "zzzqqq", limit: 20 }),
+      "prefix excluded": (store) => store.searchKnowledgeCompactForAgent({ q: "seed rule", limit: 20 }),
+    },
+    "getReport (decisions, events, evidence)": {
+      "first page": (store) => store.getReport({ period: "month", date: "2026-02-11" }),
+      "deep page": (store) => store.getReport({ period: "year", date: "2026-02-11", evidencePage: 2 }),
+      "no hit": (store) => store.getReport({ period: "month", date: "2025-06-11" }),
+      "prefix excluded": (store) => store.getReport({ period: "month", date: "2026-05-20", projectId: alpha.id }),
+    },
+    listKnowledgeCandidates: {
+      "first page": (store) => store.listKnowledgeCandidates({ projectRoot: alpha.root, limit: 20 }),
+      "deep page": (store) => {
+        const first = store.listKnowledgeCandidates({ projectRoot: alpha.root, status: "proposed", limit: 20 });
+        return store.listKnowledgeCandidates({
+          projectRoot: alpha.root,
+          status: "proposed",
+          limit: 20,
+          cursor: nextCursor(first),
+        });
+      },
+      "no hit": (store) => store.listKnowledgeCandidates({ projectRoot: sparse.root, reviewedBy: "agent", limit: 20 }),
+      "prefix excluded": (store) => store.listKnowledgeCandidates({ status: "accepted", limit: 20 }),
+    },
+    "getAttention (counts)": {
+      "first page": (store) => store.getAttention({}),
+      "deep page": (store) => store.getAttention({ kind: "outstanding", page: 2, pageSize: 1 }),
+      "no hit": (store) => store.getAttention({ projectId: sparse.id, kind: "decision" }),
+      "prefix excluded": (store) => store.getAttention({ projectId: alpha.id, kind: "metadata" }),
+    },
+    "getGraph (totals)": {
+      "first page": (store) => store.getGraph({ projectId: alpha.id, pageSize: 60 }),
+      "deep page": (store) => {
+        const first = store.getGraph({ projectId: beta.id, pageSize: 60 });
+        return store.getGraph({
+          projectId: beta.id,
+          pageSize: 60,
+          cursor: (first as { nextCursor?: string }).nextCursor,
+        });
+      },
+      "no hit": (store) => store.getGraph({ projectId: sparse.id, pageSize: 3 }),
+      "prefix excluded": (store) => store.getGraph({ pageSize: 60 }),
+    },
+    getFileHistory: {
+      "first page": (store) => store.getFileHistory({ projectRoot: alpha.root, paths: ["src/area-3.ts"] }),
+      "deep page": (store) => {
+        const first = store.getFileHistory({ projectRoot: alpha.root, paths: ["src/area-3.ts"], limit: 10 });
+        const path = (first as { files?: Array<{ recent: unknown }> }).files?.[0]?.recent;
+        return store.getFileHistory({
+          projectRoot: alpha.root,
+          paths: ["src/area-3.ts"],
+          limit: 10,
+          cursor: nextCursor(path),
+        });
+      },
+      "no hit": (store) => store.getFileHistory({ projectRoot: alpha.root, paths: ["src/none.ts"] }),
+      "prefix excluded": (store) => store.getFileHistory({ projectRoot: alpha.root, paths: ["src/shared.ts"] }),
+    },
+    getHotspots: {
+      "first page": (store) => store.getHotspots({ limit: 20 }),
+      "deep page": (store) =>
+        store.getHotspots({ projectId: beta.id, from: "2026-01-02", to: "2026-01-20", limit: 20 }),
+      "no hit": (store) => store.getHotspots({ from: "2025-06-01", to: "2025-06-30", limit: 20 }),
+      "prefix excluded": (store) => store.getHotspots({ projectId: alpha.id, groupBy: "directory", limit: 20 }),
+    },
+  };
+  return Object.fromEntries(
+    Object.entries(reads).flatMap(([name, cases]) =>
+      CASES.map((label) => [`${name} (${label})`, cases[label]] as const),
+    ),
+  );
+}
 
 function observe(state: string, read: (store: WorkIntelligenceStore) => unknown) {
   const store = new WorkIntelligenceStore(databasePath);
@@ -316,9 +552,79 @@ function observe(state: string, read: (store: WorkIntelligenceStore) => unknown)
   }
 }
 
+/**
+ * Statements of the reads above whose plan or work still depends on the statistics, each by the start of its text,
+ * with why it is not fixed here. A listed statement is still compared by text and rows; its plan and VM steps are
+ * not. The list only shrinks: an entry that no longer varies in any state fails the last test below.
+ */
+const UNSTABLE_STATEMENTS: Record<string, string> = {
+  "SELECT * FROM knowledge_pages WHERE project_id IN":
+    "Knowledge pages of a project list, an IN list the planner seeks or scans. Not rewritten in this change; worst x1.5 at the S tier.",
+  "SELECT 1 FROM knowledge_candidate_requests WHERE status = 'processing'":
+    "A one-row probe of the candidate requests; the planner picks the status index or the table. Not rewritten in this change; worst x1.0 at the S tier.",
+  "SELECT COALESCE(SUM(CASE WHEN (CASE WHEN json_valid(s.changed_files_json)":
+    "The context's file totals over the project's Sessions, joined to projects. Not rewritten in this change; worst x1.2 at the S tier.",
+  "SELECT COUNT(*) AS available FROM knowledge k JOIN projects p":
+    "Active Knowledge count joined to projects. Not rewritten in this change; worst x1.0 at the S tier.",
+  "SELECT COUNT(*) AS count FROM knowledge_pages k JOIN projects p":
+    "Knowledge page count joined to projects. Not rewritten in this change; worst x11.7 at the S tier.",
+  "SELECT COUNT(*) AS count FROM outstanding_items i JOIN projects p":
+    "Outstanding count across projects (the planner walk of baseSelect), joined to projects and sessions. Not rewritten in this change; worst x2694.4 at the S tier.",
+  "SELECT COUNT(*) AS count FROM session_decisions d JOIN projects p":
+    "Pending decision count joined to projects and sessions. Not rewritten in this change; worst x2679.4 at the S tier.",
+  "SELECT DISTINCT f.session_id, f.knowledge_id FROM knowledge_feedback f":
+    "Applied Knowledge of a Session list: no knowledge_feedback index leads with session_id, so no index can be named without a schema change; worst x996.9 at the S tier.",
+  "SELECT d.id AS source_id, d.project_id, p.name AS project_name":
+    "Attention decisions joined to sessions and projects. Not rewritten in this change; worst x566.1 at the S tier.",
+  "SELECT i.*, p.name AS project_name, s.title AS source_session_title":
+    "Outstanding items across projects or candidates (the planner walk of baseSelect). Not rewritten in this change; worst x64.4 at the S tier.",
+  "SELECT id, CASE WHEN octet_length(changed_files_json) <= 1200602":
+    "Changed files of an id list read with IN. Not rewritten in this change; worst x1.0 at the S tier.",
+  "SELECT id, title FROM knowledge WHERE project_id = ? AND convention_confirmed_at":
+    "Confirmed conventions of a project; the planner picks among the project indexes. Not rewritten in this change; worst x2.8 at the S tier.",
+  "SELECT k.* FROM knowledge_pages k JOIN projects p":
+    "Knowledge pages joined to projects. Not rewritten in this change; worst x2.1 at the S tier.",
+  "SELECT k.id, CASE WHEN octet_length(k.applies_to_json) > 2457902":
+    "Knowledge path scopes joined to projects. Not rewritten in this change; worst x4.9 at the S tier.",
+  "SELECT k.id, k.project_id, k.updated_at, CASE WHEN octet_length(k.applies_to_json)":
+    "Knowledge path scopes of a project; the planner picks among the project indexes. Not rewritten in this change; worst x1.0 at the S tier.",
+  "SELECT k.id, k.project_id, p.name AS project_name, k.session_id, k.title":
+    "Attention Knowledge joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
+  "SELECT kp.id,json_array(COUNT(s.id)":
+    "Knowledge page fingerprints joined to projects and sessions. Not rewritten in this change; worst x3.2 at the S tier.",
+  "SELECT l.session_id AS later, l.related_session_id AS earlier FROM session_links l":
+    "Continuation links of a Session list; the planner picks between the two link indexes. Not rewritten in this change; worst x193.3 at the S tier.",
+  "SELECT r.*, p.name AS project_name FROM knowledge_candidate_requests r JOIN projects p":
+    "Candidate requests joined to projects. Not rewritten in this change; worst x2.1 at the S tier.",
+  "SELECT r.*, p.name AS project_name FROM metadata_backfill_requests r LEFT JOIN projects p":
+    "Backfill requests left-joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
+  "SELECT r.*, p.name AS project_name FROM report_synthesis_requests r LEFT JOIN projects p":
+    "Report requests left-joined to projects. Not rewritten in this change; worst x1.1 at the S tier.",
+  "SELECT s.id, s.project_id, s.completed_at, COALESCE( (SELECT SUM(d.review_status = 'confirmed')":
+    "Candidate backlog Sessions with correlated decision sums over unnamed tables. Not rewritten in this change; worst x87.5 at the S tier.",
+  "SELECT source_session_id, COUNT(*) AS count FROM outstanding_items WHERE project_id = ?":
+    "Pending item counts of a Session list; the planner picks between the project and the Session item indexes. Not rewritten in this change; worst x1.1 at the S tier.",
+  "SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date FROM search_paths sp":
+    "Path references joined to projects. Not rewritten in this change; worst x1.0 at the S tier.",
+  "WITH ranked AS (SELECT r.id, r.project_id, r.status, r.source_session_ids_json, r.requested_at FROM":
+    "Attention backfill requests, a window over the table. Not rewritten in this change; worst x1.0 at the S tier.",
+  "WITH ranked AS (SELECT r.id, r.project_id, r.status, r.source_session_ids_json, r.requested_at, r.pe":
+    "Attention report requests, NOT EXISTS over the table. Not rewritten in this change; worst x1.0 at the S tier.",
+};
+const unstableSeen = new Set<string>();
+
+function unstableKey(sql: string): string | undefined {
+  return Object.keys(UNSTABLE_STATEMENTS).find((prefix) => sql.startsWith(prefix));
+}
+
 /** The plan and work of each statement, without the text of the result. */
 function shape(reads: ObservedRead[]) {
   return reads.map(({ sql, plan, rows, vmSteps }) => ({ sql: sql.replace(/\s+/g, " ").trim(), plan, rows, vmSteps }));
+}
+
+/** The result without the server clock, which differs between any two calls. */
+function withoutClock(result: unknown): unknown {
+  return JSON.parse(JSON.stringify(result ?? null, (key, value) => (key === "serverTime" ? undefined : value)));
 }
 
 describe("reads whose plan does not depend on the planner statistics", () => {
@@ -350,11 +656,59 @@ describe("reads whose plan does not depend on the planner statistics", () => {
           });
         }
         expect.soft(actual.length, `${name} [${state}]: statements`).toBe(expected.length);
-        actual.forEach((entry, index) =>
-          expect.soft(entry, `${name} [${state}]: ${entry.sql}`).toEqual(expected[index]),
-        );
-        expect.soft(other.result, `${name} [${state}]`).toEqual(none.result);
+        actual.forEach((entry, index) => {
+          const base = expected[index];
+          const key = unstableKey(entry.sql);
+          if (key !== undefined && base !== undefined && base.sql === entry.sql) {
+            if (entry.plan !== base.plan || entry.vmSteps !== base.vmSteps) unstableSeen.add(key);
+            expect.soft({ sql: entry.sql, rows: entry.rows }, `${name} [${state}]: ${entry.sql}`).toEqual({
+              sql: base.sql,
+              rows: base.rows,
+            });
+            return;
+          }
+          expect.soft(entry, `${name} [${state}]: ${entry.sql}`).toEqual(base);
+        });
+        expect.soft(withoutClock(other.result), `${name} [${state}]`).toEqual(withoutClock(none.result));
       }
     });
   }
+});
+
+describe("the statements still listed as depending on the statistics", () => {
+  // Most entries differ in VM steps only, which this Node counts from 26.8 (`StatementSync.stat`).
+  it.skipIf(!vmStepsAvailable())("each still differs in some state (an entry that no longer does is removed)", () => {
+    expect(Object.keys(UNSTABLE_STATEMENTS).filter((key) => !unstableSeen.has(key))).toEqual([]);
+    expect(Object.values(UNSTABLE_STATEMENTS).every((reason) => reason.trim().length > 0)).toBe(true);
+  });
+});
+
+/** The SQLite this run plans with, named in the test title so the output shows it. */
+const SQLITE_VERSION = (() => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    return (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
+  } finally {
+    db.close();
+  }
+})();
+
+describe("the outstanding list's Session walk (contracts3 L1, L3)", () => {
+  // The conditions hold whatever the version; when a new SQLite plans the walk otherwise, they fail.
+  it(`runs as a co-routine, with no Bloom filter and no sort of the whole order, in every statistics state (sqlite_version() ${SQLITE_VERSION})`, () => {
+    console.log(`sqlite_version() ${SQLITE_VERSION}`);
+    for (const page of OUTSTANDING_PAGES) {
+      for (const state of Object.keys(STATES)) {
+        const walks = observe(state, outstandingPage(page)).reads.filter((read) => /LIMIT -1\)/.test(read.sql));
+        expect(walks.length, `page ${page} [${state}]`).toBeGreaterThan(0);
+        for (const { plan } of walks) {
+          const label = `page ${page} [${state}]\n${plan}`;
+          expect.soft(plan, label).toMatch(/CO-ROUTINE/);
+          expect.soft(plan, label).not.toMatch(/BLOOM FILTER/);
+          // `USE TEMP B-TREE FOR LAST n TERMS OF ORDER BY` sorts within one Session and is allowed.
+          expect.soft(plan, label).not.toMatch(/USE TEMP B-TREE FOR ORDER BY/);
+        }
+      }
+    }
+  });
 });

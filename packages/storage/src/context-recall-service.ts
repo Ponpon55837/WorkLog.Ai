@@ -74,6 +74,8 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
+import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { throughIndex } from "./database-schema.js";
 import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
@@ -2100,13 +2102,12 @@ export class ContextRecallService {
   private getRecentDecisions(projectId?: string): RelevantDecisionDigest[] {
     const rows = this.db
       .prepare(
-        // CROSS JOIN walks idx_sessions_completed newest first and stops at the limit; a plain JOIN sorted every Session.
+        // Newest first through a completion index, stopping at the limit: one project's live Sessions, or every
+        // Session checked against the tracked projects (docs/architecture.md, "查詢計畫不依賴統計").
         `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-         FROM sessions s
-         CROSS JOIN projects p ON p.id = s.project_id
-         WHERE p.status = 'tracked'
-           AND s.voided_at IS NULL
-           ${projectId ? "AND p.id = ?" : ""}
+         FROM ${projectId ? throughIndex("idx_sessions_project_voided_completed", "s") : throughIndex("idx_sessions_completed", "s")}
+         WHERE ${projectId ? "s.project_id = ? AND" : ""} s.voided_at IS NULL
+           AND ${TRACKED_PROJECT_SQL("s")}
            AND json_valid(s.work_summary_json)
            AND json_type(s.work_summary_json, '$.decisions') = 'array'
            AND json_array_length(s.work_summary_json, '$.decisions') > 0

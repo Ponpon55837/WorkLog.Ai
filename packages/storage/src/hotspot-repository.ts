@@ -8,6 +8,8 @@ import type {
   CalendarRange,
 } from "@work-intelligence/core";
 import { rangeClauses } from "./query/calendar-range.js";
+import { byIdList, idListJson, perTrackedProject, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { throughIndex } from "./database-schema.js";
 import { normalizePath, pathBasename, projectRelativePath } from "./search-text.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
 
@@ -42,19 +44,18 @@ const HINT_EXPLICIT_PATHS = 3;
 const DIRECTORY_KEY = `CASE WHEN instr(sp.path, '/') > 0
   THEN rtrim(rtrim(sp.path, replace(sp.path, '/', '')), '/') ELSE '.' END`;
 
-/** With a period the Sessions drive the join through completed_at; otherwise SQLite read every Session path first. */
-function touchedSessionsSql(key: string, filters: string[], period: boolean): string {
-  const from = period
-    ? `FROM sessions s
-          CROSS JOIN search_paths sp ON sp.doc_type = 'session' AND sp.doc_id = s.id`
-    : `FROM search_paths sp
-          JOIN sessions s ON s.id = sp.doc_id`;
+/**
+ * The live Sessions of the tracked projects drive (`perTrackedProject`; a project's scope is a check on the listed
+ * project, so the other projects' Sessions are never sought), each project's through its (project, voided, completed)
+ * index so a period is part of the seek, then each Session's paths through their document index (docs/architecture.md,
+ * "查詢計畫不依賴統計").
+ */
+function touchedSessionsSql(key: string, filters: string[]): string {
   return `SELECT DISTINCT sp.project_id, ${key} AS path, s.id AS session_id, s.title AS session_title,
             s.completed_at, COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
-          ${from}
-          JOIN projects p ON p.id = sp.project_id
-          WHERE sp.doc_type = 'session' AND sp.weight >= 1 AND p.status = 'tracked' AND s.voided_at IS NULL
-            ${filters.map((filter) => `AND ${filter}`).join(" ")}`;
+          FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s")}
+          CROSS JOIN ${throughIndex("idx_search_paths_doc", "sp")} ON sp.doc_type = 'session' AND sp.doc_id = s.id
+          WHERE sp.weight >= 1 AND s.voided_at IS NULL ${filters.map((filter) => `AND ${filter}`).join(" ")}`;
 }
 
 export class HotspotRepository {
@@ -64,7 +65,7 @@ export class HotspotRepository {
     const filters: string[] = [];
     const parameters: Array<string | number> = [];
     if (options.projectId) {
-      filters.push("sp.project_id = ?");
+      filters.push("tracked.value = ?");
       parameters.push(options.projectId);
     }
     const period = rangeClauses("s.completed_at", options.range);
@@ -74,7 +75,7 @@ export class HotspotRepository {
     // project_id breaks the last tie: without it two projects with the same path and counts interleave (#657).
     const rows = this.db
       .prepare(
-        `WITH touched AS (${touchedSessionsSql(key, filters, period.clauses.length > 0)}),
+        `WITH touched AS (${touchedSessionsSql(key, filters)}),
          top AS (
            SELECT project_id, path, COUNT(*) AS session_count, SUM(status = 'failed') AS failed_count,
                   SUM(status = 'not_run') AS not_run_count, MAX(completed_at) AS last_changed_at
@@ -83,19 +84,18 @@ export class HotspotRepository {
            LIMIT ?
          ),
          recent AS (
-           SELECT t.*, ROW_NUMBER() OVER (
-             PARTITION BY t.project_id, t.path ORDER BY t.completed_at DESC, t.session_id
-           ) AS position
-           FROM touched t JOIN top ON top.project_id = t.project_id AND top.path = t.path
+           SELECT t.*, ROW_NUMBER() OVER (path_window ORDER BY t.completed_at DESC, t.session_id) AS position,
+                  COUNT(*) OVER path_window AS session_count, SUM(t.status = 'failed') OVER path_window AS failed_count,
+                  SUM(t.status = 'not_run') OVER path_window AS not_run_count,
+                  MAX(t.completed_at) OVER path_window AS last_changed_at
+           FROM touched t WHERE (t.project_id, t.path) IN (SELECT project_id, path FROM top)
+           WINDOW path_window AS (PARTITION BY t.project_id, t.path)
          )
-         SELECT top.project_id, pr.name AS project_name, top.path, top.session_count, top.failed_count,
-                top.not_run_count, top.last_changed_at, recent.session_id, recent.session_title,
-                recent.completed_at, recent.status
-         FROM top
-         JOIN recent ON recent.project_id = top.project_id AND recent.path = top.path AND recent.position <= ?
-         JOIN projects pr ON pr.id = top.project_id
-         ORDER BY top.session_count DESC, top.failed_count DESC, top.last_changed_at DESC, top.path ASC,
-                  top.project_id ASC, recent.position ASC`,
+         SELECT project_id, (SELECT name FROM projects WHERE id = recent.project_id) AS project_name, path,
+                session_count, failed_count, not_run_count, last_changed_at, session_id, session_title,
+                completed_at, status
+         FROM recent WHERE position <= ?
+         ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path ASC, project_id ASC, position ASC`,
       )
       .all(...parameters, options.limit, RECENT_SESSIONS) as unknown as HotspotRow[];
 
@@ -155,10 +155,9 @@ export class HotspotRepository {
            SELECT sp.path, s.id, MIN(sp.weight) >= 1 AND s.completed_at >= ? AS recent,
                   COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
            FROM requested r
-           CROSS JOIN search_paths sp ON sp.basename = r.basename AND sp.path = r.path
-           JOIN sessions s ON s.id = sp.doc_id
-           JOIN projects p ON p.id = sp.project_id
-           WHERE sp.doc_type = 'session' AND sp.project_id = ? AND p.status = 'tracked' AND s.voided_at IS NULL
+           CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")} ON sp.basename = r.basename AND sp.path = r.path
+           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = sp.doc_id
+           WHERE sp.doc_type = 'session' AND sp.project_id = ? AND ${TRACKED_PROJECT_SQL("sp")} AND s.voided_at IS NULL
            GROUP BY sp.path, s.id
          )
          SELECT path, SUM(recent) AS session_count, SUM(recent AND status = 'failed') AS failed_count,
@@ -186,17 +185,17 @@ export class HotspotRepository {
   }
 
   private withDisplayPaths(hotspots: Hotspot[], groupBy: HotspotGroup): Hotspot[] {
-    const sessionIds = [...new Set(hotspots.map((hotspot) => hotspot.recentSessions[0]?.id).filter(Boolean))];
+    const sessionIds = hotspots.flatMap((hotspot) => hotspot.recentSessions.slice(0, 1).map((session) => session.id));
     if (sessionIds.length === 0) {
       return hotspots;
     }
     const rows = this.db
       .prepare(
         `SELECT s.id, s.changed_files_json, p.name, p.root_path
-         FROM sessions s JOIN projects p ON p.id = s.project_id
-         WHERE s.id IN (SELECT value FROM json_each(?))`,
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = s.project_id`,
       )
-      .all(JSON.stringify(sessionIds)) as Array<{
+      .all(idListJson(sessionIds)) as Array<{
       id: string;
       changed_files_json: string;
       name: string;

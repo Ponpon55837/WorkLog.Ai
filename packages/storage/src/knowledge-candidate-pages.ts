@@ -8,20 +8,24 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import type { CandidateRow } from "./knowledge-candidates.js";
-import { TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
+import { PROJECT_NAME_SQL, SESSION_TITLE_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
+import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 
 /** A list row carries the tail of its key. */
 type CandidatePageRow = CandidateRow & { walk_seq: number };
 
 const CANDIDATE_PAGE_DEFAULT = 50;
-/** The candidate row first (CROSS JOIN keeps it the outer loop), so each project's page walks the list's index in order. */
-const LIST_SELECT = `SELECT c.id, c.request_id, c.project_id, c.session_id, c.kind, c.title, c.body, c.tags_json,
+/**
+ * One project's candidates through the list's index, so its page walks that index in key order; the project's name and
+ * the Session's title are lookups by their keys, not joins the statistics ordered.
+ */
+function listSelect(index: NamedReadIndex): string {
+  return `SELECT c.id, c.request_id, c.project_id, c.session_id, c.kind, c.title, c.body, c.tags_json,
     c.references_json, c.applies_to_json, c.rationale, c.status, c.knowledge_id, c.created_at, c.decided_at,
-    c.overlaps_json, c.reviewed_by, c.review_reason, c.review_request_id, c.walk_seq, p.name AS project_name,
-    s.title AS session_title
-  FROM knowledge_candidates c
-  CROSS JOIN projects p ON p.id = c.project_id
-  LEFT JOIN sessions s ON s.id = c.session_id`;
+    c.overlaps_json, c.reviewed_by, c.review_reason, c.review_request_id, c.walk_seq,
+    ${PROJECT_NAME_SQL("c")} AS project_name, ${SESSION_TITLE_SQL("c")} AS session_title
+  FROM ${throughIndex(index, "c")}`;
+}
 const CANDIDATE_PAGE_MAX = 200;
 
 /** Candidates of one status, newest first: a display list (people see pending candidates newest first). */
@@ -66,11 +70,25 @@ function listedProjects(db: DatabaseSync, projectId: string | undefined): string
   return (db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.id`).all() as Array<{ id: string }>).map((row) => row.id);
 }
 
-/** The rows of one project the list holds. For a status list this is an equality prefix of its index, so the count reads the index only. */
-function scopeSql(filter: CandidateListFilter): { sql: string; parameters: SQLInputValue[] } {
-  return filter.reviewedBy === "agent"
-    ? { sql: "c.project_id = ? AND c.reviewed_by = 'agent' AND c.status <> 'proposed'", parameters: [] }
-    : { sql: "c.project_id = ? AND c.status = ?", parameters: [filter.status] };
+/**
+ * The rows of one project the list holds, and the index whose key order is the list's. For a status list the scope is
+ * an equality prefix of that index, so the count reads the index only.
+ */
+function scopeSql(filter: CandidateListFilter): { sql: string; parameters: SQLInputValue[]; index: NamedReadIndex } {
+  if (filter.reviewedBy === "agent")
+    return {
+      sql: "c.project_id = ? AND c.reviewed_by = 'agent' AND c.status <> 'proposed'",
+      parameters: [],
+      index: "idx_knowledge_candidates_reviewed_by",
+    };
+  return {
+    sql: "c.project_id = ? AND c.status = ?",
+    parameters: [filter.status],
+    index:
+      filter.status === "proposed"
+        ? "idx_knowledge_candidates_project_status"
+        : "idx_knowledge_candidates_project_status_decided",
+  };
 }
 
 /**
@@ -97,7 +115,7 @@ export function readCandidatePage(
     { ...request, filter: keysetFilter },
     projects,
     (plan: KeysetPlan, projectId) => ({
-      sql: `${LIST_SELECT} WHERE ${scope.sql} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      sql: `${listSelect(scope.index)} WHERE ${scope.sql} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [projectId, ...scope.parameters, ...plan.whereParameters],
     }),
     { databaseId: readDatabaseId(db) },
@@ -105,7 +123,7 @@ export function readCandidatePage(
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the total belongs to the first page.
   if (request.cursor) return { items: page.items, completeness: page.completeness };
-  const count = db.prepare(`SELECT COUNT(*) AS total FROM knowledge_candidates c WHERE ${scope.sql}`);
+  const count = db.prepare(`SELECT COUNT(*) AS total FROM ${throughIndex(scope.index, "c")} WHERE ${scope.sql}`);
   let total = 0;
   for (const projectId of projects) total += (count.get(projectId, ...scope.parameters) as { total: number }).total;
   return { items: page.items, completeness: page.completeness, total };

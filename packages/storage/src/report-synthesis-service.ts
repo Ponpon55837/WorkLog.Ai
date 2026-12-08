@@ -53,6 +53,13 @@ import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 import {
+  byIdList,
+  idListJson,
+  PROJECT_NAME_SQL,
+  SESSION_TITLE_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
+import {
   REPORT_GROUP_COLUMNS,
   reportCalendarKey,
   reportGroupParameters,
@@ -935,15 +942,12 @@ export class ReportSynthesisService {
       const handoffRows = selectedSessionIds.size
         ? (this.db
             .prepare(
-              `SELECT rs.*, s.title AS session_title, p.name AS project_name
-             FROM raw_snapshots rs
-             CROSS JOIN sessions s ON s.id = rs.session_id
-             CROSS JOIN projects p ON p.id = rs.project_id
-             WHERE p.status = 'tracked'
-               AND rs.session_id IN (${[...selectedSessionIds].map(() => "?").join(", ")})
+              `SELECT rs.*, ${SESSION_TITLE_SQL("rs")} AS session_title, ${PROJECT_NAME_SQL("rs")} AS project_name
+             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+             WHERE ${TRACKED_PROJECT_SQL("rs")}
              ORDER BY rs.captured_at ASC, rs.id ASC`,
             )
-            .all(...selectedSessionIds) as Array<
+            .all(idListJson(selectedSessionIds)) as Array<
             SynthesisSnapshotRow & { session_title: string; project_name: string }
           >)
         : [];
@@ -974,12 +978,10 @@ export class ReportSynthesisService {
               this.db
                 .prepare(
                   `SELECT COALESCE(SUM(LENGTH(rs.content)), 0) AS total
-               FROM raw_snapshots rs
-               CROSS JOIN projects p ON p.id = rs.project_id
-               WHERE p.status = 'tracked'
-                 AND rs.session_id IN (${[...selectedSessionIds].map(() => "?").join(", ")})`,
+               FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+               WHERE ${TRACKED_PROJECT_SQL("rs")}`,
                 )
-                .get(...selectedSessionIds) as { total: number }
+                .get(idListJson(selectedSessionIds)) as { total: number }
             ).total,
           )
         : 0;
@@ -1087,13 +1089,11 @@ export class ReportSynthesisService {
       const trackedCount = this.db
         .prepare(
           `SELECT COUNT(*) AS count
-           FROM sessions s
-           CROSS JOIN projects p ON p.id = s.project_id
-           WHERE p.status = 'tracked' AND s.voided_at IS NULL
-             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)
-             AND s.id IN (SELECT value FROM json_each(?))`,
+           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+           WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
+             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
         )
-        .get(request.requestedAt, request.requestedAt, JSON.stringify(sourceSessionIds)) as { count: number };
+        .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
       if (trackedCount.count !== sourceSessionIds.length) {
         throw new Error(
           "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",

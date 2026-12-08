@@ -269,6 +269,14 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_items",
     sql: "CREATE INDEX idx_outstanding_items_project_status_walk ON outstanding_items(project_id, status, walk_seq)",
   },
+  ux_sessions_walk_seq: {
+    table: "sessions",
+    sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
+  },
+  idx_projects_status_updated: {
+    table: "projects",
+    sql: "CREATE INDEX idx_projects_status_updated ON projects(status, updated_at DESC, name)",
+  },
   idx_projects_status_id: {
     table: "projects",
     sql: "CREATE INDEX idx_projects_status_id ON projects(status, id)",
@@ -300,7 +308,79 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
   },
+  idx_events_session_occurred: {
+    table: "work_events",
+    sql: "CREATE INDEX idx_events_session_occurred ON work_events(session_id, occurred_at ASC)",
+  },
+  idx_snapshots_session_captured: {
+    table: "raw_snapshots",
+    sql: "CREATE INDEX idx_snapshots_session_captured ON raw_snapshots(session_id, captured_at)",
+  },
+  idx_session_decisions_pending_project: {
+    table: "session_decisions",
+    sql: "CREATE INDEX idx_session_decisions_pending_project ON session_decisions(project_id, review_status, session_id) WHERE origin = 'agent_autonomous'",
+  },
+  idx_sessions_project_completed_walk: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_project_completed_walk ON sessions(project_id, completed_at DESC, walk_seq DESC)",
+  },
+  idx_sessions_agent_client_project: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at)",
+  },
+  idx_knowledge_candidates_project_status: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_project_status ON knowledge_candidates(project_id, status, created_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_candidates_project_status_decided: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_project_status_decided ON knowledge_candidates(project_id, status, decided_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_candidates_reviewed_by: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_reviewed_by ON knowledge_candidates(project_id, reviewed_by, decided_at DESC, walk_seq DESC)",
+  },
+  idx_agent_read_audit_project: {
+    table: "agent_read_audit",
+    sql: "CREATE INDEX idx_agent_read_audit_project ON agent_read_audit(project_id, created_at)",
+  },
+  idx_knowledge_feedback_session: {
+    table: "knowledge_feedback",
+    sql: "CREATE UNIQUE INDEX idx_knowledge_feedback_session ON knowledge_feedback(knowledge_id, session_id, kind) WHERE session_id IS NOT NULL",
+  },
+  idx_knowledge_project_created_walk: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_project_created_walk ON knowledge(project_id, created_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_feedback_project_occurred_walk: {
+    table: "knowledge_feedback",
+    sql: "CREATE INDEX idx_knowledge_feedback_project_occurred_walk ON knowledge_feedback(project_id, occurred_at DESC, walk_seq DESC)",
+  },
+  idx_knowledge_project_superseding: {
+    table: "knowledge",
+    sql: "CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC) WHERE supersedes_id IS NOT NULL",
+  },
+  idx_search_paths_doc: {
+    table: "search_paths",
+    sql: "CREATE INDEX idx_search_paths_doc ON search_paths(doc_type, doc_id)",
+  },
+  idx_search_paths_basename: {
+    table: "search_paths",
+    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(basename)",
+  },
+  idx_search_chunks_doc: {
+    table: "search_chunks",
+    sql: "CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id)",
+  },
+  idx_search_chunks_raw_content_hash: {
+    table: "search_chunks",
+    sql: "CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id) WHERE field = 'raw' AND content_hash IS NOT NULL",
+  },
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
+  sqlite_autoindex_knowledge_candidates_1: { table: "knowledge_candidates", origin: "pk" },
+  sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
+  // UNIQUE(session_id, related_session_id), the table's second constraint.
+  sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
   // UNIQUE(project_id, kind, source_id), the table's second constraint.

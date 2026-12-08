@@ -118,8 +118,34 @@ const UNBOUNDED_TREE = /^USE TEMP B-TREE FOR (?:GROUP BY|DISTINCT|ORDER BY)$/;
 const SCAN_STEP = /^SCAN (\S+)(?: AS \S+)?(?: (USING|VIRTUAL TABLE))?/;
 /** Intermediate results a plan names before it scans them (a materialized CTE or subquery, a co-routine). */
 const INTERMEDIATE = /^(?:MATERIALIZE|CO-ROUTINE) (\S+)$/;
-/** The alias a statement reads a page's anchor list under (`withPageAnchors`). */
-const ANCHOR_LIST = new RegExp(`\\b${PAGE_ANCHORS.replace(".", "\\.")}\\s+(?:AS\\s+)?(\\w+)`, "i");
+/**
+ * Tables whose rows the read itself wrote, so a scan of one reads no more than the read put there: a page's anchor
+ * list (`withPageAnchors`).
+ */
+const BOUNDED_SOURCES: ReadonlySet<string> = new Set([PAGE_ANCHORS]);
+/**
+ * A table a statement reads and the name its plan steps call it: `FROM t`, `JOIN t`, `, t` with an optional schema and
+ * an optional alias. A comma also separates result columns; a column (`x.c` or a bare name) binds no name that a scan
+ * step of a table shows, or binds one more table to a name, which only makes a scan of that name count as unbounded.
+ */
+const TABLE_BINDING = /(?:\bFROM|\bJOIN|,)\s*((?:(?:main|temp)\.)?\w+)\b(?!\s*[.(])(?:\s+(?:AS\s+)?(\w+))?/gi;
+/** Words that follow a table in place of an alias. */
+const NOT_ALIAS =
+  /^(?:ON|USING|WHERE|GROUP|HAVING|ORDER|LIMIT|WINDOW|UNION|INTERSECT|EXCEPT|JOIN|CROSS|INNER|LEFT|RIGHT|FULL|OUTER|NATURAL|INDEXED|NOT|FROM|AS|SELECT|VALUES|SET|RETURNING|AND|OR)$/i;
+
+/**
+ * The tables each plan-step name can denote in `sql`. EXPLAIN QUERY PLAN names a table by its alias, and a subquery
+ * may reuse an alias for another table, so a name maps to every table bound to it.
+ */
+function tablesByName(sql: string): Map<string, Set<string>> {
+  const tables = new Map<string, Set<string>>();
+  for (const [, table, alias] of sql.matchAll(TABLE_BINDING)) {
+    // Without an alias a step shows the name as written, with its schema, or without it.
+    const names = alias && !NOT_ALIAS.test(alias) ? [alias] : [table!, table!.replace(/^(?:main|temp)\./i, "")];
+    for (const name of new Set(names)) tables.set(name, (tables.get(name) ?? new Set()).add(table!.toLowerCase()));
+  }
+  return tables;
+}
 /**
  * A result column that is exactly `COUNT(*)` or `COUNT(1)` (the same count), with or without an alias, bare or quoted in
  * any of SQLite's four ways. Not `COUNT(x)`, `COUNT(DISTINCT x)`, a window, or a count inside an expression.
@@ -268,8 +294,9 @@ interface PlanClass {
  * (tests/helpers/query-plan.ts). A step is bounded when it is a SEARCH (an index seek), or a SCAN in a statement that
  * ends in LIMIT with no full sort, so the walk stops at the page. Every other SCAN is unbounded, with or without an index
  * (an index walk without a LIMIT still reads every entry), as is a temporary B-tree for GROUP BY, DISTINCT or a full
- * ORDER BY. Not listed: a scan of a virtual table such as `json_each` (its rows are the bound argument) or of a page's
- * anchor list (its rows are the list the read wrote, `withPageAnchors`), of an intermediate result the plan built (its
+ * ORDER BY. Not listed: a scan of a virtual table such as `json_each` (its rows are the bound argument) or of a table
+ * whose rows the read wrote (`BOUNDED_SOURCES`, by the table a step's name denotes, not by the name: a name another
+ * table also goes by in the statement counts as unbounded), of an intermediate result the plan built (its
  * rows were counted where they were read), and of a constant row. A read's
  * returned rows say nothing about such a step, so it is listed by plan.
  */
@@ -278,7 +305,12 @@ export function classifyPlan(sql: string, plan: readonly PlanStep[]): PlanClass 
   const intermediate = new Set(details.flatMap((detail) => INTERMEDIATE.exec(detail)?.[1] ?? []));
   const fullSort = sortsEveryMatch(plan);
   const paged = PAGE_CLAUSE.test(sql) && !fullSort;
-  const anchors = ANCHOR_LIST.exec(sql)?.[1];
+  const tables = tablesByName(sql);
+  // A scan reads a bounded source only when every table its name can denote is one (`BOUNDED_SOURCES`).
+  const boundedSource = (name: string) => {
+    const denoted = tables.get(name);
+    return denoted !== undefined && [...denoted].every((table) => BOUNDED_SOURCES.has(table));
+  };
   const unbounded = details.filter((detail) => {
     if (UNBOUNDED_TREE.test(detail)) return true;
     const scan = SCAN_STEP.exec(detail);
@@ -286,7 +318,7 @@ export function classifyPlan(sql: string, plan: readonly PlanStep[]): PlanClass 
     const [, name, kind] = scan;
     if (
       kind === "VIRTUAL TABLE" ||
-      name === anchors ||
+      boundedSource(name!) ||
       name === "CONSTANT" ||
       name!.startsWith("(") ||
       intermediate.has(name!)

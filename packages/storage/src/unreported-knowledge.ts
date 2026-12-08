@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { UnreportedKnowledge } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
 
 interface UnreportedKnowledgeFocus {
   projectId: string;
@@ -34,15 +35,16 @@ export function findUnreportedKnowledge(
       `WITH bounds AS (
          SELECT MAX(@startedAt, COALESCE(
            CASE WHEN @connectionId IS NOT NULL THEN @previousSaveAt ELSE (
-             SELECT MAX(s.completed_at) FROM sessions s
+             SELECT MAX(s.completed_at) FROM ${throughIndex("idx_sessions_project_completed_walk", "s")}
              WHERE s.project_id = @projectId AND s.completed_at > @startedAt AND s.completed_at < @completedAt
                AND s.id <> @sessionId AND s.agent_client = @agentClient
            ) END, '')) AS since
        ),
        reads AS (
          SELECT r.record_id AS knowledge_id, MAX(a.created_at) AS read_at
-         FROM agent_read_audit a
-         CROSS JOIN agent_read_audit_records r ON r.audit_id = a.id AND r.record_type = 'knowledge'
+         FROM ${throughIndex("idx_agent_read_audit_project", "a")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_agent_read_audit_records_1", "r")}
+           ON r.audit_id = a.id AND r.record_type = 'knowledge'
          WHERE a.project_id = @projectId
            AND a.created_at >= (SELECT since FROM bounds) AND a.created_at <= @completedAt
            AND CASE WHEN @connectionId IS NOT NULL THEN a.connection_id = @connectionId ELSE a.agent_client = @agentClient END
@@ -50,9 +52,9 @@ export function findUnreportedKnowledge(
          GROUP BY r.record_id
        )
        SELECT k.id, k.title, COUNT(*) OVER () AS total
-       FROM reads CROSS JOIN knowledge k ON k.id = reads.knowledge_id
+       FROM reads CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reads.knowledge_id
        WHERE k.project_id = @projectId AND k.status = 'active'
-         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
+         AND NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_session", "f")}
                          WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND ${LIVE_FEEDBACK_SQL("f")})
          AND k.id NOT IN (SELECT value FROM json_each(@excludedIds))
        ORDER BY reads.read_at DESC, k.id ASC

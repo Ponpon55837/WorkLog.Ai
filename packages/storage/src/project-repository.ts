@@ -4,6 +4,7 @@ import type { MatchingProject, ProjectRecord, ProjectStatus } from "@work-intell
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, matchRegisteredRoots } from "@work-intelligence/project-policy";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
 
 export type ProjectRow = {
   id: string;
@@ -61,7 +62,8 @@ export class ProjectRepository {
     const rows = this.db
       .prepare(
         `SELECT id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url
-         FROM projects WHERE status = 'tracked' ORDER BY updated_at DESC, name ASC`,
+         FROM ${throughIndex("idx_projects_status_updated", "p")} WHERE p.status = 'tracked'
+         ORDER BY p.updated_at DESC, p.name ASC`,
       )
       .all() as ProjectRow[];
     return rows.map(toProject);

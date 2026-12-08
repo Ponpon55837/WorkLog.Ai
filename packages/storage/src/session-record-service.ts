@@ -88,6 +88,8 @@ import {
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
 import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
+import { throughIndex } from "./database-schema.js";
+import { PROJECT_NAME_SQL } from "./query/single-candidate.js";
 
 function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
   const listed = new Set(files.map(changedFileIdentity));
@@ -547,9 +549,8 @@ export class SessionRecordService {
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(input.sessionId) as SessionRow | undefined;
@@ -750,9 +751,8 @@ export class SessionRecordService {
   ): UpdateSessionWorkSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(input.sessionId) as SessionRow | undefined;
@@ -966,9 +966,8 @@ export class SessionRecordService {
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, p.name AS project_name
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
+        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(sessionId) as SessionRow | undefined;

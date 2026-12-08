@@ -19,6 +19,14 @@ import {
   runListSearchScan,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
+import { throughIndex } from "./database-schema.js";
+import {
+  byIdList,
+  idListJson,
+  perTrackedProject,
+  PROJECT_NAME_SQL,
+  TRACKED_PROJECT_SQL,
+} from "./query/single-candidate.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -77,10 +85,22 @@ const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "appl
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
-const RECORD_COLUMNS = "k.*, p.name AS project_name";
-const COMPACT_COLUMNS = `k.id, k.project_id, p.name AS project_name, k.kind, k.status, k.title, k.updated_at,
+const RECORD_COLUMNS = `k.*, ${PROJECT_NAME_SQL("k")} AS project_name`;
+const COMPACT_COLUMNS = `k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.kind, k.status, k.title, k.updated_at,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
   COALESCE(k.review_json, '') <> '' AS needs_review`;
+
+/**
+ * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one project's rows of the
+ * asked status are one seek in display order, so a page stops at its LIMIT; every tracked project's are a seek per
+ * project (`perTrackedProject`). The project's name is a lookup by its key (`PROJECT_NAME_SQL`), not a join the
+ * statistics ordered (docs/architecture.md, "查詢計畫不依賴統計").
+ */
+function knowledgeSource(projectId: string | undefined): string {
+  return projectId
+    ? throughIndex("idx_knowledge_project_status_updated_walk", "k")
+    : perTrackedProject("idx_knowledge_project_status_updated_walk", "k");
+}
 
 function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem {
   return {
@@ -155,8 +175,8 @@ export class KnowledgeRepository {
     const trackedProjects = this.dependencies.listTrackedProjects();
     const page =
       terms.length > 0
-        ? this.searchTextPage<Row>(columns, where, parameters, options.page, pageSize)
-        : this.searchPage<Row>(columns, where, parameters, options.page, pageSize);
+        ? this.searchTextPage<Row>(columns, where, parameters, options.page, pageSize, projectId)
+        : this.searchPage<Row>(columns, where, parameters, options.page, pageSize, projectId);
     const allWarnings = [...warnings, ...page.warnings];
     const skipped = page.skippedRecords ?? 0;
     return {
@@ -177,8 +197,7 @@ export class KnowledgeRepository {
         this.db
           .prepare(
             `SELECT COUNT(*) AS count
-             FROM knowledge k
-             JOIN projects p ON p.id = k.project_id
+             FROM ${knowledgeSource(options.projectId)}
              WHERE ${where}`,
           )
           .get(...parameters) as { count: number }
@@ -194,26 +213,22 @@ export class KnowledgeRepository {
     parameters: Array<string | number>,
     page: number | undefined,
     pageSize: number,
+    projectId: string | undefined,
   ): KnowledgePage<Row> {
     const total = (
       this.db
         .prepare(
           `SELECT COUNT(*) AS count
-           FROM knowledge k
-           JOIN projects p ON p.id = k.project_id
+           FROM ${knowledgeSource(projectId)}
            WHERE ${where}`,
         )
         .get(...parameters) as { count: number }
     ).count;
     const pageInfo = this.buildPageInfo(page, pageSize, total, 200);
-    // CROSS JOIN pins Knowledge as the outer loop: one project's page then reads (project, status, updated_at, id) in
-    // order and stops at the LIMIT. After ANALYZE of a small database the planner otherwise scans the projects first
-    // and sorts every match.
     const rows = this.db
       .prepare(
         `SELECT ${columns}
-         FROM knowledge k
-         CROSS JOIN projects p ON p.id = k.project_id
+         FROM ${knowledgeSource(projectId)}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
@@ -228,6 +243,7 @@ export class KnowledgeRepository {
     parameters: Array<string | number>,
     page: number | undefined,
     pageSize: number,
+    projectId: string | undefined,
   ): KnowledgePage<Row> {
     const { value: ids, scan } = runListSearchScan(
       this.db,
@@ -237,8 +253,7 @@ export class KnowledgeRepository {
           this.db
             .prepare(
               `SELECT k.id
-             FROM knowledge k
-             JOIN projects p ON p.id = k.project_id
+             FROM ${knowledgeSource(projectId)}
              WHERE ${where}
              ORDER BY k.updated_at DESC, k.walk_seq DESC`,
             )
@@ -254,12 +269,10 @@ export class KnowledgeRepository {
         : (this.db
             .prepare(
               `SELECT ${columns}
-               FROM json_each(?) page
-               CROSS JOIN knowledge k ON k.id = page.value
-               JOIN projects p ON p.id = k.project_id
-               ORDER BY page.key`,
+               FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+               ORDER BY ids.key`,
             )
-            .all(JSON.stringify(pageIds)) as Row[]);
+            .all(idListJson(pageIds)) as Row[]);
     const truncated = listSearchOverBoundWarning(scan);
     return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
   }
@@ -268,10 +281,10 @@ export class KnowledgeRepository {
     options: KnowledgeQuery,
     projectId: string | undefined,
   ): { where: string; parameters: Array<string | number>; terms: string[]; warnings: string[] } {
-    const clauses = ["p.status = 'tracked'"];
+    const clauses: string[] = [];
     const parameters: Array<string | number> = [];
     if (projectId) {
-      clauses.push("k.project_id = ?");
+      clauses.push("k.project_id = ?", TRACKED_PROJECT_SQL("k"));
       parameters.push(projectId);
     }
     if (options.kind) {

@@ -269,6 +269,17 @@ describe("Sessions list query plans", () => {
       });
       if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       store.close();
+      const unreportedKnowledgeSave = (opened: WorkIntelligenceStore, key: string) =>
+        opened.finalizeSession(
+          {
+            projectRoot,
+            idempotencyKey: `named-indexes-${key}-${Math.random()}`,
+            title: "Live Session",
+            summary: "A Session saved from its conversation.",
+            startedAt: "2026-01-03T00:00:00.000Z",
+          },
+          { agentClient: "codex" },
+        );
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
@@ -289,6 +300,26 @@ describe("Sessions list query plans", () => {
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_knowledge_project_status_updated_walk: (opened) =>
           opened.getAttention({ projectId: project.id, kind: "knowledge" }),
+        idx_projects_status_updated: (opened) => opened.getGraph({}),
+        // A cursor that resumes at a Session finds that Session by its walk position.
+        ux_sessions_walk_seq: (opened) => {
+          opened.finalizeSession({
+            projectRoot,
+            idempotencyKey: `named-indexes-wide-${Math.random()}`,
+            title: "Wide Session",
+            summary: "A Session wider than a page.",
+            completedAt: "2026-01-04T00:00:00.000Z",
+            changedFiles: ["src/1.ts", "src/2.ts", "src/3.ts", "src/4.ts", "src/5.ts", "src/6.ts"],
+          });
+          let cursor: string | undefined;
+          do {
+            cursor = (
+              opened.getGraph({ projectId: project.id, pageSize: 3, ...(cursor ? { cursor } : {}) }) as {
+                nextCursor?: string;
+              }
+            ).nextCursor;
+          } while (cursor);
+        },
         idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
         idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
@@ -296,6 +327,40 @@ describe("Sessions list query plans", () => {
         idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
+        idx_events_session_occurred: (opened) => opened.getDashboardSummary(),
+        idx_snapshots_session_captured: (opened) => opened.getReport({ period: "month", date: "2026-01-02" }),
+        idx_session_decisions_pending_project: (opened) => opened.getReport({ period: "month", date: "2026-01-02" }),
+        idx_sessions_project_completed_walk: (opened) =>
+          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "only" }, { limit: 5 }),
+        idx_sessions_agent_client_project: (opened) =>
+          opened.listSessionsPage({ trackedOnly: true, agentClient: "codex", page: 1, pageSize: 5 }),
+        idx_knowledge_candidates_project_status: (opened) =>
+          opened.listKnowledgeCandidates({ projectRoot, status: "proposed" }),
+        idx_knowledge_candidates_project_status_decided: (opened) =>
+          opened.listKnowledgeCandidates({ projectRoot, status: "accepted" }),
+        idx_knowledge_candidates_reviewed_by: (opened) =>
+          opened.listKnowledgeCandidates({ projectRoot, reviewedBy: "agent" }),
+        // A save from a live conversation looks for the Knowledge this Agent read and did not report.
+        idx_agent_read_audit_project: (opened) => unreportedKnowledgeSave(opened, "audit"),
+        idx_knowledge_feedback_session: (opened) => unreportedKnowledgeSave(opened, "feedback"),
+        idx_knowledge_project_created_walk: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
+        idx_knowledge_feedback_project_occurred_walk: (opened) =>
+          opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
+        idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
+        idx_search_paths_doc: (opened) => opened.getHotspots({}),
+        idx_search_paths_basename: (opened) => opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] }),
+        // A write marks a document for the search index; the next search first removes its old rows.
+        idx_search_chunks_doc: (opened) => {
+          opened.recordKnowledge({
+            projectRoot,
+            idempotencyKey: `named-indexes-dirty-${Math.random()}`,
+            kind: "gotcha",
+            title: "Dirty gotcha",
+            body: "A Knowledge item the search index has not read.",
+          });
+          return opened.recall({ q: "listed" });
+        },
+        idx_search_chunks_raw_content_hash: (opened) => opened.recall({ q: "listed" }),
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
       const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));
