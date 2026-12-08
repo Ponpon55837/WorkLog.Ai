@@ -1104,3 +1104,56 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(verdict(repo).output).toContain("rows raised 1000 -> 9000");
   });
 });
+
+// Contracts round 3, L5: the ledger keyed a record by measure, from and to, so a merge that raised a case 274 -> 275
+// again, for its own reason, after the base's B32 gate had, could not record it: a second 274 -> 275 read as the base's
+// and explained nothing, and the record was written from 273 instead. A raised list is a multiset: each record explains
+// one raise, and a record may be corrected by narrowing it.
+describe("records of one step with their own reasons (contracts round 3, L5)", () => {
+  const step = (from: number, to: number, reason: string) => ({
+    measure: "executions",
+    from,
+    to,
+    issue: "#659",
+    reason,
+  });
+  const gate = step(10, 11, "each connection runs the node:sqlite gate");
+  const merge = step(10, 11, "the merge reads the project by key");
+  const version = (label: string, executions: number, raised: unknown[]) => ({
+    label,
+    file: head({ executions }, raised),
+  });
+
+  it("lets a second record of the base's step explain the raise it records, once", () => {
+    const history = [version("base", 11, [gate]), version("merge of a lower line", 10, [gate])];
+    expect(ledgerProblems("baseline", history, head({ executions: 11 }, [gate, merge]))).toEqual([]);
+    // The base's record, reworded or not, is still the base's: it takes one record of its step and explains nothing.
+    const reworded = { ...gate, reason: "the gate, said better" };
+    for (const raised of [[gate], [reworded], [merge]])
+      expect(ledgerProblems("baseline", history, head({ executions: 11 }, raised))).toEqual([
+        expect.stringContaining("executions raised 10 -> 11"),
+      ]);
+    // The same record twice is one raise listed twice, not two.
+    expect(ledgerProblems("baseline", history, head({ executions: 11 }, [gate, merge, merge]))).toEqual([
+      expect.stringContaining("listed twice"),
+    ]);
+  });
+
+  it("keeps each record added since the base, and lets one be narrowed but not widened or emptied", () => {
+    const wide = step(9, 11, "the merge reads the project by key (written from 9)");
+    const history = [version("base", 10, []), version("raise", 11, [gate, wide])];
+    const verdict = (raised: unknown[]) => ledgerProblems("baseline", history, head({ executions: 11 }, raised));
+    expect(verdict([gate, wide])).toEqual([]);
+    expect(verdict([gate, merge])).toEqual([]);
+    // The check reads the head as a version too: the narrowed record is the wide one, not a third raise.
+    const corrected = [...history, version("correction", 11, [gate, merge])];
+    expect(ledgerProblems("baseline", corrected, head({ executions: 11 }, [gate, merge]))).toEqual([]);
+    expect(verdict([gate])).toEqual([expect.stringContaining('the raised entry ["executions","9","11"]')]);
+    expect(verdict([merge, merge])).toEqual([expect.stringContaining("listed twice")]);
+    expect(verdict([gate, step(11, 11, "nothing left")])).toEqual([expect.stringContaining("from must be below to")]);
+    const narrowHistory = [version("base", 10, []), version("raise", 11, [gate, merge])];
+    expect(ledgerProblems("baseline", narrowHistory, head({ executions: 11 }, [gate, wide]))).toEqual([
+      expect.stringContaining('the raised entry ["executions","10","11"]'),
+    ]);
+  });
+});
