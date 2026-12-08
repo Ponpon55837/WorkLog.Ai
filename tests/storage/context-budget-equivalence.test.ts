@@ -14,7 +14,7 @@ const tempDirs: string[] = [];
  * The trim-order fixture in a file database: twelve Sessions one a minute, each with one next step, under a task that
  * names none of them, so only the recent lists fill the response.
  */
-function setup(summaryRepeat: number) {
+function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-equivalence-"));
   tempDirs.push(dir);
   const root = join(dir, "project");
@@ -43,7 +43,7 @@ function setup(summaryRepeat: number) {
     });
   }
   store.close();
-  const input = { root, task: "unrelated osprey lantern" };
+  const input = { root, task };
   const read = (path: string, change?: (store: WorkIntelligenceStore) => void): Projection => {
     const reader = new WorkIntelligenceStore(path);
     try {
@@ -92,6 +92,67 @@ describe("getContext (task) projection under a byte budget", () => {
       return count;
     });
     expect(pushedOut.at(-1)).toBeGreaterThan(1);
+  });
+
+  it("forbids a recent list of 11 instead of 12 when the budget already pops recent Sessions below it", () => {
+    const { databasePath, read } = setup(12);
+    const base = read(databasePath);
+    const branch = read(databasePath, (store) => {
+      const listSessions = store.listSessions.bind(store);
+      vi.spyOn(store, "listSessions").mockImplementation((options) =>
+        listSessions(options?.limit === 12 ? { ...options, limit: 11 } : options),
+      );
+    });
+    expect(base.popped!.r).toBeGreaterThan(0);
+    // The records shown are the same: only the pops tell the shorter list apart.
+    expect(branch.ids).toEqual(base.ids);
+    const counts = classify({ base, branch, compare: TASK_CASE.compare });
+    expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 0, fact_wrong: 1 });
+  });
+
+  it("forbids one more recent Session deduplicated when the budget already pops recent Sessions below it", () => {
+    const { databasePath, read } = setup(12);
+    const base = read(databasePath);
+    // The response of a build that wrongly deduplicates the oldest recent Session, which the budget popped first: the
+    // same records shown, one pop fewer, one duplicate more.
+    const branch = read(databasePath, (store) => {
+      const getContext = store.getContext.bind(store);
+      vi.spyOn(store, "getContext").mockImplementation((root, focus) => {
+        const result = getContext(root, focus);
+        if (result.outcome !== "context") return result;
+        const omission = result.omitted!.find((candidate) => candidate.section === "recentSessions")!;
+        omission.ids = omission.ids!.slice(1);
+        omission.duplicates = (omission.duplicates ?? 0) + 1;
+        return result;
+      });
+    });
+    expect(base.popped!.r).toBeGreaterThan(0);
+    expect(branch.ids).toEqual(base.ids);
+    const counts = classify({ base, branch, compare: TASK_CASE.compare });
+    expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 0, fact_wrong: 1 });
+  });
+
+  it("forbids one relevant Session fewer when the budget already pops relevant Sessions below it", () => {
+    // The task names every Session, and 2,000-character titles leave room for only some of the five relevant ones.
+    const { read, copyWithLongerTitles } = setup(1, "kestrel weir sluice");
+    const longTitles = copyWithLongerTitles(2000);
+    const base = read(longTitles);
+    // The response of a build that lists one relevant Session fewer, which the budget would have popped first.
+    const branch = read(longTitles, (store) => {
+      const getContext = store.getContext.bind(store);
+      vi.spyOn(store, "getContext").mockImplementation((root, focus) => {
+        const result = getContext(root, focus);
+        if (result.outcome !== "context") return result;
+        const omission = result.omitted!.find((candidate) => candidate.section === "relevant.sessions")!;
+        omission.ids = omission.ids!.slice(1);
+        omission.count -= 1;
+        return result;
+      });
+    });
+    expect(base.popped!.s).toBeGreaterThan(0);
+    expect(branch.ids).toEqual(base.ids);
+    const counts = classify({ base, branch, compare: TASK_CASE.compare });
+    expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 0, fact_wrong: 1 });
   });
 
   it("forbids a pending page of 4 instead of 5 when no budget trims anything", () => {

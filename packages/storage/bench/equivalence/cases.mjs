@@ -126,7 +126,10 @@ const POPPED_ONLY_SECTIONS = new Set(["s", "r", "o"]);
  * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
  * The projection tags each ID with its section and carries what the response says the budget popped: for `s`, `r` and
  * `o` the exact number (named ids + moreIds), for `k` the named ids and moreIds, which also hold pointers and recent
- * Knowledge filed there. The pending fact shown + popped is the page the read listed before any budget trim.
+ * Knowledge filed there. Shown + popped is, per section, what the section held before any budget trim, so a fact
+ * compares it: the pending page the read listed, the recent Sessions left after the ones relevant.sessions already lists
+ * were taken out (counted in `duplicates`), and the relevant Sessions. A section that lists one record fewer then fails
+ * even when the budget already trims below it (the records shown are the same, only the pops differ).
  */
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
@@ -145,6 +148,7 @@ function taskContextProjection(store, input) {
     ["r", result.recentSessions],
     ["o", result.pendingOutstandingItems],
   ].flatMap(([prefix, entries]) => entries.map((entry) => [prefix, `${prefix}:${(entry.item ?? entry).id}`]));
+  const shownOrPopped = (section) => listed.filter(([prefix]) => prefix === section).length + popped[section];
   return {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([prefix]) => prefix),
@@ -152,7 +156,9 @@ function taskContextProjection(store, input) {
     omitted,
     facts: {
       pendingTotal: result.pendingOutstandingItemsTotal,
-      pendingShownOrPopped: result.pendingOutstandingItems.length + popped.o,
+      pendingShownOrPopped: shownOrPopped("o"),
+      recentShownOrPopped: shownOrPopped("r"),
+      relevantSessionsShownOrPopped: shownOrPopped("s"),
       knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
     },
   };
