@@ -126,10 +126,11 @@ const POPPED_ONLY_SECTIONS = new Set(["s", "r", "o"]);
  * getContext fits its response to a byte budget, so a field one build adds can push the last record of a section out.
  * The projection tags each ID with its section and carries what the response says the budget popped: for `s`, `r` and
  * `o` the exact number (named ids + moreIds), for `k` the named ids and moreIds, which also hold pointers and recent
- * Knowledge filed there. Shown + popped is, per section, what the section held before any budget trim, so a fact
- * compares it: the pending page the read listed, the recent Sessions left after the ones relevant.sessions already lists
- * were taken out (counted in `duplicates`), and the relevant Sessions. A section that lists one record fewer then fails
- * even when the budget already trims below it (the records shown are the same, only the pops differ).
+ * Knowledge filed there, plus the ids the response lists in its conventions block. Shown + popped is, per section,
+ * what the section held before any budget trim, so a fact compares it: the pending page the read listed, the recent
+ * Sessions left after the ones relevant.sessions already lists were taken out (counted in `duplicates`), and the
+ * relevant Sessions. A section that lists one record fewer then fails even when the budget already trims below it (the
+ * records shown are the same, only the pops differ).
  */
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
@@ -142,6 +143,8 @@ function taskContextProjection(store, input) {
     if (POPPED_ONLY_SECTIONS.has(prefix)) popped[prefix] = named.length + (omission.moreIds ?? 0);
     else omitted[prefix] = { named: named.map((id) => `${prefix}:${id}`), more: omission.moreIds ?? 0 };
   }
+  // attachConventions takes each id of conventions.items out of the Knowledge omission, which still lists the record.
+  omitted.k.named.push(...(result.conventions?.items ?? []).map((item) => `k:${item.id}`));
   const listed = [
     ["k", result.relevant?.knowledge ?? []],
     ["s", result.relevant?.sessions ?? []],

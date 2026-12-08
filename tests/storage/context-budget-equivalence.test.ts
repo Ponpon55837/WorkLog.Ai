@@ -64,6 +64,58 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   return { databasePath, read, copyWithLongerTitles };
 }
 
+/**
+ * Five Knowledge records the task matches, with long titles so a few hundred more characters push the last ones out of
+ * relevant.knowledge. The one the base shows last, the first the budget pops, is a confirmed convention.
+ */
+function conventionSetup() {
+  const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-conventions-"));
+  tempDirs.push(dir);
+  const root = join(dir, "project");
+  mkdirSync(root);
+  const databasePath = join(dir, "base.sqlite");
+  const store = new WorkIntelligenceStore(databasePath);
+  const project = store.addProject("Osprey Lantern", root);
+  store.updateProject(project.id, { status: "tracked" });
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 12), toFake: ["Date"] });
+  for (let index = 0; index < 5; index += 1) {
+    vi.setSystemTime(Date.now() + 60_000);
+    const recorded = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `osprey-${index}`,
+      kind: "decision",
+      title: `Osprey lantern beacon rule ${index} ${"o".repeat(900)}`,
+      body: "The fictional osprey lantern beacon rule body. ".repeat(20),
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
+  }
+  const input = { root, task: "osprey lantern beacon rule" };
+  const tail = TASK_CASE.base(store, input)
+    .ids.filter((id) => id.startsWith("k:"))
+    .at(-1)!
+    .slice(2);
+  store.setKnowledgeConvention({ projectRoot: root, knowledgeId: tail, confirmed: true });
+  store.close();
+  const read = (path: string, change?: (store: WorkIntelligenceStore) => void): Projection => {
+    const reader = new WorkIntelligenceStore(path);
+    try {
+      change?.(reader);
+      return TASK_CASE.base(reader, input);
+    } finally {
+      reader.close();
+    }
+  };
+  const copyWithLongerTitles = (characters: number): string => {
+    const path = join(dir, `titles-${characters}.sqlite`);
+    copyFileSync(databasePath, path);
+    const db = new DatabaseSync(path);
+    db.prepare("UPDATE knowledge SET title = title || ?").run("x".repeat(characters));
+    db.close();
+    return path;
+  };
+  return { databasePath, tail, read, copyWithLongerTitles };
+}
+
 function verdict(base: Projection, branch: Projection) {
   const counts = classify({ base, branch, compare: TASK_CASE.compare });
   return { budget_moved: counts.budget_moved, forbidden: judge({ counts, real: true }).forbidden };
@@ -153,6 +205,35 @@ describe("getContext (task) projection under a byte budget", () => {
     expect(branch.ids).toEqual(base.ids);
     const counts = classify({ base, branch, compare: TASK_CASE.compare });
     expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 0, fact_wrong: 1 });
+  });
+
+  it("counts a confirmed convention the budget pops from relevant.knowledge as budget_moved", () => {
+    const { databasePath, tail, read, copyWithLongerTitles } = conventionSetup();
+    const base = read(databasePath);
+    expect(base.ids).toContain(`k:${tail}`);
+    for (const characters of [600, 1200]) {
+      const branch = read(copyWithLongerTitles(characters));
+      expect(branch.ids).not.toContain(`k:${tail}`);
+      const count = shownIn(base, "k") - shownIn(branch, "k");
+      expect(verdict(base, branch)).toEqual({ budget_moved: count, forbidden: 0 });
+    }
+  });
+
+  it("forbids a convention that leaves relevant.knowledge without being listed in the conventions block", () => {
+    const { databasePath, tail, read } = conventionSetup();
+    const base = read(databasePath);
+    const branch = read(databasePath, (store) => {
+      const getContext = store.getContext.bind(store);
+      vi.spyOn(store, "getContext").mockImplementation((root, focus) => {
+        const result = getContext(root, focus);
+        if (result.outcome !== "context") return result;
+        result.relevant!.knowledge = result.relevant!.knowledge.filter((knowledge) => knowledge.id !== tail);
+        result.conventions!.items = result.conventions!.items.filter((item) => item.id !== tail);
+        return result;
+      });
+    });
+    const counts = classify({ base, branch, compare: TASK_CASE.compare });
+    expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 1 });
   });
 
   it("forbids a pending page of 4 instead of 5 when no budget trims anything", () => {
