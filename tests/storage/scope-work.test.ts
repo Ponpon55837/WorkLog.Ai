@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 
@@ -670,8 +671,7 @@ const WALK = {
     `SELECT s.id FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND (CASE WHEN
     wi_list_search_charge(COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0) +
     COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0), s.rowid)
-    AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0 -- Match the values only, so section
-    names like "decisions" do not match every Session. OR EXISTS ( SELECT 1 FROM json_each(CASE WHEN
+    AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0 OR EXISTS ( SELECT 1 FROM json_each(CASE WHEN
     json_valid(s.work_summary_json) THEN s.work_summary_json ELSE '{}' END) section, json_each(CASE WHEN
     section.type = 'array' THEN section.value ELSE '[]' END) line WHERE instr(LOWER(line.value), ?) > 0 ) OR
     EXISTS ( SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) AND
@@ -772,6 +772,10 @@ describe("a read's work grows only with its scope (E1, E2)", () => {
       );
       expect.soft(added(one!, two!), `E2 ${name}`).toEqual(added(zero!, one!));
     }
+  });
+
+  it("lists only texts whose normalized form keeps their meaning: no -- comment, no whitespace in a quote", () => {
+    for (const { read, sql } of PHASE_3) expect(ledgerKeyProblems(sql), read).toEqual([]);
   });
 
   it.skipIf(!vmStepsAvailable())(

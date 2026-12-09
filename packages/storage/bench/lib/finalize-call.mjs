@@ -158,8 +158,10 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
  * The statements of the call that grow with the data, each its own scale case `finalizeSession (call): <name>` with a
  * known violation, by normalized text (whitespace runs to one space, the read probe's key) and compared whole: a
  * statement is in a case only when its text equals one listed here, so another statement that starts the same way is
- * not. Every other statement of the call, the transaction's included, is the case `finalizeSession (call)`, which is
- * listed nowhere and holds the growth rule.
+ * not. Every other statement of the call outside the transaction is the case `finalizeSession (call)`, which is listed
+ * nowhere and holds the growth rule. The transaction is not in any of them: the write gate holds it to the same work at
+ * every tier, and inside the growth rule's factor its fixed work would hide that much growth of the rest (red team
+ * statfree 2, L-1).
  */
 export const CALL_STATEMENTS = {
   // KnowledgePageService.lateSessions, once per page of the project: the Sessions received since the page's last
@@ -190,6 +192,31 @@ export const CALL_STATEMENTS = {
     "SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= 1200602 THEN s.changed_files_json END AS changed_files_json FROM json_each(?) ids CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = ids.value",
 };
 
+const COUNTERS = ["executions", "rows", "sortedRows", "aggregatedRows", "bytes", "ms", "vmSteps"];
+
+/** A copy of the read probe's per-statement totals as they stand, to subtract from later ones. */
+export function snapshotStatements(bySql) {
+  return new Map([...bySql].map(([sql, totals]) => [sql, { ...totals }]));
+}
+
+/**
+ * Per statement, the work in `later` that is not in `earlier` (snapshots of one probe's totals): a statement counts
+ * each execution when it finishes, so the difference of the totals at BEGIN and at COMMIT is the transaction's work,
+ * and the difference of the whole call's and the transaction's is the work outside it. Statements left with no
+ * execution are dropped. One subtraction per counter and statement.
+ */
+export function statementsSince(later, earlier) {
+  const since = new Map();
+  for (const [sql, totals] of later) {
+    const before = earlier.get(sql);
+    const left = { ...totals };
+    for (const counter of COUNTERS)
+      if (left[counter] !== undefined && before?.[counter] !== undefined) left[counter] -= before[counter];
+    if (left.executions > 0) since.set(sql, left);
+  }
+  return since;
+}
+
 /** The work of `statements` (the read probe's per-statement totals) summed as a scale case reads it. */
 function workOf(name, statements) {
   const work = { name, statements: 0, vmSteps: undefined, rows: 0, aggregatedRows: 0, bytes: 0, ms: 0 };
@@ -205,9 +232,9 @@ function workOf(name, statements) {
 }
 
 /**
- * The whole call's per-statement totals (`bySql`, keyed by normalized text) as scale cases: one per listed statement,
- * then the rest. `missing` names the listed statements the call did not run: their text changed or the read is gone,
- * and the list must follow.
+ * The call's per-statement totals outside its transaction (`bySql`, keyed by normalized text; `statementsSince`) as
+ * scale cases: one per listed statement, then the rest. `missing` names the listed statements the call did not run:
+ * their text changed or the read is gone, and the list must follow.
  */
 export function splitCall(bySql, listed = CALL_STATEMENTS) {
   const texts = new Map(Object.entries(listed).map(([name, sql]) => [sql, name]));

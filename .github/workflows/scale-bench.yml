@@ -8,8 +8,9 @@ name: Scale bench
 # the M tier runs on branch pushes and the L tier runs when the head commit's title (its first line) contains [scale-l];
 # a mention further down the message does not count.
 # After the merge, narrow `push` to `pull_request` with the same paths; the routine part keeps running on pull requests.
-# The paths are what the bench runs: it drives WorkIntelligenceStore directly (lib/synthetic-scale.mjs) and loads no
-# code from apps/, so a change there cannot move its numbers and is not a trigger. Of the read work that goes through
+# The paths are what the bench runs: it drives WorkIntelligenceStore directly (lib/synthetic-scale.mjs), whose code
+# imports packages/core, schema, shared and project-policy, and the lockfile and root package.json pick the versions of
+# what they load. It loads no code from apps/, so a change there cannot move its numbers and is not a trigger. Of the read work that goes through
 # apps/, the MCP recall evaluator is in the read-paths work baseline, which CI's Storage (Node 26) job checks on every
 # push and PR without a paths filter; server and MCP handlers are not measured by either bench (docs/testing.md,
 # "讀取工作量").
@@ -20,12 +21,20 @@ on:
       - packages/storage/**
       - packages/core/**
       - packages/schema/**
+      - packages/shared/**
+      - packages/project-policy/**
+      - pnpm-lock.yaml
+      - package.json
       - .github/workflows/scale-bench.yml
   pull_request:
     paths:
       - packages/storage/**
       - packages/core/**
       - packages/schema/**
+      - packages/shared/**
+      - packages/project-policy/**
+      - pnpm-lock.yaml
+      - package.json
       - .github/workflows/scale-bench.yml
   schedule:
     - cron: "23 3 * * *"
@@ -165,7 +174,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -251,7 +260,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

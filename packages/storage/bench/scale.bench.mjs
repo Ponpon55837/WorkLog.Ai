@@ -13,7 +13,9 @@ import {
   finalizeInput,
   prepareFinalizeReferences,
   reviewDataState,
+  snapshotStatements,
   splitCall,
+  statementsSince,
 } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
@@ -360,9 +362,9 @@ function walIndex(path) {
  * same work, and that work must not depend on the tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of
  * the transaction and its parts (the wait for the lock, the body, the COMMIT, the work after the commit, the whole
  * call), reported but not gated, the WAL frames the commit appended and whether an automatic checkpoint ran inside that
- * COMMIT. The whole call, from entry to return, is split by statement into scale cases (`splitCall`) from one fixed
- * sample (`CALL_SAMPLE`): they hold the growth rule like a read, each listed statement with its own known violation
- * (docs/testing.md, "寫入成本").
+ * COMMIT. The whole call, from entry to return, less the transaction's statements (`statementsSince`), is split by
+ * statement into scale cases (`splitCall`) from one fixed sample (`CALL_SAMPLE`): they hold the growth rule like a
+ * read, each listed statement with its own known violation (docs/testing.md, "寫入成本").
  */
 function measureFinalize(context) {
   const database = context.store.databaseHandle;
@@ -379,7 +381,14 @@ function measureFinalize(context) {
       const wal = walIndex(location);
       const asked = performance.now();
       const result = originalExec.call(database, statement);
-      current.transactions.push({ asked, began: performance.now(), changes, wal, steps: current.work.vmSteps });
+      current.transactions.push({
+        asked,
+        began: performance.now(),
+        changes,
+        wal,
+        steps: current.work.vmSteps,
+        statements: snapshotStatements(current.work.bySql),
+      });
       return result;
     }
     if (current && normalized === "COMMIT") {
@@ -388,6 +397,7 @@ function measureFinalize(context) {
       const transaction = current.transactions.at(-1);
       Object.assign(transaction, { committing, committed: performance.now() });
       if (transaction.steps !== undefined) transaction.vmSteps = current.work.vmSteps - transaction.steps;
+      transaction.statements = statementsSince(current.work.bySql, transaction.statements);
       transaction.rows = Number(current.totalChanges.get().n) - transaction.changes;
       const wal = walIndex(location);
       transaction.rewound = wal.mxFrame < transaction.wal.mxFrame;
@@ -426,7 +436,7 @@ function measureFinalize(context) {
         vmSteps: transaction.vmSteps,
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
-        call: { result, bySql: totals.bySql, references },
+        call: { result, bySql: statementsSince(totals.bySql, transaction.statements), references },
       });
       current = undefined;
     }
@@ -481,7 +491,7 @@ function measureFinalize(context) {
           .map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
       ),
     ),
-    // The whole call of sample CALL_SAMPLE by statement, most VM steps first: what the call cases sum.
+    // The call of sample CALL_SAMPLE outside its transaction by statement, most VM steps first: what the call cases sum.
     call: {
       sample: CALL_SAMPLE,
       statements: [...bySql]

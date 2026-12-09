@@ -421,11 +421,23 @@ function writeBackupFile(
   return { directory, target, kind, keep, automaticKeep, kindKeep };
 }
 
-/** The written snapshot stays; its retention group is pruned to the kept count, oldest first. */
-/** Removes the oldest snapshots of a retention group past `kindKeep`. */
-function pruneBucket(databasePath: string, directory: string, bucket: RetentionBucket, kindKeep: number): void {
-  const backups = listDatabaseBackups(databasePath, directory);
-  for (const stale of backups.filter((backup) => retentionBucket(backup.kind) === bucket).slice(kindKeep)) {
+/**
+ * Removes the oldest snapshots of a retention group past `kindKeep`. `written`, the snapshot just taken, is never among
+ * them: it takes one of the places and the others keep the rest, newest first. The order alone cannot be trusted to keep
+ * it: a snapshot of another prefix taken in the same second ties with it, and a clock set back sorts it older.
+ */
+function pruneBucket(
+  databasePath: string,
+  directory: string,
+  bucket: RetentionBucket,
+  kindKeep: number,
+  written?: string,
+): void {
+  const group = listDatabaseBackups(databasePath, directory).filter(
+    (backup) => retentionBucket(backup.kind) === bucket,
+  );
+  const others = group.filter((backup) => backup.fileName !== written);
+  for (const stale of others.slice(kindKeep - (group.length - others.length))) {
     rmSync(join(directory, stale.fileName), { force: true });
   }
 }
@@ -437,7 +449,7 @@ function pruneAfterBackup(
 ): DatabaseBackupCreated {
   const { directory, target, kind, keep, automaticKeep, kindKeep } = written;
   const fileName = basename(target);
-  pruneBucket(databasePath, directory, bucket, kindKeep);
+  pruneBucket(databasePath, directory, bucket, kindKeep, fileName);
   const kept = listDatabaseBackups(databasePath, directory);
   const created = kept.find((backup) => backup.fileName === fileName) ?? {
     kind,
@@ -956,6 +968,19 @@ function removeEmptiedSideFile(path: string): void {
   }
 }
 
+/**
+ * The file a restore replaces: the one a symbolic link at `path` points to, where SQLite also keeps the side files, or
+ * `path` itself. Only a link to an existing file is resolved, so any other path stays as given (a folder link such as
+ * macOS's /var is left alone, and a dangling link is handled as before).
+ */
+function restoreTarget(path: string): string {
+  try {
+    return lstatSync(path).isSymbolicLink() && existsSync(path) ? realpathSync(path) : path;
+  } catch {
+    return path;
+  }
+}
+
 export function restoreDatabase(options: {
   source: string;
   databasePath: string;
@@ -963,7 +988,10 @@ export function restoreDatabase(options: {
   initializeStaging: (database: DatabaseSync) => void;
   backupDirectory?: string;
 }): RestoreDatabaseResult {
-  const { source, databasePath } = options;
+  const { source } = options;
+  // Replacing a link itself would cut the setup it stands for (#659 red team p1b L-r1). Backups keep the path as given,
+  // so they are named and placed as the store that opens that path names and places them.
+  const databasePath = restoreTarget(options.databasePath);
   if (!existsSync(source)) {
     throw new RestoreDatabaseError("RESTORE_SOURCE_MISSING", "The file to restore does not exist.");
   }
@@ -986,7 +1014,8 @@ export function restoreDatabase(options: {
     try {
       // No wait: a reader that keeps the checkpoint from finishing means the database is in use.
       writer = openDatabaseConnection(databasePath, { busyTimeoutMs: 0, backupDirectory: options.backupDirectory });
-      safetyBackup = backupDatabase(writer, databasePath, { directory: options.backupDirectory }).created.fileName;
+      safetyBackup = backupDatabase(writer, options.databasePath, { directory: options.backupDirectory }).created
+        .fileName;
       // Everything the WAL holds goes into the database file, so the WAL beside it can be emptied before the replacement.
       const checkpoint = writer.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
       if (checkpoint?.busy) throw inUseError();

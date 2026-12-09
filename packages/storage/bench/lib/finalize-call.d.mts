@@ -51,6 +51,13 @@ export declare function finalizeInput(
   refs: FinalizeReferences,
   now?: number,
 ): FinalizeSessionInput & { workSummary: NonNullable<FinalizeSessionInput["workSummary"]> };
+export declare function snapshotStatements<Totals extends StatementTotals>(
+  bySql: ReadonlyMap<string, Totals>,
+): Map<string, Totals>;
+export declare function statementsSince<Totals extends StatementTotals>(
+  later: ReadonlyMap<string, Totals>,
+  earlier: ReadonlyMap<string, Totals>,
+): Map<string, Totals>;
 export declare function splitCall(
   bySql: ReadonlyMap<string, StatementTotals>,
   listed?: Record<string, string>,
