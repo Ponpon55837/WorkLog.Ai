@@ -3,6 +3,7 @@ import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-int
 import { throughIndex } from "./database-schema.js";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readDatabaseId } from "./query/keyset.js";
+import { compareSqlText } from "./sql-text-order.js";
 
 /**
  * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
@@ -37,10 +38,10 @@ export type DecisionOrderKey = { decided_at: string | null; decision_sequence: n
  * so the ID tie compares bytes, not UTF-16 code units.
  */
 export function compareDecisions(left: DecisionOrderKey, right: DecisionOrderKey): number {
-  const time = compareBytes(left.decided_at ?? "", right.decided_at ?? "");
+  const time = compareSqlText(left.decided_at ?? "", right.decided_at ?? "");
   if (time !== 0) return time;
   if (left.decision_sequence !== right.decision_sequence) return left.decision_sequence - right.decision_sequence;
-  return compareBytes(left.id, right.id);
+  return compareSqlText(left.id, right.id);
 }
 
 /** The effective decision row of one item, or undefined when none stands. */
@@ -90,8 +91,4 @@ export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): st
   const row = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as
     { change_seq: number } | undefined;
   return row ? knowledgeRevision(readDatabaseId(db), row.change_seq) : undefined;
-}
-
-function compareBytes(left: string, right: string): number {
-  return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
 }

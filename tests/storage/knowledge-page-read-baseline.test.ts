@@ -374,7 +374,7 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 
-  it("case 8: a save without a token keeps each section's baseline; a new section takes the page's", () => {
+  it("case 8: a save without a token keeps each section's baseline; a new section's is unknown", () => {
     const { store, projectRoot, correct, save, flagged, baselines, page, first, second } = setup();
     const before = baselines();
     const pageTime = page().sourcedThrough!;
@@ -386,9 +386,9 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
       ],
     });
     expect(saved).toMatchObject({ outcome: "knowledge_page_saved", warnings: [expect.any(String)] });
-    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
-    // Hive C has no baseline of its own, so it takes the page's sourced_through from before this save.
-    expect(baselines()).toEqual({ "Hive A": before["Hive A"], "Hive C": pageTime });
+    // Hive C was never written from a read; the page's sourced_through is a save time, not evidence for it.
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"], "Hive C": ["source_state_unknown"] });
+    expect(baselines()).toEqual({ "Hive A": before["Hive A"], "Hive C": null });
     expect(page().sourcedThrough! > pageTime).toBe(true);
 
     // A page never written has no baseline: its sources are unknown until a save from a read.
@@ -490,5 +490,120 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(row.covered_through_completed_at).not.toBeNull();
     expect(page()).toMatchObject({ newSessionCount: 1, status: "has_new_data" });
     expect(later).toBeTruthy();
+  });
+});
+
+// A save without a token brings no new evidence, so a section's baseline only stays or becomes unknown: it keeps the
+// baseline of the first stored section with its heading when it cites no source that section did not, else unknown.
+describe("a save without a token never borrows a newer baseline (#697)", () => {
+  it("makes a renamed section unknown, even with the same content, and leaves the other section alone", () => {
+    const { read, correct, save, flagged, baselines, first, second } = setup();
+    correct(first);
+    const hiveB = { heading: "Hive B", content: "Supers go on in May (edited).", sourceSessionIds: [second] };
+    expect(
+      save("v2", {
+        sections: [{ heading: "Hive A", content: "Frames face south.", sourceSessionIds: [first] }, hiveB],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
+    const before = baselines();
+
+    const renamed = { heading: "Hive A (renamed)", content: "Frames face south.", sourceSessionIds: [first] };
+    expect(save("v3", { sections: [renamed, hiveB] })).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(flagged()).toEqual({ "Hive A (renamed)": ["source_state_unknown"] });
+    expect(baselines()).toEqual({ "Hive A (renamed)": null, "Hive B": before["Hive B"] });
+
+    // A save from a read is new evidence: it clears the unknown state.
+    expect(save("v4", { sections: [renamed, hiveB] }, tokenOf(read()))).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    expect(flagged()).toEqual({});
+  });
+
+  it("makes a section unknown when a citation moves under another existing heading", () => {
+    const { read, correct, save, flagged, baselines, first, second } = setup();
+    correct(first);
+    const focused = tokenOf(read({ headings: ["Hive B"] }));
+    expect(
+      save(
+        "v2",
+        { upsertSections: [{ heading: "Hive B", content: "Supers go on in May (v2).", sourceSessionIds: [second] }] },
+        focused,
+      ),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
+    expect(
+      save("v3", {
+        sections: [
+          { heading: "Hive A", content: "Moved below.", sourceSessionIds: [] },
+          {
+            heading: "Hive B",
+            content: "Supers go on in May (v2). Frames face south.",
+            sourceSessionIds: [second, first],
+          },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(flagged()).toEqual({ "Hive B": ["source_state_unknown", "source_state_unknown"] });
+    expect(baselines()["Hive B"]).toBeNull();
+  });
+
+  it("makes a section unknown when it cites a source no earlier version cited", () => {
+    const { finalize, save, flagged, baselines, first, second } = setup();
+    const third = finalize("third");
+    expect(
+      save("v2", {
+        sections: [
+          { heading: "Hive A", content: "Frames face south.", sourceSessionIds: [first, third] },
+          { heading: "Hive B", content: "Supers go on in May.", sourceSessionIds: [second] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(flagged()).toEqual({ "Hive A": ["source_state_unknown", "source_state_unknown"] });
+    expect(baselines()["Hive A"]).toBeNull();
+  });
+
+  it("keeps the baseline when only the content changes, so a correction still reads as one", () => {
+    const { correct, save, flagged, baselines, first, second } = setup();
+    const before = baselines();
+    correct(first);
+    expect(
+      save("v2", {
+        sections: [
+          { heading: "hive a ", content: "Frames now face south-east.", sourceSessionIds: [first] },
+          { heading: "Hive B", content: "Supers go on in June.", sourceSessionIds: [second] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(baselines()).toEqual({ "hive a ": before["Hive A"], "Hive B": before["Hive B"] });
+    expect(flagged()).toEqual({ "hive a ": ["source_updated_after_save"] });
+  });
+
+  it("keeps the baseline when a citation is only removed", () => {
+    const { read, correct, save, flagged, baselines, first, second } = setup();
+    expect(
+      save(
+        "v2",
+        {
+          sections: [
+            { heading: "Hive A", content: "Frames face south.", sourceSessionIds: [first, second] },
+            { heading: "Hive B", content: "Supers go on in May.", sourceSessionIds: [second] },
+          ],
+        },
+        tokenOf(read()),
+      ),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    const before = baselines();
+    correct(first);
+    expect(
+      save("v3", {
+        sections: [
+          { heading: "Hive A", content: "Frames face south.", sourceSessionIds: [first] },
+          { heading: "Hive B", content: "Supers go on in May.", sourceSessionIds: [second] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(baselines()).toEqual(before);
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 });

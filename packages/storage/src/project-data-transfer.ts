@@ -70,6 +70,7 @@ import {
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
@@ -1771,7 +1772,7 @@ function importedCursorIsAhead(
   const localAt = sessionCompletedAt(db, localId, importedSessionCompletedAt);
   // A cursor whose Session cannot be dated is never trusted to move the local one.
   if (importedAt === undefined || localAt === undefined) return false;
-  return (importedAt.localeCompare(localAt) || importedId.localeCompare(localId)) > 0;
+  return (compareSqlText(importedAt, localAt) || compareSqlText(importedId, localId)) > 0;
 }
 
 interface PageVersionEntry {

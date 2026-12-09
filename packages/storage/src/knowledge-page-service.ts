@@ -56,6 +56,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -559,7 +560,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
 }
 
 function compareCursor(left: CompletedSessionCursor, right: CompletedSessionCursor): number {
-  return left.completedAt.localeCompare(right.completedAt) || left.id.localeCompare(right.id);
+  return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
 }
 
 function upperBoundCursor(sorted: readonly CompletedSessionCursor[], cursor: CompletedSessionCursor): number {
@@ -625,26 +626,33 @@ function storedBaseline(value: string | null | undefined): string | null {
  * evidence time of the read its current content was written from, not a position that only moves forward, so a write
  * sets it even below the baseline it replaces (no `max`: a retry of an older read would otherwise inherit a newer
  * read's baseline and hide what changed in between). `min` keeps a token from a fast clock or a forged one from setting
- * a baseline in the future. A section the write leaves alone, and every section of a write with no read behind it (a
- * save without a token), keeps `C′ = C`.
+ * a baseline in the future. A section the write leaves alone keeps `C′ = C`; a write with no read behind it (a save
+ * without a token) keeps it or makes it unknown (`previousBaseline`).
  */
 function readBaseline(readAt: string, now: string): string {
   return readAt < now ? readAt : now;
 }
 
 /**
- * C for each section of a write with no read behind it: the baseline of the first stored section with its heading, else
- * the page's.
+ * C′ for each section of a write with no read behind it, which brings no new evidence, so a baseline only stays or
+ * becomes unknown (null): the baseline of the first stored section with its heading when the section cites none of
+ * that section's sources it did not cite already, else unknown (a renamed section, a moved or added citation, a new
+ * section).
  */
-function previousBaseline(row: PageRow): (heading: string) => string | null {
-  const byHeading = new Map<string, string | null>();
+function previousBaseline(row: PageRow): (heading: string, sourceSessionIds: readonly string[]) => string | null {
+  const byHeading = new Map<string, { baseline: string | null; sources: ReadonlySet<string> }>();
   for (const section of parseStoredSections(row.sections_json)) {
     const key = headingKey(section.heading);
-    if (!byHeading.has(key)) byHeading.set(key, baselineOf(section, row.sourced_through));
+    if (!byHeading.has(key)) {
+      byHeading.set(key, {
+        baseline: baselineOf(section, row.sourced_through),
+        sources: new Set(section.sourceSessionIds),
+      });
+    }
   }
-  return (heading) => {
-    const key = headingKey(heading);
-    return byHeading.has(key) ? byHeading.get(key)! : row.sourced_through;
+  return (heading, sourceSessionIds) => {
+    const previous = byHeading.get(headingKey(heading));
+    return previous && sourceSessionIds.every((id) => previous.sources.has(id)) ? previous.baseline : null;
   };
 }
 
@@ -2173,13 +2181,14 @@ export class KnowledgePageService {
         const sectionsJson = JSON.stringify(redactedSections.value);
         this.insertVersion(current, version, redactedTitle.value, sectionsJson, author, options.idempotencyKey, now);
         // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
-        // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C.
+        // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
+        // or unknown (`previousBaseline`).
         const previous = previousBaseline(current);
         const baselines = sections.map((section) =>
           author === "web"
             ? now
             : options.readAt === undefined
-              ? previous(section.heading)
+              ? previous(section.heading, section.sourceSessionIds)
               : readBaseline(options.readAt, now),
         );
         this.db
@@ -2287,7 +2296,6 @@ export class KnowledgePageService {
     );
     const shown = budgeted.shown.map(({ row: session }) => session);
     const newest = shown[0];
-    const oldest = shown.at(-1);
     const position = row.version === 0 ? undefined : this.reviewedPoint(row);
     const first =
       position &&
@@ -2295,15 +2303,9 @@ export class KnowledgePageService {
         .prepare(FIRST_SESSION_AFTER_SQL)
         .get(row.project_id, position.completedAt, position.completedAt, position.id ?? null) as
         { id: string; completed_at: string } | undefined);
-    const delivered =
-      !first ||
-      (oldest !== undefined &&
-        compareCursor(
-          { completedAt: first.completed_at, id: first.id },
-          { completedAt: oldest.completed_at, id: oldest.id },
-        ) >= 0);
-    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision);
     const shownIds = new Set(shown.map((session) => session.id));
+    const delivered = !first || shownIds.has(first.id);
+    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision);
     const unlisted = late.rows.findIndex((session) => !shownIds.has(session.id));
     return {
       sessions: budgeted.sessions,
