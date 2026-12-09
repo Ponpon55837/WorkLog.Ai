@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { compareSqlText } from "./sql-text-order.js";
 
 /** The columns a version's group is made of, on a request, a summary and a record alike. Every comparison is `IS`. */
 export const REPORT_GROUP_COLUMNS = ["project_id", "period", "range_from", "range_to", "calendar_key"] as const;
@@ -186,11 +187,6 @@ export function reportGroupUnreplaced(db: DatabaseSync, group: ReportGroup): str
   return unreplaced(ids, records).heads;
 }
 
-/** The order of SQL's BINARY collation on text: UTF-8 bytes. */
-function compareBytes(left: string, right: string): number {
-  return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
-}
-
 /**
  * The records 1.7's `is_current` flag stands for, in one group: when exactly one version is flagged and it is not the
  * latest by (created_at, id), every other version is replaced by it; otherwise none (the clock already ranks a flagged
@@ -205,7 +201,7 @@ export function legacyReportReplacements(
   if (flagged.length !== 1) return [];
   const winner = flagged[0]!;
   const later = (left: { id: string; created_at: string }, right: { id: string; created_at: string }) =>
-    compareBytes(left.created_at, right.created_at) || compareBytes(left.id, right.id);
+    compareSqlText(left.created_at, right.created_at) || compareSqlText(left.id, right.id);
   if (versions.every((version) => version === winner || later(winner, version) > 0)) return [];
   return versions
     .filter((version) => version !== winner)

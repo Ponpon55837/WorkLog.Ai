@@ -56,6 +56,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { parseQueryWords, tokenize } from "./search-text.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -559,7 +560,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
 }
 
 function compareCursor(left: CompletedSessionCursor, right: CompletedSessionCursor): number {
-  return left.completedAt.localeCompare(right.completedAt) || left.id.localeCompare(right.id);
+  return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
 }
 
 function upperBoundCursor(sorted: readonly CompletedSessionCursor[], cursor: CompletedSessionCursor): number {
@@ -2287,7 +2288,6 @@ export class KnowledgePageService {
     );
     const shown = budgeted.shown.map(({ row: session }) => session);
     const newest = shown[0];
-    const oldest = shown.at(-1);
     const position = row.version === 0 ? undefined : this.reviewedPoint(row);
     const first =
       position &&
@@ -2295,15 +2295,9 @@ export class KnowledgePageService {
         .prepare(FIRST_SESSION_AFTER_SQL)
         .get(row.project_id, position.completedAt, position.completedAt, position.id ?? null) as
         { id: string; completed_at: string } | undefined);
-    const delivered =
-      !first ||
-      (oldest !== undefined &&
-        compareCursor(
-          { completedAt: first.completed_at, id: first.id },
-          { completedAt: oldest.completed_at, id: oldest.id },
-        ) >= 0);
-    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision);
     const shownIds = new Set(shown.map((session) => session.id));
+    const delivered = !first || shownIds.has(first.id);
+    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision);
     const unlisted = late.rows.findIndex((session) => !shownIds.has(session.id));
     return {
       sessions: budgeted.sessions,
