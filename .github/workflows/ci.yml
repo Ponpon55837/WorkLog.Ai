@@ -44,7 +44,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -301,8 +301,9 @@ jobs:
             node scripts/check-work-baseline.mjs --merge-base-with FETCH_HEAD
           fi
 
-  # The supported minimum, pinned: the other jobs run the newest 24.x or 26, so code needing a later node:sqlite would
-  # pass them while breaking 24.22.3, the Node.js the desktop App bundles.
+  # The supported minimum: 24.22.3 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
+  # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this
+  # job overlaps them. The Node 26 jobs run the newest 26.x.
   node-minimum:
     name: Storage, server, MCP (Node 24.22.3)
     runs-on: ubuntu-latest
@@ -356,7 +357,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -403,7 +404,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
