@@ -14,6 +14,7 @@ import {
   knownCeilingProblems,
   phaseEnded,
   readKnownViolations,
+  finalizeWorkGrowth,
   setStatState,
   workGrowth,
 } from "./lib/work-gates.mjs";
@@ -25,11 +26,6 @@ const tierArgument = args.find((argument) => argument.startsWith("--tier="))?.sl
 const tiers = tierArgument.split(",").filter(Boolean);
 const childTier = args.find((argument) => argument.startsWith("--child-tier="))?.slice("--child-tier=".length);
 const caseFilter = args.find((argument) => argument.startsWith("--case="))?.slice("--case=".length);
-const exactCases = args
-  .find((argument) => argument.startsWith("--cases="))
-  ?.slice("--cases=".length)
-  .split("|")
-  .filter(Boolean);
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
 const reportArgument = args.find((argument) => argument.startsWith("--report="))?.slice("--report=".length);
@@ -47,7 +43,6 @@ const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await i
 
 const ROW_GROWTH_FACTOR = 1.2;
 const ROW_GROWTH_SLACK = 10;
-const FINALIZE_LIMIT_MS = 50;
 const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
 const PAGE = 20;
@@ -289,7 +284,6 @@ function buildCases(context) {
     entry.nonEmpty = NON_EMPTY[entry.name];
     if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
   }
-  if (exactCases) return cases.filter((entry) => exactCases.includes(entry.name));
   return caseFilter ? cases.filter((entry) => entry.name.includes(caseFilter)) : cases;
 }
 
@@ -361,27 +355,29 @@ function walIndex(path) {
 }
 
 /**
- * The write gate times the transaction alone: from BEGIN IMMEDIATE's return to COMMIT's return. Each finalize call runs
- * exactly one such transaction (checked), so every sample is a finalize transaction. Beside it each sample keeps the
- * wait for the lock, the body, the COMMIT, the work after the commit, the whole call, the rows written and the WAL
- * frames the commit appended, and whether an automatic checkpoint ran inside that COMMIT: a slow sample says where it
- * spent its time (docs/testing.md, "寫入成本").
+ * The write gate is the finalize transaction's work, from BEGIN IMMEDIATE to COMMIT: the rows it writes (SQLite's
+ * total_changes) and the VM steps of its statements, triggers included. Each finalize call runs exactly one such
+ * transaction (checked) on the same input, so every sample does the same work, and that work must not depend on the
+ * tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of the transaction and its parts (the wait for the
+ * lock, the body, the COMMIT, the work after the commit, the whole call), reported but not gated, the WAL frames the
+ * commit appended and whether an automatic checkpoint ran inside that COMMIT (docs/testing.md, "寫入成本").
  */
 function measureFinalize(context) {
   const database = context.store.databaseHandle;
   const location = database.location();
-  const totalChanges = database.prepare("SELECT total_changes() AS n");
   const originalExec = database.exec;
   const records = [];
   let current;
   database.exec = function (statement) {
     const normalized = statement.trim().toUpperCase();
     if (current && normalized === "BEGIN IMMEDIATE") {
-      const changes = Number(totalChanges.get().n);
+      // Prepared inside the probe, so the probe owns it; its own steps fall outside the transaction's count.
+      current.totalChanges = database.prepare("SELECT total_changes() AS n");
+      const changes = Number(current.totalChanges.get().n);
       const wal = walIndex(location);
       const asked = performance.now();
       const result = originalExec.call(database, statement);
-      current.transactions.push({ asked, began: performance.now(), changes, wal });
+      current.transactions.push({ asked, began: performance.now(), changes, wal, steps: current.work.vmSteps });
       return result;
     }
     if (current && normalized === "COMMIT") {
@@ -389,7 +385,8 @@ function measureFinalize(context) {
       const result = originalExec.call(database, statement);
       const transaction = current.transactions.at(-1);
       Object.assign(transaction, { committing, committed: performance.now() });
-      transaction.rows = Number(totalChanges.get().n) - transaction.changes;
+      if (transaction.steps !== undefined) transaction.vmSteps = current.work.vmSteps - transaction.steps;
+      transaction.rows = Number(current.totalChanges.get().n) - transaction.changes;
       const wal = walIndex(location);
       transaction.rewound = wal.mxFrame < transaction.wal.mxFrame;
       transaction.frames = transaction.rewound ? wal.mxFrame : wal.mxFrame - transaction.wal.mxFrame;
@@ -403,19 +400,24 @@ function measureFinalize(context) {
     for (let index = 0; index < runsArgument + 1; index += 1) {
       const files = Array.from({ length: 20 }, (_, file) => `src/area-${file % 20}/mod-${index % 20}/file-${file}.ts`);
       current = { transactions: [], called: performance.now() };
-      const result = context.store.finalizeSession({
-        projectRoot: big.root,
-        idempotencyKey: `scale-finalize-${index}`,
-        title: `Scale finalize ${index}`,
-        summary: "Synthetic write benchmark.",
-        changedFiles: files,
-        verification: { status: "passed" },
-        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
-        events: Array.from({ length: 10 }, (_, event) => ({
-          type: "execution",
-          summary: `Step ${event}`,
-          occurredAt: new Date().toISOString(),
-        })),
+      const { value: result } = withReadProbe(database, (work) => {
+        current.work = work;
+        return context.store.finalizeSession({
+          projectRoot: big.root,
+          idempotencyKey: `scale-finalize-${index}`,
+          title: `Scale finalize ${index}`,
+          summary: "Synthetic write benchmark.",
+          changedFiles: files,
+          verification: { status: "passed" },
+          workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+          events: Array.from({ length: 10 }, (_, event) => ({
+            type: "execution",
+            summary: `Step ${event}`,
+            // Before the call, so every sample stores a start time: one at the same millisecond as the completion
+            // left it empty, and a Session without one ran 67 fewer VM steps (the stored-time check of that column).
+            occurredAt: new Date(Date.now() - (10 - event) * 1000).toISOString(),
+          })),
+        });
       });
       const returned = performance.now();
       if (result.outcome !== "finalized") throw new Error("The write benchmark could not finalize a Session.");
@@ -432,6 +434,7 @@ function measureFinalize(context) {
         afterCommitMs: returned - transaction.committed,
         callMs: returned - current.called,
         rows: transaction.rows,
+        vmSteps: transaction.vmSteps,
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
       });
@@ -442,6 +445,9 @@ function measureFinalize(context) {
     database.exec = originalExec;
   }
   const measured = records.slice(1);
+  const work = [...new Set(measured.map((record) => `${record.rows}/${record.vmSteps}`))];
+  if (work.length !== 1)
+    throw new Error(`The finalize samples did different work (rows/VM steps ${work.join(", ")}) on the same input.`);
   const timing = summarize(measured.map((record) => record.transactionMs));
   const segments = Object.fromEntries(
     ["lockWaitMs", "bodyMs", "commitMs", "afterCommitMs", "callMs"].map((name) => {
@@ -450,6 +456,8 @@ function measureFinalize(context) {
     }),
   );
   return {
+    rows: measured[0].rows,
+    ...(measured[0].vmSteps === undefined ? {} : { vmSteps: measured[0].vmSteps }),
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
     runs: timing.runs,
@@ -474,11 +482,13 @@ const RULES = {
   growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}, in both statistics states`,
   rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states; not applied to a case with a budget`,
   aggregated: `rows an exact COUNT(*) aggregated <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states`,
+  write:
+    "the finalize transaction writes the same rows and runs the same VM steps at the largest tier as at S (finalizeWorkGrowth)",
   ceiling:
     "its recorded ceiling at the largest tier (the work baseline's tolerance) during its phase (lib/work-gates.mjs, knownCeilingProblems)",
 };
 
-function evaluate(results, finalizeByTier) {
+function evaluate(results) {
   const failures = [];
   const flat = [];
   const observed = new Map();
@@ -531,10 +541,9 @@ function evaluate(results, finalizeByTier) {
       if (aggregated.length > 0) note(small.name, "aggregated", aggregated.join("; "));
     }
   }
-  if (largest) {
-    const write = finalizeByTier[largest];
-    if (write.p90Ms > FINALIZE_LIMIT_MS)
-      note("finalizeSession", "write", `transaction p90 ${write.p90Ms} ms at ${largest}`);
+  if (largest && tiers.includes("S")) {
+    const grew = finalizeWorkGrowth(results.S.finalize, results[largest].finalize, largest);
+    if (grew) note("finalizeSession", "write", grew);
   }
   const known = loadKnownViolations();
   const knownKeys = new Set(
@@ -542,7 +551,6 @@ function evaluate(results, finalizeByTier) {
   );
   const comparedGrowth = Boolean(largest && tiers.includes("S"));
   const reported = [];
-  const staleWrite = [];
   // A known violation holds only during its phase, and only up to the work it was recorded at (its ceiling).
   for (const [name, entries] of Object.entries(known))
     for (const entry of entries) {
@@ -577,7 +585,7 @@ function evaluate(results, finalizeByTier) {
       if (observed.has(key)) continue;
       const needsGrowth = entry.gate === "growth" || entry.gate === "rows" || entry.gate === "aggregated";
       if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
-      if (entry.gate === "write" && !largest) continue;
+      if (entry.gate === "write" && !comparedGrowth) continue;
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
       if (exempted.has(key)) {
         failures.push(
@@ -585,11 +593,10 @@ function evaluate(results, finalizeByTier) {
         );
         continue;
       }
-      const message = `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`;
-      // Work, rows and budgets are deterministic, so one passing run proves the entry stale. The write gate is timed:
-      // a stale write entry is measured again, and fails only when it passes under the slower of both runs (see main).
-      if (entry.gate === "write") staleWrite.push({ name, message });
-      else failures.push(message);
+      // Every gate is work, so one passing run proves the entry stale.
+      failures.push(
+        `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`,
+      );
     }
   }
   // Every case's verdict per gate and the rule it was judged by: pass, fail, known (listed violation), exempt.
@@ -626,7 +633,6 @@ function evaluate(results, finalizeByTier) {
   return {
     failures,
     reported,
-    staleWrite,
     verdicts,
     exempted: [...exempted].map(([key, detail]) => ({ name: key.split("|")[0], gate: "rows", detail })),
   };
@@ -660,6 +666,10 @@ function printTable(tier, summary) {
     "finalizeSession transaction".padEnd(34),
     String(summary.finalize.medianMs).padStart(9),
     String(summary.finalize.p90Ms).padStart(9),
+    "".padStart(6),
+    String(summary.finalize.rows).padStart(8),
+    "".padStart(10),
+    String(summary.finalize.vmSteps ?? "-").padStart(11),
   );
   const { segments, samples } = summary.finalize;
   console.log(
@@ -669,9 +679,6 @@ function printTable(tier, summary) {
         ", ",
       )}; rows ${[...new Set(samples.map((sample) => sample.rows))].join("/")}; WAL frames ${Math.min(...samples.map((sample) => sample.walFrames))}-${Math.max(...samples.map((sample) => sample.walFrames))}; checkpoints in COMMIT at samples ${samples.flatMap((sample, index) => (sample.checkpointed ? [index] : [])).join(",") || "none"}`,
   );
-  for (const [index, sample] of samples.entries())
-    if (sample.transactionMs > FINALIZE_LIMIT_MS)
-      console.log(`  slow finalize sample ${index}: ${JSON.stringify(sample)}`);
 }
 
 async function measureTier(tier) {
@@ -754,12 +761,10 @@ async function runChild() {
   }
 }
 
-function measureInChild(tier, extraArguments = []) {
-  const passthrough = args.filter(
-    (argument) => !argument.startsWith("--tier=") && !argument.startsWith("--cases=") && argument !== "--check",
-  );
+function measureInChild(tier) {
+  const passthrough = args.filter((argument) => !argument.startsWith("--tier=") && argument !== "--check");
   return new Promise((resolveSummary, rejectSummary) => {
-    const child = fork(fileURLToPath(import.meta.url), [`--child-tier=${tier}`, ...passthrough, ...extraArguments], {
+    const child = fork(fileURLToPath(import.meta.url), [`--child-tier=${tier}`, ...passthrough], {
       stdio: "inherit",
     });
     let settled = false;
@@ -774,44 +779,14 @@ function measureInChild(tier, extraArguments = []) {
   });
 }
 
-/**
- * Measures the write transaction again in a fresh child (a new database of the same tier, no read cases) and keeps the
- * run `keep` prefers: the lower p90 to confirm a failure ("faster"), or the higher one to confirm a pass ("slower").
- */
-async function remeasureWrite(tier, summary, keep) {
-  const again = await measureInChild(tier, ["--cases="]);
-  const prefer =
-    keep === "faster" ? again.finalize.p90Ms < summary.finalize.p90Ms : again.finalize.p90Ms > summary.finalize.p90Ms;
-  if (prefer) summary.finalize = again.finalize;
-  return summary;
-}
-
 async function main() {
   const results = {};
-  const finalizeByTier = {};
-  for (const tier of tiers) {
-    results[tier] = await measureInChild(tier);
-    finalizeByTier[tier] = results[tier].finalize;
-  }
+  for (const tier of tiers) results[tier] = await measureInChild(tier);
   if (!vmStepsAvailable())
     console.log(
       `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
     );
-  let { failures, reported, staleWrite, verdicts, exempted } = evaluate(results, finalizeByTier);
-  // The write gate is the one timed gate left (the transaction holds the write lock): a failure, or a known write
-  // violation that passed, is measured once more, keeping the faster run to confirm a failure and the slower one to
-  // confirm a pass. Work gates are deterministic and decided by one run.
-  const retryWrite = failures.some((message) => message.includes("write gate"));
-  if (retryWrite || staleWrite.length > 0) {
-    console.log("\nRe-measuring the write transaction once...");
-    const keep = retryWrite ? "faster" : "slower";
-    for (const tier of tiers) {
-      results[tier] = await remeasureWrite(tier, results[tier], keep);
-      finalizeByTier[tier] = results[tier].finalize;
-    }
-    ({ failures, reported, staleWrite, verdicts, exempted } = evaluate(results, finalizeByTier));
-    failures.push(...staleWrite.map((entry) => entry.message));
-  }
+  const { failures, reported, verdicts, exempted } = evaluate(results);
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {

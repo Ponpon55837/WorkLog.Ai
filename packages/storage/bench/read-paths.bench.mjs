@@ -2330,11 +2330,13 @@ try {
   // The heavy fixture the backup copies, as --work seeds it (its size is in docs/testing.md). A change that grows the file
   // (a redundant index, an FTS index left unmerged) makes every backup slower while the ratio above stays the same.
   const heavyDatabaseBytesLimit = 32 * 1024 * 1024;
-  // The write transaction a finalize holds, which blocks every other writer: its time is the contract, not its reads.
-  const transactionLimitsMs = {
-    "finalizeSession (related pending reminder)": 50,
-    "finalizeSession (changed files, Knowledge review)": 50,
-  };
+  // The write transaction a finalize holds, which blocks every other writer. Its time is reported, not gated: its work
+  // is, here by the work baseline (--work: the rows it writes exactly, its VM steps) and by the scale bench at every
+  // tier (docs/testing.md, "寫入成本").
+  const reportedTransactions = new Set([
+    "finalizeSession (related pending reminder)",
+    "finalizeSession (changed files, Knowledge review)",
+  ]);
   // A stall guard well above the usual event-loop block on CI, not a speed claim (docs/testing.md).
   const eventLoopBlockLimitMs = 100;
 
@@ -2453,7 +2455,7 @@ try {
   const selectedCases = Object.entries(benchmarkCases).filter(
     ([name]) =>
       !workMode &&
-      (backupWorkerOnly || !checkMode || name in limitsMs || name in transactionLimitsMs) &&
+      (backupWorkerOnly || !checkMode || name in limitsMs || reportedTransactions.has(name)) &&
       (!benchmarkCaseFilter || name === benchmarkCaseFilter),
   );
   if (benchmarkCaseFilter && selectedCases.length === 0 && !workMode) {
@@ -2466,7 +2468,9 @@ try {
     const databaseBytesBefore = isHeavyCase ? heavyDatabaseBytes() : undefined;
     beforeEachRun[name]?.();
     await run();
-    const transactionObserver = name in transactionLimitsMs ? observeWriteTransactionDurations(benchStore) : undefined;
+    const transactionObserver = reportedTransactions.has(name)
+      ? observeWriteTransactionDurations(benchStore)
+      : undefined;
     const samples = [];
     const transactionSamples = transactionObserver?.samples ?? [];
     const operationSamples = [];
@@ -2527,16 +2531,9 @@ try {
     };
     if (transactionSamples.length > 0) {
       transactionSamples.sort((left, right) => left - right);
-      const transactionP90Ms = Number(transactionSamples[Math.ceil(transactionSamples.length * 0.9) - 1].toFixed(2));
-      const transactionLimitMs = transactionLimitsMs[name];
       Object.assign(result, {
         transactionMedianMs: Number(transactionSamples[Math.floor(transactionSamples.length / 2)].toFixed(2)),
-        transactionP90Ms,
-        transactionLimitMs,
-        passed:
-          checkMode && transactionLimitMs !== undefined
-            ? result.passed && transactionP90Ms <= transactionLimitMs
-            : result.passed,
+        transactionP90Ms: Number(transactionSamples[Math.ceil(transactionSamples.length * 0.9) - 1].toFixed(2)),
       });
     }
     if (isHeavyCase) {
@@ -2647,11 +2644,9 @@ try {
       console.error(
         `Performance regression gate failed: ${failures
           .map((result) =>
-            result.transactionP90Ms !== undefined && result.transactionP90Ms > result.transactionLimitMs
-              ? `${result.case} operation p90 ${result.p90Ms}/${result.limitMs} ms, transaction p90 ${result.transactionP90Ms}/${result.transactionLimitMs} ms`
-              : result.operationP90Ms === undefined
-                ? `${result.case} p90 ${result.p90Ms} ms > ${result.limitMs} ms`
-                : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs ?? "-"} ms${result.pairedRatioP90 === undefined ? "" : `, paired ratio p90 ${result.pairedRatioP90}/${result.pairedRatioLimit}`}, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
+            result.operationP90Ms === undefined
+              ? `${result.case} p90 ${result.p90Ms} ms > ${result.limitMs} ms`
+              : `${result.case} health p90 ${result.healthP90Ms}/${result.healthLimitMs} ms, operation p90 ${result.operationP90Ms}/${result.operationLimitMs ?? "-"} ms${result.pairedRatioP90 === undefined ? "" : `, paired ratio p90 ${result.pairedRatioP90}/${result.pairedRatioLimit}`}, event-loop blocking p90 ${result.eventLoopBlockP90Ms}/${result.eventLoopLimitMs} ms`,
           )
           .join("; ")}`,
       );

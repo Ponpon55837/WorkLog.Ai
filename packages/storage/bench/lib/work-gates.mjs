@@ -64,6 +64,21 @@ export function workGrowth(small, big) {
   return undefined;
 }
 
+/**
+ * The finalize transaction's work at the largest tier against S, or undefined when it holds. One finalize writes the
+ * same rows whatever the database holds, so `rows(N) = rows(S)`. Its VM steps are `c(input) + 0 x depth(N)`: every
+ * B-tree it reads or writes is reached by a seek or an insert, one VM step at any depth, so the depth that grows as
+ * log(N) adds pages read and WAL frames written but no steps, and any other growth is a scan. Both are compared exactly.
+ * Without `StatementSync.stat` (before Node 26.8) only the rows are.
+ */
+export function finalizeWorkGrowth(small, large, largest) {
+  const grew = [];
+  if (large.rows !== small.rows) grew.push(`rows ${small.rows} at S, ${large.rows} at ${largest}`);
+  if (small.vmSteps !== undefined && large.vmSteps !== small.vmSteps)
+    grew.push(`VM steps ${small.vmSteps} at S, ${large.vmSteps} at ${largest}`);
+  return grew.length > 0 ? grew.join("; ") : undefined;
+}
+
 /** A recorded or measured amount of work: a non-negative safe integer (red team gates round 4, H1). */
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 

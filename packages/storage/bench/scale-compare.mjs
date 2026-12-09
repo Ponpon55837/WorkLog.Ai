@@ -7,8 +7,6 @@ import { CEILING_MEASURES, STAT_STATES, readKnownViolations, toleranceBand } fro
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
-const FLOOR_MS = 2;
-const REGRESSION_FACTOR = 1.25;
 const STAMP = /^\S+Z /;
 
 /** Reads a report from a JSON file, from a job log that carries the BEGIN/END block, or from the case tables of an older log. */
@@ -58,7 +56,6 @@ export function parseReport(text) {
 }
 
 const byName = (tier) => new Map((tier?.cases ?? []).map((entry) => [entry.name, entry]));
-const floor = (value) => Math.max(value, FLOOR_MS);
 
 /** The report's name for each work-baseline measure a scale case carries. */
 const SAME_DATA_MEASURES = [
@@ -106,7 +103,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
         vmStepsBefore: was.vmSteps,
         vmStepsAfter: now.vmSteps,
       };
-      // Reads are judged by work; p90 is printed only. The write transaction below stays a time contract.
+      // Reads are judged by work; p90 is printed only. So is the write transaction below.
       // Both planner-statistics states when both reports have the analyzed pass (older reports have one state).
       const regression = workRegression(was, now);
       if (regression) problems.push(`${name}: work at ${tier} regressed, ${regression}`);
@@ -116,10 +113,10 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
     rows.push(row);
   }
   for (const tier of tiers) {
-    const was = before.results[tier].finalize?.p90Ms;
-    const now = after.results[tier].finalize?.p90Ms;
-    if (was !== undefined && now !== undefined && now > REGRESSION_FACTOR * floor(was))
-      problems.push(`finalizeSession: transaction p90 at ${tier} regressed ${was} -> ${now} ms`);
+    const was = before.results[tier].finalize;
+    const now = after.results[tier].finalize;
+    const regression = was?.rows !== undefined && now?.rows !== undefined ? workRegression(was, now) : undefined;
+    if (regression) problems.push(`finalizeSession: transaction work at ${tier} regressed, ${regression}`);
   }
   const keyOf = (entry) => `${entry.name}|${entry.gate}`;
   const beforeKeys = new Set((before.knownViolationsReported ?? []).map(keyOf));

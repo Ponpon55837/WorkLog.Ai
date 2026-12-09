@@ -41,6 +41,11 @@ export declare function workGrowth(
   small: { statements: number; vmSteps?: number },
   big: { statements: number; vmSteps?: number },
 ): string | undefined;
+export declare function finalizeWorkGrowth(
+  small: { rows: number; vmSteps?: number },
+  large: { rows: number; vmSteps?: number },
+  largest: string,
+): string | undefined;
 export declare function toleranceBand(measure: keyof WorkValues, baseline: number): { low: number; high: number };
 export declare function pendingProblem(name: string, pending: unknown, clock: WorkClock): string | undefined;
 export declare function compareToBaseline(

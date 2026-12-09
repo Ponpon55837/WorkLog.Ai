@@ -93,6 +93,14 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
 }
 
+/**
+ * Base-schema objects a migration dropped, as the base schema made them before that migration removed them from it:
+ * undoing the migration puts them back as a database of that time had them.
+ */
+const RETIRED_BASE_SCHEMA = `
+CREATE INDEX IF NOT EXISTS idx_sessions_project_completed ON sessions(project_id, completed_at DESC);
+`;
+
 /** The newest definition of a trigger or index in the migrations before `version`, to restore one `version` dropped. */
 function earlierDefinitionSql(db: DatabaseSync, version: number, kind: "TRIGGER" | "INDEX", name: string): string {
   const pattern =
@@ -104,7 +112,7 @@ function earlierDefinitionSql(db: DatabaseSync, version: number, kind: "TRIGGER"
     if (found) return found;
   }
   // Objects of the base schema every database starts from.
-  const base = DATABASE_SCHEMA.match(pattern)?.[0];
+  const base = `${DATABASE_SCHEMA}${RETIRED_BASE_SCHEMA}`.match(pattern)?.[0];
   if (base) return base;
   throw new RangeError(`No earlier definition of ${kind.toLowerCase()} ${name}.`);
 }

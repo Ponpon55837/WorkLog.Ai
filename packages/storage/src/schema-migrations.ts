@@ -1998,6 +1998,24 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_agent_review_items_overturned ON agent_review_request_items(project_id, item_kind, item_id)
         WHERE overturned_at IS NOT NULL;`,
   },
+  {
+    version: 63,
+    name: "sessions-prefix-indexes-and-actor-events-index",
+    // Two sessions indexes are a left prefix of another index and are dropped: every seek they offer, the longer index
+    // offers with the same order, so no read loses a plan. `idx_sessions_project_completed` (project_id, completed_at
+    // DESC) is the prefix of `idx_sessions_project_completed_walk`; `idx_sessions_live_project` (project_id) WHERE
+    // voided_at IS NULL is the prefix of `idx_sessions_project_voided_completed` with its `voided_at IS NULL` as the
+    // second key column. Each still cost a B-tree insert on every Session write. The base schema no longer makes the
+    // first, so a second open does not bring it back.
+    // A finalize looked up the outstanding-item transitions its own Session made (a replay's "already applied", the
+    // items it superseded) with no index on `actor_session_id`: a scan of `outstanding_item_events` inside the write
+    // transaction, its work growing with every transition ever recorded. Only the Agent's moves out of `pending` are
+    // looked up, so the index holds only those.
+    sql: `DROP INDEX IF EXISTS idx_sessions_project_completed;
+      DROP INDEX IF EXISTS idx_sessions_live_project;
+      CREATE INDEX idx_outstanding_item_events_actor ON outstanding_item_events(actor_session_id, to_status, created_at, id)
+        WHERE source = 'agent' AND from_status = 'pending';`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

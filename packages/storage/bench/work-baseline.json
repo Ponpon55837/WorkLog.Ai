@@ -1233,7 +1233,7 @@
       "executions": 27,
       "rows": 2900,
       "bytes": 308813,
-      "vmSteps": 188685,
+      "vmSteps": 185371,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1251,7 +1251,7 @@
       "executions": 32,
       "rows": 5814,
       "bytes": 609211,
-      "vmSteps": 269905,
+      "vmSteps": 266591,
       "changes": 9,
       "appliesToUnits": 3921688,
       "ftsSegments": 1,
@@ -1307,7 +1307,7 @@
       "executions": 27,
       "rows": 2904,
       "bytes": 308364,
-      "vmSteps": 188945,
+      "vmSteps": 185631,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1325,7 +1325,7 @@
       "executions": 27,
       "rows": 2906,
       "bytes": 308484,
-      "vmSteps": 189075,
+      "vmSteps": 185761,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 1,
@@ -1653,9 +1653,9 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 275,
-      "rows": 32739,
-      "bytes": 2444208,
-      "vmSteps": 3418789,
+      "rows": 32741,
+      "bytes": 2444387,
+      "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12996569,
       "raised": [
@@ -1868,6 +1868,20 @@
           "to": 2444310,
           "issue": "#659",
           "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
+        },
+        {
+          "measure": "rows",
+          "from": 32739,
+          "to": 32741,
+          "issue": "#659",
+          "reason": "Migration 63: the open-time schema check reads one more applied migration per open (3 rows, 24 bytes) and returns the new named index idx_outstanding_item_events_actor's definition, one fewer base-schema index (-1 row, +155 bytes)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2444208,
+          "to": 2444387,
+          "issue": "#659",
+          "reason": "Migration 63: the open-time schema check reads one more applied migration per open (3 rows, 24 bytes) and returns the new named index idx_outstanding_item_events_actor's definition, one fewer base-schema index (-1 row, +155 bytes)"
         }
       ]
     },
@@ -3832,7 +3846,7 @@
       "executions": 27,
       "rows": 2908,
       "bytes": 309294,
-      "vmSteps": 189205,
+      "vmSteps": 185891,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -3850,7 +3864,7 @@
       "executions": 32,
       "rows": 5832,
       "bytes": 611321,
-      "vmSteps": 270767,
+      "vmSteps": 267453,
       "changes": 9,
       "appliesToUnits": 3953512,
       "ftsSegments": 2,
@@ -3906,7 +3920,7 @@
       "executions": 27,
       "rows": 2912,
       "bytes": 308846,
-      "vmSteps": 189465,
+      "vmSteps": 186151,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -3924,7 +3938,7 @@
       "executions": 27,
       "rows": 2914,
       "bytes": 308966,
-      "vmSteps": 189595,
+      "vmSteps": 186281,
       "changes": 9,
       "appliesToUnits": 0,
       "ftsSegments": 2,
@@ -4259,9 +4273,9 @@
     },
     "recall evaluator (snapshot + MCP recall/context) [analyzed]": {
       "executions": 275,
-      "rows": 32774,
-      "bytes": 2450550,
-      "vmSteps": 3425325,
+      "rows": 32776,
+      "bytes": 2450729,
+      "vmSteps": 3425273,
       "changes": 10039,
       "appliesToUnits": 13059001,
       "raised": [
@@ -4474,6 +4488,20 @@
           "to": 2450652,
           "issue": "#659",
           "reason": "Migration 62 (#659 stream D2: three partial indexes named by their readers, idx_search_paths_basename widened to (basename, doc_type)) adds a schema_migrations row and four index definitions to sqlite_schema; the evaluator's snapshot copies and reads both (+6 rows, +5,327 bytes in each state). The read work of every recall and context call is unchanged or lower."
+        },
+        {
+          "measure": "rows",
+          "from": 32774,
+          "to": 32776,
+          "issue": "#659",
+          "reason": "Migration 63: the open-time schema check reads one more applied migration per open (3 rows, 24 bytes) and returns the new named index idx_outstanding_item_events_actor's definition, one fewer base-schema index (-1 row, +155 bytes)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2450550,
+          "to": 2450729,
+          "issue": "#659",
+          "reason": "Migration 63: the open-time schema check reads one more applied migration per open (3 rows, 24 bytes) and returns the new named index idx_outstanding_item_events_actor's definition, one fewer base-schema index (-1 row, +155 bytes)"
         }
       ]
     },

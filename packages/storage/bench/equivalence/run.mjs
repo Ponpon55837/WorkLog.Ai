@@ -198,7 +198,6 @@ const NOT_GATED_BELOW_US = 5_000;
 const RATIO_LIMIT_PCT = 130;
 const ABSOLUTE_GAP_US = 5_000;
 const SPREAD_FACTOR = 2;
-const FINALIZE_LIMIT_US = 50_000;
 const GATE_OK = 0;
 const GATE_FAILED = 1;
 const GATE_NOT_GATED = 2;
@@ -208,7 +207,8 @@ const GATE_NOT_GATED = 2;
  * the noise of the machine is measured on the same code). Each build keeps one database copy across rounds. A case
  * reports the minimum of its per-round medians (5 warm-ups, 40 timed runs per round). The deterministic gate is rows and
  * bytes per read; the timing gate fails only when the branch is slower by 30 %, by 5 ms and by more than twice the A/A
- * spread. Reads whose base time is under 5 ms are reported, not gated. finalizeSession also has the 50 ms limit.
+ * spread. Reads whose base time is under 5 ms are reported, not gated. finalizeSession is timed like a read: its work is
+ * gated by the scale bench and the work baseline (docs/testing.md, "寫入成本").
  */
 function runTiming({ source, workspace, baseRoot, salt, now }) {
   const builds = [
@@ -263,7 +263,6 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
     if (b.medianUs < NOT_GATED_BELOW_US) gate = GATE_NOT_GATED;
     else if (n.medianUs * 100 > RATIO_LIMIT_PCT * b.medianUs && gap > ABSOLUTE_GAP_US && gap > SPREAD_FACTOR * spread)
       gate = GATE_FAILED;
-    if (name === "finalizeSession" && n.medianUs > FINALIZE_LIMIT_US) gate = GATE_FAILED;
     if (grew) gate = GATE_FAILED;
     if (gate === GATE_FAILED) failures += 1;
     rows.push({

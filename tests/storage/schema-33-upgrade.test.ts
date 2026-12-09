@@ -292,11 +292,12 @@ describe("schema 31 to 33 upgrade", () => {
       expect(
         upgraded.prepare("SELECT COUNT(*) AS count FROM knowledge_candidates WHERE overlaps_json IS NOT NULL").get(),
       ).toEqual({ count: 0 });
+      // Migration 33 made both; migration 63 drops the live-Session one, a prefix of another index.
       expect(
         upgraded
           .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?, ?) ORDER BY name")
           .all("idx_sessions_commit_sha", "idx_sessions_live_project"),
-      ).toHaveLength(2);
+      ).toEqual([{ name: "idx_sessions_commit_sha" }]);
     } finally {
       upgraded.close();
     }
