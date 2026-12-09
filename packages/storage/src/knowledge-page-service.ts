@@ -286,6 +286,15 @@ const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '
  * sorted (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "sessions");
+/**
+ * The Sessions a page position counts: the project's live, finished ones. The window of a read and the first Session
+ * after a position share it, so a position never waits on a Session no read can list (#696).
+ */
+const READABLE_SESSIONS = `project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
+/** The first readable Session after a position: one seek on the project's completion index. */
+const FIRST_SESSION_AFTER_SQL = `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
+  WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id > ?)
+  ORDER BY completed_at ASC, id ASC LIMIT 1`;
 export const KNOWLEDGE_PAGE_MAINTENANCE_SESSION_THRESHOLD = 3;
 const NOT_FOUND_SLUG_LIMIT = 20;
 const NEAR_SLUG_DISTANCE = 2;
@@ -1053,12 +1062,7 @@ export class KnowledgePageService {
   /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */
   public acknowledgeMaintenance(projectId: string, sessionId: string, slugs: readonly string[]): string[] {
     const acknowledged: string[] = [];
-    const firstAfter = this.db.prepare(
-      `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
-       WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-         AND completed_at >= ? AND (completed_at > ? OR id > ?)
-       ORDER BY completed_at ASC, id ASC LIMIT 1`,
-    );
+    const firstAfter = this.db.prepare(FIRST_SESSION_AFTER_SQL);
     const cursorOf = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
     const moveCursor = this.db.prepare(
       "UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?",
@@ -1435,7 +1439,7 @@ export class KnowledgePageService {
     // Inclusive: a Session position covers only the ids up to its own among Sessions finished at the same time.
     const statement = this.db.prepare(
       `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
-       WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS} AND completed_at >= ?
+       WHERE ${READABLE_SESSIONS} AND completed_at >= ?
        ORDER BY completed_at ASC, id ASC`,
     );
     for (const [projectId, cutoff] of cutoffsByProject) {
@@ -2153,8 +2157,7 @@ export class KnowledgePageService {
     return this.db
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
-         WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND completed_at >= ? AND (completed_at > ? OR id >= ?)
+         WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id >= ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
       )
@@ -2181,27 +2184,53 @@ export class KnowledgePageService {
     };
   }
 
-  private contextSessions(projectId: string): ContextSessions {
-    const revision = currentDataRevision(this.db);
+  /**
+   * The newest Sessions in the budget, oldest first in `shownRows`. They are a contiguous suffix of the Sessions after
+   * the page's position c₀, so the longest delivered prefix c₁…c_j is all of them or none: the position moves to the
+   * newest one shown only when c₁ (one seek) was shown. An empty page has no c₀; its start is just before the oldest
+   * Session shown. The late list, in receipt order, claims a revision only through its leading listed rows.
+   */
+  private contextSessions(row: PageRow, sections: readonly KnowledgePageSection[]): ContextSessions {
+    const readRevision = currentDataRevision(this.db);
     const rows = this.db
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
-         WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
+         WHERE ${READABLE_SESSIONS}
          ORDER BY completed_at DESC, id DESC
          LIMIT ?`,
       )
-      .all(projectId, CONTEXT_SESSION_LIMIT + 1) as ContextSessionRow[];
+      .all(row.project_id, CONTEXT_SESSION_LIMIT + 1) as ContextSessionRow[];
     const budgeted = this.budgetSessions(
-      rows.slice(0, CONTEXT_SESSION_LIMIT).map((row) => ({ row })),
+      rows.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
       rows.length > CONTEXT_SESSION_LIMIT,
     );
-    const newest = budgeted.shown[0]?.row;
+    const shown = budgeted.shown.map(({ row: session }) => session);
+    const newest = shown[0];
+    const oldest = shown.at(-1);
+    const position = row.version === 0 ? undefined : this.reviewedPoint(row);
+    const first =
+      position &&
+      (this.db
+        .prepare(FIRST_SESSION_AFTER_SQL)
+        .get(row.project_id, position.completedAt, position.completedAt, position.id ?? null) as
+        { id: string; completed_at: string } | undefined);
+    const delivered =
+      !first ||
+      (oldest !== undefined &&
+        compareCursor(
+          { completedAt: first.completed_at, id: first.id },
+          { completedAt: oldest.completed_at, id: oldest.id },
+        ) >= 0);
+    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, readRevision);
+    const shownIds = new Set(shown.map((session) => session.id));
+    const unlisted = late.rows.findIndex((session) => !shownIds.has(session.id));
     return {
       sessions: budgeted.sessions,
       truncated: budgeted.truncated,
-      through: newest ? { completedAt: newest.completed_at, id: newest.id } : { completedAt: "" },
-      revision,
-      shownRows: budgeted.shown.map(({ row }) => row).reverse(),
+      through:
+        delivered && newest ? { completedAt: newest.completed_at, id: newest.id } : (position ?? { completedAt: "" }),
+      revision: claimedRevision(row.reviewed_through_revision, late, unlisted === -1 ? late.rows.length : unlisted),
+      shownRows: [...shown].reverse(),
     };
   }
 
@@ -2280,7 +2309,7 @@ export class KnowledgePageService {
     hint: { emptyPageHint?: string },
   ): KnowledgePageContext {
     if (row.version === 0 || row.update_requested_at) {
-      const sessions = this.contextSessions(row.project_id);
+      const sessions = this.contextSessions(row, page.sections);
       const seen = this.seenSessions(row, sessionsSeenIn, false);
       return {
         ...pageContext(row, page, "full", sessions, this.shownWindow(row.project_id, sessions.shownRows)),
@@ -2530,8 +2559,7 @@ export class KnowledgePageService {
     return this.db
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
-         WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND completed_at >= ? AND (completed_at > ? OR id > ?)
+         WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id > ?)
          ORDER BY completed_at ASC, id ASC
          LIMIT ?`,
       )
