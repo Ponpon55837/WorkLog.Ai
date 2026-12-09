@@ -192,7 +192,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --prod --audit-level high
@@ -216,7 +216,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Production dependency audit
@@ -267,7 +267,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
@@ -354,7 +354,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # No dependency cache in the publishing job: a poisoned cache must not reach release artifacts.
-          node-version: 24
+          node-version: 24.22.3
       - run: pnpm install --frozen-lockfile
       - name: Build the plugin and Claude Desktop extension
         run: pnpm build:plugin
