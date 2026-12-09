@@ -10,7 +10,7 @@ import process from "node:process";
 import {
   fixtureRoot,
   measureCaseWork,
-  measureWorkInStates,
+  measureWork,
   updateBaseline,
 } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import {
@@ -222,30 +222,19 @@ describe("known scale violations", () => {
     gate: "growth",
     phase: 3,
     at: {
-      L: {
-        "no-stats": { statements: 40, vmSteps: 2_000_000, rows: 900 },
-        analyzed: { statements: 40, vmSteps: 1_500_000, rows: 900 },
-      },
+      L: { statements: 40, vmSteps: 2_000_000, rows: 900 },
     },
   };
-  // The analyzed state does three quarters of the work, as the recorded ceilings say.
-  const work =
-    (vmSteps: number, statements = 40) =>
-    (state: "no-stats" | "analyzed") => ({
-      statements,
-      vmSteps: state === "no-stats" ? vmSteps : vmSteps * 0.75,
-      rows: 900,
-    });
+  const work = (vmSteps: number, statements = 40) => ({ statements, vmSteps, rows: 900 });
 
   it("still bounds a listed case: twice its recorded work, or one more statement, fails", () => {
     expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_004_000))).toEqual([]);
     expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(4_000_000))).toEqual([
-      expect.stringContaining("grew past its recorded ceiling at L (no-stats): vmSteps 4000000"),
-      expect.stringContaining("grew past its recorded ceiling at L (analyzed): vmSteps 3000000"),
+      expect.stringContaining("grew past its recorded ceiling at L: vmSteps 4000000"),
     ]);
     // One extra full scan of 5,000 Sessions (15,511 VM steps) is outside the capped band too.
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_015_511))).toHaveLength(2);
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(1_000_000, 41))).toHaveLength(2);
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_015_511))).toHaveLength(1);
+    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(1_000_000, 41))).toHaveLength(1);
   });
 
   it("fails a listed case without a recorded ceiling at the tier, and ignores the measures of the other gate", () => {
@@ -264,27 +253,16 @@ describe("known scale violations", () => {
 
 describe("work mode", () => {
   it("measures a selected case exactly as the full run does, whatever the cases before it wrote (red team M3)", async () => {
-    // A writer before the reader changes what the reader sees in the second state, as the finalize cases change
-    // getContext's [analyzed] rows in read-paths.
+    // A writer before the reader changes what the reader sees, as the finalize cases change later reads in read-paths.
     const run = async (only?: string) => {
       let sessions = 0;
-      let state = "";
       const cases = { finalize: () => (sessions += 1), getContext: () => sessions };
-      return measureWorkInStates({
-        cases,
-        only,
-        enterState: (next) => {
-          state = next;
-        },
-        measure: async (name, caseRun) => ({ rows: Number(caseRun()) + (state === "analyzed" ? 1000 : 0) }),
-      });
+      return measureWork({ cases, only, measure: async (name, caseRun) => ({ rows: Number(caseRun()) }) });
     };
     const full = await run();
     const selected = await run("getContext");
-    expect(selected.measured).toEqual({
-      getContext: full.measured.getContext,
-      "getContext [analyzed]": full.measured["getContext [analyzed]"],
-    });
+    expect(full.measured.getContext).toEqual({ rows: 1 });
+    expect(selected.measured).toEqual({ getContext: full.measured.getContext });
   });
 
   it("counts the same appliesTo units for a case whatever the process compiled before it (#678 round 2)", async () => {

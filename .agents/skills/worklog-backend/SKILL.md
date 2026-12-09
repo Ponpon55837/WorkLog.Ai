@@ -98,7 +98,8 @@ Before adding a write on a read path or bookkeeping table, check which revision 
 - Note what else the machine is running. Do not change a p90 limit because of a run on a busy machine.
 - To find where a path spends its time, wrap `store.db.prepare` in a local probe (never committed) that records time, calls, and rows per SQL text, plus prepare time. Separate SQL, prepare, JS, and `JSON.stringify` before choosing a fix.
 - A per-connection setting multiplies by the number of processes: every Agent session has its own MCP process and connection. Report RSS next to latency for anything that trades memory for speed.
-- Measure settings before adopting them. On the synthetic database, `cache_size` helped most paths 2–6x, `ANALYZE` made the year report and `getContext` slower, a statement cache would save about 5%, and `NODE_COMPILE_CACHE` showed no gain.
+- Measure settings before adopting them. On the synthetic database, `cache_size` helped most paths 2–6x, a statement cache would save about 5%, and `NODE_COMPILE_CACHE` showed no gain.
+- The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"): opening a file that has statistics runs `DROP TABLE sqlite_stat1` (the schema cookie changes, so every other open connection reads the schema again before its next statement) then `ANALYZE sqlite_schema` (the opening connection reads it again), and `db:maintain` does not run `ANALYZE`. Never add an `ANALYZE` to product code; the test guard fails any product connection that wrote and closes with statistics. Still give a read one candidate plan (`throughIndex`, `query/single-candidate.ts`): without statistics the planner chooses by fixed default estimates, which change with the SQLite version.
 
 ## 6. REST routes
 

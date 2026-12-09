@@ -54,7 +54,6 @@ export declare function compareToBaseline(
   clock: WorkClock,
 ): { regressions: string[]; stale: string[]; missing: string[] };
 export declare function pendingProblems(baseline: WorkBaselineCases, clock: WorkClock): string[];
-export type StatState = "no-stats" | "analyzed";
 export interface ScaleWork {
   statements?: number;
   vmSteps?: number;
@@ -68,10 +67,9 @@ export interface KnownScaleViolation {
   issue?: string;
   note?: string;
   onlyAt?: string;
-  at?: Record<string, Partial<Record<StatState, ScaleWork>>>;
+  at?: Record<string, ScaleWork>;
   raised?: Array<{
     tier: string;
-    state: StatState;
     measure: string;
     from: number;
     to: number;
@@ -100,10 +98,5 @@ export declare function knownCeilingProblems(
   name: string,
   entry: KnownScaleViolation,
   tier: string,
-  work: (state: StatState) => ScaleWork | undefined,
+  now: ScaleWork,
 ): string[];
-export declare const STAT_STATES: StatState[];
-export declare function setStatState(
-  db: { exec(sql: string): void; prepare(sql: string): { get(): unknown } },
-  state: StatState,
-): void;

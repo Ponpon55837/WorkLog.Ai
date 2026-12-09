@@ -1,7 +1,7 @@
 // VM steps of a timeline month in a long history (#659, review F3b 2.2 and 2.3): the range is March 2031 (UTC, end E on
 // 1 April), with 500 Sessions before it, 200 in it, 3 that cross E (completed 1, 10 and 200 days after it), and N
-// Sessions completed after E that never started before it (a third with no start), N = 0, 1,000 and 20,000, with no
-// planner statistics and after ANALYZE. Two of the timeline's reads cannot bound their work by an index today: the
+// Sessions completed after E that never started before it (a third with no start), N = 0, 1,000 and 20,000, on a
+// database without planner statistics. Two of the timeline's reads cannot bound their work by an index today: the
 // Session source of the first page walks back from the newest Session to E, and `completedAfterRange` counts every
 // Session completed after E; both check each such Session's effective start (phase 3 of #659). The other three are
 // bounded.
@@ -79,30 +79,22 @@ function build(directory, size) {
     add(`after-${String(index).padStart(5, "0")}`, started + HOUR, index % 3 === 0 ? null : started);
   }
   db.exec("COMMIT");
-  const measure = (state, statePath) => {
-    const firstPage = store.getTimeline({ ...RANGE, limit: LIMIT });
-    const query = { ...RANGE, limit: LIMIT, cursor: firstPage.completeness.nextCursor };
-    const nextPage = store.getTimeline(query);
-    return {
-      size,
-      state,
-      path: statePath,
-      first: trace(db, () => store.getTimeline({ ...RANGE, limit: LIMIT })),
-      next: trace(db, () => store.getTimeline(query)),
-      pages: [firstPage, nextPage].map((page) => ({
-        sessions: page.sessions.map((session) => session.id),
-        completeness: page.completeness.state === "partial" ? page.completeness.reason : "complete",
-        totals: page.totals,
-      })),
-    };
+  const firstPage = store.getTimeline({ ...RANGE, limit: LIMIT });
+  const query = { ...RANGE, limit: LIMIT, cursor: firstPage.completeness.nextCursor };
+  const nextPage = store.getTimeline(query);
+  const measured = {
+    size,
+    path,
+    first: trace(db, () => store.getTimeline({ ...RANGE, limit: LIMIT })),
+    next: trace(db, () => store.getTimeline(query)),
+    pages: [firstPage, nextPage].map((page) => ({
+      sessions: page.sessions.map((session) => session.id),
+      completeness: page.completeness.state === "partial" ? page.completeness.reason : "complete",
+      totals: page.totals,
+    })),
   };
-  const nonePath = join(directory, `history-${size}-none.sqlite`);
-  db.exec(`VACUUM INTO '${nonePath}'`);
-  const none = measure("none", nonePath);
-  db.exec("ANALYZE");
-  const analyzed = measure("analyzed", path);
   store.close();
-  return [none, analyzed];
+  return measured;
 }
 
 /** Every statement `action` executes: its text, its values and the rows pulled from it. */
@@ -145,13 +137,13 @@ function trace(db, action) {
 
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-range-in-history-"));
 try {
-  const cases = SIZES.flatMap((size) => build(directory, size));
+  const cases = SIZES.map((size) => build(directory, size));
   let failed = false;
   const reference = cases[0].pages;
   for (const entry of cases) {
     const [firstPage, nextPage] = entry.pages;
     console.log(
-      `N ${entry.size}, ${entry.state}: first page ${firstPage.sessions.length} Sessions (${firstPage.completeness}), next page ${nextPage.sessions.length} (${nextPage.completeness}), completedAfterRange ${firstPage.totals.completedAfterRange.sessions}`,
+      `N ${entry.size}: first page ${firstPage.sessions.length} Sessions (${firstPage.completeness}), next page ${nextPage.sessions.length} (${nextPage.completeness}), completedAfterRange ${firstPage.totals.completedAfterRange.sessions}`,
     );
     // 1. The crossing Sessions first, newest completion first, then the range's own; three after the range.
     if (
@@ -162,16 +154,16 @@ try {
       !firstPage.sessions.slice(3).every((id) => id.startsWith("in-")) ||
       firstPage.totals.completedAfterRange.sessions !== CROSSING.length
     ) {
-      console.log(`FAIL: N ${entry.size}, ${entry.state}: the first page does not list the crossing Sessions first`);
+      console.log(`FAIL: N ${entry.size}: the first page does not list the crossing Sessions first`);
       failed = true;
     }
     if (!isDeepStrictEqual(entry.pages, reference)) {
-      console.log(`FAIL: N ${entry.size}, ${entry.state}: the pages differ from N 0 without statistics`);
+      console.log(`FAIL: N ${entry.size}: the pages differ from N 0`);
       failed = true;
     }
   }
   const manifest = join(directory, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ sizes: SIZES, states: ["none", "analyzed"], cases }));
+  writeFileSync(manifest, JSON.stringify({ sizes: SIZES, cases }));
   const run = spawnSync("python3", [join(here, "timeline-range-in-history.py"), manifest], { stdio: "inherit" });
   process.exitCode = failed ? 1 : (run.status ?? 1);
 } finally {

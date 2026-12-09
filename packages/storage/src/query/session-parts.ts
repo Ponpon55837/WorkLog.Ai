@@ -4,7 +4,7 @@ import { PROJECT_NAME_SQL } from "./single-candidate.js";
 /**
  * The rows one Session owns, each list read through its Session index in display order and bound to the Session id.
  * The planner picked a scan of the whole table, or another index and a sort, once the statistics called the table
- * small (docs/architecture.md, "查詢計畫不依賴統計").
+ * small (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 export const SESSION_PART_SQL = {
   events: `SELECT e.* FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ? ORDER BY e.occurred_at ASC`,

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEILING_MEASURES, STAT_STATES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
+import { CEILING_MEASURES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -104,11 +104,8 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
         vmStepsAfter: now.vmSteps,
       };
       // Reads are judged by work; p90 is printed only. So is the write transaction below.
-      // Both planner-statistics states when both reports have the analyzed pass (older reports have one state).
       const regression = workRegression(was, now);
       if (regression) problems.push(`${name}: work at ${tier} regressed, ${regression}`);
-      const analyzed = was.analyzed && now.analyzed ? workRegression(was.analyzed, now.analyzed) : undefined;
-      if (analyzed) problems.push(`${name}: work at ${tier} after ANALYZE regressed, ${analyzed}`);
     }
     rows.push(row);
   }
@@ -148,7 +145,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
 }
 
 /**
- * Writes each known growth, rows, aggregated or budget violation's ceiling (`at[tier][state]`: the measures its gate compares,
+ * Writes each known growth, rows, aggregated or budget violation's ceiling (`at[tier]`: the measures its gate compares,
  * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work baseline allows: a lower value is written, a raise
  * inside the band keeps the recorded value, and a raise beyond it needs `reason` and `issue` and adds a `raised` entry.
  * A case the report does not have keeps its ceilings. Returns the updated entries and the refusals.
@@ -166,39 +163,26 @@ export function recordCeilings(report, knownViolations, { reason, issue } = {}) 
       for (const known of entries) {
         if (known.gate === "write") continue;
         const at = (known.at ??= {});
-        const recorded = (at[tier] ??= {});
-        for (const state of STAT_STATES) {
-          const work = state === "no-stats" ? entry : entry.analyzed;
-          if (!work) continue;
-          const was = recorded[state] ?? {};
-          const next = {};
-          for (const [field, measure] of CEILING_MEASURES[known.gate] ?? []) {
-            const value = work[field];
-            if (value === undefined) {
-              if (was[field] !== undefined) next[field] = was[field];
-              continue;
-            }
-            if (was[field] === undefined || value <= was[field]) next[field] = value;
-            else if (value <= toleranceBand(measure, was[field]).high) next[field] = was[field];
-            else if (!explained)
-              refusals.push(
-                `${name} (${known.gate}) at ${tier} (${state}): ${measure} ${was[field]} -> ${value} is a raise; pass --reason and --issue=#n`,
-              );
-            else {
-              next[field] = value;
-              (known.raised ??= []).push({
-                tier,
-                state,
-                measure,
-                from: was[field],
-                to: value,
-                issue,
-                reason: reason.trim(),
-              });
-            }
+        const was = at[tier] ?? {};
+        const next = {};
+        for (const [field, measure] of CEILING_MEASURES[known.gate] ?? []) {
+          const value = entry[field];
+          if (value === undefined) {
+            if (was[field] !== undefined) next[field] = was[field];
+            continue;
           }
-          recorded[state] = next;
+          if (was[field] === undefined || value <= was[field]) next[field] = value;
+          else if (value <= toleranceBand(measure, was[field]).high) next[field] = was[field];
+          else if (!explained)
+            refusals.push(
+              `${name} (${known.gate}) at ${tier}: ${measure} ${was[field]} -> ${value} is a raise; pass --reason and --issue=#n`,
+            );
+          else {
+            next[field] = value;
+            (known.raised ??= []).push({ tier, measure, from: was[field], to: value, issue, reason: reason.trim() });
+          }
         }
+        at[tier] = next;
       }
     }
   }

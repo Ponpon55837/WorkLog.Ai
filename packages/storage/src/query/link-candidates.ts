@@ -71,11 +71,10 @@ const SIDES = [
 
 /**
  * One link range with its other Session and that Session's project. The project's name and status are scalar
- * subqueries on its primary key: a single-table key equality, which SQLite plans without statistics. As a LEFT JOIN,
- * after ANALYZE of a file with few projects the planner scanned the projects table once per link. The other Session is
- * read through its primary key by name: with statistics claiming one row per table, a LEFT JOIN on it scanned the
- * Sessions table once per link. The range names its live-link index: the links have several indexes led by either
- * Session, and the statistics chose among them.
+ * subqueries on its primary key: a single-table key equality, which has one plan. As a LEFT JOIN the projects are a
+ * loop whose index the planner chooses. The other Session is read through its primary key by name: `sessions` has two
+ * unique indexes led by the id. The range names its live-link index: the links have several indexes led by either
+ * Session, so the name leaves one (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 function range([index, relation]: LinkRange): string {
   const { side, other, index: name } = SIDES[index];
@@ -93,9 +92,8 @@ function range([index, relation]: LinkRange): string {
  * One range for the page's anchor list, in (list place, `walk_seq`) order, declared in full: the outer loop is the
  * list's table (one row per place, its primary key), so SQLite joins each anchor's index range in `walk_seq` order
  * without a temporary B-tree, and the order holds whatever plan it picks. The range's index is named (`throughIndex`)
- * so the plan does not depend on the statistics either. The other end is read through
- * `idx_sessions_id_project` (`throughIndex`): `sessions` has two unique indexes led by `id`, and the statistics would
- * pick between them.
+ * so the plan has one candidate index for it. The other end is read through
+ * `idx_sessions_id_project` (`throughIndex`): `sessions` has two unique indexes led by `id`, and the name leaves one.
  * Parameter: the row limit.
  */
 function anchoredRange([index, relation]: LinkRange): string {

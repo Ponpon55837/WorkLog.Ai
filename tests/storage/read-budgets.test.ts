@@ -19,7 +19,6 @@ import {
 } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { knownCeilingProblems, phaseEnded, readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
-import { inBothStatStates, type StatState } from "../helpers/query-plan.js";
 import {
   KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PAGE_SIZE,
@@ -30,18 +29,7 @@ import {
   type ReadBudgetFixture,
   type ReadBudgetPath,
 } from "../helpers/read-budget-fixture.js";
-import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
-import {
-  enterStatState,
-  enterStats,
-  HOSTILE_STAT_STATES,
-  observeReads,
-  STAT_STATES,
-  takeStats,
-  type ObservedRead,
-  type StatRow,
-} from "../helpers/stat-states.js";
+import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 
 /**
  * Budget paths whose rows stay page-linear but whose SQL work (VM steps, Node 26.8+) still grows with history, each with
@@ -63,7 +51,7 @@ const LARGE_HISTORY = 400;
  * through the partial `idx_agent_review_items_effective` and keeps those its effective-decision seek and Knowledge
  * primary-key seek confirm; a superseded decision costs the same entry and seek and is dropped. The page skips, the
  * same way, each superseded decision inside its time range. Measured on Node 26.14.0: 37.0 to 37.4 steps per applied
- * decision in the count in every statistics state below; per superseded decision exactly 36 in the count, 40 on the
+ * decision in the count below; per superseded decision exactly 36 in the count, 40 on the
  * first page and 44 on a cursor page (its keyset comparison) at 1,000 and 4,000. The bound is above the largest of
  * them, not room for a scan or a project walk per decision (hundreds of steps each). Phase 3 removes this cost: the
  * list and the total read one source keyed by item.
@@ -85,11 +73,9 @@ afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.close();
 });
 
-function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS, state: StatState = "no-stats") {
+function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS) {
   const fixture = createReadBudgetFixture(history);
   fixtures.push(fixture);
-  // A fresh fixture has no planner statistics; the analyzed state is a fresh fixture after ANALYZE, so both are cold.
-  if (state === "analyzed") fixture.store.databaseHandle.exec("ANALYZE");
   return new Map(
     paths.map((path) => {
       const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
@@ -156,26 +142,23 @@ describe("read budgets", () => {
     }
   });
 
-  it("runs no plan step that no index bounds unless it is allowed with a reason, with and without statistics", () => {
+  it("runs no plan step that no index bounds unless it is allowed with a reason", () => {
     const fixture = createReadBudgetFixture(SMALL_HISTORY);
     fixtures.push(fixture);
     const used = new Set<number>();
     const unexplained: string[] = [];
-    // The probe reads a statement's plan once per probe, so each state plans afresh.
-    inBothStatStates(fixture.store.databaseHandle, (state) => {
-      for (const path of READ_BUDGET_PATHS) {
-        const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
-        for (const read of totals.unbounded) {
-          for (const step of read.steps) {
-            const allowed = UNBOUNDED_PLAN_ALLOWANCES.findIndex(
-              (allowance) => allowance.step.test(step) && allowance.sql.test(read.sql),
-            );
-            if (allowed === -1) unexplained.push(`${path.name} (${state}): ${step} in ${read.sql}`);
-            else used.add(allowed);
-          }
+    for (const path of READ_BUDGET_PATHS) {
+      const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
+      for (const read of totals.unbounded) {
+        for (const step of read.steps) {
+          const allowed = UNBOUNDED_PLAN_ALLOWANCES.findIndex(
+            (allowance) => allowance.step.test(step) && allowance.sql.test(read.sql),
+          );
+          if (allowed === -1) unexplained.push(`${path.name}: ${step} in ${read.sql}`);
+          else used.add(allowed);
         }
       }
-    });
+    }
     expect(unexplained).toEqual([]);
     const unused = UNBOUNDED_PLAN_ALLOWANCES.filter((_, index) => !used.has(index)).map((entry) => String(entry.step));
     expect(unused, "allowances no budget path uses").toEqual([]);
@@ -212,46 +195,16 @@ describe("read budgets", () => {
     }
   });
 
-  // The product makes no statistics (the upgrade does not analyze), so each read must keep its plan whatever a file
-  // holds: none; a fresh ANALYZE; statistics from when the file was small; statistics of different ages on one table;
-  // an analyzed 1.7 file, upgraded (statistics for its old indexes, none for the ones 1.8 creates); and statistics no
-  // ANALYZE of the data writes (`HOSTILE_STAT_STATES`: one row per table, garbage, every prefix unique, no prefix
-  // useful, only one table analyzed, skewed claims). This SQLite has no STAT4, so `sqlite_stat1` is all there is. The
-  // work is counted in VM steps where Node reports them (`StatementSync.stat`, Node 26): returned rows cannot see a
-  // correlated subquery that scans a table per row, or a count that returns one row. Without VM steps the plans are
-  // checked instead.
-  describe("Agent-reviewed Knowledge first pages in every statistics state", () => {
+  // The first pages of the Agent-reviewed Knowledge list at two history sizes. The work is counted in VM steps where
+  // Node reports them (`StatementSync.stat`, Node 26): returned rows cannot see a correlated subquery that scans a table
+  // per row, or a count that returns one row. Without VM steps the plans are checked instead.
+  describe("Agent-reviewed Knowledge first pages", () => {
     const histories = [400, 1200] as const;
     const files = new Map<number, string>();
-    const directory = mkdtempSync(join(tmpdir(), "wi-rb-statistics-"));
-    let old: StatRow[] = [];
+    const directory = mkdtempSync(join(tmpdir(), "wi-rb-first-pages-"));
     const roots = new Map<number, string>();
-    type Setup = (raw: DatabaseSync, stats: { old: StatRow[]; fresh: StatRow[] }) => void;
-    const states: Array<[string, Setup]> = [
-      ...STAT_STATES.map((state): [string, Setup] => [
-        state,
-        (raw, stats) => enterStatState(raw, state, stats.old, stats.fresh),
-      ]),
-      [
-        "an analyzed 1.7 file, upgraded",
-        (raw) => {
-          undoMigrationsAfter(raw, LAST_RELEASED_SCHEMA_VERSION);
-          raw.exec("ANALYZE");
-        },
-      ],
-      ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, Setup] => [
-        state,
-        (raw, stats) => enterStats(raw, make(stats.fresh)),
-      ]),
-    ];
 
     beforeAll(() => {
-      const small = createReadBudgetFixture(SMALL_HISTORY);
-      try {
-        old = takeStats(small.store.databaseHandle);
-      } finally {
-        small.close();
-      }
       for (const history of histories) {
         const fixture = createReadBudgetFixture(history);
         try {
@@ -268,13 +221,9 @@ describe("read budgets", () => {
     afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
     /** Each statement's work for the first page of one project and of every project, at one history size. */
-    function firstPages(history: number, setup: Setup) {
-      const path = join(directory, `state-${history}.sqlite`);
+    function firstPages(history: number) {
+      const path = join(directory, `pages-${history}.sqlite`);
       copyFileSync(files.get(history)!, path);
-      const raw = new DatabaseSync(path);
-      const fresh = takeStats(raw);
-      setup(raw, { old, fresh });
-      raw.close();
       const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
       try {
         // The applied, not overturned decisions the count reads: of the listed project (named by its rows, since the
@@ -307,59 +256,52 @@ describe("read budgets", () => {
     const isCount = (read: ObservedRead) => /\bCOUNT\(\*\)/.test(read.sql);
     const steps = (reads: readonly ObservedRead[]) => reads.reduce((sum, read) => sum + (read.vmSteps ?? 0), 0);
 
-    for (const [name, setup] of states) {
-      it(
-        name,
-        () => {
-          const [small, large] = histories.map((history) => firstPages(history, setup)) as [
-            ReturnType<typeof firstPages>,
-            ReturnType<typeof firstPages>,
-          ];
-          for (const scope of ["one", "all"] as const) {
-            const label = `${name}, ${scope === "one" ? "one project" : "all projects"}`;
-            expect(large[scope].total, `${label}: the history grew`).toBeGreaterThan(small[scope].total);
-            expect(
-              large[scope].applied,
-              `${label}: the applied decisions hold the standing ones`,
-            ).toBeGreaterThanOrEqual(large[scope].total);
-            if (small[scope].reads.some((read) => read.vmSteps !== undefined)) {
-              // The page, its Knowledge rows and their trust counts: the same work at 400 and 1,200 Sessions
-              // (measured 1,027 steps for one project and 1,252 for all, at both sizes, in every state).
-              const pageSteps = [small, large].map((run) => steps(run[scope].reads.filter((read) => !isCount(read))));
-              expect(pageSteps[1], `${label}: page steps ${pageSteps.join(" -> ")}`).toBeLessThanOrEqual(
-                pageSteps[0]! * 1.05 + 20,
-              );
-              // The exact total reads every applied, not overturned decision once, at a constant cost each: not per
-              // decision times the history.
-              for (const run of [small, large]) {
-                const countSteps = steps(run[scope].reads.filter(isCount));
-                expect(countSteps, `${label}: count steps for ${run[scope].applied} applied`).toBeLessThanOrEqual(
-                  COUNT_STEPS_PER_APPLIED_DECISION * run[scope].applied +
-                    COUNT_STEPS_PER_PROJECT * (1 + READ_BUDGET_SIBLING_PROJECTS),
-                );
-              }
-            }
-            for (const read of [...small[scope].reads, ...large[scope].reads]) {
-              // Every table these reads touch is sought by an index the statement names or by its primary key; only
-              // the ID list, the project list and the one-row revision table are scanned.
-              for (const step of read.plan.split("\n")) {
-                expect(step, `${label}: ${read.sql}`).not.toMatch(
-                  /^SCAN (?!\S+ VIRTUAL TABLE|projects\b|change_revisions\b|CONSTANT ROW)/,
-                );
-                expect(step, `${label}: ${read.sql}`).not.toMatch(
-                  /^SEARCH k (?!(?:EXISTS )?USING INDEX sqlite_autoindex_knowledge_1 \(id=\?\))/,
-                );
-                expect(step, `${label}: ${read.sql}`).not.toMatch(/TEMP B-TREE FOR (?:ORDER BY|DISTINCT)/);
-              }
-            }
+    it("read the same page work at 400 and 1,200 Sessions, and a constant per applied decision in the total", () => {
+      const [small, large] = histories.map((history) => firstPages(history)) as [
+        ReturnType<typeof firstPages>,
+        ReturnType<typeof firstPages>,
+      ];
+      for (const scope of ["one", "all"] as const) {
+        const label = scope === "one" ? "one project" : "all projects";
+        expect(large[scope].total, `${label}: the history grew`).toBeGreaterThan(small[scope].total);
+        expect(large[scope].applied, `${label}: the applied decisions hold the standing ones`).toBeGreaterThanOrEqual(
+          large[scope].total,
+        );
+        if (small[scope].reads.some((read) => read.vmSteps !== undefined)) {
+          // The page, its Knowledge rows and their trust counts: the same work at 400 and 1,200 Sessions
+          // (measured 1,027 steps for one project and 1,252 for all, at both sizes).
+          const pageSteps = [small, large].map((run) => steps(run[scope].reads.filter((read) => !isCount(read))));
+          expect(pageSteps[1], `${label}: page steps ${pageSteps.join(" -> ")}`).toBeLessThanOrEqual(
+            pageSteps[0]! * 1.05 + 20,
+          );
+          // The exact total reads every applied, not overturned decision once, at a constant cost each: not per
+          // decision times the history.
+          for (const run of [small, large]) {
+            const countSteps = steps(run[scope].reads.filter(isCount));
+            expect(countSteps, `${label}: count steps for ${run[scope].applied} applied`).toBeLessThanOrEqual(
+              COUNT_STEPS_PER_APPLIED_DECISION * run[scope].applied +
+                COUNT_STEPS_PER_PROJECT * (1 + READ_BUDGET_SIBLING_PROJECTS),
+            );
           }
-        },
-        120_000,
-      );
-    }
+        }
+        for (const read of [...small[scope].reads, ...large[scope].reads]) {
+          // Every table these reads touch is sought by an index the statement names or by its primary key; only
+          // the ID list, the project list and the one-row revision table are scanned.
+          for (const step of read.plan.split("\n")) {
+            expect(step, `${label}: ${read.sql}`).not.toMatch(
+              /^SCAN (?!\S+ VIRTUAL TABLE|projects\b|change_revisions\b|CONSTANT ROW)/,
+            );
+            expect(step, `${label}: ${read.sql}`).not.toMatch(
+              /^SEARCH k (?!(?:EXISTS )?USING INDEX sqlite_autoindex_knowledge_1 \(id=\?\))/,
+            );
+            expect(step, `${label}: ${read.sql}`).not.toMatch(/TEMP B-TREE FOR (?:ORDER BY|DISTINCT)/);
+          }
+        }
+      }
+    }, 120_000);
   });
 
-  // The axis the statistics states cannot see: the standing verdicts stay the same and only superseded history grows.
+  // The axis the page sizes above cannot see: the standing verdicts stay the same and only superseded history grows.
   // The page walks `idx_agent_review_items_project_kind_decided` and skips each decision in its time range that is not
   // the effective one; the count reads every applied, not overturned decision of the partial index and drops the
   // superseded ones by the effective seek. Both are linear in that history, by a constant per decision; this pins the
@@ -416,7 +358,6 @@ describe("read budgets", () => {
           decision.run(`h${j}`, `r-h${j}`, `k${target}`, 0, `fh${j}`, `k${target}`, at(second), 0);
         }
         raw.exec("COMMIT");
-        raw.exec("ANALYZE");
       } finally {
         raw.close();
       }
@@ -494,13 +435,9 @@ describe("read budgets", () => {
     }, 300_000);
   });
 
-  it("does not do more SQL work when the history is ten times larger, without statistics or after ANALYZE, except the listed paths", () => {
-    // The planner can pick another bound after ANALYZE (the product's maintenance runs it), so both states must hold.
-    const states = (["no-stats", "analyzed"] as const).map((state) => ({
-      state,
-      small: measure(SMALL_HISTORY, READ_BUDGET_PATHS, state),
-      large: measure(LARGE_HISTORY, READ_BUDGET_PATHS, state),
-    }));
+  it("does not do more SQL work when the history is ten times larger, except the listed paths", () => {
+    const small = measure(SMALL_HISTORY);
+    const large = measure(LARGE_HISTORY);
     // Executions everywhere (a per-row read raises them, and can lower VM steps while it does); VM steps as well where
     // Node reports them (Node 26.8+).
     const vm = vmStepsAvailable();
@@ -512,33 +449,32 @@ describe("read budgets", () => {
         .filter(([sql, entry]) => vm && entry.vmSteps! > 1.25 * (before.bySql.get(sql)?.vmSteps ?? 0) + 500)
         .map(([sql, entry]) => `${before.bySql.get(sql)?.vmSteps ?? 0} -> ${entry.vmSteps} steps: ${sql}`);
     for (const path of READ_BUDGET_PATHS) {
-      const grew = states.flatMap(({ state, small, large }) => {
-        const before = small.get(path.name)!;
-        const after = large.get(path.name)!;
-        if (!grows(before, after)) return [];
-        const label = `${before.executions} -> ${after.executions} executions${vm ? `, ${before.vmSteps} -> ${after.vmSteps} VM steps` : ""}`;
-        return [`${state}: ${label}\n${growing(before, after).join("\n")}`];
-      });
+      const before = small.get(path.name)!;
+      const after = large.get(path.name)!;
+      const grew = grows(before, after)
+        ? [
+            `${before.executions} -> ${after.executions} executions${vm ? `, ${before.vmSteps} -> ${after.vmSteps} VM steps` : ""}\n${growing(before, after).join("\n")}`,
+          ]
+        : [];
       const known = knownGrowth[path.name]?.find((entry) => entry.gate === "growth");
       if (!known) {
         expect(grew, path.name).toEqual([]);
         continue;
       }
-      // A listed path that stops growing in both states leaves the list (on the leg that measures VM steps).
+      // A listed path that stops growing leaves the list (on the leg that measures VM steps).
       if (vm) expect(grew.length, `${path.name}: remove it from read-budget-known-growth.json`).toBeGreaterThan(0);
       // A listed path may not grow further than its recorded work at 400 Sessions (the work baseline's tolerance).
-      const large = new Map(states.map((state) => [state.state, state.large.get(path.name)!]));
       expect(
-        knownCeilingProblems(path.name, known, "400", (state) => {
-          const after = large.get(state)!;
-          return { statements: after.executions, ...(vm ? { vmSteps: after.vmSteps } : {}) };
+        knownCeilingProblems(path.name, known, "400", {
+          statements: after.executions,
+          ...(vm ? { vmSteps: after.vmSteps } : {}),
         }),
       ).toEqual([]);
     }
     expect(Object.keys(knownGrowth).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name))).toEqual(
       [],
     );
-    // Four fixtures (two sizes in two statistics states): about 45 s on a laptop.
+    // Two fixtures (two sizes): about 25 s on a laptop.
   }, 180_000);
 
   it("takes only the list's own total out of a page-number page, so a second count stays in its rows", () => {

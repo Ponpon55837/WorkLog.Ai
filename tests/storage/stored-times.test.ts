@@ -439,14 +439,12 @@ describe("db:repair-instants (B3d)", () => {
 });
 
 describe("migration 57 on a database holding only stored instants (B28)", () => {
-  it("changes no row, stamp, revision, statistic or schema text, and reports nothing", () => {
+  it("changes no row, stamp, revision or schema text, and reports nothing", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
-    here.db.exec("ANALYZE");
     const state = (db: DatabaseSync) => ({
       revision: db.prepare("SELECT data_revision FROM change_revisions").get(),
       stamps: db.prepare("SELECT id, walk_seq FROM sessions ORDER BY id").all(),
       knowledge: db.prepare("SELECT id, walk_seq, change_seq FROM knowledge ORDER BY id").all(),
-      stat: db.prepare("SELECT tbl, idx, stat FROM sqlite_stat1 ORDER BY tbl, idx").all(),
       schema: db
         .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'trg_instant_%' ORDER BY type, name")
         .all()

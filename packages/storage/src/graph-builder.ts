@@ -970,7 +970,7 @@ export class GraphBuilder {
     if (projects.length === 0) return { totalNodes: 0, totalEdges: 0, totalNodesByKind: { ...ZERO_TOTALS } };
     // Every count is driven from the scope's projects, read by the caller in this read transaction and bound as one
     // list (alias `ids`), each project's rows through a named index, so no statistics change its walk
-    // (docs/architecture.md, "查詢計畫不依賴統計"). Bound, the list is parsed once per statement; rebuilt from
+    // (docs/architecture.md, "資料庫沒有規劃器統計"). Bound, the list is parsed once per statement; rebuilt from
     // `projects` by each statement it cost a pass over the tracked projects as well. Cost per statement: a seek per
     // project and the rows it counts.
     const list = idListJson(projects.map((project) => project.id));

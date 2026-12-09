@@ -230,6 +230,13 @@ export const CEILING_MEASURES = {
   ],
 };
 const GATES = new Set([...Object.keys(CEILING_MEASURES), "write"]);
+/**
+ * The fields of a known violation's `raised` record: its tier, the step and why. A record with another field names a
+ * scope no ceiling has (an older version's statistics state), so it belongs to no row of the ledger.
+ */
+const CEILING_RECORD_FIELDS = new Set(["tier", "measure", "from", "to", "issue", "reason"]);
+const ofTier = (record, tier) =>
+  record.tier === tier && Object.keys(record).every((field) => CEILING_RECORD_FIELDS.has(field));
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const shown = (value) => (typeof value === "number" ? String(value) : JSON.stringify(value));
@@ -252,7 +259,7 @@ function recordProblems(where, raised, measures, extra = () => []) {
     const at = `${where}: raised ${JSON.stringify(record)}`;
     if (!isObject(record)) return [`${at}: not an object`];
     const reason = typeof record.reason === "string" ? record.reason.trim() : record.reason;
-    const cause = JSON.stringify([record.tier, record.state, recordKey(record), record.issue, reason]);
+    const cause = JSON.stringify([record.tier, recordKey(record), record.issue, reason]);
     const twice = seen.has(cause);
     seen.add(cause);
     return [
@@ -291,8 +298,9 @@ function baselineProblems(file) {
  *   old one (red team round 3, H1).
  * - An entry without an issue and a note: a new entry is a new exemption from its gate, so it says why like a raise
  *   does (red team round 4, L2).
- * - A ceiling (`at[tier][state]`) with a field its gate does not compare (CEILING_MEASURES), or a value that is not a
- *   count; a record that is not a count, or names another measure, tier or state (red team round 4, H1, L6).
+ * - A ceiling (`at[tier]`) with a field its gate does not compare (CEILING_MEASURES), or a value that is not a
+ *   count; a record that is not a count, or names another measure or tier, or a scope no ceiling has (red team round
+ *   4, H1, L6).
  * - An `onlyAt` that names no tier of the entry's `at` (round 5, L3).
  */
 function ceilingProblems(file) {
@@ -328,29 +336,27 @@ function ceilingProblems(file) {
         problems.push(`${where}: onlyAt ${JSON.stringify(entry.onlyAt)} must name a tier of its at`);
       const fields = (CEILING_MEASURES[entry.gate] ?? []).map(([field]) => field);
       const measures = (CEILING_MEASURES[entry.gate] ?? []).map(([, measure]) => measure);
-      if (entry.at !== undefined && !isObject(entry.at))
-        problems.push(`${where}: at must be { <tier>: { <state>: ... } }`);
-      for (const [tier, states] of Object.entries(isObject(entry.at) ? entry.at : {}))
-        for (const [state, work] of Object.entries(isObject(states) ? states : { "": states })) {
-          const at = `${where} at ${tier} (${state})`;
-          if (!STAT_STATES.includes(state) || !isObject(work)) {
-            problems.push(`${at}: a ceiling is { <tier>: { ${STAT_STATES.join(" | ")}: { ${fields.join(", ")} } } }`);
-            continue;
-          }
-          for (const [field, value] of Object.entries(work))
-            problems.push(
-              ...(fields.includes(field)
-                ? countProblems(`${at}: ${field}`, value)
-                : [
-                    `${at}: ${field} is not compared by the ${entry.gate} gate (it bounds ${fields.join(", ") || "nothing"}); remove it`,
-                  ]),
-            );
+      if (entry.at !== undefined && !isObject(entry.at)) problems.push(`${where}: at must be { <tier>: { ... } }`);
+      for (const [tier, work] of Object.entries(isObject(entry.at) ? entry.at : {})) {
+        const at = `${where} at ${tier}`;
+        if (!isObject(work)) {
+          problems.push(`${at}: a ceiling is { <tier>: { ${fields.join(", ")} } }`);
+          continue;
         }
+        for (const [field, value] of Object.entries(work))
+          problems.push(
+            ...(fields.includes(field)
+              ? countProblems(`${at}: ${field}`, value)
+              : [
+                  `${at}: ${field} is not compared by the ${entry.gate} gate (it bounds ${fields.join(", ") || "nothing"}); remove it`,
+                ]),
+          );
+      }
       problems.push(
         ...recordProblems(where, entry.raised, measures, (record, at) =>
-          typeof record.tier === "string" && STAT_STATES.includes(record.state)
+          typeof record.tier === "string" && Object.keys(record).every((field) => CEILING_RECORD_FIELDS.has(field))
             ? []
-            : [`${at}: needs a tier and a state (${STAT_STATES.join(", ")})`],
+            : [`${at}: needs a tier and no field but ${[...CEILING_RECORD_FIELDS].join(", ")}`],
         ),
       );
     }
@@ -380,8 +386,8 @@ const isRecord = (record, measures) =>
   isObject(record) && measures.includes(record.measure) && isCount(record.from) && isCount(record.to);
 
 /**
- * The two kinds of record file as ledgers of keys. A key is a baseline case, or a known violation's entry, tier and
- * state (`<case> (<gate>) at <tier> (<state>)`, statements as `executions`, the entry's `raised` of that tier and state),
+ * The two kinds of record file as ledgers of keys. A key is a baseline case, or a known violation's entry and tier
+ * (`<case> (<gate>) at <tier>`, statements as `executions`, the entry's `raised` of that tier),
  * with the measures its gate compares (CEILING_MEASURES). Its `group` is what leaves the file as a whole: a baseline
  * case (only through `retired`), a known violation's entry (freely: the gate it excused applies again, which is
  * stricter). `scope` is what a record of the key carries besides its measure, from and to.
@@ -416,36 +422,28 @@ const LEDGERS = {
           // An older version is read whatever its gate says (`constructor` is not a gate's measures).
           const compared = Object.hasOwn(CEILING_MEASURES, entry.gate) ? CEILING_MEASURES[entry.gate] : [];
           const measures = compared.map(([, measure]) => measure);
-          return Object.entries(isObject(entry.at) ? entry.at : {}).flatMap(([tier, states]) =>
-            Object.entries(isObject(states) ? states : {}).map(([state, work]) => ({
-              name: `${name} (${entry.gate}) at ${tier} (${state})`,
-              item: `${name} (${entry.gate})`,
-              group: `${name} (${entry.gate})`,
-              scope: { tier, state },
-              values: Object.fromEntries(
-                compared.flatMap(([field, measure]) => (work?.[field] === undefined ? [] : [[measure, work[field]]])),
-              ),
-              raised: (Array.isArray(entry.raised) ? entry.raised : [])
-                .filter((record) => isRecord(record, measures) && record.tier === tier && record.state === state)
-                .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
-            })),
-          );
+          return Object.entries(isObject(entry.at) ? entry.at : {}).map(([tier, work]) => ({
+            name: `${name} (${entry.gate}) at ${tier}`,
+            item: `${name} (${entry.gate})`,
+            group: `${name} (${entry.gate})`,
+            scope: { tier },
+            values: Object.fromEntries(
+              compared.flatMap(([field, measure]) => (work?.[field] === undefined ? [] : [[measure, work[field]]])),
+            ),
+            raised: (Array.isArray(entry.raised) ? entry.raised : [])
+              .filter((record) => isRecord(record, measures) && ofTier(record, tier))
+              .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
+          }));
         }),
       ),
     rawRaised: (file) =>
       Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
         (Array.isArray(entries) ? entries.filter(isObject) : []).flatMap((entry) =>
           (Array.isArray(entry.raised) ? entry.raised : []).filter(isObject).map((record) => {
-            // The tier and state when they are a row the entry has at the base; any other value (text in another
-            // case, a tier it does not have, no state) names no row, so the record counts for the whole item.
-            const row =
-              typeof record.tier === "string" &&
-              typeof record.state === "string" &&
-              isObject(entry.at) &&
-              Object.hasOwn(entry.at, record.tier) &&
-              isObject(entry.at[record.tier]) &&
-              Object.hasOwn(entry.at[record.tier], record.state);
-            return [`${name} (${entry.gate})`, record, row ? `${record.tier}|${record.state}` : "*"];
+            // The tier when it is a row the entry has at the base; any other value (text in another case, a tier it
+            // does not have, none) names no row, so the record counts for the whole item.
+            const row = typeof record.tier === "string" && isObject(entry.at) && Object.hasOwn(entry.at, record.tier);
+            return [`${name} (${entry.gate})`, record, row ? record.tier : "*"];
           }),
         ),
       ),
@@ -517,6 +515,8 @@ export function ledgerProblems(kind, history, head) {
   const headGroups = new Set(ledger.groups(head));
   const retired = new Map();
   const retiredKeys = new Set();
+  // A rename's new name takes the old one's history; once it retires too, that history ends there.
+  const retiredNames = new Set(ledger.retired(head).map((entry) => entry?.name));
   for (const entry of ledger.retired(head)) {
     if (typeof entry?.name !== "string" || !explains(entry)) {
       problems.push(`retired ${JSON.stringify(entry)}: needs { name, issue: "#n", reason } (renamedTo for a rename)`);
@@ -524,8 +524,8 @@ export function ledgerProblems(kind, history, head) {
     }
     if (headRows.has(entry.name))
       problems.push(`${entry.name}: listed in retired but still in the baseline; a retired case cannot come back`);
-    if (entry.renamedTo !== undefined && !headRows.has(entry.renamedTo))
-      problems.push(`${entry.name}: renamed to "${entry.renamedTo}", which is not in the baseline`);
+    if (entry.renamedTo !== undefined && !headRows.has(entry.renamedTo) && !retiredNames.has(entry.renamedTo))
+      problems.push(`${entry.name}: renamed to "${entry.renamedTo}", which is neither in the baseline nor retired`);
     retired.set(entry.name, entry);
     retiredKeys.add(retiredKey(entry));
   }
@@ -542,7 +542,7 @@ export function ledgerProblems(kind, history, head) {
     baseRecords.set(key, (baseRecords.get(key) ?? 0) + 1);
   }
   // The records of `raised` the base did not have, for an item known as any of `items` at `scope` (round 9, M1: a base
-  // record naming a tier and state only covers that tier and state; one that does not name both covers the item at
+  // record naming a tier only covers that tier; one that does not name one covers the item at
   // any). Multiset difference: each base record of a step takes one head record of that step, so a head that holds a
   // step once more than the base added that record (contracts round 3, L5). A base record read loosely (its measure or
   // every measure, round 10) takes every head record it matches, as before.
@@ -550,7 +550,7 @@ export function ledgerProblems(kind, history, head) {
     const taken = new Map();
     return raised.filter((record) => {
       const keys = items.flatMap((item) =>
-        [scope?.tier === undefined ? "*" : `${scope.tier}|${scope.state}`, "*"].flatMap((s) =>
+        [scope?.tier === undefined ? "*" : scope.tier, "*"].flatMap((s) =>
           lookupKeys(record).map((key, index) => ({ key: `${item}|${s}|${key}`, loose: index > 0 })),
         ),
       );
@@ -591,7 +591,7 @@ export function ledgerProblems(kind, history, head) {
     if (kind === "ceilings" ? headGroups.has(known.group) : !retired.has(name))
       problems.push(
         kind === "ceilings"
-          ? `${name}: gone from the head while its entry stays; a tier, state or entry stays or leaves whole`
+          ? `${name}: gone from the head while its entry stays; a tier or entry stays or leaves whole`
           : `${name}: in the history but gone from the head; record it in retired { name, issue, reason, renamedTo? } (--retire)`,
       );
   }
@@ -656,13 +656,13 @@ export function ledgerProblems(kind, history, head) {
 }
 
 /**
- * A known scale violation still has an upper bound: `at[tier][state]` records the work its case did at that tier
+ * A known scale violation still has an upper bound: `at[tier]` records the work its case did at that tier
  * (`statements`, `vmSteps`, `rows`, `aggregatedRows`, `bytes`; growth is bounded by the first two, rows by rows,
  * aggregated by aggregatedRows, a budget by rows and bytes), and a run at the same tier, which is the same seeded data, may not exceed it beyond
  * the work baseline's tolerance. Without it a listed case could grow two or three times further and still read as
- * "known" (red team F4). Returns the problems for one case; `work(state)` is the case's work at `tier` in a state.
+ * "known" (red team F4). Returns the problems for one case; `now` is the case's work at `tier`.
  */
-export function knownCeilingProblems(name, entry, tier, work) {
+export function knownCeilingProblems(name, entry, tier, now) {
   const measures = CEILING_MEASURES[entry.gate];
   if (!measures) return [];
   const recorded = entry.at?.[tier];
@@ -671,46 +671,17 @@ export function knownCeilingProblems(name, entry, tier, work) {
       `${name}: the known ${entry.gate} violation has no recorded ceiling at ${tier}; record it (scale-compare.mjs --record-ceilings)`,
     ];
   const problems = [];
-  for (const state of STAT_STATES) {
-    const now = work(state);
-    const ceiling = recorded[state];
-    if (!now) continue;
-    if (!ceiling) {
-      problems.push(`${name}: the known ${entry.gate} violation has no recorded ceiling at ${tier} (${state})`);
+  for (const [field, measure] of measures) {
+    if (now[field] === undefined) continue;
+    if (recorded[field] === undefined) {
+      problems.push(`${name}: the known ${entry.gate} violation records no ${measure} at ${tier}`);
       continue;
     }
-    for (const [field, measure] of measures) {
-      if (now[field] === undefined) continue;
-      if (ceiling[field] === undefined) {
-        problems.push(`${name}: the known ${entry.gate} violation records no ${measure} at ${tier} (${state})`);
-        continue;
-      }
-      const { high } = toleranceBand(measure, ceiling[field]);
-      if (now[field] > high)
-        problems.push(
-          `${name}: the known ${entry.gate} violation grew past its recorded ceiling at ${tier} (${state}): ${measure} ${now[field]}, recorded ${ceiling[field]} (allowed up to ${high})`,
-        );
-    }
+    const { high } = toleranceBand(measure, recorded[field]);
+    if (now[field] > high)
+      problems.push(
+        `${name}: the known ${entry.gate} violation grew past its recorded ceiling at ${tier}: ${measure} ${now[field]}, recorded ${recorded[field]} (allowed up to ${high})`,
+      );
   }
   return problems;
-}
-
-/**
- * The two planner-statistics states every work gate measures. Which of two conditions on one side of an indexed column
- * the planner seeks can flip with `sqlite_stat1` (one daily-bucket statement: 69 k VM steps without statistics, 1.32 M
- * after ANALYZE), and the product's maintenance runs ANALYZE, so a gate that measures one state catches half of them.
- */
-export const STAT_STATES = ["no-stats", "analyzed"];
-
-/** Puts `db` into `state`: no statistics (deleted, and the planner reloaded) or a fresh ANALYZE of every table. */
-export function setStatState(db, state) {
-  if (state === "analyzed") {
-    db.exec("ANALYZE");
-    return;
-  }
-  const hasStats = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'").get();
-  if (!hasStats) return;
-  db.exec("DELETE FROM sqlite_stat1");
-  // ANALYZE of the schema table reloads the statistics tables into the planner.
-  db.exec("ANALYZE sqlite_schema");
 }

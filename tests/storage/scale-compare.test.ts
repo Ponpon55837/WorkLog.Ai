@@ -100,7 +100,7 @@ describe("scale-compare", () => {
     const before = report({ violations: ["rows"] });
     const after = {
       ...report(),
-      exempted: [{ name: "recall", gate: "rows", detail: "no-stats: rows 20 at S, 400 at L" }],
+      exempted: [{ name: "recall", gate: "rows", detail: "rows 20 at S, 400 at L" }],
     };
     const result = compareReports(before, after);
     expect(result.moved).toEqual({ fixed: [], exempted: ["recall|rows"], added: [] });
@@ -108,21 +108,6 @@ describe("scale-compare", () => {
     expect(output).toContain("exempted by a budget (not fixed): 1");
     expect(output).toContain("exempted, not fixed: recall (rows)");
     expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows"]);
-  });
-
-  it("compares the work after ANALYZE when both reports carry it", () => {
-    const withAnalyzed = (vmSteps: number) => {
-      const value = report();
-      for (const tier of ["S", "L"] as const)
-        for (const entry of value.results[tier].cases)
-          Object.assign(entry, { analyzed: { statements: 2, vmSteps, rows: entry.rows, bytes: entry.bytes } });
-      return value;
-    };
-    expect(compareReports(withAnalyzed(4000), withAnalyzed(4100)).problems).toEqual([]);
-    expect(compareReports(withAnalyzed(4000), withAnalyzed(90_000)).problems).toEqual([
-      expect.stringMatching(/^recall: work at S after ANALYZE regressed, vmSteps 4000 -> 90000/),
-      expect.stringMatching(/^recall: work at L after ANALYZE regressed/),
-    ]);
   });
 
   it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
@@ -139,12 +124,11 @@ describe("scale-compare", () => {
     const first = recordCeilings(report(), known);
     expect(first.refusals).toEqual([]);
     // Only the measures the growth gate compares (red team gates round 4, L6).
-    expect(first.knownViolations.recall?.[0]?.at).toEqual({
-      L: { "no-stats": { statements: 2, vmSteps: 4000 } },
-    });
+    expect(first.knownViolations.recall?.[0]?.at).toEqual({ L: { statements: 2, vmSteps: 4000 } });
     const inBand = recordCeilings(report({ lVmSteps: 4100 }), first.knownViolations);
     expect((inBand.knownViolations.recall?.[0]?.at as Record<string, unknown>).L).toEqual({
-      "no-stats": { statements: 2, vmSteps: 4000 },
+      statements: 2,
+      vmSteps: 4000,
     });
     expect(recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations).refusals).toEqual([
       expect.stringContaining("vmSteps 4000 -> 9000 is a raise"),
@@ -156,7 +140,6 @@ describe("scale-compare", () => {
     expect(raised.knownViolations.recall?.[0]?.raised).toEqual([
       {
         tier: "L",
-        state: "no-stats",
         measure: "vmSteps",
         from: 4000,
         to: 9000,

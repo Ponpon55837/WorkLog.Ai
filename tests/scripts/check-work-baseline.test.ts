@@ -127,6 +127,17 @@ describe("check-work-baseline", () => {
     ]);
   });
 
+  it("keeps a rename whose new name retired later, and refuses one naming no case", async () => {
+    const rename = { name: "search", issue: "#659", reason: "split by query kind", renamedTo: "search (text)" };
+    const renamed = { cases: { "search (text)": values }, retired: [rename] };
+    expect(await check(renamed, renamed)).toEqual([]);
+    const gone = { name: "search (text)", issue: "#659", reason: "the second measurement is gone" };
+    expect(await check(renamed, { cases: {}, retired: [rename, gone] })).toEqual([]);
+    expect(await check(base, { cases: {}, retired: [rename] })).toEqual([
+      expect.stringContaining('search: renamed to "search (text)", which is neither in the baseline nor retired'),
+    ]);
+  });
+
   it("refuses a measure that disappears from a case", async () => {
     const { vmSteps: _vmSteps, ...withoutSteps } = values;
     expect(await check(base, { cases: { search: withoutSteps } })).toEqual([
@@ -200,24 +211,23 @@ describe("check-work-baseline", () => {
       "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "count", at, ...(raised ? { raised } : {}) }],
     });
     const repo = repository("integration");
-    write(repo, CEILINGS, known({ M: { "no-stats": ceiling } }));
+    write(repo, CEILINGS, known({ M: ceiling }));
     repo.commit("base");
     repo.git("checkout", "-q", "-b", "stream");
-    write(repo, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }));
+    write(repo, CEILINGS, known({ M: { ...ceiling, vmSteps: 90000 } }));
     repo.commit("hand-raise a ceiling");
     const raised = repo.check("--merge-base-with", "integration");
     expect(raised.status).toBe(1);
-    expect(raised.stderr).toContain("sessions.list (growth) at M (no-stats): vmSteps raised 36159 -> 90000");
+    expect(raised.stderr).toContain("sessions.list (growth) at M: vmSteps raised 36159 -> 90000");
     const record = {
       tier: "M",
-      state: "no-stats",
       measure: "vmSteps",
       from: 36159,
       to: 90000,
       issue: "#659",
       reason: "x",
     };
-    write(repo, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }, [record]));
+    write(repo, CEILINGS, known({ M: { ...ceiling, vmSteps: 90000 } }, [record]));
     repo.commit("record it");
     expect(repo.check("--merge-base-with", "integration").status).toBe(0);
     // A tier cannot leave an entry that stays (it could come back higher); a whole entry can leave (its gate applies).
@@ -380,9 +390,9 @@ describe("the record files' history, every shape", () => {
   });
 
   it("duplicates: a known violation listed twice fails the check, the bench and the recorder (red team round 3, H1)", () => {
-    const repo = stream(CEILINGS, known({ M: { "no-stats": ceiling } }));
-    const raised = entry({ M: { "no-stats": { ...ceiling, vmSteps: 900000 } } });
-    write(repo, CEILINGS, { "sessions.list": [raised, entry({ M: { "no-stats": ceiling } })] });
+    const repo = stream(CEILINGS, known({ M: ceiling }));
+    const raised = entry({ M: { ...ceiling, vmSteps: 900000 } });
+    write(repo, CEILINGS, { "sessions.list": [raised, entry({ M: ceiling })] });
     repo.commit("add a duplicate entry first");
     const run = verdict(repo);
     expect(run.status).toBe(1);
@@ -391,10 +401,10 @@ describe("the record files' history, every shape", () => {
   });
 
   it("remove and re-add: a known violation that leaves and comes back higher (red team round 3, B2)", () => {
-    const repo = stream(CEILINGS, known({ M: { "no-stats": ceiling } }));
+    const repo = stream(CEILINGS, known({ M: ceiling }));
     write(repo, CEILINGS, {});
     repo.commit("the violation is fixed");
-    write(repo, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 900000 } } }));
+    write(repo, CEILINGS, known({ M: { ...ceiling, vmSteps: 900000 } }));
     repo.commit("it is back, with a 25x ceiling");
     const run = verdict(repo);
     expect(run.status).toBe(1);
@@ -427,11 +437,11 @@ describe("the record files' history, every shape", () => {
     write(repo, BASELINE, head({ vmSteps: 15000 }, [record(5000, 15000, "reads every kind since the search split")]));
     repo.commit("restore the record with a better reason");
     expect(verdict(repo).status).toBe(0);
-    const ceilings = stream(CEILINGS, known({ M: { "no-stats": ceiling } }));
-    const raise = { tier: "M", state: "no-stats", ...record(36159, 90000) };
-    write(ceilings, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }, [raise]));
+    const ceilings = stream(CEILINGS, known({ M: ceiling }));
+    const raise = { tier: "M", ...record(36159, 90000) };
+    write(ceilings, CEILINGS, known({ M: { ...ceiling, vmSteps: 90000 } }, [raise]));
     ceilings.commit("raise with a record");
-    write(ceilings, CEILINGS, known({ M: { "no-stats": { ...ceiling, vmSteps: 90000 } } }));
+    write(ceilings, CEILINGS, known({ M: { ...ceiling, vmSteps: 90000 } }));
     ceilings.commit("drop the record");
     expect(verdict(ceilings).status).toBe(1);
   });
@@ -518,7 +528,7 @@ describe("the record files, round 5", () => {
   });
 
   it.each(malformed)("H1: the history check refuses %s as a ceiling", (_label, value) => {
-    const problems = ledgerProblems("ceilings", [], growth({ M: { "no-stats": { ...ceiling, vmSteps: value } } }));
+    const problems = ledgerProblems("ceilings", [], growth({ M: { ...ceiling, vmSteps: value } }));
     expect(problems).toEqual([expect.stringContaining("vmSteps: ")]);
     expect(problems[0]).toContain("is not a count");
   });
@@ -529,9 +539,9 @@ describe("the record files, round 5", () => {
       expect.stringContaining('to: "5100" is not a count'),
     ]);
     const known = growth(
-      { M: { "no-stats": ceiling } },
+      { M: ceiling },
       {
-        raised: [{ tier: "M", state: "no-stats", ...raise(36159, "36200") }],
+        raised: [{ tier: "M", ...raise(36159, "36200") }],
       },
     );
     expect(ledgerProblems("ceilings", [], known)).toEqual([expect.stringContaining('to: "36200" is not a count')]);
@@ -543,7 +553,7 @@ describe("the record files, round 5", () => {
     for (const [, value] of malformed.filter(([label]) => label !== "NaN")) {
       writeFileSync(path, JSON.stringify(head({ vmSteps: value })));
       expect(() => readBaseline(path), JSON.stringify(value)).toThrow(/is not a count/);
-      const known = JSON.stringify(growth({ M: { "no-stats": { ...ceiling, vmSteps: value } } }));
+      const known = JSON.stringify(growth({ M: { ...ceiling, vmSteps: value } }));
       expect(() => readKnownViolations(known), JSON.stringify(value)).toThrow(/is not a count/);
     }
     for (const [, value] of malformed)
@@ -556,9 +566,9 @@ describe("the record files, round 5", () => {
         clock,
       ),
     ).toThrow(/is not a count/);
-    const quoted = growth({ M: { "no-stats": { ...ceiling, vmSteps: "36159" } } })["sessions.list"][0];
+    const quoted = growth({ M: { ...ceiling, vmSteps: "36159" } })["sessions.list"][0];
     expect(() =>
-      knownCeilingProblems("sessions.list", quoted as never, "M", () => ({ statements: 4, vmSteps: 30_000_000 })),
+      knownCeilingProblems("sessions.list", quoted as never, "M", { statements: 4, vmSteps: 30_000_000 }),
     ).toThrow(/is not a count/);
   });
 
@@ -586,38 +596,36 @@ describe("the record files, round 5", () => {
   });
 
   it("L6: a ceiling holds only the measures its gate compares, and the others leave with their records", () => {
-    expect(ledgerProblems("ceilings", [], growth({ M: { "no-stats": { ...ceiling, bytes: 3000 } } }))).toEqual([
+    expect(ledgerProblems("ceilings", [], growth({ M: { ...ceiling, bytes: 3000 } }))).toEqual([
       expect.stringContaining("bytes is not compared by the growth gate"),
     ]);
     const repo = repository("integration");
     write(repo, CEILINGS, {
-      "sessions.list": [
-        { ...growth({ M: { "no-stats": { ...ceiling, rows: 20, bytes: 3000 } } })["sessions.list"][0] },
-      ],
+      "sessions.list": [{ ...growth({ M: { ...ceiling, rows: 20, bytes: 3000 } })["sessions.list"][0] }],
     });
     repo.commit("base, before round 5");
     repo.git("checkout", "-q", "-b", "stream");
     write(repo, CEILINGS, {
       "sessions.list": [
         {
-          ...growth({ M: { "no-stats": { ...ceiling, rows: 20, bytes: 3100 } } })["sessions.list"][0],
-          raised: [{ tier: "M", state: "no-stats", ...raise(3000, 3100, "bytes") }],
+          ...growth({ M: { ...ceiling, rows: 20, bytes: 3100 } })["sessions.list"][0],
+          raised: [{ tier: "M", ...raise(3000, 3100, "bytes") }],
         },
       ],
     });
     repo.commit("a bytes raise no gate reads, recorded");
-    write(repo, CEILINGS, growth({ M: { "no-stats": ceiling } }));
+    write(repo, CEILINGS, growth({ M: ceiling }));
     repo.commit("drop what the growth gate does not compare");
     expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
   });
 
   it("M1: read-budget-known-growth.json is a ledger like the scale bench's", () => {
-    const repo = stream(GROWTH, growth({ 400: { "no-stats": ceiling, analyzed: ceiling } }));
-    write(repo, GROWTH, growth({ 400: { "no-stats": { ...ceiling, vmSteps: 3_615_900 }, analyzed: ceiling } }));
+    const repo = stream(GROWTH, growth({ 400: ceiling }));
+    write(repo, GROWTH, growth({ 400: { ...ceiling, vmSteps: 3_615_900 } }));
     repo.commit("a 100x ceiling at 400 Sessions");
     const run = verdict(repo);
     expect(run.status).toBe(1);
-    expect(run.output).toContain("read-budget-known-growth.json at HEAD: sessions.list (growth) at 400 (no-stats)");
+    expect(run.output).toContain("read-budget-known-growth.json at HEAD: sessions.list (growth) at 400");
     expect(run.output).toContain("vmSteps raised 36159 -> 3615900");
   });
 
@@ -647,7 +655,7 @@ describe("the record files, round 5", () => {
   });
 
   it("L2: a known violation without an issue or a note is refused", () => {
-    const { note: _note, ...bare } = growth({ M: { "no-stats": ceiling } })["sessions.list"][0];
+    const { note: _note, ...bare } = growth({ M: ceiling })["sessions.list"][0];
     for (const entry of [bare, { ...bare, note: " " }, { ...bare, note: "why", issue: undefined }])
       expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [entry] }))).toThrow(/needs an issue/);
     const repo = stream(CEILINGS, {});
@@ -657,7 +665,7 @@ describe("the record files, round 5", () => {
   });
 
   it("L3: onlyAt names a tier the entry bounds", () => {
-    const entry = { ...growth({ M: { "no-stats": ceiling }, L: { "no-stats": ceiling } })["sessions.list"][0] };
+    const entry = { ...growth({ M: ceiling, L: ceiling })["sessions.list"][0] };
     expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [{ ...entry, onlyAt: "L" }] }))).not.toThrow();
     for (const onlyAt of ["Z", "toString", 2, ""])
       expect(() => readKnownViolations(JSON.stringify({ "sessions.list": [{ ...entry, onlyAt }] }))).toThrow(
@@ -808,7 +816,6 @@ describe("the main push's base (red team gates round 4, L4)", () => {
 describe("the history as it was (red team gates round 6, H1)", () => {
   const raise = (from: number, to: number) => ({
     tier: "M",
-    state: "no-stats",
     measure: "vmSteps",
     from,
     to,
@@ -825,8 +832,8 @@ describe("the history as it was (red team gates round 6, H1)", () => {
         note: "the page total counts every Session",
         onlyAt: "L",
         at: {
-          M: { "no-stats": { statements: 2, vmSteps } },
-          ...(withL ? { L: { "no-stats": { statements: 2, vmSteps: 20000 } } } : {}),
+          M: { statements: 2, vmSteps },
+          ...(withL ? { L: { statements: 2, vmSteps: 20000 } } : {}),
         },
         ...(raised ? { raised } : {}),
       },
@@ -852,7 +859,7 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     repo.commit("add at.L, and raise M nine times");
     const run = verdict(repo);
     expect(run.status).toBe(1);
-    expect(run.output).toContain("sessions.list (growth) at M (no-stats): vmSteps raised 1000 -> 9000");
+    expect(run.output).toContain("sessions.list (growth) at M: vmSteps raised 1000 -> 9000");
   });
 
   it("D2: a record the base had under the old rule explains no raise", () => {
@@ -910,11 +917,12 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(verdict(branch, "--merge-base-with", "main").output).toContain("Y: vmSteps raised 3000 -> 5000");
   });
 
-  it("K1: a record the base had without its state explains no raise; the head cannot fill the state in", () => {
-    const { state: _state, ...old } = raise(1000, 9000);
+  // An older version's record carried a statistics state; it names no row now, so it counts for the whole item.
+  it("K1: a record the base had with a field the rules do not know explains no raise; the head cannot drop the field", () => {
+    const old = { ...raise(1000, 9000) };
     const repo = stream(known(1000, { withL: false, raised: [old] }));
     write(repo, CEILINGS, known(9000, { raised: [raise(1000, 9000)] }));
-    repo.commit("give the base's record its state, and raise");
+    repo.commit("drop the base's record's state, and raise");
     const run = verdict(repo);
     expect(run.status).toBe(1);
     expect(run.output).toContain("vmSteps raised 1000 -> 9000");
@@ -958,13 +966,13 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(verdict(repo).output).toContain("X: vmSteps raised 1000 -> 9000");
   });
 
-  // Red team gates round 9, L1: a base record whose tier or state names no row of its item matched nothing, so the head
+  // Red team gates round 9, L1: a base record whose tier names no row of its item matched nothing, so the head
   // could rewrite it to a row that exists and take it as new. Such a record counts for the whole item.
   it.each([
     ["tier m", { tier: "m" }],
     ["an empty tier", { tier: "" }],
     ["tier XL", { tier: "XL" }],
-    ["state Analyzed", { state: "Analyzed" }],
+    ["a statistics state", { state: "analyzed" }],
   ])("L1: a base record with %s names no row, so it explains no raise once the head corrects it", (_name, wrong) => {
     const repo = stream(known(1000, { withL: false, raised: [{ ...raise(1000, 9000), ...wrong }] }));
     write(repo, CEILINGS, known(9000, { raised: [raise(1000, 9000)] }));
@@ -1025,34 +1033,31 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
   });
 
-  // Round 9, L2: a base record with no tier or state counts for the whole item, so the head's own record for another
-  // tier with the same numbers is the base's too; the record is written with a from inside the band instead.
-  it("L2: a legitimate raise at another state fails on a record the base had without its state, and passes with another from", () => {
-    const { state: _state, ...old } = raise(1000, 9000);
-    const at = (analyzed: number) => ({
-      M: { "no-stats": { statements: 2, vmSteps: 9000 }, analyzed: { statements: 2, vmSteps: analyzed } },
-    });
-    const entry = (analyzed: number, raised: unknown[]) => ({
-      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "n", at: at(analyzed), raised }],
+  // Round 9, L2: a base record with no tier counts for the whole item, so the head's own record for another tier with
+  // the same numbers is the base's too; the record is written with a from inside the band instead.
+  it("L2: a legitimate raise at another tier fails on a record the base had without its tier, and passes with another from", () => {
+    const { tier: _tier, ...old } = raise(1000, 9000);
+    const at = (l: number) => ({ M: { statements: 2, vmSteps: 9000 }, L: { statements: 2, vmSteps: l } });
+    const entry = (l: number, raised: unknown[]) => ({
+      "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "n", at: at(l), raised }],
     });
     const repo = stream(entry(1000, [old]));
-    const complete = { ...old, state: "no-stats" };
-    write(repo, CEILINGS, entry(9000, [complete, { ...raise(1000, 9000), state: "analyzed" }]));
-    repo.commit("complete the old record, and raise analyzed with the same numbers");
-    expect(verdict(repo).output).toContain("M (analyzed): vmSteps raised 1000 -> 9000");
-    write(repo, CEILINGS, entry(9000, [complete, { ...raise(999, 9000), state: "analyzed" }]));
+    const complete = { ...old, tier: "M" };
+    write(repo, CEILINGS, entry(9000, [complete, { ...raise(1000, 9000), tier: "L" }]));
+    repo.commit("complete the old record, and raise L with the same numbers");
+    expect(verdict(repo).output).toContain("at L: vmSteps raised 1000 -> 9000");
+    write(repo, CEILINGS, entry(9000, [complete, { ...raise(999, 9000), tier: "L" }]));
     repo.commit("a from inside the band");
     expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
   });
 
-  // Red team gates round 8, M1: the key of a record had no tier or state, so a record the base had at one tier or state
+  // Red team gates round 8, M1: the key of a record had no tier, so a record the base had at one tier
   // made the head's own record at another one, with the same numbers, count as the base's, and a legitimate raise failed.
   const rows = (at: unknown, raised?: unknown[]) => ({
     X: [{ gate: "rows", phase: 2, issue: "#659", note: "n", at, ...(raised ? { raised } : {}) }],
   });
-  const scoped = (tier: string, state: string, measure: string, from: number, to: number) => ({
+  const scoped = (tier: string, measure: string, from: number, to: number) => ({
     tier,
-    state,
     measure,
     from,
     to,
@@ -1060,46 +1065,28 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     reason: "reads every kind now",
   });
 
-  it("M1: a record the base had at another state does not explain this state's raise, and does not fail its own record", () => {
-    const old = scoped("M", "no-stats", "rows", 1000, 9000);
-    const repo = stream(rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 1000 } } }, [old]));
-    write(repo, CEILINGS, rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 9000 } } }, [old]));
-    repo.commit("raise analyzed on the other state's record");
-    expect(verdict(repo).output).toContain("M (analyzed): rows raised 1000 -> 9000");
-    write(
-      repo,
-      CEILINGS,
-      rows({ M: { "no-stats": { rows: 9000 }, analyzed: { rows: 9000 } } }, [
-        old,
-        scoped("M", "analyzed", "rows", 1000, 9000),
-      ]),
-    );
-    repo.commit("record it at its own state");
-    expect(verdict(repo)).toEqual({ status: 0, output: expect.not.stringContaining("raised") });
-  });
-
   it("M1: a record the base had at another tier does not fail this tier's own record (executions 4 -> 6)", () => {
     const at = (m: number, l: number) => ({
-      M: { "no-stats": { statements: m, vmSteps: 100 } },
-      L: { "no-stats": { statements: l, vmSteps: 100 } },
+      M: { statements: m, vmSteps: 100 },
+      L: { statements: l, vmSteps: 100 },
     });
     const growth = (statements: [number, number], raised: unknown[]) => ({
       X: [{ gate: "growth", phase: 2, issue: "#659", note: "n", at: at(...statements), raised }],
     });
-    const old = scoped("M", "no-stats", "executions", 4, 6);
+    const old = scoped("M", "executions", 4, 6);
     const repo = stream(growth([6, 4], [old]));
     write(repo, CEILINGS, growth([6, 6], [old]));
     repo.commit("raise L on M's record");
-    expect(verdict(repo).output).toContain("L (no-stats): executions raised 4 -> 6");
-    write(repo, CEILINGS, growth([6, 6], [old, scoped("L", "no-stats", "executions", 4, 6)]));
+    expect(verdict(repo).output).toContain("L: executions raised 4 -> 6");
+    write(repo, CEILINGS, growth([6, 6], [old, scoped("L", "executions", 4, 6)]));
     repo.commit("record it at L");
     expect(verdict(repo).status).toBe(0);
   });
 
-  it("M1: a record the base had at the same tier and state still explains nothing", () => {
-    const old = scoped("M", "no-stats", "rows", 1000, 9000);
-    const repo = stream(rows({ M: { "no-stats": { rows: 1000 } } }, [old]));
-    write(repo, CEILINGS, rows({ M: { "no-stats": { rows: 9000 } } }, [old]));
+  it("M1: a record the base had at the same tier still explains nothing", () => {
+    const old = scoped("M", "rows", 1000, 9000);
+    const repo = stream(rows({ M: { rows: 1000 } }, [old]));
+    write(repo, CEILINGS, rows({ M: { rows: 9000 } }, [old]));
     repo.commit("raise on the base's record");
     expect(verdict(repo).output).toContain("rows raised 1000 -> 9000");
   });

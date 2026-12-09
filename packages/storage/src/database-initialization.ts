@@ -234,8 +234,31 @@ function schemaObjectsCurrent(db: DatabaseSync): boolean {
   return (
     SCHEMA_CREATED_OBJECTS.every((name) => objects.has(name)) &&
     !SCHEMA_DROPPED_OBJECTS.some((name) => objects.has(name)) &&
-    namedReadIndexesToRestore(objects).length === 0
+    namedReadIndexesToRestore(objects).length === 0 &&
+    !holdsPlannerStatistics(db, objects)
   );
+}
+
+/**
+ * The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"): the planner's input is the
+ * schema, the SQL and the SQLite version, nothing the data or an `ANALYZE` wrote. `sqlite_stat1` absent and empty plan
+ * the same; this build's SQLite has no SQLITE_ENABLE_STAT4, so it reads no other statistics table.
+ */
+function holdsPlannerStatistics(db: DatabaseSync, objects: ReadonlyMap<string, string | null>): boolean {
+  return objects.has("sqlite_stat1") && db.prepare("SELECT 1 FROM sqlite_stat1 LIMIT 1").get() !== undefined;
+}
+
+/**
+ * Removes the statistics from every connection on the file, not only from the table. A connection loads them when it
+ * reads the schema and keeps them until it reads the schema again. `DROP TABLE sqlite_stat1` changes the schema cookie,
+ * so every other open connection, read-only ones included, reads the schema again before its next statement runs;
+ * `ANALYZE sqlite_schema` makes this connection read it again (it is the one that changed the cookie, so it would not)
+ * and leaves an empty `sqlite_stat1`. Each half alone leaves some connection planning with the old statistics. A read
+ * transaction that began before this commits keeps its snapshot, statistics included, until it ends.
+ */
+function clearPlannerStatistics(db: DatabaseSync): void {
+  if (!holdsPlannerStatistics(db, schemaObjects(db))) return;
+  db.exec("DROP TABLE sqlite_stat1; ANALYZE sqlite_schema;");
 }
 
 function namedReadIndexesToRestore(objects: ReadonlyMap<string, string | null>): NamedReadIndex[] {
@@ -482,6 +505,7 @@ function migrateInsideLock(
   applySchemaMigrations(db, context);
   restoreStoredTimeTriggers(db, context);
   restoreNamedReadIndexes(db);
+  clearPlannerStatistics(db);
   canonicalizeProjectRoots(db);
 }
 

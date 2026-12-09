@@ -553,7 +553,7 @@ export class ReportReadService {
 
   /**
    * The Sessions of a period: each tracked project's (or the one project's) live Sessions completed in the range, a
-   * range of its live-Session index (docs/architecture.md, "查詢計畫不依賴統計"). Joined to `projects` and left to
+   * range of its live-Session index (docs/architecture.md, "資料庫沒有規劃器統計"). Joined to `projects` and left to
    * the planner, the statistics chose between the Session indexes, or a scan of `projects` per Session.
    */
   private getReportSessionFilter(
@@ -656,7 +656,7 @@ export class ReportReadService {
     const scopeParams = projectId ? [projectId] : [];
     // The Agent's decisions drive, each tracked project's (or the one project's) through its partial index, then each
     // one's Session by its key: a year covers every Session, so driving from the completion range would read them all
-    // and probe decisions per Session (docs/architecture.md, "查詢計畫不依賴統計"). The project ids lead even for one
+    // and probe decisions per Session (docs/architecture.md, "資料庫沒有規劃器統計"). The project ids lead even for one
     // project, so the Session seek follows a loop without statistics and gets no Bloom filter. Cost: the tracked
     // project ids, then the project's decisions and a Session seek each.
     const decisions = `${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}

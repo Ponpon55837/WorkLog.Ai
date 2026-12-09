@@ -136,8 +136,8 @@ export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.veri
 /**
  * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for
  * upper-case shas stored by an older build or an import, then each Session by its primary key. Each step names its
- * index, so no statistics change it: as a filter (`s.rowid IN (...)`) the planner scanned the whole table once
- * statistics said it was small, and a join on the rowid became a scan of `sessions` per hit when they claimed one row.
+ * index and the loop order is fixed (`CROSS JOIN`): as a filter (`s.rowid IN (...)`) the planner chose between the
+ * rowid list and the table's other indexes.
  * Its parameters come first in every statement that reads it (`buildFilter`).
  */
 function commitSource(commitSha: string): { from: string; parameters: string[] } {
@@ -153,10 +153,10 @@ function commitSource(commitSha: string): { from: string; parameters: string[] }
 }
 
 /**
- * Sessions of every project in display order are read through the completion index. After ANALYZE the planner would
- * otherwise skip-scan the project-first index and sort, which reads every Session before the LIMIT applies. One
- * project's live Sessions are read through its live-Session index: a date range also fits the project's completion
- * index, and the planner statistics chose between the two (docs/architecture.md, "查詢計畫不依賴統計"). A commit prefix
+ * Sessions of every project in display order are read through the completion index, named so that the planner cannot
+ * take the project-first index and sort, which reads every Session before the LIMIT applies. One project's live
+ * Sessions are read through its live-Session index: a date range also fits the project's completion index, and the
+ * name leaves one of the two (docs/architecture.md, "資料庫沒有規劃器統計"). A commit prefix
  * names its rows by rowid, which drive.
  */
 function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided">): string {
@@ -173,9 +173,8 @@ function displaySource(options: Pick<SessionListOptions, "projectId" | "commitSh
  * (tracked or all), the project ids come first and each one's Sessions are a seek (`perTrackedProject`, `perProject`):
  * a seek skips each project's voided Sessions and reaches a date range by its completion key, where walking the
  * Sessions scanned every index entry. Sessions are read through the (project, voided, completed) index, and by Agent
- * through the (agent, project, voided) index: several indexes start with the project, and the planner statistics
- * chose among them or a scan. Those shapes are one plan whatever the planner statistics say (docs/architecture.md,
- * "查詢計畫不依賴統計").
+ * through the (agent, project, voided) index: several indexes start with the project, and the name leaves one of
+ * them, where the planner chose among them or a scan (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 function countSource(
   options: Pick<SessionListOptions, "projectId" | "commitSha" | "voided" | "agentClient" | "trackedOnly">,
@@ -511,9 +510,8 @@ export class SessionRepository {
 
   /**
    * The project names of a page, each project read once by its key, all in one statement that drives the projects'
-   * primary key from the page's project ids (`known` holds those the filter already read). A `projects` join in a list statement was a seek per row without statistics and a scan of
-   * `projects` per row with them; a join from an id list scanned `projects` too once statistics called it small
-   * (docs/architecture.md, "查詢計畫不依賴統計").
+   * primary key from the page's project ids (`known` holds those the filter already read). A `projects` join in a list statement is a loop whose place and index the planner chooses
+   * (docs/architecture.md, "資料庫沒有規劃器統計").
    */
   private withProjectNames(rows: SessionRow[], known: ReadonlyMap<string, string | null>): SessionRow[] {
     const names = new Map(known);

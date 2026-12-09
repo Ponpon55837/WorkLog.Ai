@@ -481,7 +481,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
   });
 
   // #678, the SQL half of a head read: two statements, each bounded by its group index, returning exactly the group's
-  // versions and records, with no planner statistics and after ANALYZE. A larger group of the same project sits beside
+  // versions and records. A larger group of the same project sits beside
   // them, so a read that walks the project (or the table) and filters shows in the plan and, on Node 26.8+, the VM steps.
   it("reads a group's head with two index-bounded statements whose rows are exactly its versions and records", () => {
     const m = machine(join(workspace(), "p"));
@@ -493,47 +493,44 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     const groupOf = (id: string): ReportGroup =>
       m.db.prepare(`SELECT ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_summaries WHERE id = ?`).get(id) as never;
     expect(m.db.prepare("SELECT name FROM sqlite_master WHERE name = 'sqlite_stat1'").all()).toEqual([]);
-    for (const stats of ["none", "analyzed"] as const) {
-      if (stats === "analyzed") m.db.exec("ANALYZE");
-      const work = new Map<string, Array<{ rows: number; steps: number }>>();
-      for (const { ids, records } of groups) {
-        const label = `${stats} ${ids.length}`;
-        const group = groupOf(ids[0]!);
-        const { value, totals } = withReadProbe(m.db, () => reportGroupUnreplaced(m.db, group));
-        expect(value[0], label).toBe(ids.at(-1));
-        expect(totals.executions, label).toBe(2);
-        expect(totals.rows, label).toBe(ids.length + records);
-        expect(totals.sortedRows, label).toBe(0);
-        expect(totals.unbounded, label).toEqual([]);
-        for (const sql of totals.bySql.keys()) {
-          const plan = (m.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map(
-            (row) => row.detail,
-          );
-          // Every group column is a key of the seek: no shorter prefix (the project index) and no sort.
-          expect(plan, `${label}: ${sql}`).toEqual([
-            expect.stringMatching(
-              /^SEARCH [sx] USING (?:COVERING )?INDEX idx_report_(?:summaries|summary_replacements)_group \(project_id=\? AND period=\? AND range_from=\? AND range_to=\? AND calendar_key=\?\)$/,
-            ),
-          ]);
-        }
-        for (const [sql, statement] of totals.bySql) {
-          if (statement.vmSteps === undefined) continue;
-          work.set(sql, [...(work.get(sql) ?? []), { rows: statement.rows, steps: statement.vmSteps }]);
-        }
+    const work = new Map<string, Array<{ rows: number; steps: number }>>();
+    for (const { ids, records } of groups) {
+      const label = String(ids.length);
+      const group = groupOf(ids[0]!);
+      const { value, totals } = withReadProbe(m.db, () => reportGroupUnreplaced(m.db, group));
+      expect(value[0], label).toBe(ids.at(-1));
+      expect(totals.executions, label).toBe(2);
+      expect(totals.rows, label).toBe(ids.length + records);
+      expect(totals.sortedRows, label).toBe(0);
+      expect(totals.unbounded, label).toEqual([]);
+      for (const sql of totals.bySql.keys()) {
+        const plan = (m.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map(
+          (row) => row.detail,
+        );
+        // Every group column is a key of the seek: no shorter prefix (the project index) and no sort.
+        expect(plan, `${label}: ${sql}`).toEqual([
+          expect.stringMatching(
+            /^SEARCH [sx] USING (?:COVERING )?INDEX idx_report_(?:summaries|summary_replacements)_group \(project_id=\? AND period=\? AND range_from=\? AND range_to=\? AND calendar_key=\?\)$/,
+          ),
+        ]);
       }
-      // VM steps (Node 26.8+) are deterministic and, per statement, the same steps per returned row at both sizes plus a
-      // fixed setup (measured: 4 per version + 13, 6 per record + 13). Rows a statement walks without returning them
-      // (the other groups) show as a setup that is no longer small.
-      if (vmStepsAvailable()) {
-        expect(work.size, stats).toBe(2);
-        for (const [sql, [half, full]] of work) {
-          const perRow = (full!.steps - half!.steps) / (full!.rows - half!.rows);
-          const setup = half!.steps - perRow * half!.rows;
-          expect({ integer: Number.isInteger(perRow), small: setup >= 0 && setup <= 50 }, `${stats}: ${sql}`).toEqual({
-            integer: true,
-            small: true,
-          });
-        }
+      for (const [sql, statement] of totals.bySql) {
+        if (statement.vmSteps === undefined) continue;
+        work.set(sql, [...(work.get(sql) ?? []), { rows: statement.rows, steps: statement.vmSteps }]);
+      }
+    }
+    // VM steps (Node 26.8+) are deterministic and, per statement, the same steps per returned row at both sizes plus a
+    // fixed setup (measured: 4 per version + 13, 6 per record + 13). Rows a statement walks without returning them
+    // (the other groups) show as a setup that is no longer small.
+    if (vmStepsAvailable()) {
+      expect(work.size).toBe(2);
+      for (const [sql, [half, full]] of work) {
+        const perRow = (full!.steps - half!.steps) / (full!.rows - half!.rows);
+        const setup = half!.steps - perRow * half!.rows;
+        expect({ integer: Number.isInteger(perRow), small: setup >= 0 && setup <= 50 }, sql).toEqual({
+          integer: true,
+          small: true,
+        });
       }
     }
   });

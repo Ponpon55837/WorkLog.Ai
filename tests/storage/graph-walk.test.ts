@@ -4,11 +4,10 @@ import type { GraphResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { capture, declaredOrder, explain, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, declaredOrder, explain } from "../helpers/query-plan.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
-import { enterStatState, enterStats, HOSTILE_STAT_STATES, STAT_STATES, takeStats } from "../helpers/stat-states.js";
 
 function walk(maxEdges: number | undefined, pageSize: number) {
   const f = fixture();
@@ -116,7 +115,6 @@ function rich(sessions: number) {
           addLink({ id: next("l"), session_id: id, related_session_id: older, removed_at: at(30) });
         }
       }
-      f.db.exec("ANALYZE");
     },
   };
 }
@@ -448,7 +446,7 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
     expect(Math.max(...larger.rows)).toBe(Math.max(...large.rows));
   });
 
-  it("reads the tail through its two partial indexes, with no sort, with and without statistics", () => {
+  it("reads the tail through its two partial indexes, with no sort", () => {
     const f = fixture();
     const owner = f.project("tail-plans");
     const ids = [0, 1, 2].map((index) => f.finalize(owner, `t-${index}`, { completedAt: at(1, index), files: [] }));
@@ -469,27 +467,25 @@ describe("the end of the walk: Knowledge without a live Session (H2 of the graph
       if (index > 0) f.store.setSessionVoid({ sessionId: id, voided: true, reason: "synthetic" });
     }
     // The pages after the first: the first page's totals are a phase 2 read (P2-6d).
-    inBothStatStates(f.db, (state) => {
-      const options = { projectId: owner.id, pageSize: 3 };
-      const walked = pagesOf(f.store, options).map((page) => page.nextCursor);
-      const calls = capture(f.db, /knowledge|sessions/, () => {
-        for (const cursor of walked.slice(0, -1)) f.store.getGraph({ ...options, cursor });
-      });
-      const plans = calls.map((call) => explain(f.db, call)).join("\n");
-      expect(plans, state).toMatch(/idx_knowledge_project_unattached/);
-      expect(plans, state).toMatch(/idx_sessions_project_voided_walk/);
-      // The read that resumes inside a voided Session ran, by its unique stamp.
-      const resumed = calls.filter((call) => /s\.walk_seq = \? AND s\.voided_at IS NOT NULL/.test(call.sql));
-      expect(resumed.length, state).toBeGreaterThan(0);
-      for (const call of resumed) expect(explain(f.db, call), state).toMatch(/ux_sessions_walk_seq/);
-      // EXPLAIN names a table by its alias in these reads.
-      expect(plans, state).not.toMatch(/USE TEMP B-TREE|SCAN (sessions|knowledge|s|k)\b(?! USING)/);
+    const options = { projectId: owner.id, pageSize: 3 };
+    const walked = pagesOf(f.store, options).map((page) => page.nextCursor);
+    const calls = capture(f.db, /knowledge|sessions/, () => {
+      for (const cursor of walked.slice(0, -1)) f.store.getGraph({ ...options, cursor });
     });
+    const plans = calls.map((call) => explain(f.db, call)).join("\n");
+    expect(plans).toMatch(/idx_knowledge_project_unattached/);
+    expect(plans).toMatch(/idx_sessions_project_voided_walk/);
+    // The read that resumes inside a voided Session ran, by its unique stamp.
+    const resumed = calls.filter((call) => /s\.walk_seq = \? AND s\.voided_at IS NOT NULL/.test(call.sql));
+    expect(resumed.length).toBeGreaterThan(0);
+    for (const call of resumed) expect(explain(f.db, call)).toMatch(/ux_sessions_walk_seq/);
+    // EXPLAIN names a table by its alias in these reads.
+    expect(plans).not.toMatch(/USE TEMP B-TREE|SCAN (sessions|knowledge|s|k)\b(?! USING)/);
   });
 });
 
-describe("the plans of a graph page in every statistics state", () => {
-  it("are the same plans, each through its index and without a sort, whatever sqlite_stat1 holds", () => {
+describe("the plans of a graph page", () => {
+  it("read each table through its index and without a sort", () => {
     const world = rich(8);
     const { f, owner, ids } = world;
     const record = (key: string, sessionId?: string) => {
@@ -509,13 +505,11 @@ describe("the plans of a graph page in every statistics state", () => {
     f.store.setSessionVoid({ sessionId: ids[0]!, voided: true, reason: "synthetic" });
     // Seven more cite no Session: a page of six nodes ends among them, so a cursor resumes inside the tail.
     for (let index = 0; index < 7; index += 1) record(`unattached-${index}`);
-    const old = takeStats(f.db);
     world.inflate(3);
-    const fresh = takeStats(f.db);
     const options = { projectId: owner.id, pageSize: 6, maxEdges: 6 };
     const walked = pagesOf(f.store, options);
     const cursors = walked.map((page) => page.nextCursor).filter((cursor): cursor is string => cursor !== undefined);
-    const plansIn = (state: string) => {
+    const plansIn = () => {
       const calls = capture(f.db, /sessions|knowledge|evidence|session_links/, () => {
         // The first page of the project and of every project, then each later page.
         f.store.getGraph(options);
@@ -530,36 +524,21 @@ describe("the plans of a graph page in every statistics state", () => {
         ]),
       );
       for (const [sql, plan] of plans)
-        expect(plan, `${state}: ${sql.slice(0, 90)}`).not.toMatch(
-          /USE TEMP B-TREE|SCAN (s|k|e|l)\b(?! USING)|SCAN p\b/,
-        );
+        expect(plan, sql.slice(0, 90)).not.toMatch(/USE TEMP B-TREE|SCAN (s|k|e|l)\b(?! USING)|SCAN p\b/);
       return plans;
     };
-    enterStatState(f.db, "none", old, fresh);
-    const reference = plansIn("none");
+    const reference = plansIn();
     expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_unattached/);
     expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
     expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
     // Every Knowledge item cites a Session of its own project or none (migration 61), so no read decides which.
     expect([...reference.keys()].join("\n")).not.toMatch(/NOT EXISTS/);
-    const states: Array<[string, () => void]> = [
-      ...STAT_STATES.map((state): [string, () => void] => [state, () => enterStatState(f.db, state, old, fresh)]),
-      ...Object.entries(HOSTILE_STAT_STATES).map(([state, make]): [string, () => void] => [
-        state,
-        () => enterStats(f.db, make(fresh)),
-      ]),
-    ];
-    for (const [state, enter] of states) {
-      enter();
-      expect(plansIn(state), state).toEqual(reference);
-    }
   });
 });
 
 describe("the indexes migration 59 keeps", () => {
   it("still serve the readers that read a Session's Knowledge and Evidence of every status", () => {
     const { f, owner, ids } = rich(4);
-    f.db.exec("ANALYZE");
     const plans = (action: () => void) =>
       capture(f.db, /FROM (knowledge|evidence) /, action)
         .map((call) => explain(f.db, call))

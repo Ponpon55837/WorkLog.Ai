@@ -6,7 +6,6 @@ export interface ScaleCase {
   bytes: number;
   statements?: number;
   vmSteps?: number;
-  analyzed?: { statements?: number; vmSteps?: number; rows: number; bytes: number };
 }
 export interface ScaleReport {
   tiers?: string[];

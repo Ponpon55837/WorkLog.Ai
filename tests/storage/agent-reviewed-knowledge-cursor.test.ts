@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentReviewedKnowledgeQuery, Completeness } from "../../packages/core/src/index.js";
-import { capture, expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
 import { fixture, seedKnowledge, type Fixture } from "../helpers/repro-fixture.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 
@@ -142,24 +142,22 @@ describe("reviewed Knowledge cursor (agentReview.reviewedKnowledge)", () => {
     expect(f.store.listAgentReviewedKnowledge({ cursor })).toMatchObject({ outcome: "invalid_cursor" });
   });
 
-  it("reads each project's page through its index, without sorting, with and without statistics", () => {
+  it("reads each project's page through its index, without sorting", () => {
     const verdicts = Array.from({ length: 300 }, (_, index) => ({
       knowledge: index % 150,
       decided: index,
       ...(index % 7 === 0 ? { outcome: "skipped_stale" as const } : {}),
     }));
     const { f, owners } = seeded(150, verdicts, 2);
-    inBothStatStates(f.db, (state) => {
-      const calls = capture(f.db, /FROM agent_review_request_items i\b/, () => {
-        f.store.listAgentReviewedKnowledge({ projectRoot: owners[0]!.root, limit: 20 });
-        f.store.listAgentReviewedKnowledge({ limit: 20 });
-      });
-      const pages = calls.filter((call) => !/COUNT\(\*\)/.test(call.sql));
-      expect(pages.length, state).toBe(3);
-      for (const call of pages) {
-        const index = /^idx_agent_review_items_project_kind_decided$/;
-        expectBoundedPlan(f.db, call, { index, columns: ["project_id"] }, state);
-      }
+    const calls = capture(f.db, /FROM agent_review_request_items i\b/, () => {
+      f.store.listAgentReviewedKnowledge({ projectRoot: owners[0]!.root, limit: 20 });
+      f.store.listAgentReviewedKnowledge({ limit: 20 });
     });
+    const pages = calls.filter((call) => !/COUNT\(\*\)/.test(call.sql));
+    expect(pages.length).toBe(3);
+    for (const call of pages) {
+      const index = /^idx_agent_review_items_project_kind_decided$/;
+      expectBoundedPlan(f.db, call, { index, columns: ["project_id"] });
+    }
   });
 });

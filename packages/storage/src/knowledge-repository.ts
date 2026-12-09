@@ -89,7 +89,7 @@ const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_nam
  * the asked status are one seek in display order, so a page stops at its LIMIT (`givenTrackedProject`, bound to the
  * project id first); every tracked project's are a seek per project (`perTrackedProjectRow`). Either way the project's
  * row (alias `tracked_project`, for its name) is read once per project, ahead of its Knowledge
- * (docs/architecture.md, "查詢計畫不依賴統計").
+ * (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 function knowledgeSource(projectId: string | undefined): { from: string; parameters: string[] } {
   const index = "idx_knowledge_project_status_updated_walk";

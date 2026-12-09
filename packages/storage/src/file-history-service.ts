@@ -131,7 +131,7 @@ const FILE_HISTORY_SESSIONS: KeysetSpec<TouchRow> = {
  * The Sessions that changed a path; `after` is a keyset condition on `s`, and `tail` the order and limit. The path's
  * entries are read through their basename index into a list first, then each Session by its key: driven by the
  * `search_paths` table itself, the Session seek gained a Bloom filter (a pass over all Sessions) whenever the
- * statistics made the path's entries look many (docs/architecture.md, "查詢計畫不依賴統計").
+ * statistics made the path's entries look many (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 function touchSql(after: string, tail: string): string {
   return `WITH touched AS MATERIALIZED (

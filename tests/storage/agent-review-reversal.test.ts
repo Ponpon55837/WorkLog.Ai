@@ -19,7 +19,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
-import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
+import { expectBoundedPlan } from "../helpers/query-plan.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -475,16 +475,14 @@ describe("decision order", () => {
     expect([...keys].sort((left, right) => compareDecisions(right, left)).map((key) => key.id)).toEqual(sqlOrder);
   });
 
-  it("finds the effective decision by one index search, without a sort, with and without statistics", () => {
+  it("finds the effective decision by one index search, without a sort", () => {
     const f = setup();
     const call = {
       sql: `SELECT id FROM agent_review_request_items WHERE id = ${effectiveDecisionIdSql("?", "?", "?")}`,
       parameters: ["p", "knowledge", "k"],
     };
-    inBothStatStates(f.db, (state) => {
-      const index = /^idx_agent_review_items_effective$/;
-      expectBoundedPlan(f.db, call, { index, columns: ["project_id"] }, state);
-    });
+    const index = /^idx_agent_review_items_effective$/;
+    expectBoundedPlan(f.db, call, { index, columns: ["project_id"] });
   });
 });
 
