@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileAppliesTo, MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
 import {
+  FRAGMENT_RUN,
   MAX_SCAN_FRAGMENTS,
   requiredFragment,
   sessionsSince,
@@ -349,6 +350,61 @@ describe("narrowing the walk back by a required fragment", () => {
     expect(review(["a/b"])).toEqual([0, 0]);
   });
 
+  it("narrows only by characters that toLowerCase() and SQLite's lower() reach from the same characters", () => {
+    // Every ASCII character a non-ASCII code point lowercases into, over all of Unicode.
+    const reachedFromOther = new Set<string>();
+    for (let point = 0x80; point <= 0x10ffff; point += 1) {
+      if (point >= 0xd800 && point <= 0xdfff) continue;
+      for (const character of String.fromCodePoint(point).toLowerCase()) {
+        if (character.charCodeAt(0) < 0x80) reachedFromOther.add(character);
+      }
+    }
+    const candidates = [..."abcdefghijklmnopqrstuvwxyz0123456789._-"];
+    const allowed = candidates.filter((character) => new RegExp(`^${FRAGMENT_RUN.source}$`).test(character));
+    expect(allowed).toEqual(candidates.filter((character) => !reachedFromOther.has(character)));
+    expect([...reachedFromOther].sort()).toEqual(["i", "k"]);
+  });
+
+  for (const { name, rule, earlier } of [
+    // "abci" is in toLowerCase() of both, but lower() leaves U+0130 and keeps "abc\u0130".
+    { name: "U+0130", rule: "src/Äbcİ.ts", earlier: "src/ÄBCİ.ts" },
+    // The Kelvin sign lowercases to "k"; lower() leaves it, so "key.ts" is not in the stored text.
+    { name: "U+212A", rule: "src/key.ts", earlier: "src/\u212AEY.ts" },
+  ]) {
+    it(`keeps an earlier Session whose file differs from the rule only by ${name}`, () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
+      const store = new WorkIntelligenceStore(":memory:");
+      stores.push(store);
+      const root = trackedProject(store, "Unicode narrowing fixture");
+      const knowledge = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: "unicode-narrowing-knowledge",
+        kind: "gotcha",
+        title: "Synthetic unicode rule",
+        body: "A fictional rule.",
+        appliesTo: [rule],
+      });
+      if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      expect(compileAppliesTo(normalizePath(rule))(normalizePath(earlier))).toBe(true);
+      const reviewed = (key: string, minute: number, changedFiles: string[]) => {
+        vi.setSystemTime(new Date(Date.UTC(2026, 5, 1, 9, minute)));
+        const result = store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `unicode-narrowing-${key}`,
+          title: `Synthetic ${key}`,
+          summary: "A fictional change.",
+          changedFiles,
+          verification: { status: "passed" },
+        });
+        if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        return result.knowledgeToReview?.length ?? 0;
+      };
+      // The earlier Session already touched the rule, so the later one does not put it newly in doubt.
+      expect([reviewed("earlier", 1, [earlier]), reviewed("later", 2, [rule])]).toEqual([1, 0]);
+    });
+  }
+
   it("keeps the Session in each of the plain matcher's five relations", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
@@ -388,7 +444,11 @@ describe("narrowing the walk back by a required fragment", () => {
   it("finds the fragment in the stored files of every path a pattern matches (20,000 seeded pairs)", () => {
     const next = random(659_1209);
     const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
-    const words = ["src", "SRC", "lib", "veryshort.ts", "extremelylongdirectory", "a.ts", "Mod-1", "x", "b_c", "ab"];
+    const words = [
+      ...["src", "SRC", "lib", "veryshort.ts", "extremelylongdirectory", "a.ts", "Mod-1", "x", "b_c", "ab"],
+      // toLowerCase() and SQLite's lower() differ on these: U+0130 and the Kelvin sign lowercase to ASCII letters.
+      ...["abcİ", "ABCİ", "Ärgerkey.ts", "ärger\u212Aey.ts", "İndex", "\u212Aind"],
+    ];
     const wild = ["*", "**", "?", "*.ts", "a*", "Mod-?"];
     const context = { name: "proj", rootPath: "/work/root/proj" };
     const segments = (count: number) => Array.from({ length: count }, () => pick(words));

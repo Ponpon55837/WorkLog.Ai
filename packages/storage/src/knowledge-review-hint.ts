@@ -113,16 +113,25 @@ export function sessionsSince(
 }
 
 /**
+ * The characters a fragment may hold: those SQLite's ASCII lower() and String.prototype.toLowerCase() reach from the
+ * same characters only. toLowerCase() also turns U+0130 into "i\u0307" and U+212A into "k", which lower() leaves as they
+ * are, so "i" and "k" are out. The test derives this set over every code point.
+ * @internal test-only (exported)
+ */
+export const FRAGMENT_RUN = /[a-hjl-z0-9._-]+/g;
+
+/**
  * A run in the lowercased stored files of every Session the pattern's matcher hits, so SQL may drop rows without it.
  * A glob's literal runs are each in every path it matches. A plain pattern also matches a path that is a whole-segment
  * suffix of it, so only its last segment is in every such path (all five relations of plainStrength keep it whole).
  * The pattern and the files go through the same normalizePath, which removes only a prefix and a line suffix, so the
- * run is in the raw text too; its characters read the same in JSON and through SQLite's ASCII lower().
+ * run is in toLowerCase() of the raw text. Each FRAGMENT_RUN character there came from itself or its ASCII capital, one
+ * character each, so the run is also in lower() of the stored JSON, which writes these characters unescaped.
  * @internal test-only (exported; selectNewlyInDoubt is its caller)
  */
 export function requiredFragment(pattern: string): string | undefined {
   const required = isAppliesToGlob(pattern) ? pattern : pattern.slice(pattern.lastIndexOf("/") + 1);
-  const runs = required.match(/[a-z0-9._-]+/g) ?? [];
+  const runs = required.match(FRAGMENT_RUN) ?? [];
   const longest = runs.reduce((best, run) => (run.length > best.length ? run : best), "");
   return longest.length >= MIN_FRAGMENT_LENGTH ? longest.slice(0, MAX_FRAGMENT_LENGTH) : undefined;
 }
