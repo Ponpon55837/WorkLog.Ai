@@ -11,14 +11,18 @@ import {
   finalizeInput,
   prepareFinalizeReferences,
   reviewDataState,
+  snapshotStatements,
   splitCall,
+  statementsSince,
 } from "../../packages/storage/bench/lib/finalize-call.mjs";
+import { workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
 import {
   KNOWLEDGE_IN_DOUBT_CREATED_AT,
   TEMPLATE_COMPLETED_AT,
 } from "../../packages/storage/bench/lib/synthetic-scale.mjs";
 import { finalizeSessionInputSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 
 /** A zod schema as this check reads it: its definition (zod 4's `_zod.def`) and `safeParse`. */
 type Schema = { _zod: { def: Def }; safeParse(value: unknown): { success: boolean } };
@@ -210,6 +214,33 @@ describe("the whole call by statement", () => {
     ]);
   });
 
+  it("leaves the transaction out of the rest, so its fixed work cannot hide growth of the rest", () => {
+    const write = "INSERT INTO sessions VALUES (?)";
+    const reminder = "SELECT * FROM knowledge_pages WHERE project_id = ?";
+    /** The probe's totals at BEGIN, at COMMIT and at the return of one call whose reminder costs `reminderSteps`. */
+    const call = (reminderSteps: number) => {
+      const atBegin = snapshotStatements(new Map([[reminder, totals(1, 50, 1)]]));
+      const atCommit = snapshotStatements(
+        new Map([
+          [reminder, totals(1, 50, 1)],
+          [write, totals(60, 10_000, 0)],
+        ]),
+      );
+      const whole = new Map([
+        [reminder, totals(2, 50 + reminderSteps, 2)],
+        [write, totals(60, 10_000, 0)],
+      ]);
+      return { whole, outside: statementsSince(whole, statementsSince(atCommit, atBegin)) };
+    };
+    const [small, large] = [call(750), call(2_750)];
+    expect([...small.outside]).toEqual([[reminder, totals(2, 800, 2)]]);
+    const rest = (bySql: Map<string, ReturnType<typeof totals>>) => splitCall(bySql, {}).cases[0]!;
+    // 800 -> 2,800 VM steps outside the transaction is past 1.25 x 800 + 500; with the transaction's 10,000 inside the
+    // case, 10,800 -> 12,800 stays under 1.25 x 10,800 + 500 (red team statfree 2, L-1).
+    expect(workGrowth(rest(small.outside), rest(large.outside))).toMatch(/^VM steps 800 -> 2800/);
+    expect(workGrowth(rest(small.whole), rest(large.whole))).toBeUndefined();
+  });
+
   it("names a listed statement the call did not run, so a rewritten statement cannot leave its case empty", () => {
     const bySql = new Map([[`${listed} LIMIT 1`, totals(1, 20, 1)]]);
     const { cases, missing } = splitCall(bySql, { walk: listed });
@@ -219,6 +250,13 @@ describe("the whole call by statement", () => {
 
   it("lists statements by their normalized text: one space between words, nothing around", () => {
     for (const sql of Object.values(CALL_STATEMENTS)) expect(sql).toBe(sql.replace(/\s+/g, " ").trim());
+  });
+
+  it("lists only texts whose normalized form keeps their meaning: no -- comment, no whitespace in a quote", () => {
+    for (const [name, sql] of Object.entries(CALL_STATEMENTS)) expect(ledgerKeyProblems(sql), name).toEqual([]);
+    // Joined to one line, the comment swallows the condition after it, so the key would name another statement.
+    expect(ledgerKeyProblems("SELECT id FROM t WHERE a = ? -- the first OR b = ?")).toEqual(["has a -- comment"]);
+    expect(ledgerKeyProblems("SELECT id FROM t WHERE a = 'x  y'")).toEqual(["has whitespace inside 'x  y'"]);
   });
 
   it("gives every listed statement a known growth violation with a phase, and the rest of the call none", () => {

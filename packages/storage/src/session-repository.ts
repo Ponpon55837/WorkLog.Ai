@@ -583,12 +583,13 @@ export class SessionRepository {
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
     if (terms.length > 0) {
       // The check sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN branch
-      // every field was searched for every word.
+      // every field was searched for every word. The work summary matches by its values only, so section names like
+      // "decisions" do not match every Session. No SQL comment: a ledger keys the statement by its text with whitespace
+      // runs made one space, which would join a `--` comment with what follows it.
       const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
       const termClauses = terms.map(
         (_, index) =>
           `CASE WHEN ${listSearchRowGuard("s.rowid", SEARCHED_COLUMN_BYTES, index, cap)} AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
-          -- Match the values only, so section names like "decisions" do not match every Session.
           OR EXISTS (
             SELECT 1
             FROM json_each(CASE WHEN json_valid(s.work_summary_json) THEN s.work_summary_json ELSE '{}' END) section,

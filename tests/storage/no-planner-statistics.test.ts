@@ -1,6 +1,7 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
@@ -9,6 +10,7 @@ import { openDatabaseConnection } from "../../packages/storage/src/database-conn
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { takeGuardFindings } from "../helpers/named-index-guard.js";
 import { observeReads } from "../helpers/observe-reads.js";
 
 // The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"). Rule 1 (no product connection
@@ -318,6 +320,38 @@ describe("no planner statistics after maintenance", () => {
       expect(rows).toBe(0);
     } finally {
       check.close();
+    }
+  });
+});
+
+describe("rule 1's guard", () => {
+  it("sees a product connection that wrote only statistics, which total_changes() does not count", async () => {
+    // A module whose path reads as product source (packages/<name>/src/), so the guard takes its calls for product code.
+    const source = join(directory, "guard", "packages", "statistics-writer", "src", "write.mjs");
+    mkdirSync(join(source, ".."), { recursive: true });
+    writeFileSync(
+      source,
+      `import { DatabaseSync } from "node:sqlite";
+export function writeStatistics(path, sql) {
+  const db = new DatabaseSync(path);
+  db.exec(sql);
+  const changes = db.prepare("SELECT total_changes() AS n").get().n;
+  db.close();
+  return changes;
+}
+`,
+    );
+    const { writeStatistics } = (await import(pathToFileURL(source).href)) as {
+      writeStatistics: (path: string, sql: string) => number;
+    };
+    for (const [index, sql] of ["ANALYZE", "PRAGMA optimize", "PRAGMA main.optimize(0x10002)"].entries()) {
+      const path = join(directory, "guard", `statistics-${index}.sqlite`);
+      const db = new DatabaseSync(path);
+      db.exec("CREATE TABLE t (a, b); CREATE INDEX t_a ON t (a);");
+      for (let row = 0; row < 50; row += 1) db.prepare("INSERT INTO t VALUES (?, ?)").run(row % 7, row);
+      db.close();
+      expect(writeStatistics(path, sql), sql).toBe(0);
+      expect(takeGuardFindings(), sql).toEqual([`Product code closed ${path} with 1 sqlite_stat1 rows`]);
     }
   });
 });
