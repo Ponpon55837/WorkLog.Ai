@@ -94,13 +94,17 @@ function file(offset: boolean, sibling = false): { bundle: ProjectDataExport; re
   };
   expect(reviewStates(store, review.request.id)).toEqual(["knowledge: open"]);
   const siblingRoot = resolve("/wi-fixture/import-carry-created-project-sibling");
+  let siblingId: string | undefined;
   if (sibling) {
     const other = store.addProject("Synthetic sibling", siblingRoot);
+    siblingId = other.id;
     store.updateProject(other.id, { status: "tracked" });
     laterWork(store, siblingRoot);
   }
   const bundle = JSON.parse(JSON.stringify(store.exportProjectData({ type: "all" }))) as ProjectDataExport;
-  for (const row of bundle.tables.projects) if (row.root_path === siblingRoot) row.root_path = `${ROOT}/`;
+  // Matched by id: the stored root is the platform's canonical spelling, which on Windows is not what `resolve` gives.
+  const stored = bundle.tables.projects.find((row) => row.id === project.id)?.root_path;
+  for (const row of bundle.tables.projects) if (row.id === siblingId) row.root_path = `${String(stored)}/`;
   return { bundle, requestId: review.request.id };
 }
 
