@@ -2054,6 +2054,22 @@ function fillStateChangedAt(
 }
 
 /**
+ * The projects this import adds that exactly one project of the file maps to: the target holds no row of such a
+ * project, and the file's rows in it are one project of the file, so with the file's spellings back the state a hash
+ * of the project reads is the file's own. A project the file merges into an existing one, or two projects of the file
+ * made one (the same root), mixes rows the file's hashes were not computed over. One pass over the project map.
+ */
+function projectsCreatedFromOne(plan: TransferPlan): Set<string> {
+  const sources = new Map<string, number>();
+  for (const target of plan.projectIds.values()) sources.set(target, (sources.get(target) ?? 0) + 1);
+  return new Set(
+    plan.rows.projects.flatMap(({ row, disposition }) =>
+      disposition === "add" && sources.get(String(row.id)) === 1 ? [String(row.id)] : [],
+    ),
+  );
+}
+
+/**
  * Each written respelled time with the file's spelling put back (`spelledBack`), for `carryTimeHashesOverRespelling`:
  * a single lazy pass that reads a streamed row's set-aside values back only when the carrier asks for its values.
  */
@@ -3249,10 +3265,13 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
       );
-      // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B).
+      // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B),
+      // for the holder rows of a project the import creates from one project of the file (#659 M-m1).
+      const created = projectsCreatedFromOne(plan);
       carryTimeHashesOverRespelling(
         this.db,
-        (table) => written(table).map((entry) => String(entry.row.id)),
+        (table) =>
+          written(table).flatMap((entry) => (created.has(String(entry.row.project_id)) ? [String(entry.row.id)] : [])),
         spelledAsBundled(plan),
       );
       const preview = previewFromPlan(plan);
