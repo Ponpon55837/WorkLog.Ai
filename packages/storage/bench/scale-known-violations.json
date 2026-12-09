@@ -1584,6 +1584,38 @@
       }
     }
   ],
+  "finalizeSession (call): Knowledge to review: Sessions since confirmation": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, findKnowledgeToReview walks back (selectNewlyInDoubt) through the project's Sessions since the Knowledge in doubt was last confirmed, newest first, until one touched its path: its cost is the project's Sessions after that time, and Knowledge recorded months before the change that puts it in doubt reads nearly all of them. page_freshness does not bound it; the Phase 3 Knowledge review reminder does",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 260615
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 1300555
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, findKnowledgeToReview walks back (selectNewlyInDoubt) through the project's Sessions since the Knowledge in doubt was last confirmed, newest first, until one touched its path: its cost is the project's Sessions after that time, and Knowledge recorded months before the change that puts it in doubt reads nearly all of them. page_freshness does not bound it; the Phase 3 Knowledge review reminder does",
+      "at": {
+        "M": {
+          "rows": 3661
+        },
+        "L": {
+          "rows": 18377
+        }
+      }
+    }
+  ],
   "finalizeSession (call): related pending items": [
     {
       "gate": "growth",

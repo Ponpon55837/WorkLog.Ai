@@ -62,6 +62,16 @@ export const TIERS = {
 };
 
 const START_MS = Date.parse("2022-12-01T00:00:00.000Z");
+/** The template Session's completion, before START_MS: the oldest Session of every synthetic project. */
+export const TEMPLATE_COMPLETED_AT = "2022-11-30T00:00:00.000Z";
+/**
+ * When a bench's Knowledge in doubt was created: before the oldest Session of both fixtures (TEMPLATE_COMPLETED_AT
+ * here, 2025-10-01 in read-paths), as Knowledge in a real file was written long before the change that puts it in
+ * doubt. The finalize walk back to it (knowledge-review-hint.ts, selectNewlyInDoubt) starts at max(created_at, last
+ * confirmation), so it reads every Session of the project after this time, not only the ones the bench wrote just
+ * before the call (docs/testing.md, "寫入成本").
+ */
+export const KNOWLEDGE_IN_DOUBT_CREATED_AT = "2022-11-01T00:00:00.000Z";
 const SPAN_MS = 4 * 365 * 24 * 3600 * 1000;
 const TOPICS = ["graph renderer", "report pipeline", "billing sync", "search ranking", "export format", "queue worker"];
 const AREAS = 20;
@@ -79,6 +89,15 @@ export function mulberry32(seed) {
     value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Sets Knowledge `id`'s created_at to KNOWLEDGE_IN_DOUBT_CREATED_AT on `database` (a store's connection or another).
+ * updated_at keeps its write time: it ranks the Knowledge among the newest the review reads (findKnowledgeToReview's
+ * window, by updated_at), where Knowledge edited lately but not confirmed since it was written is in a real file too.
+ */
+export function backdateKnowledgeCreation(database, id) {
+  database.prepare("UPDATE knowledge SET created_at = ? WHERE id = ?").run(KNOWLEDGE_IN_DOUBT_CREATED_AT, id);
 }
 
 export function pathAt(index) {
@@ -196,7 +215,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
       idempotencyKey: `template-${index}`,
       title: `Template session ${index}`,
       summary: "Synthetic template Session.",
-      completedAt: "2022-11-30T00:00:00.000Z",
+      completedAt: TEMPLATE_COMPLETED_AT,
       workSummary: {
         outcomes: ["Synthetic outcome"],
         scope: ["src"],
@@ -209,7 +228,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
       events: Array.from({ length: spec.events }, (_, event) => ({
         type: event % 3 === 0 ? "closing" : "execution",
         summary: `Synthetic event ${event}`,
-        occurredAt: "2022-11-30T00:00:00.000Z",
+        occurredAt: TEMPLATE_COMPLETED_AT,
       })),
     });
     if (finalized.outcome !== "finalized") throw new Error(`Could not seed project ${index}`);

@@ -10,7 +10,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { copier, templateRow } from "./lib/synthetic-scale.mjs";
+import { backdateKnowledgeCreation, copier, templateRow } from "./lib/synthetic-scale.mjs";
 import { workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
@@ -1104,9 +1104,7 @@ try {
     freshReviewKnowledge.id = recorded.knowledge.id;
     const database = new DatabaseSync(databasePath);
     try {
-      database
-        .prepare("UPDATE knowledge SET created_at = ?, updated_at = ? WHERE id = ?")
-        .run("2025-09-01T00:00:00.000Z", "2025-09-01T00:00:00.000Z", recorded.knowledge.id);
+      backdateKnowledgeCreation(database, recorded.knowledge.id);
     } finally {
       database.close();
     }
