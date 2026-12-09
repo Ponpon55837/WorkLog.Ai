@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
+import { assessSqliteWalResetFix, sqliteStat4Problem } from "@work-intelligence/shared/sqlite-version";
 import {
   createSandbox,
   removeSandbox,
@@ -28,10 +28,10 @@ test.afterEach(async () => {
 interface RuntimeInfo {
   nodeVersion?: string;
   runtimeKind?: string;
-  sqlite?: { version?: string; fts5?: boolean; error?: string };
+  sqlite?: { version?: string; fts5?: boolean; stat4?: boolean; error?: string };
 }
 
-test("the runtime the packaged App installs bundles a patched SQLite with FTS5", async () => {
+test("the runtime the packaged App installs bundles a patched SQLite with FTS5 and without STAT4", async () => {
   sandbox = await createSandbox({ withDatabase: true });
   app = startApp(sandbox);
   await waitForManaged(sandbox);
@@ -56,6 +56,8 @@ test("the runtime the packaged App installs bundles a patched SQLite with FTS5",
     sqliteVersion,
     walResetFixed: !assessment.affected,
     fts5: info.sqlite?.fts5 === true,
+    // From the installed runtime's launcher, the SQLite the backend opens the database with; not this test's Node.
+    stat4: info.sqlite?.stat4,
   };
   console.log(`[packaged-runtime] ${JSON.stringify(record)}`);
   mkdirSync(resultsDirectory, { recursive: true });
@@ -68,4 +70,5 @@ test("the runtime the packaged App installs bundles a patched SQLite with FTS5",
   expect(assessment.recognized, `unrecognized sqlite_version() ${sqliteVersion}`).toBe(true);
   expect(assessment.affected, `SQLite ${sqliteVersion} has the WAL-reset bug (fix: ${assessment.fixedIn})`).toBe(false);
   expect(record.fts5).toBe(true);
+  expect(sqliteStat4Problem(info.sqlite)).toBeUndefined();
 });

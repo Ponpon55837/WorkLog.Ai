@@ -34,6 +34,20 @@ export function parseSqliteVersion(value: string): SqliteVersion | null {
   return [major, minor, patch].every(Number.isSafeInteger) ? { major, minor, patch } : null;
 }
 
+/**
+ * Why a runtime's SQLite, as its launcher's `--print-runtime-info` reported it, can read planner statistics other than
+ * `sqlite_stat1`, or undefined when it cannot. Only `stat4: false` passes: a launcher that does not report the field
+ * (`undefined`) proves nothing. With SQLITE_ENABLE_STAT4, clearing `sqlite_stat1` does not leave the database without
+ * planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
+ */
+export function sqliteStat4Problem(sqlite: unknown): string | undefined {
+  const stat4 = typeof sqlite === "object" && sqlite !== null && "stat4" in sqlite ? sqlite.stat4 : undefined;
+  if (stat4 === false) return undefined;
+  return stat4 === true
+    ? "this runtime's SQLite is compiled with SQLITE_ENABLE_STAT4: clearing sqlite_stat1 does not leave the database without planner statistics (docs/architecture.md, 資料庫沒有規劃器統計)"
+    : `the runtime did not report whether its SQLite is compiled with SQLITE_ENABLE_STAT4 (stat4: ${JSON.stringify(stat4)})`;
+}
+
 /** Fail safe: an unparsable version, or one older than WAL (3.7.0), is reported as affected. */
 export function assessSqliteWalResetFix(version: string): SqliteWalResetAssessment {
   const parsed = parseSqliteVersion(version);

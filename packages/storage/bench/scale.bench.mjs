@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { CALL_SAMPLE, callSample, finalizeInput, prepareFinalizeReferences, splitCall } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
   GROWTH as GROWTH_RULE,
@@ -348,10 +349,13 @@ function walIndex(path) {
 /**
  * The write gate is the finalize transaction's work, from BEGIN IMMEDIATE to COMMIT: the rows it writes (SQLite's
  * total_changes) and the VM steps of its statements, triggers included. Each finalize call runs exactly one such
- * transaction (checked) on the same input, so every sample does the same work, and that work must not depend on the
- * tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of the transaction and its parts (the wait for the
- * lock, the body, the COMMIT, the work after the commit, the whole call), reported but not gated, the WAL frames the
- * commit appended and whether an automatic checkpoint ran inside that COMMIT (docs/testing.md, "寫入成本").
+ * transaction (checked) on an input that fills every optional field (lib/finalize-call.mjs), so every sample does the
+ * same work, and that work must not depend on the tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of
+ * the transaction and its parts (the wait for the lock, the body, the COMMIT, the work after the commit, the whole
+ * call), reported but not gated, the WAL frames the commit appended and whether an automatic checkpoint ran inside that
+ * COMMIT. The whole call, from entry to return, is split by statement into scale cases (`splitCall`) from one fixed
+ * sample (`CALL_SAMPLE`): they hold the growth rule like a read, each listed statement with its own known violation
+ * (docs/testing.md, "寫入成本").
  */
 function measureFinalize(context) {
   const database = context.store.databaseHandle;
@@ -386,32 +390,19 @@ function measureFinalize(context) {
     }
     return originalExec.call(database, statement);
   };
+  const big = context.refs.projects[0];
   try {
-    const big = context.refs.projects[0];
     for (let index = 0; index < runsArgument + 1; index += 1) {
-      const files = Array.from({ length: 20 }, (_, file) => `src/area-${file % 20}/mod-${index % 20}/file-${file}.ts`);
+      // Written just before its call, so a sample's data does not depend on how many samples follow (--runs).
+      const references = prepareFinalizeReferences(context.store, big.root, index);
       current = { transactions: [], called: performance.now() };
-      const { value: result } = withReadProbe(database, (work) => {
+      const { value: result, totals } = withReadProbe(database, (work) => {
         current.work = work;
-        return context.store.finalizeSession({
-          projectRoot: big.root,
-          idempotencyKey: `scale-finalize-${index}`,
-          title: `Scale finalize ${index}`,
-          summary: "Synthetic write benchmark.",
-          changedFiles: files,
-          verification: { status: "passed" },
-          workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
-          events: Array.from({ length: 10 }, (_, event) => ({
-            type: "execution",
-            summary: `Step ${event}`,
-            // Before the call, so every sample stores a start time: one at the same millisecond as the completion
-            // left it empty, and a Session without one ran 67 fewer VM steps (the stored-time check of that column).
-            occurredAt: new Date(Date.now() - (10 - event) * 1000).toISOString(),
-          })),
-        });
+        return context.store.finalizeSession(finalizeInput(big.root, index, references));
       });
       const returned = performance.now();
-      if (result.outcome !== "finalized") throw new Error("The write benchmark could not finalize a Session.");
+      if (result.outcome !== "finalized" || result.duplicate)
+        throw new Error("The write benchmark could not finalize a new Session.");
       const [transaction, ...others] = current.transactions;
       if (!transaction?.committed || others.length > 0)
         throw new Error(
@@ -428,6 +419,7 @@ function measureFinalize(context) {
         vmSteps: transaction.vmSteps,
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
+        call: { result, bySql: totals.bySql },
       });
       current = undefined;
     }
@@ -436,6 +428,25 @@ function measureFinalize(context) {
     database.exec = originalExec;
   }
   const measured = records.slice(1);
+  const { result, bySql } = callSample(measured).call;
+  // The reminders after the commit all ran with something to say; work moved past the return (a deferred task, a
+  // worker) is invisible to the probe, and shows here as a reminder missing.
+  const missingReminders = [
+    "knowledgePageMaintenanceHint",
+    "relatedOutstandingItems",
+    "continuedOutstandingItems",
+    "knowledgeToReview",
+  ].filter((field) => {
+    const value = result[field];
+    return !(typeof value === "string" ? value.length > 0 : (value?.items ?? value)?.length > 0);
+  });
+  if (missingReminders.length > 0)
+    throw new Error(`The measured finalize returned no ${missingReminders.join(", ")}, so the call measured less.`);
+  const split = splitCall(bySql);
+  if (split.missing.length > 0)
+    throw new Error(
+      `The whole call ran none of the listed statement(s) ${split.missing.join(", ")}; update CALL_STATEMENTS (lib/finalize-call.mjs) and their known violations.`,
+    );
   const work = [...new Set(measured.map((record) => `${record.rows}/${record.vmSteps}`))];
   if (work.length !== 1)
     throw new Error(`The finalize samples did different work (rows/VM steps ${work.join(", ")}) on the same input.`);
@@ -455,9 +466,19 @@ function measureFinalize(context) {
     segments,
     samples: measured.map((record) =>
       Object.fromEntries(
-        Object.entries(record).map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
+        Object.entries(record)
+          .filter(([name]) => name !== "call")
+          .map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
       ),
     ),
+    // The whole call of sample CALL_SAMPLE by statement, most VM steps first: what the call cases sum.
+    call: {
+      sample: CALL_SAMPLE,
+      statements: [...bySql]
+        .map(([sql, totals]) => ({ sql, executions: totals.executions, vmSteps: totals.vmSteps, rows: totals.rows }))
+        .sort((left, right) => (right.vmSteps ?? 0) - (left.vmSteps ?? 0) || right.rows - left.rows),
+    },
+    callCases: split.cases.map(({ ms, ...work }) => ({ ...work, medianMs: round(ms), p90Ms: round(ms), runs: 1 })),
   };
 }
 
@@ -693,7 +714,8 @@ async function measureTier(tier) {
     const timedStarted = performance.now();
     const cases = entries.map((entry) => measureCase(context, entry));
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
-    const finalize = measureFinalize(context);
+    const { callCases, ...finalize } = measureFinalize(context);
+    cases.push(...callCases);
     const summary = {
       stats: context.stats,
       rssMb: round(process.memoryUsage().rss / 1048576, 0),

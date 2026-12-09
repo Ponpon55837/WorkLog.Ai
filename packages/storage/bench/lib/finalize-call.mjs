@@ -1,0 +1,189 @@
+// The finalize the scale bench writes and how it splits that whole call by statement (docs/testing.md, "寫入成本").
+
+/**
+ * The measured sample (after the warm-up, 0-based) the whole call is taken from. The work after the commit grows by
+ * one Session per finalize (each one is a Session after every page's position), so the samples differ; the call is
+ * one fixed sample, the same at every tier and whatever `--runs` is. The transaction is checked on every sample.
+ */
+export const CALL_SAMPLE = 0;
+
+/** The measured sample the whole call is taken from, out of the samples after the warm-up. */
+export function callSample(measured) {
+  if (measured.length <= CALL_SAMPLE) throw new Error(`The whole call needs at least ${CALL_SAMPLE + 1} sample(s).`);
+  return measured[CALL_SAMPLE];
+}
+
+/**
+ * Writes, before the measured calls, the rows finalize `index` refers to, each made the same way for every finalize
+ * and at every tier, so every sample's transaction does the same work: a linked parent Session whose three next steps
+ * become the items this finalize resolves, supersedes and continues, a related Session with one more, Knowledge it
+ * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt. Returns
+ * their ids.
+ */
+export function prepareFinalizeReferences(store, root, index) {
+  const reviewPath = `src/bench/review-${index}.ts`;
+  const linked = (role, nextSteps) => {
+    const result = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `scale-finalize-${role}-${index}`,
+      title: `Scale ${role} ${index}`,
+      summary: `Synthetic ${role} Session.`,
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
+      changedFiles: [`src/bench/${role}-${index}.ts`],
+      verification: { status: "passed" },
+    });
+    if (result.outcome !== "finalized") throw new Error(`Could not write the ${role} Session of finalize ${index}.`);
+    return result.session;
+  };
+  const knowledge = (role, appliesTo) => {
+    const result = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: `scale-finalize-${role}-${index}`,
+      kind: "gotcha",
+      title: `Synthetic ${role} rule ${index}`,
+      body: `Synthetic Knowledge the write benchmark marks ${role}.`,
+      appliesTo: [appliesTo],
+    });
+    if (result.outcome !== "knowledge_recorded") throw new Error(`Could not record the ${role} Knowledge.`);
+    return result.knowledge.id;
+  };
+  const parent = linked("parent", ["Resolve the parent step", "Replace the parent step", "Continue the parent step"]);
+  const related = linked("related", ["Continue the related step"]);
+  const items = store.pendingOutstandingItemsForSessions([parent.id]);
+  const item = (text) => items.find((candidate) => candidate.text === text).id;
+  knowledge("review", reviewPath);
+  return {
+    parentSessionId: parent.id,
+    relatedSessionId: related.id,
+    resolvedItemId: item("Resolve the parent step"),
+    supersededItemId: item("Replace the parent step"),
+    appliedKnowledgeId: knowledge("applied", `src/bench/applied-${index}.ts`),
+    contradictedKnowledgeId: knowledge("contradicted", `src/bench/contradicted-${index}.ts`),
+    reviewPath,
+  };
+}
+
+/**
+ * Finalize `index` of the write benchmark, every optional field of finalizeSessionInputSchema filled (inner ones too),
+ * so the transaction and the reminders after it run every branch an input can reach. finalize-call.test.ts checks the
+ * coverage against the schema, so a field added there needs a value here.
+ */
+export function finalizeInput(root, index, refs, now = Date.now()) {
+  const files = [
+    ...Array.from({ length: 19 }, (_, file) => `src/area-${file % 20}/mod-${index % 20}/file-${file}.ts`),
+    refs.reviewPath,
+  ];
+  const at = (secondsBefore) => new Date(now - secondsBefore * 1000).toISOString();
+  return {
+    projectRoot: root,
+    idempotencyKey: `scale-finalize-${index}`,
+    title: `Scale finalize ${index}`,
+    summary: "Synthetic write benchmark.",
+    workSummary: {
+      outcomes: [`Finished synthetic task ${index}`],
+      scope: ["src/area-0"],
+      decisions: ["Synthetic user decision", { text: "Synthetic Agent decision", origin: "agent_autonomous" }],
+      verification: ["pnpm test passed"],
+      nextSteps: [`Synthetic follow-up ${index}`],
+    },
+    externalSessionId: `scale-external-${index}`,
+    agentModel: "synthetic-model",
+    handoffPath: "HANDOFF.md",
+    handoffContent: `Synthetic handoff ${index}.`,
+    events: Array.from({ length: 10 }, (_, event) => ({
+      type: "execution",
+      summary: `Step ${event}`,
+      details: { step: event },
+      occurredAt: at(11 - event),
+    })),
+    changedFiles: files,
+    baselineChangedFiles: ["src/baseline/kept.ts", files[0]],
+    baselineReEditedFiles: [files[0]],
+    changedFilesProvenance: [{ path: files[1], sources: ["agent"], references: ["synthetic transcript"] }],
+    changedFileChanges: [
+      { path: files[1], status: "modified" },
+      { path: files[2], status: "renamed", previousPath: `src/old/file-${index}.ts` },
+    ],
+    verification: { status: "passed", summary: "synthetic", gaps: ["No browser run"] },
+    git: { branch: "synthetic", commitSha: "abcdef1", dirty: false },
+    startedAt: at(12),
+    completedAt: at(0),
+    parentSessionId: refs.parentSessionId,
+    relatedSessionIds: [refs.relatedSessionId],
+    appliedKnowledgeIds: [refs.appliedKnowledgeId],
+    contradictedKnowledgeIds: [refs.contradictedKnowledgeId],
+    diagrams: [
+      {
+        title: "Synthetic",
+        source: JSON.stringify({ version: 1, nodes: [{ id: "api", label: "API" }] }),
+        kind: "architecture",
+        formatVersion: 1,
+      },
+    ],
+    maintainedKnowledgePages: ["architecture"],
+    resolvedOutstandingItemIds: [refs.resolvedItemId],
+    supersededOutstandingItemIds: [refs.supersededItemId],
+  };
+}
+
+/**
+ * The statements of the call that grow with the data, each its own scale case `finalizeSession (call): <name>` with a
+ * known violation, by normalized text (whitespace runs to one space, the read probe's key) and compared whole: a
+ * statement is in a case only when its text equals one listed here, so another statement that starts the same way is
+ * not. Every other statement of the call, the transaction's included, is the case `finalizeSession (call)`, which is
+ * listed nowhere and holds the growth rule.
+ */
+export const CALL_STATEMENTS = {
+  // KnowledgePageService.lateSessions, once per page of the project: the Sessions received since the page's last
+  // review (#659 Phase 3, page_freshness).
+  "late Sessions":
+    "SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision FROM sessions s INDEXED BY idx_sessions_project_receipt WHERE s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ? AND s.voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?) AND ( EXISTS ( SELECT 1 FROM json_each(?) c CROSS JOIN session_links l INDEXED BY sqlite_autoindex_session_links_2 WHERE l.session_id = s.id AND l.related_session_id = c.value AND l.removed_at IS NULL ) OR EXISTS ( SELECT 1 FROM json_each(?) c CROSS JOIN session_links l INDEXED BY sqlite_autoindex_session_links_2 WHERE l.session_id = c.value AND l.related_session_id = s.id AND l.removed_at IS NULL ) OR EXISTS ( SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f WHERE f.value IN ( SELECT g.value FROM json_each(?) ids CROSS JOIN sessions c INDEXED BY idx_sessions_id_project ON c.id = ids.value AND c.project_id = ?, json_each(CASE WHEN json_valid(c.changed_files_json) THEN c.changed_files_json ELSE '[]' END) g ) ) ) ORDER BY s.receipt_revision ASC, s.id ASC LIMIT ?",
+  // The page reminder's Sessions after the earliest page position of the project (#659 Phase 3, page_freshness).
+  "Sessions after page positions":
+    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
+  // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
+  "project pages":
+    "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
+  // findKnowledgeToReview: the project's Knowledge with applies-to, newest first (#659 Phase 3).
+  "Knowledge to review":
+    "SELECT k.id, k.title, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json, k.updated_at, k.created_at, k.session_id, k.last_confirmed_at, k.last_confirmed_session_id FROM knowledge k WHERE k.project_id = ? AND k.status = 'active' AND octet_length(k.applies_to_json) <> 2 AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL) ORDER BY k.updated_at DESC, k.id ASC LIMIT ?",
+  // OutstandingItemService's related pending items: every pending item of the project, scored in JS (#659 Phase 2,
+  // P2-7).
+  "related pending items":
+    "SELECT i.*, tracked_project.name AS project_name, s.title AS source_session_title, s.completed_at AS source_session_completed_at, lower(i.text) AS text_key, lower(s.title) AS title_key, lower(substr(s.summary, 1, 2000)) AS summary_key FROM (SELECT p.id AS value FROM (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' AND p.id = ?) p ORDER BY p.id LIMIT -1) tracked CROSS JOIN projects tracked_project INDEXED BY sqlite_autoindex_projects_1 ON tracked_project.id = +tracked.value CROSS JOIN outstanding_items i INDEXED BY idx_outstanding_items_project_status ON i.project_id = tracked.value CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = i.source_session_id AND s.project_id = +i.project_id WHERE s.voided_at IS NULL AND i.status = 'pending' AND i.source_session_id <> ? AND i.id NOT IN (SELECT value FROM json_each(?)) ORDER BY s.completed_at DESC, i.source_session_id DESC, i.position, i.id LIMIT ?",
+  // The changed files of each related pending item's source Session (#659 Phase 2, P2-7).
+  "related pending items' Session files":
+    "SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= 1200602 THEN s.changed_files_json END AS changed_files_json FROM json_each(?) ids CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = ids.value",
+};
+
+/** The work of `statements` (the read probe's per-statement totals) summed as a scale case reads it. */
+function workOf(name, statements) {
+  const work = { name, statements: 0, vmSteps: undefined, rows: 0, aggregatedRows: 0, bytes: 0, ms: 0 };
+  for (const totals of statements) {
+    work.statements += totals.executions;
+    work.rows += totals.rows;
+    work.aggregatedRows += totals.aggregatedRows;
+    work.bytes += totals.bytes;
+    work.ms += totals.ms;
+    if (totals.vmSteps !== undefined) work.vmSteps = (work.vmSteps ?? 0) + totals.vmSteps;
+  }
+  return work;
+}
+
+/**
+ * The whole call's per-statement totals (`bySql`, keyed by normalized text) as scale cases: one per listed statement,
+ * then the rest. `missing` names the listed statements the call did not run: their text changed or the read is gone,
+ * and the list must follow.
+ */
+export function splitCall(bySql, listed = CALL_STATEMENTS) {
+  const texts = new Map(Object.entries(listed).map(([name, sql]) => [sql, name]));
+  const cases = [];
+  const missing = [];
+  for (const [name, sql] of Object.entries(listed)) {
+    const totals = bySql.get(sql);
+    if (!totals || totals.executions === 0) missing.push(name);
+    else cases.push(workOf(`finalizeSession (call): ${name}`, [totals]));
+  }
+  const rest = [...bySql].filter(([sql]) => !texts.has(sql)).map(([, totals]) => totals);
+  return { cases: [workOf("finalizeSession (call)", rest), ...cases], missing };
+}

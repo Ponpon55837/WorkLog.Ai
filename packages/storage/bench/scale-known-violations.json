@@ -1469,5 +1469,183 @@
         }
       }
     }
+  ],
+  "finalizeSession (call): late Sessions": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, finalize's page reminder runs KnowledgePageService.lateSessions once per page of the project: each walks every Session received since that page's last review and matches its changed files (executions grow with the pages, VM steps with pages x Sessions); materialized by page_freshness",
+      "at": {
+        "M": {
+          "statements": 81,
+          "vmSteps": 4182759
+        },
+        "L": {
+          "statements": 401,
+          "vmSteps": 103345319
+        }
+      }
+    }
+  ],
+  "finalizeSession (call): Sessions after page positions": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, finalize's page reminder reads every Session after the project's earliest page position to count each page's new Sessions; materialized by page_freshness",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 101878
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 508598
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, finalize's page reminder reads every Session after the project's earliest page position to count each page's new Sessions; materialized by page_freshness",
+      "at": {
+        "M": {
+          "rows": 3927
+        },
+        "L": {
+          "rows": 19607
+        }
+      }
+    }
+  ],
+  "finalizeSession (call): project pages": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, finalize's page reminder reads every page of the project (KnowledgePageService.pagesForProjects) to find the stale ones; page_freshness reads only those",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 3258
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 16058
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, finalize's page reminder reads every page of the project (KnowledgePageService.pagesForProjects) to find the stale ones; page_freshness reads only those",
+      "at": {
+        "M": {
+          "rows": 81
+        },
+        "L": {
+          "rows": 401
+        }
+      }
+    }
+  ],
+  "finalizeSession (call): Knowledge to review": [
+    {
+      "gate": "growth",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, findKnowledgeToReview reads the project's Knowledge with applies-to, newest first, up to its window, to match the changed files",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 58020
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 115489
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 3,
+      "issue": "#659",
+      "note": "After the commit, findKnowledgeToReview reads the project's Knowledge with applies-to, newest first, up to its window, to match the changed files",
+      "at": {
+        "M": {
+          "rows": 1005
+        },
+        "L": {
+          "rows": 2001
+        }
+      }
+    }
+  ],
+  "finalizeSession (call): related pending items": [
+    {
+      "gate": "growth",
+      "phase": 2,
+      "issue": "#659",
+      "note": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 102757
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 360275
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 2,
+      "issue": "#659",
+      "note": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)",
+      "at": {
+        "M": {
+          "rows": 1604
+        },
+        "L": {
+          "rows": 8004
+        }
+      }
+    }
+  ],
+  "finalizeSession (call): related pending items' Session files": [
+    {
+      "gate": "growth",
+      "phase": 2,
+      "issue": "#659",
+      "note": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)",
+      "at": {
+        "M": {
+          "statements": 1,
+          "vmSteps": 19260
+        },
+        "L": {
+          "statements": 1,
+          "vmSteps": 24012
+        }
+      }
+    },
+    {
+      "gate": "rows",
+      "phase": 2,
+      "issue": "#659",
+      "note": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)",
+      "at": {
+        "M": {
+          "rows": 1604
+        },
+        "L": {
+          "rows": 2000
+        }
+      }
+    }
   ]
 }

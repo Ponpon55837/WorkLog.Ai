@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
@@ -180,13 +181,17 @@ describe("a store opened on a file with planner statistics plans as on one that 
   });
 
   it("the schema-46 file with statistics, upgraded, its data written by the store that upgraded it", () => {
+    // Both files get the same ids from one seeded sequence: with random ones the two B-trees differed in layout, and
+    // the resolution's VM steps with them (42 or 43 in about one run in eight).
     const measure = (path: string) => {
+      const restore = seedRandomUuids();
       const store = new WorkIntelligenceStore(path);
       try {
         fill(store, SESSIONS);
         return resolveOldest(store);
       } finally {
         store.close();
+        restore();
       }
     };
     const plain = join(directory, "schema-46.sqlite");

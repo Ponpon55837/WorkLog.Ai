@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { assessSqliteWalResetFix, parseSqliteVersion } from "../../packages/shared/src/sqlite-version.js";
+import {
+  assessSqliteWalResetFix,
+  parseSqliteVersion,
+  sqliteStat4Problem,
+} from "../../packages/shared/src/sqlite-version.js";
 
 describe("parseSqliteVersion", () => {
   it("parses major.minor.patch and ignores whitespace and a fourth component", () => {
@@ -49,5 +53,26 @@ describe("assessSqliteWalResetFix", () => {
 
   it.each(["", "unknown", "3.51", "v3.51.3", "3.51.3-rc1"])("fails safe for malformed %j", (value) => {
     expect(assessSqliteWalResetFix(value)).toEqual({ version: value.trim(), affected: true, recognized: false });
+  });
+});
+
+describe("sqliteStat4Problem (the packaged runtime smoke's STAT4 check)", () => {
+  // Launcher outputs as `--print-runtime-info` prints them.
+  it("passes only a launcher that reports stat4 false", () => {
+    expect(sqliteStat4Problem({ version: "3.54.1", fts5: true, stat4: false })).toBeUndefined();
+  });
+
+  it("fails a SQLite compiled with STAT4", () => {
+    expect(sqliteStat4Problem({ version: "3.54.1", fts5: true, stat4: true })).toMatch(/SQLITE_ENABLE_STAT4/);
+  });
+
+  it.each([
+    { version: "3.54.1", fts5: true },
+    { error: "no node:sqlite" },
+    undefined,
+    { stat4: 0 },
+    { stat4: "false" },
+  ])("fails a launcher that does not report stat4 as false: %j", (sqlite) => {
+    expect(sqliteStat4Problem(sqlite)).toMatch(/did not report/);
   });
 });

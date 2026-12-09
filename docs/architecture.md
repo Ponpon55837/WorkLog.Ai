@@ -158,7 +158,7 @@ Web 的游標列表（`useCursorPages`：時間軸、Session 關聯、Knowledge 
 
 ### 資料庫沒有規劃器統計
 
-Work Intelligence 的資料庫沒有規劃器統計：`sqlite_stat1` 不存在或沒有列，所以規劃器的輸入只有 schema、SQL 與 SQLite 版本，不含資料或某次 `ANALYZE` 寫下的數字。同一個版本的程式在每一個檔案上對同一條語句做同一份計畫，工作量基準、規模基準與查詢計畫測試量到的就是使用者的檔案會做的事。這個 SQLite 沒有編入 `SQLITE_ENABLE_STAT4`，不讀 `sqlite_stat4`，所以只要 `sqlite_stat1` 沒有列就夠。
+Work Intelligence 的資料庫沒有規劃器統計：`sqlite_stat1` 不存在或沒有列，所以規劃器的輸入只有 schema、SQL 與 SQLite 版本，不含資料或某次 `ANALYZE` 寫下的數字。同一個版本的程式在每一個檔案上對同一條語句做同一份計畫，工作量基準、規模基準與查詢計畫測試量到的就是使用者的檔案會做的事。這個 SQLite 沒有編入 `SQLITE_ENABLE_STAT4`，不讀 `sqlite_stat4`，所以只要 `sqlite_stat1` 沒有列就夠。這一點由兩處檢查：CI 的 Node 腿以 `pragma_compile_options` 測試（`tests/storage/no-planner-statistics.test.ts`），每個發行平台的打包 smoke 則問安裝好的 runtime 的 launcher（`--print-runtime-info` 的 `sqlite.stat4`，`apps/desktop/tests/packaged-smoke/runtime-sqlite.spec.ts`），那是 backend 開資料庫用的同一份 SQLite；任一處是 STAT4 都失敗，發行也因此停下。不在保證內的是自備 Node 的用法（不經桌面 App）：若那個 Node 連結的是系統的 SQLite，而那份 SQLite 編入了 STAT4，清空 `sqlite_stat1` 不足以讓規劃器沒有統計。
 
 不變式是對連線說的：連線執行產品查詢時，它載入的統計是空的。`sqlite_stat1` 沒有列只是其中一半，因為連線在讀 schema 時把統計載入記憶體，之後只有自己執行 `ANALYZE` 或 schema cookie 改變才會重讀。
 
