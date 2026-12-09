@@ -66,7 +66,10 @@ const GLOB_STRENGTH = 0.8;
 const MIN_FRAGMENT_LENGTH = 3;
 /** Any part of a required run is required too, so a shorter fragment still narrows correctly and bounds instr(). */
 const MAX_FRAGMENT_LENGTH = 64;
-/** Above this, narrowing in SQL costs more than it saves, so every later Session is parsed (and charged) instead. */
+/**
+ * Above this, narrowing in SQL costs more than it saves, so every later Session is parsed (and charged) instead.
+ * @internal test-only (exported)
+ */
 export const MAX_SCAN_FRAGMENTS = 16;
 const MAX_GRANTED_PATTERNS = 32;
 
@@ -89,6 +92,7 @@ ORDER BY completed_at DESC, id DESC`;
  * The project's Sessions completed after `after`, other than `excludedSessionId`, newest first. With `fragments`, only
  * those whose stored files contain one of them, plus any row the active list-search scan refuses as above its bound
  * (its files are then NULL); without, every one.
+ * @internal test-only (exported; selectNewlyInDoubt is its caller)
  */
 export function sessionsSince(
   db: DatabaseSync,
