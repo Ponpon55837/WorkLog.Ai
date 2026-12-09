@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -351,7 +351,9 @@ export function writeStatistics(path, sql) {
       for (let row = 0; row < 50; row += 1) db.prepare("INSERT INTO t VALUES (?, ?)").run(row % 7, row);
       db.close();
       expect(writeStatistics(path, sql), sql).toBe(0);
-      expect(takeGuardFindings(), sql).toEqual([`Product code closed ${path} with 1 sqlite_stat1 rows`]);
+      // The guard names the file by location(), the path SQLite opened with its links resolved (macOS's /var is
+      // /private/var), so the expected name goes through the same resolution.
+      expect(takeGuardFindings(), sql).toEqual([`Product code closed ${realpathSync(path)} with 1 sqlite_stat1 rows`]);
     }
   });
 });
