@@ -1,7 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { MAX_SCAN_FRAGMENTS, sessionsSince } from "../../packages/storage/src/knowledge-review-hint.js";
+import {
+  LIST_SEARCH_CHARGE_FUNCTION,
+  runListSearchScan,
+  setListSearchScanProbe,
+} from "../../packages/storage/src/list-search-scan.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -74,6 +82,32 @@ function finalize(
   });
   if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
   return result;
+}
+
+/**
+ * The walk back's read before its text stopped depending on the data: one instr() per fragment, and no filter when
+ * not narrowed.
+ */
+function sessionsSinceByFragmentCount(
+  db: DatabaseSync,
+  projectId: string,
+  after: string,
+  excludedSessionId: string,
+  fragments: readonly string[] | undefined,
+): unknown[] {
+  // With no fragment the old text did not parse (an OR with nothing after it); an empty OR is false.
+  const any = fragments?.length ? fragments.map(() => "instr(lower(changed_files_json), ?) > 0").join(" OR ") : "0";
+  return db
+    .prepare(
+      `SELECT id, completed_at,
+              CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+                   THEN changed_files_json END AS changed_files_json
+       FROM sessions
+       WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ?
+         ${fragments ? `AND CASE WHEN NOT ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(changed_files_json)) OR ${any} THEN 1 ELSE 0 END` : ""}
+       ORDER BY completed_at DESC, id DESC`,
+    )
+    .all(projectId, after, excludedSessionId, ...(fragments ?? []));
 }
 
 afterEach(() => {
@@ -177,5 +211,85 @@ describe("knowledge to review at finalize", () => {
     const { store, root } = setup();
     expect(finalize(store, root, [])).not.toHaveProperty("knowledgeToReview");
     expect(finalize(store, root, ["scripts/other.mjs"])).not.toHaveProperty("knowledgeToReview");
+  });
+});
+
+describe("the walk back's read of the Sessions since a time", () => {
+  function sessions() {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-02T00:00:00.000Z"));
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const root = trackedProject(store, "Sessions since fixture");
+    const projectId = store.getProjectByRootPath(root)!.id;
+    const ids: string[] = [];
+    for (let index = 0; index < 24; index += 1) {
+      // Every fourth Session lists six files, above the probe's row bound below, so the charge refuses its row.
+      const files = Array.from(
+        { length: index % 4 === 0 ? 6 : 1 },
+        (_, file) => `src/Mod-${index % 5}/file-${index}-${file}.ts`,
+      );
+      const result = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `sessions-since-${index}`,
+        title: `Synthetic Session ${index}`,
+        summary: "A fictional change.",
+        completedAt: new Date(Date.UTC(2026, 5, 1, 9, index)).toISOString(),
+        changedFiles: files,
+        verification: { status: "passed" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+      ids.push(result.session.id);
+    }
+    return { db: store.databaseHandle, projectId, after: "2026-06-01T09:02:00.000Z", excluded: ids[20]! };
+  }
+  const pool = Array.from({ length: MAX_SCAN_FRAGMENTS + 1 }, (_, index) =>
+    index % 3 === 0 ? `absent-${index}` : `file-${index}-`,
+  );
+
+  it("returns, and charges, what one instr() per fragment did, at 0, 1, the most and more fragments and unnarrowed", () => {
+    const { db, projectId, after, excluded } = sessions();
+    const probe = { scans: [], maxRowBytes: 120 };
+    setListSearchScanProbe(probe);
+    try {
+      const counts = [0, 1, 2, MAX_SCAN_FRAGMENTS, MAX_SCAN_FRAGMENTS + 1];
+      const cases = [...counts.map((count) => pool.slice(0, count)), ["mod-3"], undefined];
+      const sizes: number[] = [];
+      for (const fragments of cases) {
+        const terms = fragments ? fragments.length : 1;
+        const read = (rows: () => unknown[]) => runListSearchScan(db, terms, rows, MAX_STORED_CHANGED_FILES_JSON_BYTES);
+        const before = read(() => sessionsSinceByFragmentCount(db, projectId, after, excluded, fragments));
+        const now = read(() => [...sessionsSince(db, projectId, after, excluded, fragments)]);
+        expect(now.value, `fragments ${JSON.stringify(fragments)}`).toEqual(before.value);
+        expect(now.scan, `fragments ${JSON.stringify(fragments)}`).toEqual(before.scan);
+        sizes.push(now.value.length);
+        if (fragments) expect(now.scan.overBound).toBeGreaterThan(0);
+        else expect(now.scan.rowsCharged).toBe(0);
+      }
+      // The cases differ: refused rows only, then narrowed to the matches, and every Session after the time.
+      expect(new Set(sizes).size).toBeGreaterThan(3);
+      expect(sizes.at(-1)).toBe(20);
+    } finally {
+      setListSearchScanProbe(undefined);
+    }
+  });
+
+  it("prepares one text whatever the number of fragments", () => {
+    const { db, projectId, after, excluded } = sessions();
+    const texts = new Set<string>();
+    const prepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, "prepare").mockImplementation((sql: string) => {
+      texts.add(sql);
+      return prepare(sql);
+    });
+    const reads: unknown[][] = [];
+    try {
+      for (const fragments of [pool.slice(0, 1), pool.slice(0, 5), pool.slice(0, MAX_SCAN_FRAGMENTS), undefined])
+        reads.push([...sessionsSince(db, projectId, after, excluded, fragments)]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reads.map((rows) => rows.length)).toEqual([0, 1, 8, 20]);
+    expect(texts.size).toBe(1);
   });
 });
