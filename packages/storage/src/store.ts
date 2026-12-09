@@ -779,7 +779,7 @@ export class WorkIntelligenceStore {
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      listProjects: () => this.listProjects(),
+      listTrackedProjects: () => this.projects.listTracked(),
       listSessions: (sessionOptions) => this.listSessions(sessionOptions),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
