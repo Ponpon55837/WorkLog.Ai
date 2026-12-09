@@ -487,6 +487,21 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           project_id: project.id,
           created_at: at(sessionIndex),
         });
+        // A completed item was completed by a later Session, as in a real file: the Agent transitions fill the actor
+        // index (idx_outstanding_item_events_actor), so a finalize's range on it ends on a following key at every
+        // tier (a range that ends the index runs one VM step fewer).
+        if (status === "completed") {
+          const actorIndex = Math.min(sessionIndex + 1, ids.length - 1);
+          addItemEvent?.({
+            id: `oie-${projectIndex}-${item}-done`,
+            item_id: id,
+            project_id: project.id,
+            from_status: "pending",
+            to_status: "completed",
+            actor_session_id: ids[actorIndex],
+            created_at: at(actorIndex),
+          });
+        }
       }
     });
     const linkTemplate = {
