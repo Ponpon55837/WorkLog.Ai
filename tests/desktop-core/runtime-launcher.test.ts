@@ -186,11 +186,12 @@ describe("runLauncher", () => {
 });
 
 describe("probeSqlite", () => {
-  it("reports the SQLite version and FTS5 of this Node", async () => {
+  it("reports the SQLite version, FTS5 and STAT4 of this Node", async () => {
     const probe = await probeSqlite();
     expect(probe.error).toBeUndefined();
     expect(probe.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(probe.fts5).toBe(true);
+    expect(probe.stat4).toBe(false);
   });
 });
 

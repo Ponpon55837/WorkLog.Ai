@@ -39,6 +39,8 @@ export type LauncherOutcome = { readonly kind: "exit"; readonly code: number } |
 export interface SqliteProbe {
   readonly version?: string;
   readonly fts5?: boolean;
+  /** Whether this SQLite was compiled with SQLITE_ENABLE_STAT4 (docs/architecture.md, "資料庫沒有規劃器統計"). */
+  readonly stat4?: boolean;
   readonly error?: string;
 }
 
@@ -59,14 +61,16 @@ export async function probeSqlite(): Promise<SqliteProbe> {
     const { DatabaseSync } = await import("node:sqlite");
     const database = new DatabaseSync(":memory:");
     try {
-      const row = database.prepare("SELECT sqlite_version() AS version").get() as { version: unknown };
+      const row = database
+        .prepare("SELECT sqlite_version() AS version, sqlite_compileoption_used('ENABLE_STAT4') AS stat4")
+        .get() as { version: unknown; stat4: unknown };
       let fts5 = true;
       try {
         database.exec("CREATE VIRTUAL TABLE probe USING fts5(content)");
       } catch {
         fts5 = false;
       }
-      return { version: String(row.version), fts5 };
+      return { version: String(row.version), fts5, stat4: Number(row.stat4) === 1 };
     } finally {
       database.close();
     }

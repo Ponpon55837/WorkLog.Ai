@@ -18,7 +18,10 @@ export function appendStepSummary(report) {
   const { sizes, timings, idle, sqlite } = report;
   const rows = [
     ["Runtime", `${report.runtime.kind} ${report.runtime.version} (${report.runtime.choice})`],
-    ["SQLite / FTS5 / WAL-reset fix", `${sqlite.version} / ${sqlite.fts5} / ${sqlite.walResetFixed}`],
+    [
+      "SQLite / FTS5 / STAT4 / WAL-reset fix",
+      `${sqlite.version} / ${sqlite.fts5} / ${sqlite.stat4} / ${sqlite.walResetFixed}`,
+    ],
     ["Runtime directory", `${formatBytes(sizes.totalBytes)} in ${sizes.fileCount} files`],
     ["Compressed (tar.gz)", formatBytes(sizes.compressedBytes)],
     [

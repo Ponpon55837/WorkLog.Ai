@@ -534,7 +534,12 @@ async function main() {
         execPath: info.execPath,
         acl: info.verification?.acl,
       },
-      sqlite: { version: info.sqlite?.version, fts5: info.sqlite?.fts5, walResetFixed: !sqlite.affected },
+      sqlite: {
+        version: info.sqlite?.version,
+        fts5: info.sqlite?.fts5,
+        stat4: info.sqlite?.stat4,
+        walResetFixed: !sqlite.affected,
+      },
       sizes,
       timings: { ...verification, ...starts },
       idle: {
