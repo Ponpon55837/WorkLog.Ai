@@ -186,6 +186,28 @@ describe("checkedThroughSessionId on a section update", () => {
     expect(page().checkedThrough).toBeUndefined();
   });
 
+  it("accepts a token whose point is the page's checked cursor after that Session was voided", () => {
+    const { store, projectRoot, finalize, section, readToken, fullSave, sectionSave, writtenPage } = setup();
+    const first = writtenPage();
+    const second = finalize("second");
+    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: second });
+    store.setSessionVoid({ sessionId: second, voided: true, reason: "Fictional mistake." });
+    // The page's position is still the voided Session, so every read issues it as the token's point.
+    expect(
+      sectionSave(readToken(), { upsertSections: [section("Hive layout", [first], "Checked text.")] }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(fullSave([section("Hive layout", [first], "Full text."), section("Winter care", [first])])).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    // A delivered Session voided after the read is not the page's position, so its token stays refused.
+    const third = finalize("third");
+    const stale = readToken();
+    store.setSessionVoid({ sessionId: third, voided: true, reason: "Fictional mistake." });
+    expect(fullSave([section("Hive layout", [first], "Later text.")], stale)).toMatchObject({
+      outcome: "invalid_review_token",
+    });
+  });
+
   it("also rejects an in-progress Session in markChecked", () => {
     const { store, projectRoot, finalize, writtenPage } = setup();
     writtenPage();

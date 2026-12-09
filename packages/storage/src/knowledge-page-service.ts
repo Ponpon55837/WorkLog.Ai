@@ -2080,6 +2080,9 @@ export class KnowledgePageService {
     const saved = sessionCoverage(row);
     if (saved && sameCoverage(saved, through)) return true;
     if (through.id === undefined) return false;
+    // The page's own position is the point every read issues while nothing after it is delivered, also once its
+    // checked Session was voided; refusing it would refuse every save until another Session arrives.
+    if (sameCoverage(this.reviewedPoint(row), through)) return true;
     return (
       this.db
         .prepare("SELECT 1 FROM sessions WHERE id = ? AND project_id = ? AND completed_at = ? AND voided_at IS NULL")
