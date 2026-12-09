@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { pageReadToken } from "../helpers/knowledge-page-fixture.js";
 
 type Category = "K" | "S" | "R" | "N" | "P";
 
@@ -888,6 +889,7 @@ describe("synthetic retrieval quality regression", () => {
       projectRoot: root,
       slug: "architecture",
       idempotencyKey: "context-sapphire-page",
+      reviewToken: pageReadToken(store, root, "architecture"),
       sections: [
         {
           heading: "Sapphire retrieval capsule",
@@ -959,6 +961,7 @@ describe("synthetic retrieval quality regression", () => {
         projectRoot: root,
         slug: "source-review",
         idempotencyKey: "c1-source-review-save",
+        reviewToken: pageReadToken(store, root, "source-review"),
         sections: [
           {
             heading: "Lantern relay calibration",
@@ -1057,6 +1060,7 @@ describe("synthetic retrieval quality regression", () => {
         projectRoot: root,
         slug: "source-list-audit",
         idempotencyKey: "c1-source-list-save",
+        reviewToken: pageReadToken(store, root, "source-list-audit"),
         sections: [
           {
             heading: "Kestrel source list audit",
@@ -1127,11 +1131,7 @@ describe("synthetic retrieval quality regression", () => {
         sections: [
           { heading: "Checkpoint", content: "The checkpoint source is recorded.", sourceSessionIds: [sourceSessionId] },
         ],
-        reviewToken: (() => {
-          const read = store.getKnowledgePageContext({ projectRoot: root, slug: "review-checkpoint" });
-          if (read.outcome !== "knowledge_page_context") throw new Error("Expected the checkpoint context.");
-          return read.reviewToken;
-        })(),
+        reviewToken: pageReadToken(store, root, "review-checkpoint"),
       });
       if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the checkpoint page to save.");
       expect(saved.page).toMatchObject({ version: 1, status: "fresh", newSessionCount: 0 });

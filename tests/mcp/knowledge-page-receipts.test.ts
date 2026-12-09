@@ -196,7 +196,7 @@ describe("work_save_knowledge_page receipts", () => {
       baseVersion: 1,
       currentVersion: 2,
       changedHeadings: ["Deploy"],
-      reviewToken: expect.stringMatching(/^kpr1\./),
+      reviewToken: expect.stringMatching(/^kpr2\./),
     });
   });
 });

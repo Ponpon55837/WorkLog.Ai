@@ -82,8 +82,12 @@ function setup() {
   const latest = finalize(target, projectRoot, "latest", day(12), ["src/harbor/clock.ts"]);
   target.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
 
-  const read = (extra: { reviewOnly?: boolean } = {}) =>
-    target.getKnowledgePageContext({ projectRoot, slug: SLUG, ...extra });
+  // The clock is frozen; a read starts a millisecond after the writes before it, since a source written in the read's
+  // own millisecond still needs review (#697).
+  const read = (extra: { reviewOnly?: boolean } = {}) => {
+    vi.advanceTimersByTime(1);
+    return target.getKnowledgePageContext({ projectRoot, slug: SLUG, ...extra });
+  };
   const sections: KnowledgePageSection[] = [
     { heading: "Routing", content: `Routes live in one file.${PADDING}`, sourceSessionIds: [routing] },
     { heading: "Queueing", content: `Jobs queue FIFO.${PADDING}`, sourceSessionIds: [queueing] },

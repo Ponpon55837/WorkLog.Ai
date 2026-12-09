@@ -47,6 +47,9 @@ function setup() {
       ...(options.completedAt ? { completedAt: options.completedAt } : {}),
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     return result.session.id;
   };
   const section = (heading: string, sourceSessionIds: string[], content = `${heading} stays small.`) => ({
@@ -291,7 +294,7 @@ describe("retry material on a refused agent save", () => {
       projectRoot,
       slug: SLUG,
       idempotencyKey: "bad-token",
-      reviewToken: "kpr1.not-a-token",
+      reviewToken: "kpr2.not-a-token",
       upsertSections: [section("Hive layout", [first])],
     });
     expect(result).toMatchObject({ outcome: "invalid_review_token" });
@@ -305,7 +308,7 @@ describe("retry material on a refused agent save", () => {
       string,
       unknown
     >;
-    const forged = `kpr1.${Buffer.from(JSON.stringify({ ...payload, at: "2031-01-01T00:00:00.000Z", id: "nope" })).toString("base64url")}`;
+    const forged = `kpr2.${Buffer.from(JSON.stringify({ ...payload, at: "2031-01-01T00:00:00.000Z", id: "nope" })).toString("base64url")}`;
     const refused = sectionSave(forged, { upsertSections: [section("Hive layout", [first], "Changed.")] });
     expect(refused).toMatchObject({ outcome: "invalid_review_token" });
     expect(refused).not.toHaveProperty("reviewToken");
