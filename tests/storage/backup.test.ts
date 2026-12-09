@@ -446,6 +446,33 @@ describe("database backups", () => {
     expect(() => statSync(join(directory, first.created.fileName))).toThrow();
   });
 
+  it("keeps the backup just written when another of its group ties with it in the same second", () => {
+    // manual- and pre-delete- share the manual group and sort equal (same second, both the first of it). Writing them in
+    // both orders makes one of the two runs write the one the folder lists second, whatever order it lists them in.
+    for (const order of [
+      ["manual", "pre-delete"],
+      ["pre-delete", "manual"],
+    ] as const) {
+      const { databasePath, directory } = setup();
+      const db = new DatabaseSync(databasePath);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+      try {
+        const write = (kind: "manual" | "pre-delete") =>
+          kind === "manual"
+            ? backupDatabase(db, databasePath, { keep: 1 })
+            : backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep();
+        write(order[0]);
+        const last = write(order[1]);
+        expect(last.backups.map((backup) => backup.fileName)).toEqual([last.created.fileName]);
+        expect(statSync(join(directory, last.created.fileName)).isFile()).toBe(true);
+      } finally {
+        vi.useRealTimers();
+        db.close();
+      }
+    }
+  });
+
   it("creates one automatic backup per local calendar day and ignores unrelated files", () => {
     const { store, directory } = setup();
     expect(store.backupIfDue(new Date("2030-01-01T00:00:00Z"))).not.toBeNull();

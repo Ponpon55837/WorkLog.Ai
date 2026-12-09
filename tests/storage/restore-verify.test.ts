@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -81,6 +81,30 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
       db.close();
     }
   });
+
+  // Windows needs a privilege to create a symbolic link, so the link case runs where any user can make one.
+  it.skipIf(process.platform === "win32")(
+    "restores into the file a linked database path points to and keeps the link",
+    () => {
+      const { root, snapshot, databasePath } = scenario();
+      const linkDirectory = join(root, "linked");
+      mkdirSync(linkDirectory);
+      const link = join(linkDirectory, "work-intelligence.sqlite");
+      symlinkSync(databasePath, link);
+      const result = restoreDatabase({ source: snapshot, databasePath: link, initializeStaging: initializeThen() });
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      const restored = new WorkIntelligenceStore(databasePath);
+      try {
+        expect(restored.listProjects().map((project) => project.name)).toEqual(["Pond"]);
+      } finally {
+        restored.close();
+      }
+      expect(stagingLeft(databasePath)).toEqual([]);
+      // The safety backup is named and placed for the path as given, where the store opening the link lists backups.
+      expect(readdirSync(join(linkDirectory, "backups"))).toEqual([result.safetyBackup]);
+      expect(result.safetyBackup).toMatch(/^work-intelligence-manual-/);
+    },
+  );
 
   it.each([
     [
