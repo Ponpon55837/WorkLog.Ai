@@ -621,18 +621,21 @@ function storedBaseline(value: string | null | undefined): string | null {
 }
 
 /**
- * A section's baseline after an Agent write (#697): `C′ = max(C, min(readAt, now))` with a read's token, `C′ = C`
- * without one, since no read vouches for anything. C is the baseline the section had (its heading's, else the page's);
- * null is unknown and below every time. `min` keeps a token from a fast clock or a forged one from setting a baseline
- * in the future; `max` keeps a write from moving a baseline back.
+ * The baseline of a section an Agent write sets from a read (#697): `C′ = min(readAt, now)`. A section's baseline is the
+ * evidence time of the read its current content was written from, not a position that only moves forward, so a write
+ * sets it even below the baseline it replaces (no `max`: a retry of an older read would otherwise inherit a newer
+ * read's baseline and hide what changed in between). `min` keeps a token from a fast clock or a forged one from setting
+ * a baseline in the future. A section the write leaves alone, and every section of a write with no read behind it (a
+ * save without a token), keeps `C′ = C`.
  */
-function nextBaseline(previous: string | null, readAt: string | undefined, now: string): string | null {
-  if (readAt === undefined) return previous;
-  const vouched = readAt < now ? readAt : now;
-  return previous !== null && previous > vouched ? previous : vouched;
+function readBaseline(readAt: string, now: string): string {
+  return readAt < now ? readAt : now;
 }
 
-/** C for a section a write sets: the baseline of the first stored section with its heading, else the page's. */
+/**
+ * C for each section of a write with no read behind it: the baseline of the first stored section with its heading, else
+ * the page's.
+ */
 function previousBaseline(row: PageRow): (heading: string) => string | null {
   const byHeading = new Map<string, string | null>();
   for (const section of parseStoredSections(row.sections_json)) {
@@ -1744,7 +1747,6 @@ export class KnowledgePageService {
         reviewedRevision = this.revisionAfterMove(current, cursor, token.revision);
       }
       const redacted = storedSections(merged.sections);
-      const previous = previousBaseline(current);
       const coverage = sessionCoverage(current) ?? { completedAt: "" };
       if (!hasContentChange(merged.changes) && !this.needsSourceCheck(current, merged.changes.unchanged ?? [])) {
         if (update.checkedThroughSessionId !== undefined) {
@@ -1778,9 +1780,7 @@ export class KnowledgePageService {
           serializeStoredSections(
             redacted.value,
             merged.sections.map((section) =>
-              "sourcedThrough" in section
-                ? (section.sourcedThrough ?? null)
-                : nextBaseline(previous(section.heading), token.readAt, now),
+              "sourcedThrough" in section ? (section.sourcedThrough ?? null) : readBaseline(token.readAt, now),
             ),
             now,
           ),
@@ -2170,10 +2170,14 @@ export class KnowledgePageService {
         const sectionsJson = JSON.stringify(redactedSections.value);
         this.insertVersion(current, version, redactedTitle.value, sectionsJson, author, options.idempotencyKey, now);
         // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
-        // An Agent write sets each section's baseline from what its read vouches for (`nextBaseline`).
+        // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C.
         const previous = previousBaseline(current);
         const baselines = sections.map((section) =>
-          author === "web" ? now : nextBaseline(previous(section.heading), options.readAt, now),
+          author === "web"
+            ? now
+            : options.readAt === undefined
+              ? previous(section.heading)
+              : readBaseline(options.readAt, now),
         );
         this.db
           .prepare(

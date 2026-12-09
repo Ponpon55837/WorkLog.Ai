@@ -10,9 +10,11 @@ import type {
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
-// #697: a section's baseline after an Agent save is `C′ = max(C, min(readAt, now))`, with `readAt` the time its read
-// started (in the reviewToken); a save without a token has no read behind it, so `C′ = C`. A Web edit is the user's
-// own check and keeps the save time. A cited source needs review when it changed at or after the baseline (`≥`).
+// #697: a section's baseline is the evidence time of the read its current content was written from. A section an
+// Agent save writes gets `C′ = min(readAt, now)`, with `readAt` the time its read started (in the reviewToken); a
+// section the save leaves alone, and every section of a save without a token (no read behind it), keeps `C′ = C`. It is
+// not a position that only moves forward, so there is no `max`. A Web edit is the user's own check and keeps the save
+// time. A cited source needs review when it changed at or after the baseline (`≥`).
 // TODO(#659 Phase 2, P2-l): the read time becomes the read's content-change revision bound; these cases carry over.
 
 const SLUG = "architecture";
@@ -255,10 +257,10 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 
-  it("keeps a later baseline a write committed during the read set, since the read saw that write (max)", () => {
-    const { duringRead, step, read, correctNow, save, sections, flagged, page, first, second } = setup();
+  it("sets the read time even below a later baseline a write committed during the read set (no max)", () => {
+    const { duringRead, step, read, correctNow, save, sections, flagged, baselines, page, first, second } = setup();
     // After the read starts and before it reads the page, another connection corrects a source and then a Web edit
-    // (the user's check) saves the page; the read sees both.
+    // (the user's check) saves the page with a later baseline; the read sees both.
     const token = duringRead("FROM knowledge_pages WHERE project_id", read, (other) => {
       step();
       correctNow(first, other);
@@ -273,7 +275,41 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
       outcome: "knowledge_page_saved",
       page: { version: 3 },
     });
+    // The written sections hold the evidence time of this read, not the Web edit's later one: a baseline is the read
+    // the content was written from, not a forward-only position. The read started before the correction, so the
+    // section is flagged once more (the accepted cost of dropping max, which hid case 5b) ...
+    const readAt = String(decodeToken(token).t);
+    expect(baselines()).toEqual({ "Hive A": readAt, "Hive B": readAt });
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
+    // ... and a re-read clears it.
+    expect(save("v4", { sections: sections(first, second, "rechecked") }, tokenOf(read()))).toMatchObject({
+      outcome: "knowledge_page_saved",
+      page: { version: 4 },
+    });
     expect(flagged()).toEqual({});
+  });
+
+  it("case 5b: a retry of an older read keeps that read's baseline, not the one a newer read saved", () => {
+    const { read, correct, save, sections, flagged, baselines, first, second } = setup();
+    // L reads, the source is corrected, R reads (and sees the correction), R saves, then L's save conflicts and is
+    // retried. L's content comes from before the correction, so it must stay flagged.
+    const left = tokenOf(read());
+    correct(first);
+    const right = tokenOf(read());
+    expect(save("right", { sections: sections(first, second, "right") }, right)).toMatchObject({
+      outcome: "knowledge_page_saved",
+      page: { version: 2 },
+    });
+    expect(flagged()).toEqual({});
+    const conflict = save("left", { sections: sections(first, second, "left") }, left);
+    if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) throw new Error("Expected a retry token.");
+    expect(save("left-retry", { sections: sections(first, second, "left") }, conflict.reviewToken)).toMatchObject({
+      outcome: "knowledge_page_saved",
+      page: { version: 3 },
+    });
+    const leftReadAt = String(decodeToken(left).t);
+    expect(baselines()).toEqual({ "Hive A": leftReadAt, "Hive B": leftReadAt });
+    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 
   it("case 5: a save with the version_conflict retry token keeps the original read time", () => {
