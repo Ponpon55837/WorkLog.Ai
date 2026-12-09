@@ -156,7 +156,8 @@ interface PathKnowledge {
 
 interface ContextRecallStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
-  listProjects(): ProjectRecord[];
+  /** The tracked projects, newest update first: the only projects a context without a project root lists. */
+  listTrackedProjects(): ProjectRecord[];
   listSessions(options: SessionListOptions): WorkSessionRecord[];
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
@@ -589,7 +590,7 @@ export class ContextRecallService {
       return this.buildContext(decision.project, focus);
     }
 
-    const projects = this.store.listProjects().filter((project) => project.status === "tracked");
+    const projects = this.store.listTrackedProjects();
     const { relevant, completeness } = this.getRelevantContext(focus);
     const recentSessions = this.store.listSessions({ limit: 12, trackedOnly: true });
     const pendingBySession = this.groupOutstandingItems(
