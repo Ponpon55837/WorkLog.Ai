@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { FinalizeSessionInput } from "@work-intelligence/schema";
 
 export interface FinalizeReferences {
@@ -8,6 +9,7 @@ export interface FinalizeReferences {
   appliedKnowledgeId: string;
   contradictedKnowledgeId: string;
   reviewPath: string;
+  reviewKnowledgeId: string;
 }
 export interface StatementTotals {
   executions: number;
@@ -38,6 +40,11 @@ export declare function prepareFinalizeReferences(
   root: string,
   index: number,
 ): FinalizeReferences;
+export declare function reviewDataState(
+  database: DatabaseSync,
+  references: FinalizeReferences,
+  result: { knowledgeToReview?: ReadonlyArray<{ id: string }> },
+): string[];
 export declare function finalizeInput(
   root: string,
   index: number,

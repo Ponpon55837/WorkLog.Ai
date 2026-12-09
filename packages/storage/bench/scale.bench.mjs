@@ -7,7 +7,14 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { CALL_SAMPLE, callSample, finalizeInput, prepareFinalizeReferences, splitCall } from "./lib/finalize-call.mjs";
+import {
+  CALL_SAMPLE,
+  callSample,
+  finalizeInput,
+  prepareFinalizeReferences,
+  reviewDataState,
+  splitCall,
+} from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
   GROWTH as GROWTH_RULE,
@@ -419,7 +426,7 @@ function measureFinalize(context) {
         vmSteps: transaction.vmSteps,
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
-        call: { result, bySql: totals.bySql },
+        call: { result, bySql: totals.bySql, references },
       });
       current = undefined;
     }
@@ -428,7 +435,7 @@ function measureFinalize(context) {
     database.exec = originalExec;
   }
   const measured = records.slice(1);
-  const { result, bySql } = callSample(measured).call;
+  const { result, bySql, references } = callSample(measured).call;
   // The reminders after the commit all ran with something to say; work moved past the return (a deferred task, a
   // worker) is invisible to the probe, and shows here as a reminder missing.
   const missingReminders = [
@@ -442,6 +449,9 @@ function measureFinalize(context) {
   });
   if (missingReminders.length > 0)
     throw new Error(`The measured finalize returned no ${missingReminders.join(", ")}, so the call measured less.`);
+  const reviewProblems = reviewDataState(database, references, result);
+  if (reviewProblems.length > 0)
+    throw new Error(`The measured finalize's review data state: ${reviewProblems.join(" ")}`);
   const split = splitCall(bySql);
   if (split.missing.length > 0)
     throw new Error(

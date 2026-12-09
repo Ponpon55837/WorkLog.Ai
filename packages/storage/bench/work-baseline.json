@@ -735,7 +735,7 @@
       "executions": 35,
       "rows": 3503,
       "bytes": 337049,
-      "vmSteps": 219920,
+      "vmSteps": 219899,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1623,10 +1623,10 @@
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 275,
       "rows": 32741,
-      "bytes": 2444387,
+      "bytes": 2444459,
       "vmSteps": 3418740,
       "changes": 10039,
-      "appliesToUnits": 12996569,
+      "appliesToUnits": 12951561,
       "raised": [
         {
           "measure": "executions",
@@ -1851,13 +1851,20 @@
           "to": 2444387,
           "issue": "#659",
           "reason": "Migration 63: the open-time schema check reads one more applied migration per open (3 rows, 24 bytes) and returns the new named index idx_outstanding_item_events_actor's definition, one fewer base-schema index (-1 row, +155 bytes)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2444387,
+          "to": 2444459,
+          "issue": "#659",
+          "reason": "The finalize review fixture's Knowledge now keeps updated_at at its write time and only backdates created_at (statfree red team round 2 M-1, direction A, backdateKnowledgeCreation shared with the scale bench): it was 2025-09-01 for both. The walk back's rewrite in the same change returns the same rows (knowledge-review-hint.test.ts), so the later reads' bytes and appliesTo units differ only by this date."
         }
       ]
     },
     "searchKnowledge (staleness)": {
       "executions": 8,
       "rows": 27,
-      "bytes": 7354,
+      "bytes": 7374,
       "vmSteps": 888,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1868,6 +1875,13 @@
           "to": 7354,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "bytes",
+          "from": 7354,
+          "to": 7374,
+          "issue": "#659",
+          "reason": "The finalize review fixture's Knowledge now keeps updated_at at its write time and only backdates created_at (statfree red team round 2 M-1, direction A, backdateKnowledgeCreation shared with the scale bench): it was 2025-09-01 for both. The walk back's rewrite in the same change returns the same rows (knowledge-review-hint.test.ts), so the later reads' bytes and appliesTo units differ only by this date."
         }
       ]
     },
@@ -2424,7 +2438,7 @@
       "executions": 2,
       "rows": 203,
       "bytes": 28842,
-      "vmSteps": 85220,
+      "vmSteps": 150462,
       "changes": 0,
       "appliesToUnits": 167355,
       "raised": [
@@ -2434,6 +2448,13 @@
           "to": 167355,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 812 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "vmSteps",
+          "from": 85220,
+          "to": 150462,
+          "issue": "#659",
+          "reason": "selectNewlyInDoubt's walk back now has one statement text whatever the data (statfree red team round 2 M-1, direction B1): the required fragments are one JSON array parameter matched with EXISTS over json_each, so each Session row runs json_each over the fragments instead of inline instr() terms. Same rows and charges (knowledge-review-hint.test.ts compares old and new); about 13 more VM steps per row here."
         }
       ]
     },

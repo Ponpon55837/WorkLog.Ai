@@ -10,8 +10,13 @@ import {
   callSample,
   finalizeInput,
   prepareFinalizeReferences,
+  reviewDataState,
   splitCall,
 } from "../../packages/storage/bench/lib/finalize-call.mjs";
+import {
+  KNOWLEDGE_IN_DOUBT_CREATED_AT,
+  TEMPLATE_COMPLETED_AT,
+} from "../../packages/storage/bench/lib/synthetic-scale.mjs";
 import { finalizeSessionInputSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -78,6 +83,7 @@ const REFERENCES = {
   appliedKnowledgeId: "applied",
   contradictedKnowledgeId: "contradicted",
   reviewPath: "src/bench/review-0.ts",
+  reviewKnowledgeId: "review",
 };
 
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-finalize-call-"));
@@ -116,6 +122,47 @@ describe("the write benchmark's finalize input", () => {
         "Continue the related step",
       ]);
       expect(result.knowledgeToReview?.map((hint) => hint.path)).toEqual([references.reviewPath]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("puts in doubt Knowledge created before the project's oldest Session and listed by the call", () => {
+    // The walk back starts at max(created_at, last confirmation), so a created_at before the oldest Session (the
+    // template's, at every tier) makes it read the whole project; the call listing the Knowledge shows it was inside
+    // the review's newest-by-updated_at window, which is why updated_at keeps its write time.
+    const root = join(directory, "long-ago");
+    mkdirSync(root, { recursive: true });
+    const store = new WorkIntelligenceStore(join(directory, "long-ago.sqlite"));
+    try {
+      store.updateProject(store.addProject("Long ago", root).id, { status: "tracked" });
+      const references = prepareFinalizeReferences(store, root, 0);
+      const times = store.databaseHandle
+        .prepare("SELECT created_at, updated_at FROM knowledge WHERE id = ?")
+        .get(references.reviewKnowledgeId) as { created_at: string; updated_at: string };
+      expect(times.created_at).toBe(KNOWLEDGE_IN_DOUBT_CREATED_AT);
+      expect(KNOWLEDGE_IN_DOUBT_CREATED_AT < TEMPLATE_COMPLETED_AT).toBe(true);
+      expect(times.updated_at > TEMPLATE_COMPLETED_AT).toBe(true);
+      const result = store.finalizeSession(finalizeInput(root, 0, references));
+      if (result.outcome !== "finalized") throw new Error(`Expected a finalized Session, got ${result.outcome}.`);
+      expect(reviewDataState(store.databaseHandle, references, result)).toEqual([]);
+      // Wrong states: Knowledge written just before the call (the walk reads only the Sessions after it), and a call
+      // that did not list it (outside the window, so the walk never ran for it).
+      expect(reviewDataState(store.databaseHandle, references, { knowledgeToReview: [] })).toEqual([
+        "The call did not list the Knowledge in doubt, so its walk back was not measured.",
+      ]);
+      store.databaseHandle
+        .prepare("UPDATE knowledge SET created_at = updated_at WHERE id = ?")
+        .run(references.reviewKnowledgeId);
+      expect(reviewDataState(store.databaseHandle, references, result)).toEqual([
+        `The Knowledge in doubt was created at ${times.updated_at}, not before the project's oldest Session (${
+          (
+            store.databaseHandle
+              .prepare("SELECT MIN(completed_at) AS oldest FROM sessions WHERE voided_at IS NULL")
+              .get() as { oldest: string }
+          ).oldest
+        }).`,
+      ]);
     } finally {
       store.close();
     }

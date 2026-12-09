@@ -49,6 +49,7 @@ type KnowledgeAppliesToRow = {
   last_confirmed_at: string | null;
   last_confirmed_session_id: string | null;
 };
+type SessionSinceRow = { id: string; completed_at: string; changed_files_json: string | null };
 type Candidate = { row: KnowledgeAppliesToRow; strength: number; path: string; appliesTo: string; patterns: string[] };
 type Decision = "open" | "touched" | "newly";
 type OpenCandidate = {
@@ -65,9 +66,51 @@ const GLOB_STRENGTH = 0.8;
 const MIN_FRAGMENT_LENGTH = 3;
 /** Any part of a required run is required too, so a shorter fragment still narrows correctly and bounds instr(). */
 const MAX_FRAGMENT_LENGTH = 64;
-/** Above this, narrowing in SQL costs more than it saves, so every later Session is parsed (and charged) instead. */
-const MAX_SCAN_FRAGMENTS = 16;
+/**
+ * Above this, narrowing in SQL costs more than it saves, so every later Session is parsed (and charged) instead.
+ * @internal test-only (exported)
+ */
+export const MAX_SCAN_FRAGMENTS = 16;
 const MAX_GRANTED_PATTERNS = 32;
+
+/**
+ * The walk back's read: one text whatever the data. The required fragments are one JSON array parameter, any of which
+ * a Session's files must contain, and a flag parameter says whether to narrow at all (`? = 0` passes every row without
+ * calling the charge function).
+ */
+const SESSIONS_SINCE_SQL = `SELECT id, completed_at,
+       CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+            THEN changed_files_json END AS changed_files_json
+FROM sessions
+WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ?
+  AND (? = 0 OR CASE WHEN NOT ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(changed_files_json))
+                       OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0)
+                     THEN 1 ELSE 0 END)
+ORDER BY completed_at DESC, id DESC`;
+
+/**
+ * The project's Sessions completed after `after`, other than `excludedSessionId`, newest first. With `fragments`, only
+ * those whose stored files contain one of them, plus any row the active list-search scan refuses as above its bound
+ * (its files are then NULL); without, every one.
+ * @internal test-only (exported; selectNewlyInDoubt is its caller)
+ */
+export function sessionsSince(
+  db: DatabaseSync,
+  projectId: string,
+  after: string,
+  excludedSessionId: string,
+  fragments: readonly string[] | undefined,
+): Iterable<SessionSinceRow> {
+  return db
+    .prepare(SESSIONS_SINCE_SQL)
+    .iterate(
+      projectId,
+      after,
+      excludedSessionId,
+      fragments ? 1 : 0,
+      JSON.stringify(fragments ?? []),
+    ) as Iterable<SessionSinceRow>;
+}
 
 function requiredFragment(pattern: string): string | undefined {
   const runs = pattern.match(/[a-z0-9._-]+/g) ?? [];
@@ -108,21 +151,6 @@ function selectNewlyInDoubt(
   const earliest = open.reduce((min, entry) => (entry.since < min ? entry.since : min), open[0]!.since);
   // A no-op on a store's connection, which defines it when it opens.
   registerListSearchFunctions(db);
-  const statement = db.prepare(
-    `SELECT id, completed_at,
-            CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                 THEN changed_files_json END AS changed_files_json
-     FROM sessions
-     WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ?
-       ${
-         narrowed
-           ? `AND CASE WHEN NOT ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(changed_files_json))
-                  OR ${distinct.map(() => "instr(lower(changed_files_json), ?) > 0").join(" OR ")} THEN 1 ELSE 0 END`
-           : ""
-       }
-     ORDER BY completed_at DESC, id DESC`,
-  );
-  const parameters = [focus.projectId, earliest, focus.sessionId, ...(narrowed ? (distinct as string[]) : [])];
   let incomplete = false;
   const settle = (completedAt: string): boolean => {
     let newly = 0;
@@ -139,11 +167,13 @@ function selectNewlyInDoubt(
     db,
     narrowed ? distinct.length : 1,
     () => {
-      for (const session of statement.iterate(...parameters) as Iterable<{
-        id: string;
-        completed_at: string;
-        changed_files_json: string | null;
-      }>) {
+      for (const session of sessionsSince(
+        db,
+        focus.projectId,
+        earliest,
+        focus.sessionId,
+        narrowed ? (distinct as string[]) : undefined,
+      )) {
         if (budget.exhausted) return;
         grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * open.length);
         if (!chargeAppliesTo(budget, open.length) || settle(session.completed_at)) return;

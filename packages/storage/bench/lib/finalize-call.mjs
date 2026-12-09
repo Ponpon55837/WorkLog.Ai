@@ -1,4 +1,5 @@
 // The finalize the scale bench writes and how it splits that whole call by statement (docs/testing.md, "寫入成本").
+import { backdateKnowledgeCreation } from "./synthetic-scale.mjs";
 
 /**
  * The measured sample (after the warm-up, 0-based) the whole call is taken from. The work after the commit grows by
@@ -17,8 +18,9 @@ export function callSample(measured) {
  * Writes, before the measured calls, the rows finalize `index` refers to, each made the same way for every finalize
  * and at every tier, so every sample's transaction does the same work: a linked parent Session whose three next steps
  * become the items this finalize resolves, supersedes and continues, a related Session with one more, Knowledge it
- * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt. Returns
- * their ids.
+ * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt, created
+ * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so the walk back to it reads
+ * every Session of the project (reviewDataState checks it). Returns their ids.
  */
 export function prepareFinalizeReferences(store, root, index) {
   const reviewPath = `src/bench/review-${index}.ts`;
@@ -51,7 +53,8 @@ export function prepareFinalizeReferences(store, root, index) {
   const related = linked("related", ["Continue the related step"]);
   const items = store.pendingOutstandingItemsForSessions([parent.id]);
   const item = (text) => items.find((candidate) => candidate.text === text).id;
-  knowledge("review", reviewPath);
+  const reviewKnowledgeId = knowledge("review", reviewPath);
+  backdateKnowledgeCreation(store.databaseHandle, reviewKnowledgeId);
   return {
     parentSessionId: parent.id,
     relatedSessionId: related.id,
@@ -60,7 +63,32 @@ export function prepareFinalizeReferences(store, root, index) {
     appliedKnowledgeId: knowledge("applied", `src/bench/applied-${index}.ts`),
     contradictedKnowledgeId: knowledge("contradicted", `src/bench/contradicted-${index}.ts`),
     reviewPath,
+    reviewKnowledgeId,
   };
+}
+
+/**
+ * The data state the review's walk back is measured in, as problems (none when it holds): the Knowledge in doubt was
+ * created before the oldest Session of the project, so the walk (selectNewlyInDoubt, from max(created_at, last
+ * confirmation)) reads all of the project's Sessions, and the call listed it, so it was inside the newest-Knowledge
+ * window the review reads (findKnowledgeToReview, by updated_at) and the walk ran for it.
+ */
+export function reviewDataState(database, references, result) {
+  const { created_at: createdAt, oldest } = database
+    .prepare(
+      `SELECT k.created_at,
+              (SELECT MIN(s.completed_at) FROM sessions s WHERE s.project_id = k.project_id AND s.voided_at IS NULL) AS oldest
+       FROM knowledge k WHERE k.id = ?`,
+    )
+    .get(references.reviewKnowledgeId);
+  const problems = [];
+  if (!(createdAt < oldest))
+    problems.push(
+      `The Knowledge in doubt was created at ${createdAt}, not before the project's oldest Session (${oldest}).`,
+    );
+  if (!result.knowledgeToReview?.some((hint) => hint.id === references.reviewKnowledgeId))
+    problems.push("The call did not list the Knowledge in doubt, so its walk back was not measured.");
+  return problems;
 }
 
 /**
@@ -147,6 +175,12 @@ export const CALL_STATEMENTS = {
   // findKnowledgeToReview: the project's Knowledge with applies-to, newest first (#659 Phase 3).
   "Knowledge to review":
     "SELECT k.id, k.title, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json, k.updated_at, k.created_at, k.session_id, k.last_confirmed_at, k.last_confirmed_session_id FROM knowledge k WHERE k.project_id = ? AND k.status = 'active' AND octet_length(k.applies_to_json) <> 2 AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL) ORDER BY k.updated_at DESC, k.id ASC LIMIT ?",
+  // findKnowledgeToReview's walk back (selectNewlyInDoubt, sessionsSince): the project's Sessions since the Knowledge in
+  // doubt was last confirmed, newest first, until one touched its path; costs the project's Sessions after that time,
+  // which page_freshness does not bound (#659 Phase 3, the Knowledge review reminder). One text at every tier: the
+  // required fragments are one JSON parameter.
+  "Knowledge to review: Sessions since confirmation":
+    "SELECT id, completed_at, CASE WHEN octet_length(changed_files_json) <= 1200602 THEN changed_files_json END AS changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ? AND (? = 0 OR CASE WHEN NOT wi_list_search_charge(octet_length(changed_files_json)) OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0) THEN 1 ELSE 0 END) ORDER BY completed_at DESC, id DESC",
   // OutstandingItemService's related pending items: every pending item of the project, scored in JS (#659 Phase 2,
   // P2-7).
   "related pending items":
