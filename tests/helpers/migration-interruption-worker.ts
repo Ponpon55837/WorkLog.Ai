@@ -121,7 +121,10 @@ if (role === "open-store") {
     });
     process.send?.({ type: "outcome", restored: result.projects }, () => process.exit(0));
   } catch (error) {
-    process.send?.({ type: "outcome", failed: (error as Error).message }, () => process.exit(0));
+    const { message, code } = error as Error & { code?: unknown };
+    process.send?.({ type: "outcome", failed: message, ...(code === undefined ? {} : { code }) }, () =>
+      process.exit(0),
+    );
   }
 } else {
   throw new Error(`Unknown worker role: ${String(role)}`);

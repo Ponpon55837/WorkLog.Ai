@@ -231,6 +231,7 @@ import {
   exportDatabase,
   isBackupDue,
   type BackupRetentionOptions,
+  type BackupWriteOptions,
   type ExportOptions,
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
@@ -531,7 +532,7 @@ function sessionListOptions<Q extends SessionListQuery>(
 export class WorkIntelligenceStore {
   private readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
-  private readonly backupOptions: BackupRetentionOptions;
+  private readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
   private readonly sessions: SessionRepository;
   private readonly sessionRecords: SessionRecordService;

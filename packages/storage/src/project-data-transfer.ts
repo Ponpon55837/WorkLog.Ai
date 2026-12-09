@@ -30,7 +30,7 @@ import {
   validationIssueMessage,
 } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { backupDatabaseBeforeImport, type BackupRetentionOptions } from "./backup.js";
+import type { BackupRetentionOptions } from "./backup.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -69,10 +69,8 @@ import {
   type RespelledTimes,
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
-import { databaseUnavailableReason } from "./sqlite-errors.js";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
@@ -507,8 +505,6 @@ interface TransferPlan {
 interface PlannedImport {
   revision: number;
   plan: TransferPlan;
-  backedUp: boolean;
-  backupFileName?: string;
 }
 
 function emptyCounts(): Record<ProjectDataTable, number> {
@@ -3174,43 +3170,36 @@ export class ProjectDataTransferService {
   }
 
   /**
-   * The write lock is held only while rows are written: an unchanged data_revision under the lock proves the plan is
-   * current; a changed one replans, and a new plan that needs a snapshot releases the lock, backs up and retries once.
+   * Planned first in a read transaction; under the write lock an unchanged data_revision proves the plan is current and
+   * a changed one replans. A plan that writes data is backed up there, after the write gate and before the first row,
+   * from the state it was planned on, so restoring the snapshot undoes the import (`runImmediateTransactionWithBackup`).
    */
   public import(validated: ValidatedProjectDataImport): ProjectDataImportResult {
     const sourceDigest = validated.sourceDigest();
-    for (const alwaysBackUp of [false, true]) {
-      const result = this.writePlanned(validated, this.planWithBackup(validated, alwaysBackUp), sourceDigest);
-      if (result) return result;
-    }
-    // Unreachable: the second attempt always has a snapshot, so writePlanned never declines it.
-    throw new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。");
-  }
-
-  private planWithBackup(validated: ValidatedProjectDataImport, alwaysBackUp: boolean): PlannedImport {
     const planned = runReadTransaction(this.db, () => ({
       revision: dataRevision(this.db),
       plan: makePlan(this.db, validated),
     }));
     assertExpectedPlan(validated, planned.plan);
-    // The snapshot is taken before the write lock and after the planned state, so restoring it undoes the import.
-    if (!alwaysBackUp && !planWritesData(planned.plan)) {
-      return { ...planned, backedUp: this.databasePath === ":memory:" };
-    }
-    const backupFileName = this.backupBeforeImport();
-    return { ...planned, backedUp: true, ...(backupFileName ? { backupFileName } : {}) };
+    return this.writePlanned(validated, planned, sourceDigest);
   }
 
   private writePlanned(
     validated: ValidatedProjectDataImport,
     planned: PlannedImport,
     sourceDigest: string,
-  ): ProjectDataImportResult | undefined {
-    return runImmediateTransaction(this.db, () => {
+  ): ProjectDataImportResult {
+    const backup = {
+      kind: "import" as const,
+      options: this.backupOptions,
+      failed: () =>
+        new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。"),
+    };
+    return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
       const plan = dataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
       assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
-      if (changed && !planned.backedUp) return undefined;
+      const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets, nowIso());
       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
@@ -3307,18 +3296,8 @@ export class ProjectDataTransferService {
         importedAt,
         changed,
         redactions: validated.redactions,
-        ...(planned.backupFileName ? { backupFileName: planned.backupFileName } : {}),
+        ...(backupFileName ? { backupFileName } : {}),
       };
     });
-  }
-
-  private backupBeforeImport(): string | undefined {
-    if (this.databasePath === ":memory:") return undefined;
-    try {
-      return backupDatabaseBeforeImport(this.db, this.databasePath, this.backupOptions).created.fileName;
-    } catch (error) {
-      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) throw error;
-      throw new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。");
-    }
   }
 }

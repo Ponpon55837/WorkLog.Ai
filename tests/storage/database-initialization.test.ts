@@ -15,11 +15,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  backupDatabase,
-  backupDatabaseBeforeProjectDeletion,
-  listDatabaseBackups,
-} from "../../packages/storage/src/backup.js";
+import { backupDatabase, backupBeforeWrite, listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import {
   DatabaseInitializationError,
   initializeWorkIntelligenceDatabase,
@@ -560,7 +556,7 @@ describe("database initialization", () => {
       const seed = new DatabaseSync(databasePath);
       try {
         backupDatabase(seed, databasePath, { directory: backupDirectory });
-        backupDatabaseBeforeProjectDeletion(seed, databasePath, { directory: backupDirectory });
+        backupBeforeWrite(seed, databasePath, "project_deletion", { directory: backupDirectory }).keep();
       } finally {
         seed.close();
       }

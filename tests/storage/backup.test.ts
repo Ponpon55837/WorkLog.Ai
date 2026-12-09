@@ -20,8 +20,7 @@ import {
   backupDatabase,
   backupDatabaseBeforeMaintenance,
   backupDatabaseBeforeMigration,
-  backupDatabaseBeforeProjectDeletion,
-  backupDatabaseBeforeSessionDeletion,
+  backupBeforeWrite,
   cleanupOrphanedStagingDirectories,
   exportDatabase,
   isBackupDue,
@@ -527,7 +526,7 @@ describe("database backups", () => {
     const { databasePath } = setup({ keep: 10 });
     const db = new DatabaseSync(databasePath);
     backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep();
-    backupDatabaseBeforeProjectDeletion(db, databasePath, { keep: 10 });
+    backupBeforeWrite(db, databasePath, "project_deletion", { keep: 10 }).keep();
     backupDatabaseBeforeMaintenance(db, databasePath, { keep: 10 });
     db.close();
 
@@ -541,7 +540,7 @@ describe("database backups", () => {
   it("keeps safety snapshots in the non-automatic retention group", () => {
     const { databasePath, directory } = setup({ keep: 1 });
     const db = new DatabaseSync(databasePath);
-    const safety = backupDatabaseBeforeProjectDeletion(db, databasePath, { keep: 1 });
+    const safety = backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep();
     const manual = backupDatabase(db, databasePath, {
       now: new Date(Date.now() + 2_000),
       kind: "manual",
@@ -560,7 +559,7 @@ describe("database backups", () => {
     const db = new DatabaseSync(databasePath);
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 2 });
     const sessionDeletions = Array.from({ length: SESSION_DELETION_BACKUP_KEEP + 2 }, () =>
-      backupDatabaseBeforeSessionDeletion(db, databasePath, { keep: 2 }),
+      backupBeforeWrite(db, databasePath, "session_deletion", { keep: 2 }).keep(),
     );
     db.close();
 

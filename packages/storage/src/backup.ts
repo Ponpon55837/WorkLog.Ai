@@ -60,16 +60,18 @@ export interface BackupRetentionOptions {
   directory?: string;
   keep?: number;
   automaticKeep?: number;
-  /**
-   * The schema version the connection being backed up writes. A copy of any other version (another process upgraded the
-   * file) is refused with `DatabaseSchemaChangedError` before it takes a name, so nothing in the folder changes.
-   */
-  expectedSchemaVersion?: number;
 }
 
 export interface BackupWriteOptions extends BackupRetentionOptions {
   kind?: "automatic" | "manual";
   now?: Date;
+  /**
+   * A manual or automatic backup only: the schema version the connection being backed up reads. A copy of any other
+   * version (another process upgraded the file) is refused with `DatabaseSchemaChangedError` before it takes a name, so
+   * nothing in the folder changes. No write follows these backups, so the copy is the one thing there is to judge. A
+   * backup taken before a write is judged by the write gate instead, under the write's own lock (`backupBeforeWrite`).
+   */
+  expectedSchemaVersion?: number;
 }
 
 export function defaultBackupDirectory(databasePath: string): string {
@@ -384,6 +386,8 @@ function writeBackupFile(
   options: BackupWriteOptions,
   filePrefix: string,
   bucket: RetentionBucket,
+  /** Only a manual or automatic backup passes it (`BackupWriteOptions.expectedSchemaVersion`). */
+  expectedSchemaVersion?: number,
 ): WrittenBackup {
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
   const kind = options.kind ?? "manual";
@@ -412,7 +416,7 @@ function writeBackupFile(
     return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
   };
   // The copy itself is what is judged, not the live file a moment before it was taken.
-  const verify = (path: string, label: string): void => assertHealthy(path, label, options.expectedSchemaVersion);
+  const verify = (path: string, label: string): void => assertHealthy(path, label, expectedSchemaVersion);
   const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
   return { directory, target, kind, keep, automaticKeep, kindKeep };
 }
@@ -442,16 +446,6 @@ function pruneAfterBackup(
     bytes: statSync(target).size,
   };
   return { outcome: "database_backups", keep, automaticKeep, backups: kept, created };
-}
-
-function writeDatabaseBackup(
-  db: DatabaseSync,
-  databasePath: string,
-  options: BackupWriteOptions = {},
-  filePrefix: string,
-  bucket: RetentionBucket = options.kind === "automatic" ? "automatic" : "manual",
-): DatabaseBackupCreated {
-  return pruneAfterBackup(databasePath, writeBackupFile(db, databasePath, options, filePrefix, bucket), bucket);
 }
 
 export function deleteDatabaseBackup(
@@ -501,17 +495,46 @@ export function deleteDatabaseBackup(
 }
 
 /**
- * A pre-migration snapshot whose fate follows the upgrade's. Nothing older is pruned until the upgrade has committed, so
- * an upgrade that does not commit leaves the older snapshots as it found them; its own goes only when the file is shown
- * unchanged, and otherwise stays beside them (B32 round 10, L-1).
+ * A snapshot whose fate follows the write it was taken before: an upgrade, or a write a person asked for (an import, a
+ * project or Session deletion). Nothing older is pruned until the write has committed, so a write that does not commit
+ * leaves the older snapshots as it found them; its own goes only when the file is shown unchanged, and otherwise stays
+ * beside them (B32 round 10, L-1).
  */
-export interface PendingMigrationBackup {
+export interface PendingBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The upgrade committed: the snapshot stays, older ones are pruned. */
+  /** The write committed: the snapshot stays, older ones of its group are pruned. */
   keep(): DatabaseBackupCreated;
-  /** The upgrade was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
+  /** The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
   discard(): void;
+}
+
+function pendingBackup(databasePath: string, written: WrittenBackup, bucket: RetentionBucket): PendingBackup {
+  return {
+    fileName: basename(written.target),
+    bytes: statSync(written.target).size,
+    keep: () => pruneAfterBackup(databasePath, written, bucket),
+    discard: () => rmSync(written.target, { force: true }),
+  };
+}
+
+const BACKUP_READER_BUSY_TIMEOUT_MS = 5000;
+
+/*
+ * A backup taken under a write lock this process holds on another connection: VACUUM INTO cannot run inside that
+ * connection's own transaction, but a separate read-only connection reads the content from before it, in both
+ * rollback-journal and WAL mode, as long as the transaction has written nothing yet (in rollback-journal mode a write
+ * that spilled out of the page cache takes the lock readers need, and the read fails as busy). The holder of the write
+ * lock is the only writer, so the copy is the state the write starts from, and no other process can write a second
+ * backup of it.
+ */
+export function backupFromSeparateReader<T>(databasePath: string, backUp: (source: DatabaseSync) => T): T {
+  const source = openDatabaseConnection(databasePath, { readOnly: true, busyTimeoutMs: BACKUP_READER_BUSY_TIMEOUT_MS });
+  try {
+    return backUp(source);
+  } finally {
+    source.close();
+  }
 }
 
 export function backupDatabaseBeforeMigration(
@@ -519,7 +542,7 @@ export function backupDatabaseBeforeMigration(
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
-): PendingMigrationBackup {
+): PendingBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
@@ -539,42 +562,32 @@ export function backupDatabaseBeforeMigration(
     `pre-migration-v${schemaVersion}-`,
     "migration",
   );
-  return {
-    fileName: basename(written.target),
-    bytes: statSync(written.target).size,
-    keep: () => pruneAfterBackup(databasePath, written, "migration"),
-    discard: () => rmSync(written.target, { force: true }),
-  };
+  return pendingBackup(databasePath, written, "migration");
 }
 
-export function backupDatabaseBeforeProjectDeletion(
-  db: DatabaseSync,
-  databasePath: string,
-  options: BackupRetentionOptions = {},
-): DatabaseBackupCreated {
-  return writeDatabaseBackup(db, databasePath, { ...options, kind: "manual" }, "pre-delete-");
-}
+/** The writes a person asks for that are backed up first, with each one's file name prefix and retention group. */
+export type PreWriteBackupKind = "project_deletion" | "session_deletion" | "import";
 
-export function backupDatabaseBeforeSessionDeletion(
-  db: DatabaseSync,
-  databasePath: string,
-  options: BackupRetentionOptions = {},
-): DatabaseBackupCreated {
-  return writeDatabaseBackup(
-    db,
-    databasePath,
-    { ...options, kind: "manual" },
-    "pre-session-delete-",
-    "session_deletion",
-  );
-}
+const PRE_WRITE_BACKUPS: Record<PreWriteBackupKind, readonly [string, RetentionBucket]> = {
+  project_deletion: ["pre-delete-", "manual"],
+  session_deletion: ["pre-session-delete-", "session_deletion"],
+  import: ["pre-import-", "import"],
+};
 
-export function backupDatabaseBeforeImport(
+/**
+ * The snapshot before an import or a deletion, taken under that write's own lock (`runImmediateTransactionWithBackup`),
+ * after the write gate passed there: no schema check of the copy, since a write the gate refuses never gets here and no
+ * upgrade can land before the write commits.
+ */
+export function backupBeforeWrite(
   db: DatabaseSync,
   databasePath: string,
+  kind: PreWriteBackupKind,
   options: BackupRetentionOptions = {},
-): DatabaseBackupCreated {
-  return writeDatabaseBackup(db, databasePath, { ...options, kind: "manual" }, "pre-import-", "import");
+): PendingBackup {
+  const [filePrefix, bucket] = PRE_WRITE_BACKUPS[kind];
+  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, filePrefix, bucket);
+  return pendingBackup(databasePath, written, bucket);
 }
 
 export function backupDatabaseBeforeMaintenance(
@@ -582,7 +595,8 @@ export function backupDatabaseBeforeMaintenance(
   databasePath: string,
   options: BackupRetentionOptions = {},
 ): DatabaseBackupCreated {
-  return writeDatabaseBackup(db, databasePath, { ...options, kind: "manual" }, "pre-maintenance-");
+  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, "pre-maintenance-", "manual");
+  return pruneAfterBackup(databasePath, written, "manual");
 }
 
 export function backupDatabase(
@@ -591,7 +605,9 @@ export function backupDatabase(
   options: BackupWriteOptions = {},
 ): DatabaseBackupCreated {
   const kind = options.kind ?? "manual";
-  return writeDatabaseBackup(db, databasePath, options, `${kind}-`);
+  const bucket = kind === "automatic" ? "automatic" : "manual";
+  const written = writeBackupFile(db, databasePath, options, `${kind}-`, bucket, options.expectedSchemaVersion);
+  return pruneAfterBackup(databasePath, written, bucket);
 }
 
 /**
@@ -770,17 +786,41 @@ function isInUse(databasePath: string): boolean {
   }
 }
 
-function readChangeRevisions(database: DatabaseSync): { dataRevision: number; auditRevision: number } {
+/**
+ * Which database a file holds and how far it has changed: every write raises a revision through the triggers, and a
+ * restore gives the file a new `database_id`. Two equal readings mean nothing was written and nothing replaced the file
+ * in between (a write that touches no table with a revision trigger is not seen).
+ */
+export interface ChangeRevisions {
+  readonly databaseId: string;
+  readonly dataRevision: number;
+  readonly auditRevision: number;
+}
+
+export function readChangeRevisions(database: DatabaseSync): ChangeRevisions {
   const exists = database
     .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'change_revisions'")
     .get();
-  if (!exists) return { dataRevision: 0, auditRevision: 0 };
+  if (!exists) return { databaseId: "", dataRevision: 0, auditRevision: 0 };
   const row = database
     .prepare(
-      "SELECT data_revision AS dataRevision, audit_revision AS auditRevision FROM change_revisions WHERE singleton = 1",
+      `SELECT database_id AS databaseId, data_revision AS dataRevision, audit_revision AS auditRevision
+       FROM change_revisions WHERE singleton = 1`,
     )
-    .get() as { dataRevision?: number; auditRevision?: number } | undefined;
-  return { dataRevision: Number(row?.dataRevision ?? 0), auditRevision: Number(row?.auditRevision ?? 0) };
+    .get() as { databaseId?: string; dataRevision?: number; auditRevision?: number } | undefined;
+  return {
+    databaseId: String(row?.databaseId ?? ""),
+    dataRevision: Number(row?.dataRevision ?? 0),
+    auditRevision: Number(row?.auditRevision ?? 0),
+  };
+}
+
+export function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
+  return (
+    left.databaseId === right.databaseId &&
+    left.dataRevision === right.dataRevision &&
+    left.auditRevision === right.auditRevision
+  );
 }
 
 /** Checked after migration and remap, because the snapshot check ran before them. */
@@ -805,7 +845,7 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
  * (a hot rollback journal beside it, a damaged file, not a database). A writable connection would make SQLite apply such
  * a journal, which may not even be this file's, so an unreadable file is never opened for writing here.
  */
-function readCurrentRevisions(databasePath: string): { dataRevision: number; auditRevision: number } | undefined {
+function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined {
   let reader: DatabaseSync | undefined;
   try {
     reader = openDatabaseConnection(databasePath, { readOnly: true });
@@ -940,7 +980,7 @@ export function restoreDatabase(options: {
   if (current && isInUse(databasePath)) throw inUseError();
 
   let safetyBackup: string | undefined;
-  const previousRevisions = current ?? { dataRevision: 0, auditRevision: 0 };
+  const previousRevisions = current ?? { databaseId: "", dataRevision: 0, auditRevision: 0 };
   if (current) {
     let writer: DatabaseSync | undefined;
     try {
@@ -1024,9 +1064,15 @@ export function restoreDatabase(options: {
     // The staging copy took a while: an Agent or the API may have opened the database since the first check, and
     // emptying its WAL or moving the file from under it could drop what it writes. Look once more right before anything
     // is touched. A look that fails for any other reason (the file is no longer a database, a folder took its name, an
-    // unfinished change) is the answer as it is.
+    // unfinished change) is the answer as it is. A program that wrote and closed meanwhile (a hook, a command, another
+    // restore's swap) holds nothing to see, so the revisions read before the safety backup are read again: any
+    // difference means the file is no longer the one the safety backup holds, and replacing it would lose that write.
     if (current && (unreadable ? stillInUse(databasePath) : existsSync(databasePath) && isInUse(databasePath))) {
       throw inUseError();
+    }
+    if (current && !unreadable) {
+      const now = readCurrentRevisions(databasePath);
+      if (!now || !sameChangeRevisions(now, current)) throw inUseError();
     }
     if (unreadable) setAside = setAsideUnreadable(databasePath);
     const result: RestoreDatabaseResult = {

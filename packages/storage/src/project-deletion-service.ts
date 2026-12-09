@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { backupDatabaseBeforeProjectDeletion, type BackupRetentionOptions } from "./backup.js";
+import type { BackupRetentionOptions } from "./backup.js";
+import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { SearchRepository } from "./search-repository.js";
 
 export type ProjectDeletionErrorCode =
@@ -428,19 +428,13 @@ export class ProjectDeletionService {
       throw new ProjectDeletionError("project_backup_failed");
     }
 
-    let backupFileName: string;
+    const backup = {
+      kind: "project_deletion" as const,
+      options: this.backupOptions,
+      failed: () => new ProjectDeletionError("project_backup_failed"),
+    };
     try {
-      backupFileName = backupDatabaseBeforeProjectDeletion(this.db, this.databasePath, this.backupOptions).created
-        .fileName;
-    } catch (error) {
-      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) {
-        throw error;
-      }
-      throw new ProjectDeletionError("project_backup_failed");
-    }
-
-    try {
-      return runImmediateTransaction(this.db, () => {
+      return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const currentProject = this.findProject(projectId);
         if (!currentProject) {
           throw new ProjectDeletionError("project_not_found");
@@ -448,6 +442,7 @@ export class ProjectDeletionService {
         if (currentProject.name !== confirmationName) {
           throw new ProjectDeletionError("project_name_mismatch");
         }
+        const backupFileName = backUp();
 
         const sessionIds = ids(this.db, "SELECT id FROM sessions WHERE project_id = ?", projectId);
         const knowledgeIds = ids(this.db, "SELECT id FROM knowledge WHERE project_id = ?", projectId);

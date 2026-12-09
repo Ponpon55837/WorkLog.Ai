@@ -168,7 +168,9 @@ describe("pre-import backup", () => {
     expect(sessionCount(join(backups, real.backupFileName!))).toBe(0);
   });
 
-  it("keeps the database unchanged and the backup in place when the import fails halfway", () => {
+  // As an upgrade that did not commit (#659 M-r1): the rollback is shown to leave the file unchanged, so its backup, a
+  // copy of that same file, goes.
+  it("keeps the database unchanged and removes its backup when the import fails halfway", () => {
     const { store, databasePath, backups } = fileStore();
     const bundle = exportedBundle();
     const lastEvent = bundle.tables.work_events.at(-1)!;
@@ -179,9 +181,7 @@ describe("pre-import backup", () => {
     expect(() => store.importProjectData({ bundle })).toThrow("synthetic interruption");
     expect(sessionCount(databasePath)).toBe(0);
     expect(store.listProjects()).toEqual([]);
-    const [backup] = listDatabaseBackups(databasePath, backups);
-    expect(backup?.kind).toBe("import");
-    expect(sessionCount(join(backups, backup!.fileName))).toBe(0);
+    expect(listDatabaseBackups(databasePath, backups)).toEqual([]);
   });
 });
 
@@ -210,24 +210,22 @@ describe("write lock", () => {
     expect(result.conflicts.sessions).toBe(1);
     expect(store.getSessionById(String(session.id))?.title).toBe("Changed elsewhere");
   });
-  it("backs up and tries again when a change after planning turns an import that changed nothing into one that does", () => {
+  it("backs up under the write lock when a change after planning turns an import that changed nothing into one that does", () => {
     const { store, databasePath, backups } = fileStore();
     const bundle = exportedBundle();
     store.importProjectData({ bundle });
     const before = listDatabaseBackups(databasePath, backups).map((backup) => backup.fileName);
     const event = bundle.tables.work_events[0]!;
-    // Everything is already here, so the plan writes nothing and takes no snapshot. Before the write lock another
-    // process deletes one imported work event: planned again under the lock, the import would add it back.
+    // Everything is already here, so the plan writes nothing. Before the write lock another process deletes one
+    // imported work event: planned again under the lock, the import adds it back, and is backed up there first.
     const exec = DatabaseSync.prototype.exec;
-    let locks = 0;
+    let injected = false;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
-      if (sql === "BEGIN IMMEDIATE") {
-        locks += 1;
-        if (locks === 1) {
-          const other = new DatabaseSync(databasePath);
-          other.prepare("DELETE FROM work_events WHERE id = ?").run(String(event.id));
-          other.close();
-        }
+      if (sql === "BEGIN IMMEDIATE" && !injected) {
+        injected = true;
+        const other = new DatabaseSync(databasePath);
+        other.prepare("DELETE FROM work_events WHERE id = ?").run(String(event.id));
+        other.close();
       }
       return exec.call(this, sql);
     });

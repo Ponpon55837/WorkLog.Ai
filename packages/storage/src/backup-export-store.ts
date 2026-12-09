@@ -5,6 +5,7 @@ import {
   exportDatabase,
   isBackupDue,
   type BackupRetentionOptions,
+  type BackupWriteOptions,
   type ExportOptions,
 } from "./backup.js";
 import { assertDatabaseSchemaVersion, DEFAULT_BUSY_TIMEOUT_MS, openDatabaseConnection } from "./database-connection.js";
@@ -30,7 +31,7 @@ function refuseArchitectureDiagram(): never {
  */
 export class BackupExportStore {
   private readonly db: DatabaseSync;
-  private readonly backupOptions: BackupRetentionOptions;
+  private readonly backupOptions: BackupWriteOptions;
 
   public constructor(
     public readonly databasePath: string,

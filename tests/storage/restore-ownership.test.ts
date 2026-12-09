@@ -10,7 +10,9 @@ import { BarrierSandbox, type Waiter } from "../helpers/old-writer-barrier.js";
 // External red team point 2: restore(A) answers success only for the copy that restore A itself built, checked and
 // published. Two restores of one database are interleaved at the swap and at a failure's cleanup, in one process (the
 // second restore runs inside the first one's `initializeStaging`) and in two real processes. Every success is checked
-// against what the database holds right after it: the source's projects, by name.
+// against what the database holds right after it: the source's projects, by name. A restore whose database was
+// replaced or written after its safety backup (another restore's swap, a write) refuses to swap (#659 M-r2), so what it
+// would replace is never lost: run again, it backs that database up first, as two restores one after the other.
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const BACKUP_A = ["Apiary", "Beehive"];
 const BACKUP_B = ["Cellar", "Dovecote", "Eyrie"];
@@ -66,6 +68,15 @@ function initializeStaging(database: DatabaseSync): void {
   initializeWorkIntelligenceDatabase(database, ":memory:");
 }
 
+function restoreCode(run: () => unknown): string | undefined {
+  try {
+    run();
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+  return undefined;
+}
+
 function restore(source: string, place: World, initialize = initializeStaging): RestoreDatabaseResult {
   return restoreDatabase({
     source,
@@ -94,14 +105,17 @@ async function pausedRestore(place: World, source: string, name: string) {
   await worker.waitFor("mid");
   return {
     /** The restore's answer: the projects it reports restored, or the message it failed with. */
-    async tell(answer: "continue" | "fail"): Promise<{ restored?: number; failed?: string }> {
+    async tell(answer: "continue" | "fail"): Promise<{ restored?: number; failed?: string; code?: string }> {
       writeFileSync(`${signal}.part`, answer);
       renameSync(`${signal}.part`, signal);
-      const { restored, failed } = await worker.waitFor<{ type: "outcome"; restored?: number; failed?: string }>(
-        "outcome",
-      );
+      const { restored, failed, code } = await worker.waitFor<{
+        type: "outcome";
+        restored?: number;
+        failed?: string;
+        code?: string;
+      }>("outcome");
       await worker.exited;
-      return { restored, failed };
+      return { restored, failed, code };
     },
   };
 }
@@ -114,21 +128,49 @@ afterEach(async () => {
 });
 
 describe("each restore publishes only the copy it built (one process)", () => {
-  it("B runs whole, to its swap, inside A's region: each answer is its own source, and the last swap is the database", () => {
+  it("B runs whole, to its swap, inside A's region: B's answer is its source, and A refuses to replace B's database", () => {
     const place = world();
     let answerB: RestoreDatabaseResult | undefined;
     let afterB: string[] = [];
 
-    const answerA = restore(place.a, place, (database) => {
-      initializeStaging(database);
-      answerB = restore(place.b, place);
-      afterB = projectNames(place.databasePath);
-    });
+    const codeA = restoreCode(() =>
+      restore(place.a, place, (database) => {
+        initializeStaging(database);
+        answerB = restore(place.b, place);
+        afterB = projectNames(place.databasePath);
+      }),
+    );
 
     expect(answerB?.projects).toBe(BACKUP_B.length);
     expect(afterB).toEqual(BACKUP_B);
-    expect(answerA.projects).toBe(BACKUP_A.length);
+    expect(codeA).toBe("RESTORE_DATABASE_IN_USE");
+    expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
+    expect(stagingLeft(place.root)).toEqual([]);
+    // Run again, A backs B's database up first and then swaps: two restores one after the other.
+    const again = restore(place.a, place);
+    expect(again.projects).toBe(BACKUP_A.length);
     expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
+    expect(projectNames(join(place.backupDirectory, again.safetyBackup!))).toEqual(BACKUP_B);
+  });
+
+  it("B swaps inside A's region and a program writes to B's database: A refuses, and the write stays", () => {
+    const place = world();
+
+    const codeA = restoreCode(() =>
+      restore(place.a, place, (database) => {
+        initializeStaging(database);
+        restore(place.b, place);
+        const writer = new WorkIntelligenceStore(place.databasePath);
+        try {
+          writer.addProject("Granary", join(place.root, "granary"));
+        } finally {
+          writer.close();
+        }
+      }),
+    );
+
+    expect(codeA).toBe("RESTORE_DATABASE_IN_USE");
+    expect(projectNames(place.databasePath)).toEqual([...BACKUP_B, "Granary"]);
     expect(stagingLeft(place.root)).toEqual([]);
   });
 
@@ -172,15 +214,15 @@ describe("each restore publishes only the copy it built (one process)", () => {
 });
 
 describe("each restore publishes only the copy it built (two processes)", () => {
-  it("B runs whole, to its swap, while A waits inside its region; then A swaps its own copy", async () => {
+  it("B runs whole, to its swap, while A waits inside its region; then A refuses to replace B's database", async () => {
     const place = world();
     const restoreA = await pausedRestore(place, place.a, "a");
     const restoreB = await pausedRestore(place, place.b, "b");
 
-    expect(await restoreB.tell("continue")).toEqual({ restored: BACKUP_B.length, failed: undefined });
+    expect(await restoreB.tell("continue")).toMatchObject({ restored: BACKUP_B.length, failed: undefined });
     expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
-    expect(await restoreA.tell("continue")).toEqual({ restored: BACKUP_A.length, failed: undefined });
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
+    expect(await restoreA.tell("continue")).toMatchObject({ restored: undefined, code: "RESTORE_DATABASE_IN_USE" });
+    expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
     expect(stagingLeft(place.root)).toEqual([]);
   });
 
@@ -189,8 +231,8 @@ describe("each restore publishes only the copy it built (two processes)", () => 
     const restoreA = await pausedRestore(place, place.a, "a");
     const restoreB = await pausedRestore(place, place.b, "b");
 
-    expect(await restoreB.tell("fail")).toEqual({ restored: undefined, failed: "told to stop before its swap" });
-    expect(await restoreA.tell("continue")).toEqual({ restored: BACKUP_A.length, failed: undefined });
+    expect(await restoreB.tell("fail")).toMatchObject({ restored: undefined, failed: "told to stop before its swap" });
+    expect(await restoreA.tell("continue")).toMatchObject({ restored: BACKUP_A.length, failed: undefined });
     expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
     expect(stagingLeft(place.root)).toEqual([]);
   });
@@ -200,8 +242,8 @@ describe("each restore publishes only the copy it built (two processes)", () => 
     const restoreB = await pausedRestore(place, place.b, "b");
     const restoreA = await pausedRestore(place, place.a, "a");
 
-    expect(await restoreA.tell("fail")).toEqual({ restored: undefined, failed: "told to stop before its swap" });
-    expect(await restoreB.tell("continue")).toEqual({ restored: BACKUP_B.length, failed: undefined });
+    expect(await restoreA.tell("fail")).toMatchObject({ restored: undefined, failed: "told to stop before its swap" });
+    expect(await restoreB.tell("continue")).toMatchObject({ restored: BACKUP_B.length, failed: undefined });
     expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
     expect(stagingLeft(place.root)).toEqual([]);
   });

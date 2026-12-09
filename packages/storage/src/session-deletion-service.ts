@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteSessionResult, SessionDeletionCounts } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { backupDatabaseBeforeSessionDeletion, type BackupRetentionOptions } from "./backup.js";
+import type { BackupRetentionOptions } from "./backup.js";
+import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { SearchRepository } from "./search-repository.js";
 
 export type SessionDeletionErrorCode =
@@ -83,21 +83,16 @@ export class SessionDeletionService {
       throw new SessionDeletionError("session_backup_failed");
     }
 
-    let backupFileName: string;
-    try {
-      backupFileName = backupDatabaseBeforeSessionDeletion(this.db, this.databasePath, this.backupOptions).created
-        .fileName;
-    } catch (error) {
-      if (isDatabaseSchemaChangedError(error) || databaseUnavailableReason(error)) {
-        throw error;
-      }
-      throw new SessionDeletionError("session_backup_failed");
-    }
-
+    const backup = {
+      kind: "session_deletion" as const,
+      options: this.backupOptions,
+      failed: () => new SessionDeletionError("session_backup_failed"),
+    };
     let result: DeleteSessionResult;
     try {
-      result = runImmediateTransaction(this.db, () => {
+      result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const session = this.assertDeletable(sessionId);
+        const backupFileName = backUp();
         const counts = makeDeletionCounts(this.db, sessionId);
 
         this.db

@@ -622,16 +622,17 @@ describe("decision sets on import", () => {
     expect(JSON.parse(audit?.remapped_paths_json ?? "{}")).toMatchObject({ replacedLocal: { session_decisions: 2 } });
   });
 
-  it("replans when the data changes after the backup was taken", () => {
+  it("replans when the data changes between planning and the write lock", () => {
     const machines = staleMachines();
     const input = fileOf(machines, "b", "merge");
-    const service = (machines.a as unknown as { projectDataTransfer: { backupBeforeImport(): string | undefined } })
-      .projectDataTransfer;
-    const backup = service.backupBeforeImport.bind(service);
-    vi.spyOn(service, "backupBeforeImport").mockImplementation(() => {
-      const fileName = backup();
-      run(machines.a, "DELETE FROM session_decisions WHERE id = 'w1'");
-      return fileName;
+    const exec = DatabaseSync.prototype.exec;
+    let injected = false;
+    vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === "BEGIN IMMEDIATE" && !injected) {
+        injected = true;
+        run(machines.a, "DELETE FROM session_decisions WHERE id = 'w1'");
+      }
+      return exec.call(this, sql);
     });
 
     const result = machines.a.importProjectData(input);
