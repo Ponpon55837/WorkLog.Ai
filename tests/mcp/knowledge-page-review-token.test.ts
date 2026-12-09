@@ -70,8 +70,8 @@ describe("reviewToken coverage through MCP", () => {
       outcome: "knowledge_page_saved",
     });
     await finalize();
-    const payload = JSON.parse(Buffer.from(readToken().slice("kpr1.".length), "base64url").toString("utf8"));
-    const tampered = `kpr1.${Buffer.from(JSON.stringify({ ...payload, id: "no-such-session" })).toString("base64url")}`;
+    const payload = JSON.parse(Buffer.from(readToken().slice("kpr2.".length), "base64url").toString("utf8"));
+    const tampered = `kpr2.${Buffer.from(JSON.stringify({ ...payload, id: "no-such-session" })).toString("base64url")}`;
     const request = { idempotencyKey: "page-2", sections, reviewToken: tampered };
 
     const viaMcp = await save(request);

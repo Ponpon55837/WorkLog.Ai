@@ -10,7 +10,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { backdateKnowledgeCreation, copier, templateRow } from "./lib/synthetic-scale.mjs";
+import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
@@ -395,6 +395,9 @@ function seedKnowledgePages(targetStore, project) {
   }
   const database = new DatabaseSync(databasePath);
   try {
+    for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
+      sectionsCheckedAtSave(databasePath, id);
+    }
     database
       .prepare("UPDATE knowledge_pages SET sourced_through = ? WHERE project_id = ?")
       .run("2025-09-01T00:00:00.000Z", project.id);
@@ -428,6 +431,7 @@ function seedRecentCoveragePage(targetStore, project, projectRoot) {
     throw new Error(`Could not seed the beta pitfalls page: ${saved.outcome}`);
   const database = new DatabaseSync(databasePath);
   try {
+    sectionsCheckedAtSave(databasePath, saved.page.id);
     const cursor = database
       .prepare(
         `SELECT id, completed_at FROM sessions WHERE project_id = ? AND voided_at IS NULL

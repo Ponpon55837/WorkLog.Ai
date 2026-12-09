@@ -92,6 +92,23 @@ export function mulberry32(seed) {
 }
 
 /**
+ * A page seeded without a read keeps each section's baseline unknown (#697). The benches measure pages checked at
+ * their save time, so the seeded sections drop that baseline and take the page's `sourced_through`.
+ */
+export function sectionsCheckedAtSave(databasePath, pageId) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    database
+      .prepare(
+        `UPDATE knowledge_pages SET sections_json = replace(sections_json, ',"sourcedThrough":null', '') WHERE id = ?`,
+      )
+      .run(pageId);
+  } finally {
+    database.close();
+  }
+}
+
+/**
  * Sets Knowledge `id`'s created_at to KNOWLEDGE_IN_DOUBT_CREATED_AT on `database` (a store's connection or another).
  * updated_at keeps its write time: it ranks the Knowledge among the newest the review reads (findKnowledgeToReview's
  * window, by updated_at), where Knowledge edited lately but not confirmed since it was written is in a real file too.
@@ -251,6 +268,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
       ],
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not seed a page for project ${index}`);
+    sectionsCheckedAtSave(databasePath, saved.page.id);
     if (index === 0)
       store.recordAgentRead({ tool: "work_recall", projectId: project.id, result: { outcome: "recall" } });
     projects.push({ id: project.id, root, name: `Synthetic project ${index}` });

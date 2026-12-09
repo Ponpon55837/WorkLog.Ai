@@ -38,11 +38,11 @@ function seededRandom(seed: number): () => number {
 }
 
 function decodeToken(token: string): TokenPayload {
-  return JSON.parse(Buffer.from(token.slice("kpr1.".length), "base64url").toString("utf8")) as TokenPayload;
+  return JSON.parse(Buffer.from(token.slice("kpr2.".length), "base64url").toString("utf8")) as TokenPayload;
 }
 
 function encodeToken(payload: TokenPayload): string {
-  return `kpr1.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+  return `kpr2.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
 }
 
 function withoutId(payload: TokenPayload): TokenPayload {
@@ -83,6 +83,9 @@ function setup() {
       verification: { status: "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     return { id: result.session.id, completedAt: result.session.completedAt };
   };
   const readToken = (slug = "architecture") => {

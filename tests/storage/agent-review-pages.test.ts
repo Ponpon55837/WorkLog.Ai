@@ -47,6 +47,9 @@ function setup(databaseName = ":memory:") {
       verification: { status: "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     const decisionIds = (store.getSessionDetail(result.session.id)?.decisions ?? []).map((decision) => decision.id);
     return { sessionId: result.session.id, decisionId: decisionIds[0]! };
   };
@@ -62,11 +65,15 @@ function setup(databaseName = ":memory:") {
   };
   const save = (slug: string, sessionId: string, key: string) => {
     tick();
+    // A save without a read leaves its sources unknown (#697), so the page is saved from a read like an Agent's.
+    const read = store.getKnowledgePageContext({ projectRoot: root, slug });
+    if (read.outcome !== "knowledge_page_context") throw new Error(`Got ${read.outcome}.`);
     const result = store.saveKnowledgePage({
       projectRoot: root,
       slug,
       idempotencyKey: key,
       sections: [{ heading: "Build", content: `Content of ${key}.`, sourceSessionIds: [sessionId] }],
+      reviewToken: read.reviewToken,
     });
     if (result.outcome !== "knowledge_page_saved") throw new Error(`Got ${result.outcome}.`);
   };

@@ -42,6 +42,9 @@ function setup(databasePath = ":memory:") {
       verification: { status: "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     return result.session.id;
   };
   const sections = (sessionId: string, content = "Queen excluders go on first."): KnowledgePageSection[] => [
@@ -162,13 +165,25 @@ describe("Knowledge page maintenance", () => {
       expect(versionsOf(store, page.id)).toHaveLength(1);
 
       tick();
+      // A save without a token has no read behind it, so the section keeps its baseline and stays flagged (#697).
+      const unread = store.saveKnowledgePage({
+        projectRoot,
+        slug,
+        idempotencyKey: "k03-unread",
+        sections: sections(cited, "Unread."),
+      });
+      expect(unread).toMatchObject({ outcome: "knowledge_page_saved", duplicate: false, page: { version: 2 } });
+      expect(pageOf(store, projectRoot, slug).needsReview).toBe(true);
+      const reread = fullContext(store.getKnowledgePageContext({ projectRoot, slug }));
+      tick();
       const resaved = store.saveKnowledgePage({
         projectRoot,
         slug,
         idempotencyKey: "k03-resave",
         sections: sections(cited, "Rechecked."),
+        reviewToken: reread.reviewToken,
       });
-      expect(resaved).toMatchObject({ outcome: "knowledge_page_saved", duplicate: false, page: { version: 2 } });
+      expect(resaved).toMatchObject({ outcome: "knowledge_page_saved", duplicate: false, page: { version: 3 } });
       expect(pageOf(store, projectRoot, slug)).not.toHaveProperty("needsReview");
     });
   });
@@ -335,7 +350,7 @@ describe("Knowledge page maintenance", () => {
       expect(citedIds(before.sections)).toEqual([cited]);
     });
 
-    it("records current behavior: a summary edit after the read is not flagged for review", () => {
+    it("keeps a summary edit after the read flagged for review after the save (#697)", () => {
       const { store, projectRoot, slug, cited, tick, sections } = writtenPage();
       const read = fullContext(store.getKnowledgePageContext({ projectRoot, slug }));
       tick();
@@ -353,9 +368,13 @@ describe("Knowledge page maintenance", () => {
         reviewToken: read.reviewToken,
       });
       expect(saved).toMatchObject({ outcome: "knowledge_page_saved", page: { version: 2 } });
-      // Known limitation: sourced_through is the save time, so a change between the read and the save is not
-      // marked for review. This test records current behavior only.
-      expect(pageOf(store, projectRoot, slug)).not.toHaveProperty("needsReview");
+      // The section's baseline is the read time, not the save time, so the edit the read did not see still counts.
+      expect(pageOf(store, projectRoot, slug).reviewSections).toEqual([
+        {
+          heading: "Hive layout",
+          sources: [expect.objectContaining({ sourceSessionId: cited, reasons: ["source_updated_after_save"] })],
+        },
+      ]);
     });
   });
 

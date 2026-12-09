@@ -674,14 +674,22 @@ describe("Agent review verdicts", () => {
   });
 
   it("names knowledge pages that cite a reviewed Session on completion", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-02T09:00:00.000Z"));
     const fixture = setup();
     const { sessionId, decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     fixture.store.requestKnowledgePageUpdate({ projectRoot: fixture.root, slug: "architecture" });
+    // The page is saved from a read that started after its source was written: a save without a read leaves the
+    // source unknown, and one in the source's own millisecond leaves it to review (#697).
+    vi.advanceTimersByTime(1);
+    const read = fixture.store.getKnowledgePageContext({ projectRoot: fixture.root, slug: "architecture" });
+    if (read.outcome !== "knowledge_page_context") throw new Error("Expected a page read.");
     const saved = fixture.store.saveKnowledgePage({
       projectRoot: fixture.root,
       slug: "architecture",
       idempotencyKey: "orchard-page",
       sections: [{ heading: "Build", content: "The build is cached.", sourceSessionIds: [sessionId] }],
+      reviewToken: read.reviewToken,
     });
     expect(saved.outcome).toBe("knowledge_page_saved");
     const request = openReview(fixture);

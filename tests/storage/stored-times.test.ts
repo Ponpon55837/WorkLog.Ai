@@ -809,12 +809,12 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
     return here;
   }
 
-  const token = (fields: Record<string, unknown>) =>
-    `kpr1.${Buffer.from(JSON.stringify(fields), "utf8").toString("base64url")}`;
+  const token = (fields: Record<string, unknown>, prefix = "kpr2.") =>
+    `${prefix}${Buffer.from(JSON.stringify(fields), "utf8").toString("base64url")}`;
   const decode = (text: string) =>
-    JSON.parse(Buffer.from(text.slice("kpr1.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+    JSON.parse(Buffer.from(text.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 
-  it("reads a 1.7 token's time like a stored time: another spelling of the saved point is that point (B31 token)", () => {
+  it("reads a token's time like a stored time: another spelling of the saved point is that point (B31 token)", () => {
     const here = written();
     const later = here.store.finalizeSession({
       projectRoot: here.root,
@@ -839,7 +839,9 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
         reviewToken,
         sections: [{ heading: "Lamp", content: `The lamp turns ${key}.`, sourceSessionIds: [...here.sessions] }],
       }).outcome;
-    // An unreadable time is no token; the same instant with an offset is the token 1.7 built for the old row.
+    // An unreadable time is no token; the same instant with an offset is that instant. A 1.7 token (`kpr1.`, no read
+    // time) is refused: the read is made again (#697).
+    expect(save(token(fields, "kpr1."), "old-prefix")).toBe("invalid_review_token");
     expect(save(token({ ...fields, at: "2026-02-30T10:00:00Z" }), "unreadable")).toBe("invalid_review_token");
     expect(save(token({ ...fields, at: "0000-01-01T00:00:00+01:00" }), "outside")).toBe("invalid_review_token");
     expect(save(token({ ...fields, at: "2026-01-03T18:00:00+08:00" }), "offset")).toBe("knowledge_page_saved");

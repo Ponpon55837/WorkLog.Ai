@@ -19,6 +19,9 @@ export function saveKnowledgePageAfterReading(
   store: WorkIntelligenceStore,
   input: KnowledgePageSave,
 ): ReturnType<WorkIntelligenceStore["saveKnowledgePage"]> {
+  // A source written in the read's own millisecond still needs review after the save (#697): start the read after
+  // the clock has moved past the writes before it.
+  for (const start = Date.now(); Date.now() === start;);
   const context = store.getKnowledgePageContext({ projectRoot: input.projectRoot, slug: input.slug });
   if (context.outcome !== "knowledge_page_context") throw new Error("Expected the Knowledge page context.");
   return store.saveKnowledgePage({ ...input, reviewToken: context.reviewToken });

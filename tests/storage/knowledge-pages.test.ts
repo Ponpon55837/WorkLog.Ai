@@ -43,6 +43,9 @@ function setup(databasePath = ":memory:") {
       verification: { status: "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     return result.session.id;
   };
   const sections = (sessionId: string, content = "Queen excluders go on first."): KnowledgePageSection[] => [
@@ -981,7 +984,7 @@ describe("Knowledge pages", () => {
         reason: expect.any(String),
         baseVersion: 1,
         currentVersion: 2,
-        reviewToken: expect.stringMatching(/^kpr1\./),
+        reviewToken: expect.stringMatching(/^kpr2\./),
         changedHeadings: ["Hive layout"],
       });
       expect(pageOf(store, projectRoot)).toMatchObject({ version: 2, sections: [{ content: "Left wins." }, {}] });
@@ -1029,8 +1032,8 @@ describe("Knowledge pages", () => {
       const otherToken = fullContext(store.getKnowledgePageContext({ projectRoot, slug: "pitfalls" })).reviewToken;
       for (const reviewToken of [
         "not-a-token",
-        "kpr1.%%%",
-        "kpr1." + Buffer.from("[]").toString("base64url"),
+        "kpr2.%%%",
+        "kpr2." + Buffer.from("[]").toString("base64url"),
         otherToken,
       ]) {
         expect(

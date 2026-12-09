@@ -1350,10 +1350,10 @@
       ]
     },
     "getKnowledgePageContext (review-only)": {
-      "executions": 19,
-      "rows": 2762,
-      "bytes": 199408,
-      "vmSteps": 170439,
+      "executions": 18,
+      "rows": 2761,
+      "bytes": 199400,
+      "vmSteps": 170431,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1367,9 +1367,9 @@
       ]
     },
     "getKnowledgePageContext (not_found diagnostics)": {
-      "executions": 3,
-      "rows": 4,
-      "bytes": 393,
+      "executions": 4,
+      "rows": 5,
+      "bytes": 401,
       "vmSteps": 59,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1380,6 +1380,27 @@
           "to": 393,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 3,
+          "to": 4,
+          "issue": "#697",
+          "reason": "A page read takes its read point (data revision and time) before it reads anything, so a read that finds no page also reads the revision row once (#697 Phase 1: the read time bounds the section baseline and must precede every read the save relies on)."
+        },
+        {
+          "measure": "rows",
+          "from": 4,
+          "to": 5,
+          "issue": "#697",
+          "reason": "A page read takes its read point (data revision and time) before it reads anything, so a read that finds no page also reads the revision row once (#697 Phase 1: the read time bounds the section baseline and must precede every read the save relies on)."
+        },
+        {
+          "measure": "bytes",
+          "from": 393,
+          "to": 401,
+          "issue": "#697",
+          "reason": "A page read takes its read point (data revision and time) before it reads anything, so a read that finds no page also reads the revision row once (#697 Phase 1: the read time bounds the section baseline and must precede every read the save relies on)."
         }
       ]
     },

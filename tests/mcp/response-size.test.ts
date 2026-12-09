@@ -8,7 +8,7 @@ import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
-import { RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
+import { pageReadToken, RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
 
 interface ConnectedFixture {
   client: Client;
@@ -66,7 +66,8 @@ const RESPONSE_BUDGETS = {
   knowledgePageFocused: 1_500,
   knowledgePageReviewOnly: 3_500,
   knowledgePageReviewOnlyIdle: 1_200,
-  knowledgePageReviewOnlyReleaseShaped: 7_500,
+  // The reviewToken carries the read's start time (#697): +41 characters, 7,494 → 7,535 on this fixture.
+  knowledgePageReviewOnlyReleaseShaped: 7_600,
   sessionHandoffThirtyFiles: 6_500,
 } as const;
 const CONTEXT_ITEM_KEYS = new Set(["id", "sourceSessionId", "text", "textTruncated"]);
@@ -165,6 +166,7 @@ async function connectWithSyntheticHistory(
       projectRoot,
       slug: page.slug,
       idempotencyKey: `response-size-page-${page.slug}`,
+      reviewToken: pageReadToken(store, projectRoot, page.slug),
       sections: [
         { heading: "Agent context retrieval budget", content: pageContent, sourceSessionIds: [sessionIds[0]!] },
       ],

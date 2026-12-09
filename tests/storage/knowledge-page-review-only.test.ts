@@ -35,6 +35,9 @@ function setup() {
       verification: { status: "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    // The clock is frozen: what comes next starts a millisecond later, since a source written in a read's own
+    // millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
     return result.session.id;
   };
   const read = (extra: { reviewOnly?: boolean } = {}) => store.getKnowledgePageContext({ projectRoot, slug, ...extra });

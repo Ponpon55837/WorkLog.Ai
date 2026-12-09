@@ -58,11 +58,11 @@ function restored<T extends Read>(read: T, shown: Read): T {
 }
 
 function decodeToken(token: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(token.slice("kpr1.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+  return JSON.parse(Buffer.from(token.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
 function encodeToken(payload: Record<string, unknown>): string {
-  return `kpr1.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+  return `kpr2.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
 }
 
 function withoutWindow(token: string): string {
@@ -115,7 +115,12 @@ function setup() {
     slug: string,
     extra: { sessionsSeenIn?: string; reviewOnly?: boolean; query?: string } = {},
     at = projectRoot,
-  ) => store.getKnowledgePageContext({ projectRoot: at, slug, ...extra });
+  ) => {
+    // The clock is frozen: a read starts a millisecond after the writes before it, since a source written in the
+    // read's own millisecond still needs review (#697).
+    vi.advanceTimersByTime(1);
+    return store.getKnowledgePageContext({ projectRoot: at, slug, ...extra });
+  };
   const plain = (slug: string, seenIn?: string, at = projectRoot) =>
     plainRead(read(slug, seenIn === undefined ? {} : { sessionsSeenIn: seenIn }, at));
   const reviewOnly = (slug: string, seenIn?: string, at = projectRoot) =>
@@ -339,7 +344,12 @@ describe("sessionsSeenIn when reviewOnly falls back to the full read", () => {
     expect(fallback).toMatchObject({ reviewOnly: true, review: "use_full_read", mode: "review" });
     expect(stubIds(fallback)).toEqual(expect.arrayContaining(ids));
     const { reviewOnly: _reviewOnly, review: _review, ...rest } = fallback;
-    expect(rest).toEqual(plain(SECOND, first.reviewToken));
+    const again = plain(SECOND, first.reviewToken);
+    // Each read carries its own start time (#697); the rest of the token is the plain read's.
+    const { t: fallbackReadAt, ...fallbackToken } = decodeToken(rest.reviewToken);
+    const { t: againReadAt, ...againToken } = decodeToken(again.reviewToken);
+    expect({ ...rest, reviewToken: fallbackToken }).toEqual({ ...again, reviewToken: againToken });
+    expect(String(fallbackReadAt) < String(againReadAt)).toBe(true);
   });
 });
 
@@ -495,8 +505,8 @@ describe("window edges", () => {
 describe("sessionsSeenIn that cannot be used", () => {
   it.each([
     ["not a token", "garbage"],
-    ["a prefix with no payload", "kpr1."],
-    ["a payload that is not JSON", "kpr1.AAAA"],
+    ["a prefix with no payload", "kpr2."],
+    ["a payload that is not JSON", "kpr2.AAAA"],
   ])("ignores %s with a warning in every kind of read", (_name, token) => {
     const { store, projectRoot, plain, reviewOnly } = pages();
     store.requestKnowledgePageUpdate({ projectRoot, slug: THIRD });

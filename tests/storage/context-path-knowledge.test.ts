@@ -295,10 +295,16 @@ describe("work_get_context path-matched Knowledge pointers", () => {
     }
     for (const slug of ["architecture", "pitfalls", "in-progress"]) {
       fixture.store.requestKnowledgePageUpdate({ projectRoot: fixture.root, slug });
+      // Saved from a read a millisecond after the sources: without a read the sources would be unknown, and in their
+      // own millisecond they would need review (#697).
+      vi.advanceTimersByTime(1);
+      const read = fixture.store.getKnowledgePageContext({ projectRoot: fixture.root, slug });
+      if (read.outcome !== "knowledge_page_context") throw new Error("Expected a page read.");
       fixture.store.saveKnowledgePage({
         projectRoot: fixture.root,
         slug,
         idempotencyKey: `cap-page-${slug}`,
+        reviewToken: read.reviewToken,
         sections: [
           { heading: `Hive ${slug} queen`, content: filler.repeat(8), sourceSessionIds: sessionIds.slice(0, 4) },
           { heading: `Hive ${slug} comb`, content: filler.repeat(8), sourceSessionIds: sessionIds.slice(0, 4) },
