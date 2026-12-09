@@ -114,7 +114,7 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-describe("the import carries only the hashes of the holder rows it writes (#659 red team mfix M-a)", () => {
+describe("the import never carries a hash the target already held (#659 red team mfix M-a)", () => {
   // The new Session completes after the page's coverage. Spelled -08:00 its text sorts before the coverage's, so with
   // the file's spelling back the page looks unchanged: a carry of the target's own hash would keep the item hidden.
   it.each(

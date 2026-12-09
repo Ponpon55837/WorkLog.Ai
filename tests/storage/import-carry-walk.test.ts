@@ -39,9 +39,9 @@ vi.mock("../../packages/storage/src/stored-time-hashes.js", async (importOrigina
   return {
     ...original,
     carryTimeHashesOverRespelling: (
-      ...[db, writtenIds, spelled]: Parameters<typeof original.carryTimeHashesOverRespelling>
+      ...[db, carriedIds, spelled]: Parameters<typeof original.carryTimeHashesOverRespelling>
     ) =>
-      original.carryTimeHashesOverRespelling(db, writtenIds, {
+      original.carryTimeHashesOverRespelling(db, carriedIds, {
         *[Symbol.iterator]() {
           const values = spelled[Symbol.iterator]();
           for (;;) {

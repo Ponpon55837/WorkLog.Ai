@@ -181,19 +181,22 @@ export interface SpelledValue {
  * hashes are read through the services, over several columns and tables and SQL over the stored times, so the
  * spelled-back state has to be written for them to be read.
  *
- * Only the holder rows this import writes are carried (`writtenIds`): their hashes were computed over the file's
- * spellings. A hash the target already held was computed before the import, over a state without the file's rows, so
- * it is checked against the stored state like any other (#659 red team mfix M-a). With no such row, `spelledBefore` is
- * never iterated; otherwise it is walked once, lazily, each value written as it comes, so the values alive at once are
- * one row's (M-b).
+ * The carry rests on one premise: with the file's spellings back, the state a hash reads is the state the file's hash
+ * was computed over. All three hashes read only rows of their holder's own project, so the premise holds exactly for
+ * the holder rows of a project the import creates from one project of the file (`carriedIds`, chosen by the import):
+ * the target held no row of it. A holder merged into an existing project reads target rows too (a Knowledge item's
+ * later Sessions, compared as text against a respelled reference point, #659 red team p1b M-m1), and a hash the
+ * target already held was computed over a state without the file's rows (mfix M-a); both are checked against the
+ * stored state like any other. With no such row, `spelledBefore` is never iterated; otherwise it is walked once,
+ * lazily, each value written as it comes, so the values alive at once are one row's (M-b).
  */
 export function carryTimeHashesOverRespelling(
   db: DatabaseSync,
-  writtenIds: (table: ProjectDataTable) => readonly string[],
+  carriedIds: (table: ProjectDataTable) => readonly string[],
   spelledBefore: Iterable<SpelledValue>,
 ): void {
-  const written = HOLDERS.map((holder) => new Set(writtenIds(holder.table)));
-  if (written.every((ids) => ids.size === 0)) return;
+  const carried = HOLDERS.map((holder) => new Set(carriedIds(holder.table)));
+  if (carried.every((ids) => ids.size === 0)) return;
   let current: CurrentTimeHashes | undefined;
   db.exec("SAVEPOINT carry_time_hashes");
   try {
@@ -217,7 +220,7 @@ export function carryTimeHashesOverRespelling(
     }
     if (writes.size > 0)
       current = HOLDERS.map((holder, index) => {
-        const ids = written[index]!;
+        const ids = carried[index]!;
         return ids.size === 0 ? ids : new Set([...currentKeys(db, holder)].filter((key) => ids.has(key)));
       });
   } finally {
