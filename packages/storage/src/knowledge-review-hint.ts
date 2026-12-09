@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeReviewHint } from "@work-intelligence/core";
+import { isAppliesToGlob, type KnowledgeReviewHint } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import {
   APPLIES_TO_GRANT_FACTOR,
@@ -112,8 +112,17 @@ export function sessionsSince(
     ) as Iterable<SessionSinceRow>;
 }
 
-function requiredFragment(pattern: string): string | undefined {
-  const runs = pattern.match(/[a-z0-9._-]+/g) ?? [];
+/**
+ * A run in the lowercased stored files of every Session the pattern's matcher hits, so SQL may drop rows without it.
+ * A glob's literal runs are each in every path it matches. A plain pattern also matches a path that is a whole-segment
+ * suffix of it, so only its last segment is in every such path (all five relations of plainStrength keep it whole).
+ * The pattern and the files go through the same normalizePath, which removes only a prefix and a line suffix, so the
+ * run is in the raw text too; its characters read the same in JSON and through SQLite's ASCII lower().
+ * @internal test-only (exported; selectNewlyInDoubt is its caller)
+ */
+export function requiredFragment(pattern: string): string | undefined {
+  const required = isAppliesToGlob(pattern) ? pattern : pattern.slice(pattern.lastIndexOf("/") + 1);
+  const runs = required.match(/[a-z0-9._-]+/g) ?? [];
   const longest = runs.reduce((best, run) => (run.length > best.length ? run : best), "");
   return longest.length >= MIN_FRAGMENT_LENGTH ? longest.slice(0, MAX_FRAGMENT_LENGTH) : undefined;
 }

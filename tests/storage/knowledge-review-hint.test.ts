@@ -1,15 +1,20 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
-import { MAX_SCAN_FRAGMENTS, sessionsSince } from "../../packages/storage/src/knowledge-review-hint.js";
+import { compileAppliesTo, MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import {
+  MAX_SCAN_FRAGMENTS,
+  requiredFragment,
+  sessionsSince,
+} from "../../packages/storage/src/knowledge-review-hint.js";
 import {
   LIST_SEARCH_CHARGE_FUNCTION,
   runListSearchScan,
   setListSearchScanProbe,
 } from "../../packages/storage/src/list-search-scan.js";
+import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -291,5 +296,141 @@ describe("the walk back's read of the Sessions since a time", () => {
     }
     expect(reads.map((rows) => rows.length)).toEqual([0, 1, 8, 20]);
     expect(texts.size).toBe(1);
+  });
+});
+
+describe("narrowing the walk back by a required fragment", () => {
+  /** Mulberry32: a fixed seed gives the same pairs on every run. */
+  function random(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it("gives a finalize the same Knowledge to review whether the walk back is narrowed or not", () => {
+    const review = (extraPatterns: string[]) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
+      const store = new WorkIntelligenceStore(":memory:");
+      stores.push(store);
+      const root = trackedProject(store, "Narrowing fixture");
+      const knowledge = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: "narrowing-knowledge",
+        kind: "gotcha",
+        title: "Synthetic suffix rule",
+        body: "A fictional rule.",
+        appliesTo: ["extremelylongdirectory/veryshort.ts", ...extraPatterns],
+      });
+      if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+      const reviewed = (key: string, minute: number, changedFiles: string[]) => {
+        vi.setSystemTime(new Date(Date.UTC(2026, 5, 1, 9, minute)));
+        const result = store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `narrowing-${key}`,
+          title: `Synthetic ${key}`,
+          summary: "A fictional change.",
+          changedFiles,
+          verification: { status: "passed" },
+        });
+        if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        return result.knowledgeToReview?.length ?? 0;
+      };
+      // A touches the rule (the pattern ends with "/veryshort.ts"), so B does not put it newly in doubt.
+      return [reviewed("a", 1, ["veryshort.ts"]), reviewed("b", 2, ["extremelylongdirectory/veryshort.ts"])];
+    };
+    // "a/b" has no fragment, so the second store walks back without narrowing.
+    expect(review([])).toEqual([0, 0]);
+    expect(review(["a/b"])).toEqual([0, 0]);
+  });
+
+  it("keeps the Session in each of the plain matcher's five relations", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const root = trackedProject(store, "Relations fixture");
+    const projectId = store.getProjectByRootPath(root)!.id;
+    const relations = [
+      { name: "equal", pattern: "pkg/core/lease.ts", path: "pkg/core/lease.ts" },
+      { name: "path ends with /P", pattern: "core/lease.ts", path: "pkg/core/lease.ts" },
+      { name: "P ends with /path", pattern: "extremelylongdirectory/veryshort.ts", path: "veryshort.ts" },
+      { name: "path starts with P/", pattern: "pkg/core", path: "pkg/core/lease.ts" },
+      { name: "path contains /P/", pattern: "core/src", path: "pkg/core/src/lease.ts" },
+    ];
+    for (const [index, { name, pattern, path }] of relations.entries()) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 5, 1, 9, index)));
+      const result = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `relation-${index}`,
+        title: `Synthetic ${name}`,
+        summary: "A fictional change.",
+        changedFiles: [path],
+        verification: { status: "passed" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+      expect(compileAppliesTo(pattern)(normalizePath(path)), name).toBe(true);
+      const fragment = requiredFragment(pattern);
+      expect(fragment, name).toBeDefined();
+      const ids = [...sessionsSince(store.databaseHandle, projectId, "2026-06-01T00:00:00.000Z", "none", [fragment!])];
+      expect(
+        ids.map((row) => row.id),
+        name,
+      ).toContain(result.session.id);
+    }
+  });
+
+  it("finds the fragment in the stored files of every path a pattern matches (20,000 seeded pairs)", () => {
+    const next = random(659_1209);
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+    const words = ["src", "SRC", "lib", "veryshort.ts", "extremelylongdirectory", "a.ts", "Mod-1", "x", "b_c", "ab"];
+    const wild = ["*", "**", "?", "*.ts", "a*", "Mod-?"];
+    const context = { name: "proj", rootPath: "/work/root/proj" };
+    const segments = (count: number) => Array.from({ length: count }, () => pick(words));
+    const dress = (path: string) => {
+      const prefix = pick(["", "", "./", "/work/root/proj/", "proj/"]);
+      const suffix = pick(["", "", ":12", ":3:4", "#L7"]);
+      const raw = `${prefix}${path}${suffix}`;
+      return next() < 0.2 ? raw.replaceAll("/", "\\") : raw;
+    };
+    const db = new DatabaseSync(":memory:");
+    const contains = db.prepare("SELECT instr(lower(?), ?) > 0 AS hit");
+    let hits = 0;
+    let narrowedHits = 0;
+    try {
+      for (let pair = 0; pair < 20_000; pair += 1) {
+        const patternSegments = segments(1 + Math.floor(next() * 4)).map((word) => (next() < 0.25 ? pick(wild) : word));
+        // Half the paths are built around the pattern's own segments, so the matcher hits often.
+        const pathSegments =
+          next() < 0.5
+            ? [
+                ...segments(Math.floor(next() * 3)),
+                ...patternSegments
+                  .map((word) => (wild.includes(word) ? pick(words) : word))
+                  .slice(Math.floor(next() * patternSegments.length)),
+                ...segments(Math.floor(next() * 3)),
+              ]
+            : segments(1 + Math.floor(next() * 5));
+        const pattern = normalizePath(dress(patternSegments.join("/")), [context]);
+        const raw = dress(pathSegments.join("/"));
+        const path = normalizePath(raw, [context]);
+        if (!pattern || !path || !compileAppliesTo(pattern)(path)) continue;
+        hits += 1;
+        const fragment = requiredFragment(pattern);
+        if (fragment === undefined) continue;
+        narrowedHits += 1;
+        const stored = JSON.stringify([raw]);
+        expect(contains.get(stored, fragment)?.hit, `${pattern} on ${raw}: ${fragment}`).toBe(1);
+      }
+    } finally {
+      db.close();
+    }
+    expect(hits).toBeGreaterThan(2_000);
+    expect(narrowedHits).toBeGreaterThan(1_000);
   });
 });
